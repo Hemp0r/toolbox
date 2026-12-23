@@ -1,6 +1,6 @@
 # Toolbox: Kern und Snippets (Version 1)
 
-Stand: 2026-12-23 · Status: freigegeben · "Toolbox" ist ein Arbeitsname
+Stand: 2026-12-23 · Status: umgesetzt · "Toolbox" ist ein Arbeitsname
 
 Mit **[Vorschlag]** markierte Punkte sind noch nicht besprochen.
 
@@ -79,6 +79,10 @@ Regeln:
   Fehlermeldung übersprungen. Der Rest startet, `/health` meldet "degraded".
 - Eine doppelte Modul-ID ist ein Konfigurationsfehler und bricht den Start ab.
 - Module rufen sich nicht gegenseitig auf.
+- Hintergrundarbeit läuft nur über `ICleanupTask`, mit 10 Minuten Zeitlimit. Module mit
+  `IHostedService` werden abgelehnt, weil ein Absturz darin den ganzen Dienst beenden würde.
+- Namen von Endpunkten sind über alle Module eindeutig. `me`, `modules`, `tokens` und `core`
+  sind als Modul-ID reserviert.
 
 ## Datenbank
 
@@ -110,8 +114,8 @@ Sitzungs-Cookie der Toolbox (`HttpOnly`, `Secure`, `SameSite=Lax`).
 - Tokens lassen sich nur mit Browser-Sitzung verwalten, nicht mit einem Token
 
 **Zugang entziehen:** Tokens gelten unabhängig von Authelia weiter. Deshalb gibt es im
-Container den Befehl `toolbox user disable <name>`, der Sitzungen und Tokens sofort sperrt.
-`toolbox user enable <name>` hebt die Sperre auf, alte Sitzungen und Tokens bleiben ungültig.
+Container den Befehl `toolbox user disable <name|id>`, der Sitzungen und Tokens sofort sperrt.
+`toolbox user enable <name|id>` hebt die Sperre auf, alte Sitzungen und Tokens bleiben ungültig.
 
 **Zweiter Faktor:** Passwort plus TOTP, eingerichtet in Authelia. Passkeys sind nicht Teil
 von Version 1. Sie ließen sich später in Authelia aktivieren, ohne die Toolbox zu ändern.
