@@ -1,5 +1,25 @@
 namespace Toolbox.Tests;
 
+/// <summary>Ein Ordner ohne Leserecht. Nur unter Unix, und nicht als root.</summary>
+internal sealed class UnreadableFolder : IDisposable
+{
+    public UnreadableFolder()
+    {
+        Path = Directory.CreateTempSubdirectory("toolbox-tests-").FullName;
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(Path, UnixFileMode.None);
+    }
+
+    public string Path { get; }
+
+    public void Dispose()
+    {
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        Directory.Delete(Path, recursive: true);
+    }
+}
+
 internal static class ModuleFolders
 {
     /// <summary>

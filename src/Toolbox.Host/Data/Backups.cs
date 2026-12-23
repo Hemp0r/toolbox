@@ -17,17 +17,35 @@ public sealed class Backups(DataDirectory data, ToolboxDatabase database, TimePr
         var target = Path.Combine(data.BackupDirectory, name);
         var temporary = target + ".tmp";
 
+        // Reste eines Abbruchs, etwa durch Stromausfall.
+        foreach (var leftover in Directory.GetFiles(data.BackupDirectory, "*.db.tmp"))
+            File.Delete(leftover);
+
         // Erst vollständig schreiben, dann umbenennen: eine *.db ist nie halb fertig.
-        File.Delete(temporary);
-        await using (var connection = new SqliteConnection(database.ConnectionString))
+        try
         {
-            await connection.OpenAsync(ct);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "VACUUM INTO $target";
-            command.Parameters.AddWithValue("$target", temporary);
-            await command.ExecuteNonQueryAsync(ct);
+            await using (var connection = new SqliteConnection(database.ConnectionString))
+            {
+                await connection.OpenAsync(ct);
+                await using var command = connection.CreateCommand();
+                command.CommandText = "VACUUM INTO $target";
+                command.Parameters.AddWithValue("$target", temporary);
+                await command.ExecuteNonQueryAsync(ct);
+            }
+            File.Move(temporary, target, overwrite: true);
         }
-        File.Move(temporary, target, overwrite: true);
+        catch
+        {
+            try
+            {
+                File.Delete(temporary);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Der ursprüngliche Fehler zählt; den Rest holt die nächste Sicherung.
+            }
+            throw;
+        }
 
         foreach (var old in NewestFirst(prefix).Skip(KeptPerPrefix))
             File.Delete(old);

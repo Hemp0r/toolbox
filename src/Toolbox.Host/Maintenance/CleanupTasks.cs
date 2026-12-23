@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Toolbox.Abstractions;
 
 namespace Toolbox.Host.Maintenance;
@@ -8,7 +9,7 @@ namespace Toolbox.Host.Maintenance;
 /// </summary>
 public sealed class CleanupTasks(IServiceCollection services) : IDisposable
 {
-    private readonly Dictionary<ServiceDescriptor, ICleanupTask> _singletons = new(ReferenceEqualityComparer.Instance);
+    private readonly ConcurrentDictionary<ServiceDescriptor, ICleanupTask> _singletons = new(ReferenceEqualityComparer.Instance);
 
     public IReadOnlyList<ServiceDescriptor> Registrations =>
         services.Where(d => !d.IsKeyedService && d.ServiceType == typeof(ICleanupTask)).ToList();

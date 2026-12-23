@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Toolbox.Abstractions;
 using Toolbox.Host.Data;
 using Toolbox.Host.Maintenance;
@@ -51,6 +54,87 @@ public sealed class BackupTests : IDisposable
         Assert.Equal(
             Enumerable.Range(0, 7).Select(i => $"daily-{new DateTime(2026, 12, 26).AddDays(i):yyyyMMdd}-120000.db"),
             _toolbox.BackupNames());
+    }
+
+    [Fact]
+    public async Task Failed_backup_leaves_no_tmp_file_and_keeps_the_error()
+    {
+        var provider = await _toolbox.StartAndMigrate();
+        await using (var connection = new SqliteConnection($"Data Source={_toolbox.DatabaseFile};Pooling=False"))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "CREATE TABLE filler (x BLOB); "
+                + "INSERT INTO filler SELECT randomblob(3000) FROM (WITH RECURSIVE n(i) AS "
+                + "(SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200) SELECT i FROM n); "
+                + "PRAGMA wal_checkpoint(TRUNCATE)";
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+        SqliteConnection.ClearAllPools();
+        // Eine zerstörte Seite am Ende: VACUUM INTO bricht erst ab, wenn die Zieldatei schon da ist.
+        await using (var file = File.Open(_toolbox.DatabaseFile, FileMode.Open))
+        {
+            file.Position = file.Length - 4096;
+            file.Write(Enumerable.Repeat((byte)0xAB, 4096).ToArray());
+        }
+
+        await Assert.ThrowsAsync<SqliteException>(() => provider.GetRequiredService<Backups>()
+            .CreateAsync("daily", TestContext.Current.CancellationToken));
+
+        Assert.Empty(_toolbox.BackupNames());
+    }
+
+    [Fact]
+    public async Task Backup_removes_old_tmp_files()
+    {
+        var provider = await _toolbox.StartAndMigrate();
+        var folder = Directory.CreateDirectory(Path.Combine(_toolbox.DataDirectory, "backups")).FullName;
+        File.WriteAllText(Path.Combine(folder, "daily-20261201-000000.db.tmp"), "Rest");
+        File.WriteAllText(Path.Combine(folder, "pre-migration-20261201-000000.db.tmp"), "Rest");
+
+        await provider.GetRequiredService<Backups>().CreateAsync("daily", TestContext.Current.CancellationToken);
+
+        Assert.Equal(["daily-20261223-120000.db"], _toolbox.BackupNames());
+    }
+
+    [Fact]
+    public async Task Hanging_cleanup_task_times_out_and_is_not_started_twice()
+    {
+        var recorded = new List<Guid>();
+        var hanging = new Hanging();
+        var logs = new ErrorLog();
+        var provider = _toolbox.Start(configure: services =>
+        {
+            services.AddLogging(logging => logging.AddProvider(logs));
+            services.AddSingleton(hanging);
+            services.AddScoped<ScopeMarker>();
+            services.AddScoped<ICleanupTask, HangingTask>();
+            services.AddScoped<ICleanupTask>(sp => new RecordingTask(sp.GetRequiredService<ScopeMarker>(), recorded));
+        });
+        await TestToolbox.Migrate(provider);
+        var cleanup = CleanupServiceOf(provider);
+        var ct = TestContext.Current.CancellationToken;
+
+        var first = cleanup.RunOnceAsync(ct);
+        await hanging.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        _toolbox.Clock.Advance(TimeSpan.FromMinutes(9));
+        await Task.Delay(100, ct);
+        Assert.False(first.IsCompleted);
+        _toolbox.Clock.Advance(TimeSpan.FromMinutes(1));
+        await first.WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        Assert.Contains(logs.Messages, m => m.Contains(nameof(HangingTask)) && m.Contains("10 Minuten"));
+        Assert.True(hanging.Token.IsCancellationRequested);
+        Assert.Single(recorded);
+
+        await cleanup.RunOnceAsync(ct).WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        Assert.Equal(1, hanging.Starts);
+        Assert.False(hanging.Disposed.Task.IsCompleted);
+        Assert.Equal(2, recorded.Count);
+
+        hanging.Release.SetResult();
+        await hanging.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
     }
 
     [Fact]
@@ -164,6 +248,51 @@ public sealed class BackupTests : IDisposable
 
     private static CleanupService CleanupServiceOf(IServiceProvider provider)
         => provider.GetServices<IHostedService>().OfType<CleanupService>().Single();
+
+    private sealed class Hanging
+    {
+        public TaskCompletionSource Started { get; } = new();
+        public TaskCompletionSource Release { get; } = new();
+        public TaskCompletionSource Disposed { get; } = new();
+        public CancellationToken Token { get; set; }
+        public int Starts { get; set; }
+    }
+
+    /// <summary>Beachtet den Abbruch nicht.</summary>
+    private sealed class HangingTask(Hanging state) : ICleanupTask, IDisposable
+    {
+        public Task RunAsync(CancellationToken ct)
+        {
+            state.Starts++;
+            state.Token = ct;
+            state.Started.TrySetResult();
+            return state.Release.Task;
+        }
+
+        public void Dispose() => state.Disposed.TrySetResult();
+    }
+
+    private sealed class ErrorLog : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Messages { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+                Messages.Enqueue(formatter(state, exception));
+        }
+
+        public void Dispose()
+        {
+        }
+    }
 
     private sealed class ScopeMarker
     {

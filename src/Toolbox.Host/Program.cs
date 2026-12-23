@@ -60,8 +60,9 @@ app.UseAuthorization();
 
 app.MapCoreEndpoints();
 app.MapTokenEndpoints();
-app.MapModules(catalog);
 app.MapApiDocs();
+// Zuletzt, damit die Prüfung der Modulrouten alle Routen des Kerns kennt.
+app.MapModules(catalog);
 
 app.Run();
 return 0;

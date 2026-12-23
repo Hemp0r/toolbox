@@ -12,6 +12,10 @@ public sealed class CleanupService(
     ILogger<CleanupService> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan TaskTimeout = TimeSpan.FromMinutes(10);
+
+    // Aufgaben, die ihr Zeitlimit überschritten haben.
+    private readonly Dictionary<ServiceDescriptor, Task> _overdue = new(ReferenceEqualityComparer.Instance);
 
     public async Task RunOnceAsync(CancellationToken ct)
     {
@@ -21,16 +25,62 @@ public sealed class CleanupService(
             if (module is { IsActive: false })
                 continue;
 
+            var name = registration.ImplementationType?.FullName
+                ?? registration.ImplementationInstance?.GetType().FullName ?? "(Factory)";
+            var owner = module?.Id ?? "Kern";
+
+            if (_overdue.TryGetValue(registration, out var previous) && !previous.IsCompleted)
+            {
+                logger.LogError("Aufräumaufgabe {Task} von {Owner} läuft noch und wird nicht erneut gestartet",
+                    name, owner);
+                continue;
+            }
+
             // Keine Ausnahme darf hinaus: sie würde den ganzen Host beenden.
             try
             {
-                await tasks.RunAsync(registration, services, ct);
+                await RunWithTimeoutAsync(registration, name, owner, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                logger.LogError(ex, "Aufräumaufgabe {Task} von {Owner} fehlgeschlagen",
-                    registration.ImplementationType?.FullName ?? "(Factory oder Instanz)", module?.Id ?? "Kern");
+                logger.LogError(ex, "Aufräumaufgabe {Task} von {Owner} fehlgeschlagen", name, owner);
             }
+        }
+    }
+
+    private async Task RunWithTimeoutAsync(
+        ServiceDescriptor registration, string name, string owner, CancellationToken ct)
+    {
+        var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Task.Run, damit auch eine Aufgabe, die ohne await blockiert, das Zeitlimit nicht umgeht.
+        var run = Task.Run(async () =>
+        {
+            // Erst wenn die Aufgabe fertig ist; vorher gehören ihr Token und Scope.
+            using (cancel)
+                await tasks.RunAsync(registration, services, cancel.Token);
+        }, CancellationToken.None);
+
+        try
+        {
+            await run.WaitAsync(TaskTimeout, time, CancellationToken.None);
+        }
+        catch (TimeoutException) when (!run.IsCompleted)
+        {
+            _overdue[registration] = run;
+            logger.LogError("Aufräumaufgabe {Task} von {Owner} läuft länger als {Minutes} Minuten, "
+                + "es geht ohne sie weiter", name, owner, TaskTimeout.TotalMinutes);
+            try
+            {
+                _ = cancel.CancelAsync();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Gerade eben doch noch fertig geworden.
+            }
+            _ = run.ContinueWith(
+                late => logger.LogError(late.Exception, "Aufräumaufgabe {Task} von {Owner} fehlgeschlagen",
+                    name, owner),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }
     }
 

@@ -33,8 +33,9 @@ public sealed partial class ModuleCatalog
     /// <param name="enabled">IDs der zu ladenden Module; leer bedeutet alle.</param>
     public static ModuleCatalog Load(IReadOnlyList<string> paths, IReadOnlyList<string> enabled, ILogger logger)
     {
-        var folders = FindFolders(paths, enabled);
-        var entries = folders.Select(folder => LoadEntry(folder.Key, folder.Value, logger)).ToList();
+        var entries = new List<ModuleEntry>();
+        var folders = FindFolders(paths, enabled, entries, logger);
+        entries.AddRange(folders.Select(folder => LoadEntry(folder.Key, folder.Value, logger)));
 
         foreach (var id in enabled.Distinct().Where(id => !folders.ContainsKey(id)))
             entries.Add(Failed(id, "Modul ist aktiviert, aber in keinem Modulpfad vorhanden.", logger));
@@ -64,6 +65,16 @@ public sealed partial class ModuleCatalog
 
             var added = staged.Except(services, ReferenceEqualityComparer.Instance).Cast<ServiceDescriptor>().ToList();
 
+            // Ein Hintergrunddienst läuft am Kern vorbei: stürzt er ab, beendet er den ganzen Host.
+            if (added.Any(d => d.ServiceType == typeof(IHostedService)))
+            {
+                const string error = "Module dürfen keinen IHostedService registrieren. "
+                    + "Für regelmäßige Arbeit gibt es ICleanupTask.";
+                _logger.LogError("Modul {ModuleId} nicht konfiguriert: {Error}", entry.Id, error);
+                entry.Fail(error);
+                continue;
+            }
+
             var foreign = added.Where(d => !d.IsKeyedService)
                 .Select(d => d.ImplementationInstance)
                 .OfType<ModuleDbRegistration>()
@@ -90,13 +101,28 @@ public sealed partial class ModuleCatalog
     public ModuleEntry? OwnerOf(ServiceDescriptor registration) => _owners.GetValueOrDefault(registration);
 
     private static SortedDictionary<string, string> FindFolders(
-        IReadOnlyList<string> paths, IReadOnlyList<string> enabled)
+        IReadOnlyList<string> paths, IReadOnlyList<string> enabled, List<ModuleEntry> unreadable, ILogger logger)
     {
         var folders = new SortedDictionary<string, string>(StringComparer.Ordinal);
 
-        foreach (var path in paths.Select(Path.GetFullPath).Distinct().Where(Directory.Exists))
+        foreach (var path in paths.Select(Path.GetFullPath).Distinct())
         {
-            foreach (var folder in Directory.GetDirectories(path))
+            string[] subfolders;
+            try
+            {
+                subfolders = Directory.GetDirectories(path);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                continue;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                unreadable.Add(Failed(path, $"Modulpfad nicht lesbar: {ex.Message}", logger, ex));
+                continue;
+            }
+
+            foreach (var folder in subfolders)
             {
                 var id = Path.GetFileName(folder);
                 if (enabled.Count > 0 && !enabled.Contains(id))

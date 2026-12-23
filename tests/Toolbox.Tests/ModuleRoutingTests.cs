@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Toolbox.Host.Modules;
 
 namespace Toolbox.Tests;
 
@@ -83,6 +86,78 @@ public sealed class ModuleRoutingTests : IDisposable
         var response = await factory.CreateAnonymousClient().GetAsync("/health", Ct);
 
         Assert.Equal("Healthy", await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData("nameb", "Ping")]
+    [InlineData("doublename", "Twice")]
+    [InlineData("badconstraint", "gibtsnicht")]
+    public async Task Module_with_broken_routes_is_not_mapped_and_the_rest_keeps_working(string id, string error)
+    {
+        using var factory = new ToolboxFactory(["good", "namea", id, "snippets"]);
+        var client = await factory.CreateSessionClient("anna");
+
+        foreach (var url in new[] { "/health", "/api/me", "/api/snippets", "/api/good/ping", "/api/namea/ping" })
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(url, Ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/{id}/ping", Ct)).StatusCode);
+        var module = (await Modules(client)).Single(m => m.Id == id);
+        Assert.False(module.Active);
+        Assert.Contains(error, module.Error);
+    }
+
+    [Fact]
+    public void Module_cannot_take_an_endpoint_name_of_the_core()
+    {
+        var temp = Directory.CreateTempSubdirectory("toolbox-tests-").FullName;
+        try
+        {
+            var catalog = ModuleCatalog.Load(
+                [ModuleFolders.CreateRoot(temp, "namea")], [], NullLogger.Instance);
+            var builder = WebApplication.CreateBuilder();
+            builder.Services.AddAuthorization();
+            using var app = builder.Build();
+            app.MapGet("/core", () => "core").WithName("Ping");
+
+            app.MapModules(catalog);
+
+            var entry = Assert.Single(catalog.Entries);
+            Assert.False(entry.IsActive);
+            Assert.Contains("Ping", entry.Error);
+        }
+        finally
+        {
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Module_with_hosted_service_is_rejected_and_the_host_stays_up()
+    {
+        using var factory = new ToolboxFactory(["good", "hosted"]);
+        var client = await factory.CreateSessionClient("anna");
+        await Task.Delay(200, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/good/ping", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/hosted/ping", Ct)).StatusCode);
+        var module = (await Modules(client)).Single(m => m.Id == "hosted");
+        Assert.Contains("ICleanupTask", module.Error);
+    }
+
+    [Fact]
+    public async Task Unreadable_module_path_is_listed_and_does_not_stop_the_start()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix-Rechte");
+        using var folder = new UnreadableFolder();
+        using var factory = new ToolboxFactory();
+        factory.Settings["Modules:Paths:1"] = folder.Path;
+        var client = await factory.CreateSessionClient("anna");
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/good/ping", Ct)).StatusCode);
+        Assert.Equal("Degraded", await client.GetStringAsync("/health", Ct));
+        var module = (await Modules(client)).Single(m => m.Id == folder.Path);
+        Assert.False(module.Active);
+        Assert.NotEmpty(module.Error!);
     }
 
     [Fact]

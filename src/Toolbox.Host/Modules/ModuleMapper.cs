@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Toolbox.Host.Auth;
 
 namespace Toolbox.Host.Modules;
@@ -11,21 +12,26 @@ public static class ModuleMapper
 {
     public static void MapModules(this WebApplication app, ModuleCatalog catalog)
     {
+        var sources = ((IEndpointRouteBuilder)app).DataSources;
+        // Was schon eingehängt ist, also die Routen des Kerns; jedes übernommene Modul kommt dazu.
+        var names = sources.SelectMany(source => source.Endpoints).Select(NameOf).OfType<string>().ToHashSet();
+        var policies = app.Services.GetRequiredService<ParameterPolicyFactory>();
+
         foreach (var entry in catalog.Entries.Where(e => e.IsActive))
         {
             try
             {
                 var endpoints = BuildEndpoints(app, entry);
-                if (endpoints.Any(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null))
+                if (FindError(endpoints, names, policies) is { } error)
                 {
-                    const string error = "Module dürfen kein AllowAnonymous verwenden.";
                     app.Logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
                     entry.Fail(error);
                     continue;
                 }
 
                 // Genau die geprüften Endpunkte: die Quellen des Moduls würden sie sonst neu erzeugen.
-                ((IEndpointRouteBuilder)app).DataSources.Add(new DefaultEndpointDataSource(endpoints));
+                sources.Add(new DefaultEndpointDataSource(endpoints));
+                names.UnionWith(endpoints.Select(NameOf).OfType<string>());
             }
             catch (Exception ex)
             {
@@ -34,6 +40,40 @@ public static class ModuleMapper
             }
         }
     }
+
+    /// <summary>
+    /// ASP.NET Core prüft die Routentabelle erst bei der ersten Anfrage, und ein Fehler darin trifft dann alle
+    /// Routen. Deshalb hier je Modul, bevor es dazukommt.
+    /// </summary>
+    private static string? FindError(List<Endpoint> endpoints, HashSet<string> taken, ParameterPolicyFactory policies)
+    {
+        if (endpoints.Any(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null))
+            return "Module dürfen kein AllowAnonymous verwenden.";
+
+        var own = new HashSet<string>();
+        foreach (var name in endpoints.Select(NameOf).OfType<string>())
+            if (taken.Contains(name) || !own.Add(name))
+                return $"Der Endpunktname \"{name}\" ist schon vergeben. Namen müssen über alle Module eindeutig sein.";
+
+        foreach (var pattern in endpoints.OfType<RouteEndpoint>().Select(e => e.RoutePattern))
+            foreach (var (parameter, references) in pattern.ParameterPolicies)
+                foreach (var reference in references)
+                {
+                    try
+                    {
+                        policies.Create(pattern.GetParameter(parameter), reference);
+                    }
+                    catch (Exception ex)
+                    {
+                        return $"Route \"{pattern.RawText}\" ist ungültig: {ex.Message}";
+                    }
+                }
+
+        return null;
+    }
+
+    private static string? NameOf(Endpoint endpoint)
+        => endpoint.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName;
 
     private static List<Endpoint> BuildEndpoints(IEndpointRouteBuilder app, ModuleEntry entry)
     {

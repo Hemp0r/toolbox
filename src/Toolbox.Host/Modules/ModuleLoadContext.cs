@@ -13,6 +13,7 @@ internal sealed class ModuleLoadContext(string mainAssemblyPath)
     [
         "Microsoft.AspNetCore.",
         "Microsoft.Extensions.",
+        "Microsoft.OpenApi",
         "Microsoft.EntityFrameworkCore",
         "Microsoft.Data.Sqlite",
         "SQLitePCLRaw",

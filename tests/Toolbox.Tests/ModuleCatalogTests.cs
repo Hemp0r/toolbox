@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toolbox.Abstractions;
 using Toolbox.Host.Modules;
@@ -182,6 +183,46 @@ public sealed class ModuleCatalogTests : IDisposable
         var error = Assert.ThrowsAny<IOException>(() => context.LoadFromAssemblyName(newer));
 
         Assert.Contains("Der Kern liefert", error.ToString());
+    }
+
+    [Fact]
+    public void Module_with_hosted_service_leaves_no_registrations()
+    {
+        var catalog = Load([Root("good", "hosted")]);
+        var services = new ServiceCollection();
+
+        catalog.ConfigureServices(services, Config());
+
+        Assert.False(Entry(catalog, "hosted").IsActive);
+        Assert.Contains("ICleanupTask", Entry(catalog, "hosted").Error);
+        Assert.DoesNotContain(services, d => d.ServiceType == typeof(IHostedService));
+        Assert.Equal(["good"], services.Where(d => d.IsKeyedService).Select(d => d.ServiceKey));
+    }
+
+    [Fact]
+    public void OpenApi_library_of_kernel_wins_over_module_copy()
+    {
+        var root = Root("good");
+        var context = ContextOf(Assert.Single(Load([root]).Entries));
+        Assert.True(File.Exists(Path.Combine(root, "good", "Microsoft.OpenApi.dll")));
+
+        var assembly = context.LoadFromAssemblyName(new AssemblyName("Microsoft.OpenApi"));
+
+        Assert.Same(typeof(Microsoft.OpenApi.OpenApiDocument).Assembly, assembly);
+    }
+
+    [Fact]
+    public void Unreadable_path_is_reported_and_other_modules_load()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unix-Rechte");
+        using var folder = new UnreadableFolder();
+
+        var catalog = Load([folder.Path, Root("good")]);
+
+        Assert.True(Entry(catalog, "good").IsActive);
+        var failed = Entry(catalog, folder.Path);
+        Assert.False(failed.IsActive);
+        Assert.NotEmpty(failed.Error!);
     }
 
     private string Root(params string[] folders) => ModuleFolders.CreateRoot(_temp, folders);
