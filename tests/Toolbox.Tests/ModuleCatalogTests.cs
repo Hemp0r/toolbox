@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -146,6 +147,43 @@ public sealed class ModuleCatalogTests : IDisposable
         Assert.True(Assert.Single(catalog.Entries).IsActive);
     }
 
+    [Fact]
+    public void Shared_prefix_library_missing_in_kernel_loads_from_module_folder()
+    {
+        var root = Root("good");
+        var context = ContextOf(Assert.Single(Load([root]).Entries));
+
+        var assembly = context.LoadFromAssemblyName(new AssemblyName("Microsoft.Extensions.ModuleOnly"));
+
+        Assert.Same(context, AssemblyLoadContext.GetLoadContext(assembly));
+        // Nur das Pfadende: macOS löst den Temp-Ordner über /private auf.
+        Assert.EndsWith(
+            Path.Combine(Path.GetFileName(root), "good", "Microsoft.Extensions.ModuleOnly.dll"), assembly.Location);
+    }
+
+    [Fact]
+    public void Shared_library_of_kernel_wins_over_module_copy()
+    {
+        var root = Root("good");
+        var context = ContextOf(Assert.Single(Load([root]).Entries));
+        Assert.True(File.Exists(Path.Combine(root, "good", "Microsoft.Extensions.KernelShared.dll")));
+
+        var assembly = context.LoadFromAssemblyName(new AssemblyName("Microsoft.Extensions.KernelShared"));
+
+        Assert.Same(typeof(Microsoft.Extensions.KernelShared.Marker).Assembly, assembly);
+    }
+
+    [Fact]
+    public void Newer_version_than_kernel_fails_instead_of_loading_module_copy()
+    {
+        var context = ContextOf(Assert.Single(Load([Root("good")]).Entries));
+        var newer = new AssemblyName("Microsoft.Extensions.KernelShared") { Version = new Version(9, 0, 0, 0) };
+
+        var error = Assert.ThrowsAny<IOException>(() => context.LoadFromAssemblyName(newer));
+
+        Assert.Contains("Der Kern liefert", error.ToString());
+    }
+
     /// <summary>Neuer Modulpfad mit einer Kopie des Testmoduls je Ordnername.</summary>
     private string Root(params string[] folders)
     {
@@ -165,6 +203,9 @@ public sealed class ModuleCatalogTests : IDisposable
 
     private static ModuleEntry Entry(ModuleCatalog catalog, string id)
         => catalog.Entries.Single(e => e.Id == id);
+
+    private static AssemblyLoadContext ContextOf(ModuleEntry entry)
+        => AssemblyLoadContext.GetLoadContext(entry.Module!.GetType().Assembly)!;
 
     private static IConfiguration Config() => new ConfigurationBuilder().Build();
 

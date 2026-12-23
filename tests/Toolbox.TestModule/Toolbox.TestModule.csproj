@@ -4,5 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime" />
+    <ProjectReference Include="..\Microsoft.Extensions.KernelShared\Microsoft.Extensions.KernelShared.csproj" />
+    <ProjectReference Include="..\Microsoft.Extensions.ModuleOnly\Microsoft.Extensions.ModuleOnly.csproj" />
   </ItemGroup>
 </Project>
