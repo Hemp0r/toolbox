@@ -48,8 +48,10 @@ public sealed class SessionTests : IDisposable
     {
         var client = await _factory.CreateSessionClient("anna");
 
-        var response = await client.GetAsync("/docs", Ct);
+        var redirect = await client.GetAsync("/docs", Ct);
+        var response = await client.GetAsync(new Uri(redirect.RequestMessage!.RequestUri!, redirect.Headers.Location!), Ct);
 
+        Assert.Equal("docs/", redirect.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
@@ -254,6 +256,47 @@ public sealed class SessionTests : IDisposable
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.InRange(watch.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
+    public async Task Login_with_pushed_authorization_request_works()
+    {
+        _factory.Authelia.OffersPar = true;
+        var client = _factory.CreateAnonymousClient();
+
+        var challenge = await client.GetAsync("/login", Ct);
+
+        Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
+        var location = challenge.Headers.Location!;
+        Assert.Equal(["client_id", "request_uri"],
+            QueryHelpers.ParseQuery(location.Query).Keys.Where(k => !k.StartsWith("x-client", StringComparison.Ordinal)).Order());
+        Assert.DoesNotContain(FakeAuthelia.ClientSecret, location.AbsoluteUri);
+        var pushed = _factory.Authelia.Pushed;
+        _factory.Authelia.Nonce = pushed["nonce"];
+        var callback = await client.GetAsync(
+            $"/signin-oidc?code=the-authorization-code&state={Uri.EscapeDataString(pushed["state"])}", Ct);
+        Assert.Equal("/docs", callback.Headers.Location!.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/me", Ct)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("falsches-geheimnis", false)]
+    [InlineData(FakeAuthelia.ClientSecret, true)]
+    public async Task Login_returns_503_when_the_pushed_authorization_request_fails(string secret, bool broken)
+    {
+        _factory.Settings["Auth:ClientSecret"] = secret;
+        _factory.Authelia.OffersPar = true;
+        _factory.Authelia.ParBroken = broken;
+
+        var response = await _factory.CreateAnonymousClient().GetAsync("/login", Ct);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("Authelia", await response.Content.ReadAsStringAsync(Ct));
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        var log = string.Join('\n', _factory.LogMessages);
+        Assert.Contains("Anmeldung bei Authelia nicht möglich", log);
+        Assert.DoesNotContain(secret, log);
     }
 
     [Fact]

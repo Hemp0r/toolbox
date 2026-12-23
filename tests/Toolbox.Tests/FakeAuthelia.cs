@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -25,6 +26,15 @@ public sealed class FakeAuthelia : HttpMessageHandler
 
     public string Username { get; set; } = "anna";
 
+    /// <summary>Bietet wie Authelia Pushed Authorization Requests an; vor der ersten Anfrage setzen.</summary>
+    public bool OffersPar { get; set; }
+
+    /// <summary>Nur der PAR-Endpunkt antwortet mit einem Serverfehler.</summary>
+    public bool ParBroken { get; set; }
+
+    /// <summary>Was die letzte Anmeldung an den PAR-Endpunkt geschickt hat.</summary>
+    public Dictionary<string, string> Pushed { get; private set; } = [];
+
     /// <summary>Die Nonce aus der Anmeldeanfrage, die im ID-Token zurückkommt.</summary>
     public string? Nonce { get; set; }
 
@@ -44,13 +54,29 @@ public sealed class FakeAuthelia : HttpMessageHandler
                 token_endpoint = $"{Issuer}/token",
                 userinfo_endpoint = $"{Issuer}/userinfo",
                 jwks_uri = $"{Issuer}/jwks",
+                pushed_authorization_request_endpoint = OffersPar ? $"{Issuer}/par" : null,
             }),
+            "/par" => await Par(request, ct),
             "/jwks" => Json(new { keys = new[] { PublicKey() } }),
             "/token" => Json(new { access_token = "test-access-token", token_type = "Bearer", id_token = IdToken() }),
             // Wie Authelia: preferred_username steht nur im UserInfo, nicht im ID-Token.
             "/userinfo" => Json(new { sub = Subject, preferred_username = Username }),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         };
+    }
+
+    private async Task<HttpResponseMessage> Par(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (ParBroken)
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+
+        var form = QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(ct));
+        Pushed = form.ToDictionary(p => p.Key, p => p.Value.ToString());
+        return Pushed.GetValueOrDefault("client_secret") == ClientSecret
+            ? Json(new { request_uri = "urn:ietf:params:oauth:request_uri:test", expires_in = 60 },
+                HttpStatusCode.Created)
+            : Json(new { error = "invalid_client", error_description = "Client authentication failed." },
+                HttpStatusCode.Unauthorized);
     }
 
     private object PublicKey()
@@ -77,7 +103,7 @@ public sealed class FakeAuthelia : HttpMessageHandler
         SigningCredentials = new SigningCredentials(_key, SecurityAlgorithms.RsaSha256),
     });
 
-    private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK)
+    private static HttpResponseMessage Json(object body, HttpStatusCode status = HttpStatusCode.OK) => new(status)
     {
         Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
     };

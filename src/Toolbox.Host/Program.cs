@@ -28,6 +28,7 @@ builder.Services.AddSingleton(catalog);
 builder.Services.AddToolboxDatabase(config);
 builder.Services.AddToolboxAuth(config);
 builder.Services.AddProblemDetails();
+builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck("modules", () => catalog.Entries.All(e => e.IsActive)
     ? HealthCheckResult.Healthy()
     : HealthCheckResult.Degraded());
@@ -60,6 +61,7 @@ app.UseAuthorization();
 app.MapCoreEndpoints();
 app.MapTokenEndpoints();
 app.MapModules(catalog);
+app.MapApiDocs();
 
 app.Run();
 return 0;

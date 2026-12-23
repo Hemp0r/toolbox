@@ -1,0 +1,27 @@
+# Vorlage: nach compose.yml kopieren und alles in <...> ersetzen. Anleitung: docs/authelia.md
+services:
+  toolbox:
+    build: .
+    image: toolbox:latest
+    container_name: toolbox
+    restart: unless-stopped
+    # Nur vom Server selbst erreichbar. Nach außen geht es ausschließlich über den Reverse Proxy.
+    ports:
+      - "127.0.0.1:8080:8080"
+    # Unraid: als nobody:users laufen, dann passen die Rechte unter appdata (siehe docs/authelia.md).
+    user: "99:100"
+    environment:
+      Auth__Authority: "https://<authelia-host>"
+      Auth__ClientId: "toolbox"
+      # Datei mit dem Client-Secret im Klartext, nicht mit dem Hash.
+      Auth__ClientSecretFile: "/run/secrets/toolbox_client_secret"
+      # Jedes Netz, über das eine Anfrage kommt: Reverse Proxy und davor Cloudflare. Je Netz ein Eintrag.
+      Proxy__KnownNetworks__0: "<netz-des-reverse-proxy>"
+      # Proxy__KnownNetworks__1: "<cloudflare-netz>"
+      # Nur diese Module laden; ohne Eintrag alle.
+      # Modules__Enabled__0: "snippets"
+    volumes:
+      - "<datenordner-auf-lokaler-platte>:/data"
+      - "<datei-mit-client-secret>:/run/secrets/toolbox_client_secret:ro"
+      # Eigene Module, je ein Unterordner.
+      # - "<modulordner>:/modules:ro"

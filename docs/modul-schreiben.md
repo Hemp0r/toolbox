@@ -1,0 +1,203 @@
+# Ein Modul schreiben
+
+Ein Modul ist eine Bibliothek in einem eigenen Ordner. Die Toolbox lädt sie beim Start und
+hängt ihre Routen unter `/api/<id>` ein, immer mit Anmeldepflicht. Das Beispiel heißt `hallo`.
+
+**Module haben die vollen Rechte der Toolbox.** Sie können alle Daten lesen, auch die
+anderer Module. Nur Code einbinden, dem du vertraust.
+
+## Regeln
+
+- Die ID besteht aus `a-z` und `0-9` und beginnt mit einem Buchstaben.
+- Die ID ist gleich dem **Ordnernamen**.
+- Reserviert sind `me`, `modules`, `tokens` und `core`.
+- Je Modul genau eine **öffentliche** Klasse mit `IModule` und **parameterlosem Konstruktor**.
+- Kein `AllowAnonymous`, sonst wird das Modul nicht eingehängt.
+- Liegt dieselbe ID in zwei Modulpfaden, startet die Toolbox nicht. Das gilt nur für
+  aktivierte Module (`Modules__Enabled`).
+- Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund.
+- Module rufen sich nicht gegenseitig auf.
+
+## 1. Projekt anlegen
+
+Im Ordner der Toolbox, damit die gemeinsamen Build-Einstellungen gelten.
+
+`src/Modules/Toolbox.Hallo/Toolbox.Hallo.csproj`:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <!-- Vertrag, EF Core und SQLite kommen aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
+  <ItemGroup Condition="'$(EfTools)' != 'true'">
+    <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
+  </ItemGroup>
+
+  <!-- Nur für "dotnet ef", siehe unten. -->
+  <PropertyGroup Condition="'$(EfTools)' == 'true'">
+    <OutputPath>bin\ef\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EfTools)' == 'true'">
+    <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
+```
+
+`Private="false"` und `ExcludeAssets` sorgen dafür, dass der Vertrag nicht in den
+Modulordner kopiert wird.
+
+## 2. Modul schreiben
+
+`src/Modules/Toolbox.Hallo/HalloModule.cs`:
+
+```csharp
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Toolbox.Abstractions;
+
+namespace Toolbox.Hallo;
+
+public sealed class HalloModule : IModule
+{
+    public string Id => "hallo";
+
+    public void ConfigureServices(IServiceCollection services, IConfiguration config)
+    {
+    }
+
+    public void MapEndpoints(RouteGroupBuilder group)
+        => group.MapGet("/", (ICurrentUser user) => $"Hallo {user.Name}");
+}
+```
+
+`ICurrentUser` liefert ID und Name des angemeldeten Nutzers. Ein API-Token muss das Modul
+nennen (`"modules": ["hallo"]`), sonst antwortet die Route mit 403.
+
+## 3. Ablegen und starten
+
+```bash
+dotnet publish src/Modules/Toolbox.Hallo -c Release -o <modulordner>/hallo
+```
+
+`<modulordner>` ist der Ordner, der im Container unter `/modules` eingebunden ist
+(nur lesend reicht). Er darf je Unterordner nur eine `*.deps.json` enthalten. Danach:
+
+```bash
+docker restart toolbox
+curl -H "Authorization: Bearer $TBX_TOKEN" https://toolbox.example.com/api/hallo/
+```
+
+Soll das Modul fest ins Image, den `RUN`-Befehl der Build-Stufe im `Dockerfile` um eine Zeile
+ergänzen (und an die Zeile davor ` \` anhängen):
+
+```dockerfile
+ && dotnet publish src/Modules/Toolbox.Hallo -c Release -o /out/app/modules/hallo
+```
+
+## Datenbank
+
+Alle Module teilen sich eine SQLite-Datei. Jedes hat seinen eigenen `DbContext` und eigene
+Migrationen; der Kern führt sie beim Start aus. Die Tabellen bekommen das Präfix `<id>_`.
+
+`src/Modules/Toolbox.Hallo/HalloDbContext.cs`:
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+using Toolbox.Abstractions;
+
+namespace Toolbox.Hallo;
+
+public sealed class Gruss
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid UserId { get; set; }
+    public required string Text { get; set; }
+    public DateTime CreatedAt { get; set; }
+}
+
+public sealed class HalloDbContext(DbContextOptions<HalloDbContext> options)
+    : ModuleDbContext(options, "hallo")
+{
+    public DbSet<Gruss> Gruesse => Set<Gruss>();
+
+    protected override void BuildModel(ModelBuilder model)
+        => model.Entity<Gruss>().ToTable("gruesse");
+}
+
+/// <summary>Nur für "dotnet ef".</summary>
+internal sealed class HalloDbContextFactory : IDesignTimeDbContextFactory<HalloDbContext>
+{
+    public HalloDbContext CreateDbContext(string[] args)
+        => new(new DbContextOptionsBuilder<HalloDbContext>()
+            .UseSqlite("Data Source=design-time.db",
+                sqlite => sqlite.MigrationsHistoryTable("hallo___EFMigrationsHistory"))
+            .Options);
+}
+```
+
+In `ConfigureServices` eintragen:
+
+```csharp
+services.AddModuleDbContext<HalloDbContext>(Id);
+```
+
+Migration erzeugen. `EfTools=true` legt für `dotnet ef` alle Bibliotheken neben das Modul;
+das letzte `restore` stellt den normalen Zustand wieder her.
+
+```bash
+dotnet tool restore
+EfTools=true dotnet restore src/Modules/Toolbox.Hallo
+EfTools=true dotnet ef migrations add Initial -p src/Modules/Toolbox.Hallo
+dotnet restore src/Modules/Toolbox.Hallo
+```
+
+Dabei beachten:
+
+- Nutzer-ID aus `ICurrentUser` speichern, ohne Fremdschlüssel auf Tabellen des Kerns.
+  Jede Abfrage nach ihr filtern.
+- Nur auf eigene Tabellen zugreifen.
+- IDs mit `Guid.CreateVersion7()`, Zeiten als `DateTime` in UTC aus `TimeProvider`,
+  kein `DateTimeOffset` (SQLite kann danach nicht sortieren).
+- Fehler als Problem Details. Keine Inhalte und Tokens loggen.
+
+## Regelmäßig aufräumen
+
+Eine Klasse mit `ICleanupTask` führt der Kern stündlich aus.
+
+`src/Modules/Toolbox.Hallo/HalloCleanup.cs`:
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+using Toolbox.Abstractions;
+
+namespace Toolbox.Hallo;
+
+internal sealed class HalloCleanup(HalloDbContext db, TimeProvider time) : ICleanupTask
+{
+    public Task RunAsync(CancellationToken ct)
+    {
+        var limit = time.GetUtcNow().UtcDateTime.AddDays(-30);
+        return db.Gruesse.Where(g => g.CreatedAt < limit).ExecuteDeleteAsync(ct);
+    }
+}
+```
+
+In `ConfigureServices` eintragen:
+
+```csharp
+services.AddScoped<ICleanupTask, HalloCleanup>();
+```
+
+Bei `AddSingleton` erzeugt der Kern dafür eine **eigene Instanz**, getrennt von der im
+Container. Gemeinsamen Zustand deshalb in einen eigenen Dienst legen.
+
+## Eigene Pakete
+
+Ein Modul darf eigene NuGet-Pakete mitbringen; die Version steht in
+`Directory.Packages.props`. ASP.NET Core, `Microsoft.Extensions.*`, EF Core und SQLite
+kommen immer aus dem Kern, also keine neuere Version als er verlangen.

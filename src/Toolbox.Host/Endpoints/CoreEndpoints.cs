@@ -23,9 +23,6 @@ public static class CoreEndpoints
             return Results.NoContent();
         });
 
-        // Platzhalter, bis die API-Testseite kommt.
-        app.MapGet("/docs", () => "Die API-Testseite folgt.").RequireAuthorization(AuthSetup.SessionPolicy);
-
         app.MapGet("/api/me", (ICurrentUser user) => new { user.Id, user.Name });
         app.MapGet("/api/modules", (ModuleCatalog catalog) =>
             catalog.Entries.Select(entry => new { entry.Id, Active = entry.IsActive, entry.Error }));
@@ -33,6 +30,7 @@ public static class CoreEndpoints
 
     private static async Task<IResult> LoginAsync(
         string? returnUrl,
+        HttpContext context,
         IOptionsMonitor<OpenIdConnectOptions> options,
         ILoggerFactory logging,
         CancellationToken ct)
@@ -44,19 +42,25 @@ public static class CoreEndpoints
             using var response = await oidc.Backchannel.GetAsync(oidc.MetadataAddress, ct);
             response.EnsureSuccessStatusCode();
             await oidc.ConfigurationManager!.GetConfigurationAsync(ct);
+
+            // Hier und nicht als Ergebnis: mit Pushed Authorization Requests fragt schon die
+            // Weiterleitung bei Authelia an und kann scheitern.
+            await context.ChallengeAsync(
+                OpenIdConnectDefaults.AuthenticationScheme,
+                new AuthenticationProperties { RedirectUri = LocalPathOrStartPage(returnUrl) });
+            return Results.Empty;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logging.CreateLogger(typeof(CoreEndpoints)).LogWarning(ex, "Authelia ist nicht erreichbar");
+            // Die Meldung nennt den Fehler von Authelia, aber weder Secret noch Anmeldedaten.
+            logging.CreateLogger(typeof(CoreEndpoints)).LogWarning(ex, "Anmeldung bei Authelia nicht möglich");
+            // Die angefangene Anmeldung hat schon Cookies gesetzt.
+            context.Response.Clear();
             return Results.Problem(
-                title: "Anmeldedienst nicht erreichbar",
-                detail: "Authelia ist nicht erreichbar. Bitte später erneut versuchen.",
+                title: "Anmeldung nicht möglich",
+                detail: "Authelia ist nicht erreichbar oder weist die Toolbox ab. Die Ursache steht im Log.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
-
-        return Results.Challenge(
-            new AuthenticationProperties { RedirectUri = LocalPathOrStartPage(returnUrl) },
-            [OpenIdConnectDefaults.AuthenticationScheme]);
     }
 
     // Nur ein Pfad auf diesem Host. "//" und "/\" liest der Browser als fremden Host, Steuerzeichen wirft

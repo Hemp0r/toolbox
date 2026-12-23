@@ -8,8 +8,11 @@
   </ItemGroup>
 
   <!--
-    "dotnet ef" braucht alle Bibliotheken neben dem Modul. Nur dafür, mit eigener Ausgabe:
+    "dotnet ef" braucht alle Bibliotheken neben dem Modul. Nur dafür, mit eigener Ausgabe.
+    Einmalig "dotnet tool restore", dann alle drei Befehle nacheinander:
+    EfTools=true dotnet restore src/Modules/Toolbox.Snippets
     EfTools=true dotnet ef migrations add <Name> -p src/Modules/Toolbox.Snippets
+    dotnet restore src/Modules/Toolbox.Snippets
   -->
   <PropertyGroup Condition="'$(EfTools)' == 'true'">
     <OutputPath>bin\ef\</OutputPath>
