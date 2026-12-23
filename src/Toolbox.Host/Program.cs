@@ -55,6 +55,7 @@ app.Use((context, next) =>
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseOriginCheck();
+app.UseLoginLimit();
 app.UseAuthentication();
 app.UseAuthorization();
 

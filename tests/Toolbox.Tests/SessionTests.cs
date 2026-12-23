@@ -1,9 +1,14 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Toolbox.Host.Auth;
 using Toolbox.Host.Data;
 
 namespace Toolbox.Tests;
@@ -123,6 +128,50 @@ public sealed class SessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Session_ends_7_days_after_login_even_if_used()
+    {
+        var client = await _factory.CreateSessionClient("anna");
+
+        for (var hours = 0; hours < 7 * 24 - 6; hours += 6)
+        {
+            _factory.Clock.Advance(TimeSpan.FromHours(6));
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/me", Ct)).StatusCode);
+        }
+        _factory.Clock.Advance(TimeSpan.FromHours(6) - TimeSpan.FromSeconds(2));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/me", Ct)).StatusCode);
+        _factory.Clock.Advance(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/me", Ct)).StatusCode);
+        // Neu anmelden geht sofort.
+        await client.GetAsync("/test/login?name=anna", Ct);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/me", Ct)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("irgendwann")]
+    public async Task Cookie_without_login_time_is_invalid(string? loginTime)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var principal = (await scope.ServiceProvider.GetRequiredService<UserSessions>()
+            .CreateAsync(FakeAuthelia.Issuer, "anna", "anna", Ct))!;
+        var identity = (ClaimsIdentity)principal.Identity!;
+        foreach (var claim in identity.FindAll("login").ToList())
+            identity.RemoveClaim(claim);
+        if (loginTime is not null)
+            identity.AddClaim(new Claim("login", loginTime));
+
+        const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        var now = _factory.Clock.GetUtcNow();
+        var cookie = _factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme)
+            .TicketDataFormat.Protect(new AuthenticationTicket(
+                principal, new AuthenticationProperties { IssuedUtc = now, ExpiresUtc = now.AddHours(8) }, scheme));
+
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await WithCookie($"__Host-toolbox={cookie}").GetAsync("/api/me", Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Session_survives_restart()
     {
         var data = Directory.CreateTempSubdirectory("toolbox-restart-").FullName;
@@ -207,6 +256,164 @@ public sealed class SessionTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.StartsWith("__Host-toolbox=;", Assert.Single(response.Headers.GetValues("Set-Cookie")));
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/me", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Logout_ends_every_session_of_the_user_but_no_token()
+    {
+        var login = await _factory.CreateAnonymousClient().GetAsync("/test/login?name=anna", Ct);
+        var cookie = Assert.Single(login.Headers.GetValues("Set-Cookie")).Split(';')[0];
+        var copied = WithCookie(cookie);
+        var otherDevice = await _factory.CreateSessionClient("anna");
+        var token = await _factory.CreateTokenClient("anna", "good");
+        var bert = await _factory.CreateSessionClient("bert");
+        Assert.Equal(HttpStatusCode.OK, (await copied.GetAsync("/api/me", Ct)).StatusCode);
+        _factory.Clock.Advance(TimeSpan.FromHours(5));
+
+        var response = await WithCookie(cookie).PostAsync("/logout", null, Ct);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        // Nur gelöscht, nicht zugleich erneuert.
+        Assert.StartsWith("__Host-toolbox=;", Assert.Single(response.Headers.GetValues("Set-Cookie")));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await copied.GetAsync("/api/me", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otherDevice.GetAsync("/api/me", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await token.GetAsync("/api/good/ping", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await bert.GetAsync("/api/me", Ct)).StatusCode);
+        var again = await _factory.CreateSessionClient("anna");
+        Assert.Equal(HttpStatusCode.OK, (await again.GetAsync("/api/me", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Token_cannot_log_out_its_user()
+    {
+        var session = await _factory.CreateSessionClient("anna");
+        var token = await _factory.CreateTokenClient("anna", "good");
+
+        var response = await token.PostAsync("/logout", null, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await session.GetAsync("/api/me", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Login_cookies_are_host_bound_and_removed_after_login()
+    {
+        var client = _factory.CreateAnonymousClient();
+
+        var challenge = await client.GetAsync("/login", Ct);
+        var query = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
+        _factory.Authelia.Nonce = query["nonce"];
+        var callback = await client.GetAsync(
+            $"/signin-oidc?code=the-authorization-code&state={Uri.EscapeDataString(query["state"]!)}", Ct);
+
+        var set = challenge.Headers.GetValues("Set-Cookie").ToList();
+        Assert.Equal(2, set.Count);
+        var removed = callback.Headers.GetValues("Set-Cookie")
+            .Where(c => !c.StartsWith("__Host-toolbox=", StringComparison.Ordinal)).ToList();
+        Assert.Equal(set.Select(Name).Order(), removed.Select(Name).Order());
+        // Ein Browser nimmt "__Host-" nur mit Secure und Path=/ an, auch beim Löschen.
+        foreach (var cookie in set.Concat(removed))
+        {
+            Assert.StartsWith("__Host-", cookie);
+            var attributes = cookie.ToLowerInvariant().Split("; ").Skip(1).ToList();
+            Assert.Contains("path=/", attributes);
+            Assert.Contains("secure", attributes);
+            Assert.Contains("httponly", attributes);
+            Assert.Contains("samesite=lax", attributes);
+            Assert.DoesNotContain(attributes, a => a.StartsWith("domain", StringComparison.Ordinal));
+        }
+        Assert.All(removed, c => Assert.Contains("expires=Thu, 01 Jan 1970", c));
+
+        static string Name(string cookie) => cookie.Split('=')[0];
+    }
+
+    /// <summary>Mit Path=/ gehen sie bei jeder Anfrage mit; zu viele davon weist der Proxy ab.</summary>
+    [Fact]
+    public async Task Cookies_of_aborted_logins_do_not_pile_up()
+    {
+        var jar = new Dictionary<string, string> { ["fremd"] = "x" };
+        for (var i = 0; i < 40; i++)
+        {
+            var response = await WithCookie(string.Join("; ", jar.Select(c => $"{c.Key}={c.Value}")))
+                .GetAsync("/login", Ct);
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            foreach (var cookie in response.Headers.GetValues("Set-Cookie"))
+            {
+                var pair = cookie.Split(';')[0].Split('=', 2);
+                if (cookie.Contains("expires=Thu, 01 Jan 1970"))
+                {
+                    Assert.Contains("; path=/; secure", cookie);
+                    jar.Remove(pair[0]);
+                }
+                else
+                    jar[pair[0]] = pair[1];
+            }
+            // Fünf Anmeldungen nebeneinander, etwa in mehreren Tabs, bleiben möglich.
+            Assert.InRange(jar.Count, 1 + 2, 1 + 12);
+            if (i == 4)
+                Assert.Equal(1 + 10, jar.Count);
+            _factory.Clock.Advance(TimeSpan.FromSeconds(4));
+        }
+
+        // nginx erlaubt 8 KiB je Kopfzeile.
+        Assert.InRange(jar.Sum(c => c.Key.Length + c.Value.Length + 3), 1, 6 * 1024);
+    }
+
+    [Theory]
+    [InlineData("/login")]
+    [InlineData("/LOGIN/")]
+    [InlineData("/signin-oidc?code=abc&state=erfunden")]
+    [InlineData("/Signin-Oidc?code=abc&state=erfunden")]
+    public async Task Twenty_first_login_request_per_minute_returns_429(string path)
+    {
+        _factory.Settings["Proxy:KnownNetworks:0"] = "10.0.0.0/8";
+        var session = await _factory.CreateSessionClient("anna");
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.Equal(HttpStatusCode.Redirect, (await From("198.51.100.1", "/login")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await From("198.51.100.1", "/signin-oidc?code=abc&state=erfunden")).StatusCode);
+        }
+        var asked = _factory.Authelia.Requests;
+
+        var response = await From("198.51.100.1", path);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(asked, _factory.Authelia.Requests);
+        Assert.Equal(HttpStatusCode.OK, (await session.GetAsync("/api/me", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await From("198.51.100.2", "/login")).StatusCode);
+        // Weitere Versuche verlängern die Sperre nicht.
+        _factory.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(HttpStatusCode.Redirect, (await From("198.51.100.1", "/login")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Parallel_logins_from_one_ipv6_network_share_the_limit()
+    {
+        _factory.Settings["Proxy:KnownNetworks:0"] = "10.0.0.0/8";
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(1, 30).Select(i => From($"2001:db8:1:2::{i}", "/login")));
+
+        Assert.Equal(20, responses.Count(r => r.StatusCode == HttpStatusCode.Redirect));
+        Assert.Equal(10, responses.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests));
+        Assert.Equal(HttpStatusCode.Redirect, (await From("2001:db8:1:3::1", "/login")).StatusCode);
+    }
+
+    private Task<HttpResponseMessage> From(string sender, string path)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Add(ToolboxFactory.RemoteAddressHeader, "10.1.2.3");
+        request.Headers.Add("X-Forwarded-For", sender);
+        return _factory.CreateAnonymousClient().SendAsync(request, Ct);
+    }
+
+    private HttpClient WithCookie(string cookie)
+    {
+        var client = _factory.CreateDefaultClient(new Uri("https://localhost"));
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+        return client;
     }
 
     [Fact]

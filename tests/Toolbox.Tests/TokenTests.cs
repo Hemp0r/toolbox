@@ -127,6 +127,19 @@ public sealed class TokenTests : IDisposable
     }
 
     [Theory]
+    [InlineData(100, HttpStatusCode.Created)]
+    [InlineData(101, HttpStatusCode.BadRequest)]
+    public async Task Name_has_at_most_100_characters(int length, HttpStatusCode expected)
+    {
+        var client = await _factory.CreateSessionClient("anna");
+
+        var response = await client.PostAsJsonAsync(
+            "/api/tokens", new CreateTokenRequest(new string('n', length), ["good"], null), Ct);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Theory]
     [InlineData("""{"name":"ci","modules":[]}""")]
     [InlineData("""{"name":"ci"}""")]
     [InlineData("""{"name":"ci","modules":null}""")]

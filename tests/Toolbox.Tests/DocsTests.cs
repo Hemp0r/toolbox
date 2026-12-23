@@ -131,4 +131,38 @@ public sealed class DocsTests : IDisposable
         Assert.DoesNotContain("http", policy);
         Assert.DoesNotContain("*", policy);
     }
+
+    /// <summary>Der Name landet in der Adresse der Beschreibung; mit ".." zeigte er auf ein Snippet.</summary>
+    [Theory]
+    [InlineData("/docs/..%5Capi%5Csnippets%5Clatest%5Craw%3F")]
+    [InlineData("/docs/..%2Fapi%2Fsnippets%2Flatest%2Fraw%3F")]
+    [InlineData("/docs/v2")]
+    [InlineData("/docs/v1%3F")]
+    [InlineData("/docs/V1")]
+    public async Task Docs_page_exists_only_for_the_own_description(string path)
+    {
+        var client = await _factory.CreateSessionClient("anna");
+
+        var response = await client.GetAsync(path, Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Theory]
+    [InlineData("/docs/")]
+    [InlineData("/docs/v1")]
+    public async Task Docs_page_cannot_be_framed(string path)
+    {
+        var client = await _factory.CreateSessionClient("anna");
+
+        var response = await client.GetAsync(path, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("DENY", Assert.Single(response.Headers.GetValues("X-Frame-Options")));
+        var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy")).Split("; ");
+        Assert.Contains("frame-ancestors 'none'", policy);
+        Assert.Contains("base-uri 'none'", policy);
+        Assert.Contains("form-action 'self'", policy);
+    }
 }

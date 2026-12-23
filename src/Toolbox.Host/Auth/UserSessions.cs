@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,9 @@ public static class ToolboxClaims
     public const string UserId = "uid";
     public const string Name = "name";
     public const string Stamp = "stamp";
+
+    /// <summary>Zeitpunkt des Logins in Unix-Sekunden. Verlängert sich das Cookie, bleibt er gleich.</summary>
+    public const string Login = "login";
 
     /// <summary><see cref="Session"/> oder <see cref="Token"/>.</summary>
     public const string Kind = "kind";
@@ -24,6 +28,8 @@ public static class ToolboxClaims
 /// <summary>Macht aus einer Anmeldung bei Authelia eine eigene Sitzung und prüft sie bei jeder Anfrage.</summary>
 public sealed class UserSessions(CoreDbContext db, TimeProvider time)
 {
+    private static readonly TimeSpan MaxAge = TimeSpan.FromDays(7);
+
     /// <summary>Legt den Nutzer beim ersten Mal an und übernimmt einen geänderten Namen.</summary>
     /// <returns>null, wenn der Nutzer gesperrt ist.</returns>
     public async Task<ClaimsPrincipal?> CreateAsync(string issuer, string subject, string name, CancellationToken ct)
@@ -54,17 +60,32 @@ public sealed class UserSessions(CoreDbContext db, TimeProvider time)
                 new Claim(ToolboxClaims.Name, user.Name),
                 new Claim(ToolboxClaims.Stamp, user.SessionStamp.ToString()),
                 new Claim(ToolboxClaims.Kind, ToolboxClaims.Session),
+                new Claim(ToolboxClaims.Login, time.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
             ],
             CookieAuthenticationDefaults.AuthenticationScheme, ToolboxClaims.Name, roleType: null);
         return new ClaimsPrincipal(identity);
     }
 
-    /// <summary>Gilt nicht mehr, sobald der Nutzer gesperrt oder sein Sitzungsstempel erneuert ist.</summary>
+    /// <summary>Beendet alle Sitzungen des Nutzers, auch die kopierter Cookies. Tokens bleiben gültig.</summary>
+    public Task EndAllAsync(Guid userId, CancellationToken ct)
+    {
+        var stamp = Guid.NewGuid();
+        return db.Users.Where(u => u.Id == userId)
+            .ExecuteUpdateAsync(user => user.SetProperty(u => u.SessionStamp, stamp), ct);
+    }
+
+    /// <summary>
+    /// Gilt höchstens 7 Tage ab dem Login und nicht mehr, sobald der Nutzer gesperrt oder sein
+    /// Sitzungsstempel erneuert ist.
+    /// </summary>
     public async Task<bool> IsValidAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
         if (!principal.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
             || !Guid.TryParse(principal.FindFirstValue(ToolboxClaims.UserId), out var id)
-            || !Guid.TryParse(principal.FindFirstValue(ToolboxClaims.Stamp), out var stamp))
+            || !Guid.TryParse(principal.FindFirstValue(ToolboxClaims.Stamp), out var stamp)
+            || !long.TryParse(principal.FindFirstValue(ToolboxClaims.Login), NumberStyles.None,
+                CultureInfo.InvariantCulture, out var login)
+            || time.GetUtcNow().ToUnixTimeSeconds() - login >= MaxAge.TotalSeconds)
             return false;
 
         return await db.Users.AnyAsync(u => u.Id == id && !u.Disabled && u.SessionStamp == stamp, ct);

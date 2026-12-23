@@ -21,6 +21,9 @@ internal static class SnippetEndpoints
     private const int MaxContentBytes = 1024 * 1024;
     // Escapes vergrößern den Text im JSON, entscheidend ist die Größe des Inhalts.
     private const int MaxJsonBytes = 8 * MaxContentBytes;
+    private const int MaxTitleLength = 200;
+    private const int MaxPerUser = 1000;
+    private const long MaxBytesPerUser = 100 * MaxContentBytes;
     private const int PreviewLength = 200;
     private const int DefaultPageSize = 50;
     private const int MaxPageSize = 200;
@@ -106,8 +109,11 @@ internal static class SnippetEndpoints
         // Aus JSON kann trotz des Typs auch null ankommen.
         if (string.IsNullOrEmpty(request.Content))
             return Invalid("content", "Der Inhalt darf nicht leer sein.");
-        if (Encoding.UTF8.GetByteCount(request.Content) > MaxContentBytes)
+        var size = Encoding.UTF8.GetByteCount(request.Content);
+        if (size > MaxContentBytes)
             return TooLarge();
+        if (request.Title?.Length > MaxTitleLength)
+            return TitleTooLong();
         if (request.Pinned && expiresAt is not null)
             return Invalid("expiresAt", "Angepinnte Snippets laufen nicht ab.");
         if (expiresAt <= now)
@@ -118,13 +124,43 @@ internal static class SnippetEndpoints
             Id = Guid.CreateVersion7(),
             UserId = user.Id,
             Content = request.Content,
+            Size = size,
             Title = NullIfEmpty(request.Title),
             CreatedAt = now,
             ExpiresAt = request.Pinned ? null : expiresAt ?? now + Lifetime,
         };
-        db.Snippets.Add(snippet);
-        await db.SaveChangesAsync(ct);
+        if (!await TrySaveAsync(db, snippet, now, ct))
+            return StorageFull();
         return Results.Created($"/api/snippets/{snippet.Id}", ToDto(snippet));
+    }
+
+    /// <returns>false, wenn der Nutzer damit über seiner Obergrenze läge.</returns>
+    private static async Task<bool> TrySaveAsync(
+        SnippetsDbContext db, Snippet snippet, DateTime now, CancellationToken ct)
+    {
+        // Sperrt SQLite von Anfang an zum Schreiben: gleichzeitige Anfragen prüfen nacheinander.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var fits = await FitsAsync();
+        if (!fits)
+        {
+            await db.Snippets.Where(s => s.UserId == snippet.UserId && s.ExpiresAt <= now).ExecuteDeleteAsync(ct);
+            fits = await FitsAsync();
+        }
+
+        if (fits)
+        {
+            db.Snippets.Add(snippet);
+            await db.SaveChangesAsync(ct);
+        }
+        // Auch ohne Platz: das Abgelaufene bleibt gelöscht.
+        await transaction.CommitAsync(ct);
+        return fits;
+
+        async Task<bool> FitsAsync()
+        {
+            var (count, bytes) = await db.UsageAsync(snippet.UserId, ct);
+            return count < MaxPerUser && bytes + snippet.Size <= MaxBytesPerUser;
+        }
     }
 
     private static async Task<IResult> ListAsync(
@@ -180,6 +216,9 @@ internal static class SnippetEndpoints
         var (request, problem) = await ReadJsonAsync<UpdateSnippet>(http.Body, json.Value, ct);
         if (request is null)
             return problem!;
+
+        if (request.Title?.Length > MaxTitleLength)
+            return TitleTooLong();
 
         var now = time.GetUtcNow().UtcDateTime;
         var snippet = await db.VisibleTo(user.Id, now).SingleOrDefaultAsync(s => s.Id == id, ct);
@@ -299,6 +338,14 @@ internal static class SnippetEndpoints
 
     private static IResult Invalid(string field, string message)
         => Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
+
+    private static IResult TitleTooLong()
+        => Invalid("title", $"Erlaubt sind höchstens {MaxTitleLength} Zeichen.");
+
+    private static IResult StorageFull() => Results.Problem(
+        detail: "Je Nutzer sind höchstens 1.000 Snippets und zusammen 100 MiB Text möglich. "
+            + "Bitte zuerst alte Snippets löschen.",
+        statusCode: StatusCodes.Status409Conflict);
 
     private static IResult TooLarge() => Results.Problem(
         detail: "Ein Snippet darf höchstens 1 MiB Text enthalten.",

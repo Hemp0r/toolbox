@@ -313,6 +313,87 @@ public sealed class SnippetTests : IDisposable
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Title_has_at_most_200_characters()
+    {
+        var client = await Client();
+        var longest = new string('t', 200);
+
+        var created = await Create(client, new CreateSnippet("x", longest, false, null));
+        var post = await client.PostAsJsonAsync(Url, new CreateSnippet("x", longest + "t", false, null), Ct);
+        var patch = await Patch(client, created.Id, new UpdateSnippet(longest + "t", null, null));
+
+        Assert.Equal(HttpStatusCode.BadRequest, post.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, patch.StatusCode);
+        Assert.Equal(created, await client.GetFromJsonAsync<SnippetDto>($"{Url}/{created.Id}", Ct));
+        Assert.Equal(1, await StoredCount());
+    }
+
+    [Fact]
+    public async Task At_most_1000_snippets_per_user_even_in_parallel()
+    {
+        var client = await Client();
+        await Fill(client, 990);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 30).Select(i => PostText(client, $"{i}")));
+
+        Assert.Equal(10, responses.Count(r => r.StatusCode == HttpStatusCode.Created));
+        var rejected = responses.Where(r => r.StatusCode == HttpStatusCode.Conflict).ToList();
+        Assert.Equal(20, rejected.Count);
+        Assert.Equal("application/problem+json", rejected[0].Content.Headers.ContentType?.MediaType);
+        Assert.Contains("1.000 Snippets", await rejected[0].Content.ReadAsStringAsync(Ct));
+        Assert.Equal(1000, await StoredCount());
+        // Die Grenze gilt je Nutzer, und nach dem Löschen ist wieder Platz.
+        await Create(await Client("ben"), new CreateSnippet("x", null, false, null));
+        var latest = (await List(client, "?pageSize=1")).Items[0].Id;
+        await client.DeleteAsync($"{Url}/{latest}", Ct);
+        Assert.Equal(HttpStatusCode.Created, (await PostText(client, "x")).StatusCode);
+    }
+
+    [Fact]
+    public async Task At_most_100_MiB_of_utf8_per_user()
+    {
+        var client = await Client();
+        // Zwei Bytes je Zeichen: gezählt werden Bytes.
+        var half = new string('ü', MiB / 2);
+        for (var i = 0; i < 99; i++)
+            Assert.Equal(HttpStatusCode.Created, (await PostText(client, half)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await PostText(client, half[1..])).StatusCode);
+
+        var tooMuch = await PostText(client, "abc");
+        var fits = await PostText(client, "ab");
+        var full = await PostText(client, "a");
+
+        Assert.Equal(HttpStatusCode.Conflict, tooMuch.StatusCode);
+        Assert.Contains("100 MiB", await tooMuch.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(HttpStatusCode.Created, fits.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, full.StatusCode);
+    }
+
+    [Fact]
+    public async Task Full_storage_drops_only_own_expired_snippets()
+    {
+        var client = await Client();
+        var ben = await Client("ben");
+        var soon = Now.AddMinutes(30);
+        await Create(ben, new CreateSnippet("bens", null, false, soon));
+        var pinned = await Create(client, new CreateSnippet("bleibt", null, true, null));
+        await Fill(client, 999, soon);
+        Assert.Equal(HttpStatusCode.Conflict, (await PostText(client, "voll")).StatusCode);
+        _factory.Clock.Advance(TimeSpan.FromMinutes(30));
+
+        var response = await PostText(client, "neu");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(["neu", "bleibt"], (await List(client, "")).Items.Select(item => item.Preview));
+        Assert.Equal(pinned, await client.GetFromJsonAsync<SnippetDto>($"{Url}/{pinned.Id}", Ct));
+        // Die beiden und das abgelaufene von Ben.
+        Assert.Equal(3, await StoredCount());
+    }
+
+    private static Task Fill(HttpClient client, int count, DateTime? expiresAt = null) => Parallel.ForAsync(
+        0, count, Ct, async (i, _) => await Create(client, new CreateSnippet($"{i}", null, false, expiresAt)));
+
     [Theory]
     [InlineData(null)]
     [InlineData("application/octet-stream")]

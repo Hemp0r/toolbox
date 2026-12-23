@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -162,6 +163,48 @@ public sealed class DatabaseTests : IDisposable
         var backup = Path.Combine(_toolbox.DataDirectory, "backups", name);
         Assert.Equal(["vorher"], await TestToolbox.Query(backup, "SELECT Name FROM core_users"));
         Assert.DoesNotContain("good_items", await TestToolbox.Query(backup, "SELECT name FROM sqlite_master"));
+    }
+
+    [Fact]
+    public async Task Snippets_from_before_the_size_column_survive_with_their_size()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // Umlaut, Emoji, Nullzeichen, BOM: hier weichen Zeichen und Bytes voneinander ab.
+        string[] contents = ["abc", "Grüße 👋\r\n", "vor\0nach", "\uFEFFx", new string('ü', 512 * 1024)];
+        var provider = await _toolbox.StartAndMigrate("snippets");
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = TestToolbox.ModuleContext(scope.ServiceProvider, "snippets").Database;
+            await db.MigrateAsync("20261223212638_Initial", ct);
+            foreach (var content in contents)
+                await db.ExecuteSqlAsync(
+                    $"INSERT INTO snippets_snippets (Id, UserId, Content, CreatedAt) VALUES ({Guid.CreateVersion7()}, 'u', {content}, 't')", ct);
+        }
+
+        await _toolbox.StartAndMigrate("snippets");
+
+        const string rows = "FROM snippets_snippets ORDER BY rowid";
+        Assert.Equal(contents, await TestToolbox.Query(_toolbox.DatabaseFile, $"SELECT Content {rows}"));
+        Assert.Equal(contents.Select(c => $"{Encoding.UTF8.GetByteCount(c)}"),
+            await TestToolbox.Query(_toolbox.DatabaseFile, $"SELECT Size {rows}"));
+        Assert.Single(_toolbox.BackupNames("pre-migration-*"));
+    }
+
+    /// <summary>Sonst läse jede Anfrage zum Anlegen alle Inhalte des Nutzers.</summary>
+    [Theory]
+    [InlineData("SELECT SUM(Size) FROM snippets_snippets WHERE UserId = 'u'")]
+    [InlineData("SELECT COUNT(*) FROM snippets_snippets WHERE UserId = 'u'")]
+    public async Task Snippet_usage_is_answered_by_an_index(string sql)
+    {
+        await _toolbox.StartAndMigrate("snippets");
+        await using var connection = new SqliteConnection($"Data Source={_toolbox.DatabaseFile};Pooling=False");
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"EXPLAIN QUERY PLAN {sql}";
+        await using var plan = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(await plan.ReadAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("USING COVERING INDEX", plan.GetString(3));
     }
 
     [Fact]

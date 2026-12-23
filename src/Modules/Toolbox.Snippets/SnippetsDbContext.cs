@@ -13,11 +13,21 @@ public sealed class SnippetsDbContext(DbContextOptions<SnippetsDbContext> option
     public IQueryable<Snippet> VisibleTo(Guid userId, DateTime now)
         => Snippets.Where(s => s.UserId == userId && (s.ExpiresAt == null || s.ExpiresAt > now));
 
+    /// <summary>Alles, was von diesem Nutzer gespeichert ist, auch schon Abgelaufenes.</summary>
+    public async Task<(int Count, long Bytes)> UsageAsync(Guid userId, CancellationToken ct)
+    {
+        var stored = Snippets.Where(s => s.UserId == userId);
+        return (await stored.CountAsync(ct), await stored.SumAsync(s => s.Size, ct));
+    }
+
     protected override void BuildModel(ModelBuilder model)
         => model.Entity<Snippet>(snippet =>
         {
             snippet.ToTable("snippets");
             snippet.HasIndex(s => new { s.UserId, s.CreatedAt });
+            // Für die Obergrenzen: Verbrauch und Abgelaufenes stehen im Index. In der Zeile liegen die
+            // Spalten hinter dem Inhalt, den SQLite sonst mitlesen müsste.
+            snippet.HasIndex(s => new { s.UserId, s.ExpiresAt, s.Size });
         });
 }
 

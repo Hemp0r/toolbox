@@ -15,7 +15,7 @@ partial class SnippetsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223212638_Initial";
+    public override string LastMigrationId => "20261223223048_SnippetSize";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -38,6 +38,9 @@ partial class SnippetsDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("ExpiresAt")
                     .HasColumnType("TEXT");
 
+                b.Property<long>("Size")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Title")
                     .HasColumnType("TEXT");
 
@@ -47,6 +50,8 @@ partial class SnippetsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("UserId", "CreatedAt");
+
+                b.HasIndex("UserId", "ExpiresAt", "Size");
 
                 b.ToTable("snippets_snippets");
             });

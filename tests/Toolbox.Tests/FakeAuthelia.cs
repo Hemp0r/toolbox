@@ -17,6 +17,11 @@ public sealed class FakeAuthelia : HttpMessageHandler
 
     private readonly RsaSecurityKey _key = new(RSA.Create(2048)) { KeyId = "test" };
 
+    /// <summary>Alle Anfragen der Toolbox, auch die ohne Antwort.</summary>
+    public int Requests => _requests;
+
+    private int _requests;
+
     public bool Down { get; set; }
 
     /// <summary>Nimmt Anfragen an und antwortet nie.</summary>
@@ -40,6 +45,7 @@ public sealed class FakeAuthelia : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
+        Interlocked.Increment(ref _requests);
         if (Hangs)
             await Task.Delay(Timeout.InfiniteTimeSpan, ct);
         if (Down)

@@ -5,6 +5,10 @@ public class Snippet
     public Guid Id { get; set; }
     public Guid UserId { get; set; }
     public required string Content { get; set; }
+
+    /// <summary>Bytes des Inhalts in UTF-8.</summary>
+    public long Size { get; set; }
+
     public string? Title { get; set; }
     public DateTime CreatedAt { get; set; }
 

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
@@ -67,6 +68,21 @@ public sealed class ModuleRoutingTests : IDisposable
         var good = modules.Single(m => m.Id == "good");
         Assert.True(good.Active);
         Assert.Null(good.Error);
+    }
+
+    /// <summary>Fehlertexte nennen Pfade und Interna des Servers.</summary>
+    [Fact]
+    public async Task Token_sees_no_module_errors()
+    {
+        var session = await _factory.CreateSessionClient("anna");
+        var token = await _factory.CreateTokenClient("anna", "good");
+
+        Assert.NotEmpty((await Modules(session)).Single(m => m.Id == "throws").Error!);
+        var modules = JsonDocument.Parse(await token.GetStringAsync("/api/modules", Ct)).RootElement;
+
+        Assert.Equal(5, modules.GetArrayLength());
+        Assert.All(modules.EnumerateArray(),
+            m => Assert.Equal(["active", "id"], m.EnumerateObject().Select(p => p.Name).Order()));
     }
 
     [Fact]

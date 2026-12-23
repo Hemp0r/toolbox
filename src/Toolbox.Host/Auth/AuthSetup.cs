@@ -36,6 +36,8 @@ public static class AuthSetup
 
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromHours(8);
 
+    private const string CallbackPath = "/signin-oidc";
+
     // Antwortet Authelia nicht, soll /login das bald sagen.
     private static readonly TimeSpan AutheliaTimeout = TimeSpan.FromSeconds(5);
 
@@ -56,6 +58,7 @@ public static class AuthSetup
 
         services.AddScoped<TokenService>();
         services.AddSingleton<FailedTokenLimiter>();
+        services.AddSingleton<LoginLimiter>();
 
         services.AddAuthentication(SelectorScheme)
             .AddPolicyScheme(SelectorScheme, displayName: null, options => options.ForwardDefaultSelector =
@@ -83,6 +86,21 @@ public static class AuthSetup
 
         return services;
     }
+
+    /// <summary>
+    /// Muss vor UseAuthentication stehen: das bearbeitet /signin-oidc selbst und fragt dabei Authelia.
+    /// </summary>
+    public static IApplicationBuilder UseLoginLimit(this IApplicationBuilder app) => app.Use((context, next) =>
+    {
+        // Wie das Routing: Groß- und Kleinschreibung egal, "/login/" zählt auch.
+        var path = context.Request.Path;
+        if (!path.StartsWithSegments("/login") && !path.StartsWithSegments(CallbackPath)
+            || context.RequestServices.GetRequiredService<LoginLimiter>().TryEnter(context.Connection.RemoteIpAddress))
+            return next(context);
+
+        context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        return Task.CompletedTask;
+    });
 
     private static void ConfigureCookie(CookieAuthenticationOptions options)
     {
@@ -129,6 +147,9 @@ public static class AuthSetup
     private static void ConfigureOidc(OpenIdConnectOptions options)
     {
         options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.CallbackPath = CallbackPath;
+        ConfigureLoginCookie(options.CorrelationCookie, "__Host-toolbox-correlation.");
+        ConfigureLoginCookie(options.NonceCookie, "__Host-toolbox-nonce.");
         options.ResponseType = OpenIdConnectResponseType.Code;
         options.ResponseMode = OpenIdConnectResponseMode.Query;
         options.UsePkce = true;
@@ -174,6 +195,16 @@ public static class AuthSetup
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return Task.CompletedTask;
         };
+    }
+
+    // Lax genügt, weil Authelia per GET zurückleitet.
+    private static void ConfigureLoginCookie(CookieBuilder cookie, string name)
+    {
+        cookie.Name = name;
+        cookie.Path = "/";
+        cookie.HttpOnly = true;
+        cookie.SecurePolicy = CookieSecurePolicy.Always;
+        cookie.SameSite = SameSiteMode.Lax;
     }
 
     private static string Required(IConfiguration config, string key) => config[key] is { Length: > 0 } value

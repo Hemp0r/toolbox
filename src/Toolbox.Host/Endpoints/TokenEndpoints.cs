@@ -9,6 +9,7 @@ public static class TokenEndpoints
 {
     private const int DefaultDays = 90;
     private const int MaxDays = 365;
+    private const int MaxNameLength = 100;
 
     public static void MapTokenEndpoints(this IEndpointRouteBuilder app)
     {
@@ -45,6 +46,8 @@ public static class TokenEndpoints
 
         if (string.IsNullOrWhiteSpace(request.Name))
             errors["name"] = ["Ein Name ist erforderlich."];
+        else if (request.Name.Length > MaxNameLength)
+            errors["name"] = [$"Erlaubt sind höchstens {MaxNameLength} Zeichen."];
 
         var active = catalog.Entries.Where(e => e.IsActive).Select(e => e.Id).ToHashSet();
         if (request.Modules is not { Length: > 0 } || !request.Modules.All(active.Contains))

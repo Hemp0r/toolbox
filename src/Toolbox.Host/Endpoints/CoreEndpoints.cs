@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -12,20 +13,26 @@ namespace Toolbox.Host.Endpoints;
 public static class CoreEndpoints
 {
     private const string StartPage = "/docs";
+    private const int MaxPendingLoginCookies = 10;
 
     public static void MapCoreEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapHealthChecks("/health").AllowAnonymous();
         app.MapGet("/login", LoginAsync).AllowAnonymous();
-        app.MapPost("/logout", async (HttpContext context) =>
+        app.MapPost("/logout", async (
+            HttpContext context, ICurrentUser user, UserSessions sessions, CancellationToken ct) =>
         {
+            await sessions.EndAllAsync(user.Id, ct);
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.NoContent();
-        });
+        }).RequireAuthorization(AuthSetup.SessionPolicy);
 
         app.MapGet("/api/me", (ICurrentUser user) => new { user.Id, user.Name });
-        app.MapGet("/api/modules", (ModuleCatalog catalog) =>
-            catalog.Entries.Select(entry => new { entry.Id, Active = entry.IsActive, entry.Error }));
+        // Fehlertexte nennen Interna des Servers, deshalb sieht sie nur eine Sitzung.
+        app.MapGet("/api/modules", (ModuleCatalog catalog, ClaimsPrincipal caller) =>
+            caller.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
+                ? Results.Ok(catalog.Entries.Select(e => new { e.Id, Active = e.IsActive, e.Error }))
+                : Results.Ok(catalog.Entries.Select(e => new { e.Id, Active = e.IsActive })));
     }
 
     private static async Task<IResult> LoginAsync(
@@ -43,6 +50,7 @@ public static class CoreEndpoints
             response.EnsureSuccessStatusCode();
             await oidc.ConfigurationManager!.GetConfigurationAsync(ct);
 
+            RemoveAbortedLogins(context, oidc);
             // Hier und nicht als Ergebnis: mit Pushed Authorization Requests fragt schon die
             // Weiterleitung bei Authelia an und kann scheitern.
             await context.ChallengeAsync(
@@ -61,6 +69,21 @@ public static class CoreEndpoints
                 detail: "Authelia ist nicht erreichbar oder weist die Toolbox ab. Die Ursache steht im Log.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
+    }
+
+    // Jede abgebrochene Anmeldung lässt 15 Minuten lang zwei Cookies zurück. Wegen "__Host-" gehen sie bei
+    // jeder Anfrage mit, und zu große Kopfzeilen weist schon der Proxy ab.
+    private static void RemoveAbortedLogins(HttpContext context, OpenIdConnectOptions oidc)
+    {
+        var pending = context.Request.Cookies.Keys
+            .Where(name => name.StartsWith(oidc.CorrelationCookie.Name!, StringComparison.Ordinal)
+                || name.StartsWith(oidc.NonceCookie.Name!, StringComparison.Ordinal))
+            .ToList();
+        // Einige bleiben für Anmeldungen, die in anderen Tabs noch laufen.
+        if (pending.Count <= MaxPendingLoginCookies)
+            return;
+        foreach (var name in pending)
+            context.Response.Cookies.Delete(name, new CookieOptions { Path = "/", Secure = true });
     }
 
     // Nur ein Pfad auf diesem Host. "//" und "/\" liest der Browser als fremden Host, Steuerzeichen wirft
