@@ -246,6 +246,20 @@ public sealed class SessionTests : IDisposable
         Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
+    /// <summary>Eine Weiterleitung führte zu keinem Ziel und verbrauchte einen Login-Versuch.</summary>
+    [Theory]
+    [InlineData("POST", "/logout", HttpStatusCode.Unauthorized)]
+    [InlineData("DELETE", "/gibtsnicht", HttpStatusCode.Unauthorized)]
+    [InlineData("HEAD", "/docs", HttpStatusCode.Redirect)]
+    public async Task Only_reading_requests_are_sent_to_login(string method, string path, HttpStatusCode expected)
+    {
+        var response = await _factory.CreateAnonymousClient()
+            .SendAsync(new HttpRequestMessage(new HttpMethod(method), path), Ct);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(expected == HttpStatusCode.Redirect, response.Headers.Location is not null);
+    }
+
     [Fact]
     public async Task Logout_clears_cookie()
     {

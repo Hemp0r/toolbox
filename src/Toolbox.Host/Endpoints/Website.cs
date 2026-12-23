@@ -27,7 +27,7 @@ public static class Website
     {
         var website = app.MapGroup("").RequireAuthorization(AuthSetup.SessionPolicy).ExcludeFromDescription();
         foreach (var page in Pages)
-            website.MapGet(page, (HttpContext context, IWebHostEnvironment host) =>
+            website.MapMethods(page, [HttpMethods.Get, HttpMethods.Head], (HttpContext context, IWebHostEnvironment host) =>
             {
                 SetSecurityHeaders(context.Response.Headers);
                 return Results.Stream(
@@ -42,10 +42,14 @@ public static class Website
             {
                 SetSecurityHeaders(context.Response.Headers);
                 // Erst am Ende, denn die Angabe zum Cache setzt ASP.NET Core selbst. Ohne "private"
-                // dürfte Cloudflare die Dateien an Leute ohne Sitzung ausliefern.
+                // dürfte Cloudflare die Dateien an Leute ohne Sitzung ausliefern. Bei Fehlern wie 416 fehlt
+                // die Angabe.
                 context.Response.OnStarting(() =>
                 {
-                    context.Response.Headers.CacheControl = $"private, {context.Response.Headers.CacheControl}";
+                    var headers = context.Response.Headers;
+                    headers.CacheControl = headers.CacheControl.Count == 0
+                        ? "no-store"
+                        : $"private, {headers.CacheControl}";
                     return Task.CompletedTask;
                 });
                 return serve(context);

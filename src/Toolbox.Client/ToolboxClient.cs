@@ -55,7 +55,10 @@ public sealed class ToolboxClient(HttpClient http)
         return await TextAsync(response, ct);
     }
 
-    /// <returns>null, wenn es keines gibt.</returns>
+    /// <returns>
+    /// null, wenn es keines gibt. Auch null, wenn das Modul "snippets" nicht läuft, denn die API antwortet
+    /// dann genauso; Klarheit gibt <see cref="GetModulesAsync"/>.
+    /// </returns>
     public async Task<string?> GetLatestContentAsync(CancellationToken ct)
     {
         using var response = await SendAsync(HttpMethod.Get, $"{Snippets}/latest/raw", null, ct);
@@ -149,6 +152,9 @@ public sealed class ToolboxClient(HttpClient http)
                 => (ToolboxError.Rejected, "Die Toolbox hat die Eingabe abgelehnt."),
             HttpStatusCode.TooManyRequests
                 => (ToolboxError.TooManyRequests, "Zu viele Versuche. Bitte eine Minute warten."),
+            // So antwortet ein Proxy, solange die Toolbox dahinter nicht läuft.
+            HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout
+                => (ToolboxError.Unreachable, "Die Toolbox ist gerade nicht erreichbar."),
             _ => throw Unexpected(response),
         };
         throw new ToolboxException(error, await ProblemTextAsync(response, ct) ?? fallback);

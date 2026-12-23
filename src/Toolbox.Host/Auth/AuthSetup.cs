@@ -130,11 +130,15 @@ public static class AuthSetup
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         };
-        // Die API antwortet mit 401, nur der Browser wird zum Login geschickt. Auch das nicht für die Dateien
-        // der Webseite: Dutzende auf einmal würden die Grenze für Anmeldungen aufbrauchen.
+        // Zum Login geschickt wird nur, wer eine Seite öffnet. Alles andere bekommt 401: die API, schreibende
+        // Anfragen wie /logout und die Dateien der Webseite. Skripte können der Weiterleitung nicht folgen,
+        // und jede verbraucht einen Login-Versuch.
         options.Events.OnRedirectToLogin = context =>
         {
-            if (context.Request.Path.StartsWithSegments("/api") || Website.IsFile(context.HttpContext))
+            var request = context.Request;
+            if (request.Path.StartsWithSegments("/api")
+                || !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+                || Website.IsFile(context.HttpContext))
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             else
                 context.Response.Redirect(context.RedirectUri);

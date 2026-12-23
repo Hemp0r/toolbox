@@ -11,7 +11,7 @@ public enum ToolboxError
     Rejected,
     TooManyRequests,
 
-    /// <summary>Kein Netz oder keine Antwort in der erlaubten Zeit.</summary>
+    /// <summary>Kein Netz, keine Antwort in der erlaubten Zeit, oder nur ein Proxy antwortet.</summary>
     Unreachable,
 
     /// <summary>Es kam eine Antwort, aber keine, die zur API passt.</summary>

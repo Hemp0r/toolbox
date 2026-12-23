@@ -187,6 +187,53 @@ public sealed partial class WebsiteTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("Accept-Encoding", "gzip", HttpStatusCode.OK, "no-cache, private")]
+    [InlineData("Range", "bytes=0-9", HttpStatusCode.PartialContent, "no-cache, private")]
+    [InlineData("Range", "bytes=99999999-", HttpStatusCode.RequestedRangeNotSatisfiable, "no-store")]
+    [InlineData("If-Match", "\"anders\"", HttpStatusCode.PreconditionFailed, "no-store")]
+    public async Task Special_answers_for_files_are_never_shared(
+        string header, string value, HttpStatusCode expected, string cache)
+    {
+        var client = await _factory.CreateSessionClient("anna");
+        var request = new HttpRequestMessage(HttpMethod.Get, Script);
+        request.Headers.Add(header, value);
+
+        var response = await client.SendAsync(request, Ct);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(cache, response.Headers.CacheControl?.ToString());
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+        if (header == "Accept-Encoding")
+            Assert.Equal(["gzip"], response.Content.Headers.ContentEncoding);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/tokens")]
+    public async Task Pages_answer_head_requests(string path)
+    {
+        var head = new HttpRequestMessage(HttpMethod.Head, path);
+        var signedIn = await (await _factory.CreateSessionClient("anna")).SendAsync(head, Ct);
+        var anonymous = await _factory.CreateAnonymousClient()
+            .SendAsync(new HttpRequestMessage(HttpMethod.Head, path), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        Assert.Equal(Policy, Assert.Single(signedIn.Headers.GetValues("Content-Security-Policy")));
+        Assert.Empty(await signedIn.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal(HttpStatusCode.Redirect, anonymous.StatusCode);
+    }
+
+    /// <summary>Ein Link auf "" ginge wegen der Basisadresse immer zur Startseite.</summary>
+    [Fact]
+    public async Task Reload_link_is_the_one_blazor_handles()
+    {
+        var client = await _factory.CreateSessionClient("anna");
+
+        Assert.Contains("class=\"reload\"", await client.GetStringAsync("/tokens", Ct));
+        Assert.Contains(".reload", await client.GetStringAsync(Script, Ct));
+    }
+
     /// <summary>Cloudflare speichert .js und .css von sich aus; ein Cookie darin bekäme jeder.</summary>
     [Theory]
     [InlineData("/")]

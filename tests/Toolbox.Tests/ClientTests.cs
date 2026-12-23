@@ -105,6 +105,8 @@ public sealed class ClientTests : IDisposable
         await client.LogoutAsync(Ct);
 
         await Fails(ToolboxError.NotSignedIn, () => client.GetMeAsync(Ct));
+        // Etwa in einem zweiten Tab: ohne Weiterleitung, denn die wäre schon ein neuer Login-Versuch.
+        await Fails(ToolboxError.NotSignedIn, () => client.LogoutAsync(Ct));
     }
 
     [Fact]
@@ -224,7 +226,7 @@ public sealed class ClientTests : IDisposable
     [InlineData(HttpStatusCode.OK, "text/html")]
     [InlineData(HttpStatusCode.OK, null)]
     [InlineData(HttpStatusCode.Redirect, null)]
-    [InlineData(HttpStatusCode.BadGateway, "text/html")]
+    [InlineData(HttpStatusCode.InternalServerError, "text/html")]
     public async Task Answer_that_is_not_the_api_is_unexpected(HttpStatusCode status, string? type)
     {
         var client = Answer(status, type, "<html>geheim</html>");
@@ -240,6 +242,17 @@ public sealed class ClientTests : IDisposable
 
         foreach (var call in calls)
             Assert.DoesNotContain("geheim", (await Fails(ToolboxError.Unexpected, call)).ToString());
+    }
+
+    /// <summary>So antwortet der Proxy, während die Toolbox neu startet.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    public async Task Proxy_without_a_running_toolbox_is_unreachable(HttpStatusCode status)
+    {
+        await Fails(ToolboxError.Unreachable, () => Answer(status, "text/html", "<html>").GetMeAsync(Ct));
+        await Fails(ToolboxError.Unreachable, () => Answer(status, "text/html", "<html>").LogoutAsync(Ct));
     }
 
     [Theory]
