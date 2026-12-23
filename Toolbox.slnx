@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Toolbox.Abstractions/Toolbox.Abstractions.csproj" />
     <Project Path="src/Toolbox.Host/Toolbox.Host.csproj" />
+    <Project Path="src/Modules/Toolbox.Snippets/Toolbox.Snippets.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Microsoft.Extensions.KernelShared/Microsoft.Extensions.KernelShared.csproj" />

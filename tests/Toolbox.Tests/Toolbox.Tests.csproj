@@ -16,6 +16,7 @@
   <!-- Module, die nur zur Laufzeit geladen werden. Weitere Modulprojekte hier ergänzen. -->
   <ItemGroup>
     <ModuleProject Include="..\Toolbox.TestModule\Toolbox.TestModule.csproj" />
+    <ModuleProject Include="..\..\src\Modules\Toolbox.Snippets\Toolbox.Snippets.csproj" />
     <ProjectReference Include="@(ModuleProject)" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
