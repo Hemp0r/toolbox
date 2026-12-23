@@ -91,7 +91,42 @@ Passen die Rechte nicht, bricht der Start ab und das Log nennt Pfad und Benutzer
 In `/data` liegen Datenbank, Sicherungen und die Schlüssel der Sitzungs-Cookies, alles
 unverschlüsselt. Den Ordner entsprechend schützen.
 
-## 4. Container starten
+## 4. Netz für den Reverse Proxy
+
+Die Toolbox braucht ein **selbst angelegtes** Docker-Netz. Läuft der Proxy als Container,
+hängen beide darin, und er erreicht die Toolbox unter dem Namen `toolbox`.
+
+In welchen Netzen hängt der Proxy?
+
+```bash
+docker inspect <proxy-container> --format '{{range $name, $net := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+```
+
+Steht dort nur `bridge`, `host` oder ein Netz, in dem der Proxy eine eigene LAN-Adresse hat,
+ein neues anlegen und den Proxy zusätzlich hineinhängen:
+
+```bash
+docker network create proxynet
+docker network connect proxynet <proxy-container>
+```
+
+Auf Unraid verliert ein Container ein so angehängtes Netz, wenn er neu erstellt wird, etwa
+bei einem Update. Dauerhaft ist es, das Netz in seiner Vorlage als „Network Type“ zu wählen.
+Damit eigene Netze einen Neustart überstehen, unter Settings > Docker „Preserve user defined
+networks“ einschalten.
+
+Dann das Subnetz auslesen. Jede ausgegebene Zeile ist ein Eintrag für `Proxy__KnownNetworks`:
+
+```bash
+docker network inspect proxynet --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}'
+```
+
+**Proxy direkt auf dem Server** (kein Container): Das Netz trotzdem anlegen und dessen Subnetz
+genauso eintragen. In `compose.yml` zusätzlich die beiden `ports`-Zeilen einkommentieren.
+Die Toolbox sieht diesen Proxy unter der Gateway-Adresse des Netzes, nicht unter `127.0.0.1`;
+die Gateway-Adresse liegt im Subnetz.
+
+## 5. Container starten
 
 `compose.example.yml` nach `compose.yml` kopieren, alle `<...>` ersetzen und starten:
 
@@ -110,18 +145,21 @@ Wer das Image auf einem anderen Rechner baut, gibt für Unraid die Plattform an:
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
 | `Modules__Enabled__0`, `__1`, … | nur diese Module laden; ohne Eintrag alle |
 
-## 5. Reverse Proxy
+Der Container muss Authelia unter derselben öffentlichen https-Adresse erreichen wie der
+Browser. Ein Name, der nur von außen auflöst, reicht nicht.
+
+## 6. Reverse Proxy
 
 Die Toolbox spricht im Container http auf Port 8080. Der Proxy davor macht https und muss:
 
 - den **Host-Header unverändert** weitergeben,
 - `X-Forwarded-For` und `X-Forwarded-Proto` setzen.
 
-Für nginx etwa so (Beispiel, nicht Teil der Prüfung):
+Für nginx:
 
 ```nginx
 location / {
-    proxy_pass http://<toolbox>:8080;
+    proxy_pass http://toolbox:8080;   # Proxy direkt auf dem Server: http://127.0.0.1:8080
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -133,16 +171,18 @@ location / {
 Netz des Reverse Proxys **und** die [Netze von Cloudflare](https://www.cloudflare.com/ips/),
 je Netz ein Eintrag in CIDR-Schreibweise.
 
-- Fehlt das Netz des Proxys, hält die Toolbox jede Anfrage für http. Die Anmeldung endet
-  dann mit 503, und `/docs` kann keine Anfragen senden.
-- Fehlt ein Schritt, etwa Cloudflare, hält die Toolbox dessen Adresse für den Absender.
+- Fehlt das Netz des Proxys oder ist es falsch, hält die Toolbox jede Anfrage für http.
+  Man erkennt es so: `/health` und Aufrufe mit Token gehen, aber `/login` antwortet mit 503
+  (`redirect_uri ... does not match`), und `/docs` nennt als Server eine `http://`-Adresse.
+  Außerdem gelten alle Clients als derselbe: wenige falsche Tokens sperren alle aus.
+- Fehlt ein Schritt davor, etwa Cloudflare, hält die Toolbox dessen Adresse für den Absender.
   Dann teilen sich viele oder alle Nutzer ein Limit für fehlgeschlagene Token-Anmeldungen,
   und einer kann die anderen aussperren.
 
 `ASPNETCORE_FORWARDEDHEADERS_ENABLED` **nie setzen**. Damit glaubt ASP.NET Core die Header
 jedem Absender.
 
-## 6. Benutzen
+## 7. Benutzen
 
 `https://toolbox.example.com/docs` öffnen, anmelden, unter `POST /api/tokens` ein Token
 erzeugen. Es wird nur dieses eine Mal angezeigt.
@@ -190,3 +230,11 @@ Log von Authelia.
 | `redirect_uri ... does not match` | `redirect_uris` falsch, Host-Header geändert oder `Proxy__KnownNetworks` unvollständig |
 | `Name or service not known`, Timeout | der Container erreicht Authelia nicht |
 | Zertifikatsfehler | der Container vertraut dem Zertifikat nicht |
+
+## Wenn schon der Start oder der Proxy nicht klappt
+
+| Meldung | Ursache |
+|---|---|
+| `network ... declared as external, but could not be found` | Netzname in `compose.yml` falsch oder Netz noch nicht angelegt |
+| Container startet immer wieder neu, Log: `ist kein Netz in CIDR-Schreibweise` | `Proxy__KnownNetworks__0` ist kein Subnetz, etwa ein stehen gelassener Platzhalter |
+| nginx: `host not found in upstream "toolbox"` | Proxy und Toolbox hängen nicht im selben Netz, oder die Toolbox läuft nicht |

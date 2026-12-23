@@ -5,9 +5,14 @@ services:
     image: toolbox:latest
     container_name: toolbox
     restart: unless-stopped
-    # Nur vom Server selbst erreichbar. Nach außen geht es ausschließlich über den Reverse Proxy.
-    ports:
-      - "127.0.0.1:8080:8080"
+    # Reverse Proxy als Container (Normalfall): Er erreicht die Toolbox im gemeinsamen Netz
+    # unter http://toolbox:8080. Es wird kein Port veröffentlicht.
+    networks:
+      - proxy
+    # Reverse Proxy direkt auf dem Server: zusätzlich nur auf Loopback veröffentlichen und
+    # an http://127.0.0.1:8080 weiterleiten.
+    # ports:
+    #   - "127.0.0.1:8080:8080"
     # Unraid: als nobody:users laufen, dann passen die Rechte unter appdata (siehe docs/authelia.md).
     user: "99:100"
     environment:
@@ -16,7 +21,7 @@ services:
       # Datei mit dem Client-Secret im Klartext, nicht mit dem Hash.
       Auth__ClientSecretFile: "/run/secrets/toolbox_client_secret"
       # Jedes Netz, über das eine Anfrage kommt: Reverse Proxy und davor Cloudflare. Je Netz ein Eintrag.
-      Proxy__KnownNetworks__0: "<netz-des-reverse-proxy>"
+      Proxy__KnownNetworks__0: "<subnetz-dieses-netzes>"
       # Proxy__KnownNetworks__1: "<cloudflare-netz>"
       # Nur diese Module laden; ohne Eintrag alle.
       # Modules__Enabled__0: "snippets"
@@ -25,3 +30,9 @@ services:
       - "<datei-mit-client-secret>:/run/secrets/toolbox_client_secret:ro"
       # Eigene Module, je ein Unterordner.
       # - "<modulordner>:/modules:ro"
+
+networks:
+  proxy:
+    # Ein vorhandenes, selbst angelegtes Netz, in dem auch der Reverse Proxy hängt.
+    external: true
+    name: "<docker-netz-des-proxys>"
