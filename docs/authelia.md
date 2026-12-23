@@ -83,6 +83,7 @@ mkdir -p /mnt/cache/appdata/toolbox/data
 # nicht in der Shell-Historie.
 read -rs SECRET && printf '%s' "$SECRET" > /mnt/cache/appdata/toolbox/client_secret; unset SECRET
 chown -R 99:100 /mnt/cache/appdata/toolbox
+chmod 700 /mnt/cache/appdata/toolbox/data
 chmod 400 /mnt/cache/appdata/toolbox/client_secret
 ```
 
@@ -92,7 +93,8 @@ Zeile läuft der Container als Benutzer 1654, dann muss der Ordner 1654 gehören
 Passen die Rechte nicht, bricht der Start ab und das Log nennt Pfad und Benutzer-ID.
 
 In `/data` liegen Datenbank, Sicherungen und die Schlüssel der Sitzungs-Cookies, alles
-unverschlüsselt. Den Ordner entsprechend schützen.
+unverschlüsselt. `chmod 700` hält andere Benutzer und Container mit anderer Benutzer-ID davon
+fern. Den Ordner auch nicht über eine Netzwerkfreigabe anbieten.
 
 ## 4. Netz für den Reverse Proxy
 
@@ -254,10 +256,11 @@ je Netz ein Eintrag in CIDR-Schreibweise.
 - Fehlt das Netz des Proxys oder ist es falsch, hält die Toolbox jede Anfrage für http.
   Man erkennt es so: `/health` und Aufrufe mit Token gehen, aber `/login` antwortet mit 503
   (`redirect_uri ... does not match`), und `/docs` nennt als Server eine `http://`-Adresse.
-  Außerdem gelten alle Clients als derselbe: wenige falsche Tokens sperren alle aus.
+  Außerdem gelten alle Clients als derselbe: wenige falsche Tokens oder Anmeldeversuche
+  sperren alle aus.
 - Fehlt ein Schritt davor, etwa Cloudflare, hält die Toolbox dessen Adresse für den Absender.
-  Dann teilen sich viele oder alle Nutzer ein Limit für fehlgeschlagene Token-Anmeldungen,
-  und einer kann die anderen aussperren.
+  Dann teilen sich viele oder alle Nutzer die Limits für fehlgeschlagene Token-Anmeldungen
+  und für Anfragen an die Anmeldung, und einer kann die anderen aussperren.
 
 `ASPNETCORE_FORWARDEDHEADERS_ENABLED` **nie setzen**. Damit glaubt ASP.NET Core die Header
 jedem Absender.
@@ -277,10 +280,21 @@ pbpaste | curl --data-binary @- -H "Content-Type: text/plain" \
 curl -H "Authorization: Bearer $TBX_TOKEN" https://toolbox.example.com/api/snippets/latest/raw
 ```
 
+Je Nutzer sind höchstens 1.000 Snippets und zusammen 100 MiB möglich. Danach antwortet die
+Toolbox mit 409, bis alte Snippets gelöscht oder abgelaufen sind.
+
+## Abmelden
+
+`POST /logout` beendet **alle** Sitzungen des Nutzers, auch die auf anderen Geräten. Tokens
+gelten weiter; sie einzeln mit `DELETE /api/tokens/{id}` widerrufen.
+
+Ohne Abmelden endet eine Sitzung nach 8 Stunden ohne Nutzung, spätestens 7 Tage nach dem Login.
+
 ## Nutzer sperren
 
-Tokens gelten auch dann weiter, wenn der Nutzer in Authelia gesperrt ist. Deshalb zusätzlich
-in der Toolbox sperren:
+Eine Sperre **nur in Authelia** reicht nicht: Sie verhindert neue Anmeldungen, aber Tokens
+gelten bis zu ihrem Ablauf weiter und eine laufende Sitzung noch bis zu 7 Tage. Deshalb
+zusätzlich in der Toolbox sperren:
 
 ```bash
 docker exec toolbox toolbox user list
@@ -290,6 +304,18 @@ docker exec toolbox toolbox user enable <name|id>
 
 `disable` beendet Sitzungen und Tokens sofort. Nach `enable` muss sich der Nutzer neu
 anmelden und neue Tokens erzeugen.
+
+## Updates
+
+Regelmäßig, zum Beispiel monatlich, das Image neu bauen. Nur so kommen Sicherheitsupdates von
+.NET und Ubuntu hinein; ein Neustart allein reicht nicht. Im Ordner mit der `compose.yml`:
+
+```bash
+docker compose build --pull
+docker compose up -d
+```
+
+`--pull` holt dabei die aktuellen Basis-Images. Vor Datenbankänderungen sichert die Toolbox selbst.
 
 ## Sicherung
 
@@ -342,6 +368,10 @@ Log von Authelia.
 | `redirect_uri ... does not match` | `redirect_uris` falsch, Host-Header geändert oder `Proxy__KnownNetworks` unvollständig |
 | `Name or service not known`, Timeout | der Container erreicht Authelia nicht |
 | Zertifikatsfehler | der Container vertraut dem Zertifikat nicht |
+
+Antwortet `/login` mit 429, kamen von dieser Adresse mehr als 20 Anfragen an die Anmeldung in
+einer Minute: kurz warten. Trifft es mehrere Nutzer zugleich, `Proxy__KnownNetworks` prüfen
+(Schritt 6).
 
 ## Wenn schon der Start oder der Proxy nicht klappt
 

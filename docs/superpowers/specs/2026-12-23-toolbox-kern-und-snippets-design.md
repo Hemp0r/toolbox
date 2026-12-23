@@ -99,12 +99,16 @@ Regeln:
 
 **Browser:** OIDC Authorization Code Flow mit PKCE gegen Authelia, danach ein
 Sitzungs-Cookie der Toolbox (`HttpOnly`, `Secure`, `SameSite=Lax`).
-**[Vorschlag]** Die Sitzung endet nach 8 Stunden ohne Nutzung.
+**[Vorschlag]** Die Sitzung endet nach 8 Stunden ohne Nutzung, spätestens 7 Tage nach dem Login.
 
 - Der Authelia-Client verwendet die Policy `two_factor`.
 - Ein Nutzer entsteht in der Toolbox beim ersten Login, erkannt an Issuer und Subject.
 - Schreibende Anfragen mit Cookie werden abgelehnt, wenn sie von einer fremden
   Herkunft stammen.
+- Abmelden beendet alle Sitzungen des Nutzers, auch die kopierter Cookies. Tokens bleiben gültig.
+- Alle Cookies, auch die der laufenden Anmeldung, tragen das Präfix `__Host-`.
+- `/login` und `/signin-oidc` nehmen zusammen höchstens 20 Anfragen je Absender und Minute an,
+  sonst 429. Ein Absender ist eine IPv4-Adresse oder ein IPv6-Netz /64.
 
 **Skripte:** API-Token als `Authorization: Bearer tbx_…`
 
@@ -112,6 +116,7 @@ Sitzungs-Cookie der Toolbox (`HttpOnly`, `Secure`, `SameSite=Lax`).
 - gilt für ausgewählte Module und ist widerrufbar
 - **[Vorschlag]** Ablauf nach 90 Tagen, höchstens nach einem Jahr
 - Tokens lassen sich nur mit Browser-Sitzung verwalten, nicht mit einem Token
+- Der Name hat höchstens 100 Zeichen.
 
 **Zugang entziehen:** Tokens gelten unabhängig von Authelia weiter. Deshalb gibt es im
 Container den Befehl `toolbox user disable <name|id>`, der Sitzungen und Tokens sofort sperrt.
@@ -126,9 +131,9 @@ von Version 1. Sie ließen sich später in Authelia aktivieren, ohne die Toolbox
 |---|---|
 | `GET /health` | Zustand, ohne Login, ohne Details |
 | `GET /login`, `POST /logout` | Anmeldung über Authelia, Abmeldung |
-| `GET /docs` | OpenAPI-Testseite, nur mit Login |
+| `GET /docs` | OpenAPI-Testseite, nur mit Login, nicht in fremde Seiten einbettbar |
 | `GET /api/me` | aktueller Nutzer |
-| `GET /api/modules` | geladene und fehlgeschlagene Module |
+| `GET /api/modules` | geladene und fehlgeschlagene Module; Fehlertexte nur mit Sitzung |
 | `GET, POST /api/tokens`, `DELETE /api/tokens/{id}` | API-Tokens |
 
 Ohne Anmeldung antwortet `/api` mit 401. `/docs` leitet zum Login weiter. Fehler kommen
@@ -152,7 +157,9 @@ Es gehört genau einem Nutzer. Fremde Snippets liefern 404.
 - Ablauf nach 7 Tagen, angepinnte Snippets laufen nicht ab. Abgelaufene sind sofort
   unsichtbar und werden beim nächsten Aufräumen gelöscht.
 - Wird ein Pin entfernt, beginnen die 7 Tage neu.
-- **[Vorschlag]** Höchstens 1 MB Text je Snippet, sonst 413.
+- **[Vorschlag]** Höchstens 1 MB Text je Snippet, sonst 413. Titel höchstens 200 Zeichen, sonst 400.
+- Je Nutzer höchstens 1.000 Snippets und zusammen 100 MiB Inhalt, sonst 409. Gezählt wird alles
+  Gespeicherte; reicht der Platz nicht, löscht die Toolbox zuerst die abgelaufenen des Nutzers.
 - `raw` liefert immer `text/plain` mit `nosniff`, damit eingefügtes HTML nie ausgeführt wird.
 
 ```bash
@@ -166,7 +173,8 @@ Proxy mitlesen. Passwörter gehören deshalb in das spätere Secrets-Modul.
 
 ## Betrieb
 
-- Ein Container ohne Root-Rechte, erreichbar über Reverse Proxy und Cloudflare.
+- Ein Container ohne Root-Rechte, erreichbar über Reverse Proxy und Cloudflare. Ohne
+  Capabilities, mit schreibgeschütztem Dateisystem und Grenzen für Speicher, Prozesse und Logs.
 - Authelia muss für Anmeldungen von außen ebenfalls von außen erreichbar sein.
 - Weitergeleitete Header werden nur von konfigurierten Proxys akzeptiert.
 - Konfiguration über Umgebungsvariablen. Das OIDC-Secret kann aus einer Datei kommen.

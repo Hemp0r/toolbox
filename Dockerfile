@@ -6,7 +6,7 @@ COPY src/ src/
 RUN dotnet publish src/Toolbox.Host -c Release -o /out/app \
  && dotnet publish src/Modules/Toolbox.Snippets -c Release -o /out/app/modules/snippets
 
-# Debian statt Alpine, weil spätere Module native Bibliotheken mitbringen können.
+# Das Standard-Image (Ubuntu) statt Alpine, weil spätere Module native Bibliotheken mitbringen können.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=build /out/app ./

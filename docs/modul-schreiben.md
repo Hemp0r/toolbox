@@ -20,7 +20,7 @@ anderer Module. Nur Code einbinden, dem du vertraust.
   wird das Modul abgelehnt. Für Hintergrundarbeit gibt es nur `ICleanupTask`.
 - Liegt dieselbe ID in zwei Modulpfaden, startet die Toolbox nicht. Das gilt nur für
   aktivierte Module (`Modules__Enabled`).
-- Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund.
+- Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund, aber nur mit Browser-Sitzung.
 - Module rufen sich nicht gegenseitig auf.
 
 ## 1. Projekt anlegen
