@@ -31,6 +31,9 @@ public static class AuthSetup
 {
     public const string SessionPolicy = "session";
 
+    // Wählt je Anfrage zwischen Token und Sitzungs-Cookie, nie beides.
+    private const string SelectorScheme = "toolbox";
+
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromHours(8);
 
     // Antwortet Authelia nicht, soll /login das bald sagen.
@@ -51,7 +54,16 @@ public static class AuthSetup
             .Configure<DataDirectory, ILoggerFactory>((options, data, logging) => options.XmlRepository =
                 new FileSystemXmlRepository(new DirectoryInfo(Path.Combine(data.Root, "keys")), logging));
 
-        services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+        services.AddScoped<TokenService>();
+        services.AddSingleton<FailedTokenLimiter>();
+
+        services.AddAuthentication(SelectorScheme)
+            .AddPolicyScheme(SelectorScheme, displayName: null, options => options.ForwardDefaultSelector =
+                context => TokenAuthenticationHandler.IsBearerRequest(context.Request)
+                    ? TokenAuthenticationHandler.SchemeName
+                    : CookieAuthenticationDefaults.AuthenticationScheme)
+            .AddScheme<AuthenticationSchemeOptions, TokenAuthenticationHandler>(
+                TokenAuthenticationHandler.SchemeName, configureOptions: null)
             .AddCookie(ConfigureCookie)
             .AddOpenIdConnect(options =>
             {

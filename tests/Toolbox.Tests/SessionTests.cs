@@ -167,7 +167,6 @@ public sealed class SessionTests : IDisposable
     [InlineData("Origin", "https://localhost:443")]
     [InlineData("Sec-Fetch-Site", "same-origin")]
     [InlineData("Sec-Fetch-Site", "none")]
-    [InlineData("Authorization", "Bearer egal")]
     [InlineData("User-Agent", "curl")]
     public async Task Same_origin_post_is_accepted(string header, string value)
     {
@@ -176,6 +175,24 @@ public sealed class SessionTests : IDisposable
         var response = await Post(client, "/logout", header, value);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    // Die Herkunft zählt bei Bearer nicht, dafür gilt dann auch das Cookie nicht.
+    [Theory]
+    [InlineData("Bearer egal")]
+    [InlineData("bearer egal")]
+    [InlineData("Bearer")]
+    public async Task Bearer_post_skips_origin_check_but_never_uses_the_cookie(string authorization)
+    {
+        var client = await _factory.CreateSessionClient("anna");
+        var request = new HttpRequestMessage(HttpMethod.Post, "/logout");
+        request.Headers.TryAddWithoutValidation("Authorization", authorization);
+        request.Headers.TryAddWithoutValidation("Sec-Fetch-Site", "cross-site");
+
+        var response = await client.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
     [Fact]

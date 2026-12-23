@@ -1,0 +1,58 @@
+using Toolbox.Abstractions;
+using Toolbox.Host.Auth;
+using Toolbox.Host.Modules;
+
+namespace Toolbox.Host.Endpoints;
+
+/// <summary>Verwaltung der eigenen API-Tokens, nur mit Browser-Sitzung.</summary>
+public static class TokenEndpoints
+{
+    private const int DefaultDays = 90;
+    private const int MaxDays = 365;
+
+    public static void MapTokenEndpoints(this IEndpointRouteBuilder app)
+    {
+        var tokens = app.MapGroup("/api/tokens").RequireAuthorization(AuthSetup.SessionPolicy);
+
+        tokens.MapGet("/", (ICurrentUser user, TokenService service, CancellationToken ct)
+            => service.ListAsync(user.Id, ct));
+        tokens.MapPost("/", CreateAsync);
+        tokens.MapDelete("/{id:guid}", async (Guid id, ICurrentUser user, TokenService service, CancellationToken ct)
+            => await service.DeleteAsync(user.Id, id, ct) ? Results.NoContent() : Results.NotFound());
+    }
+
+    private static async Task<IResult> CreateAsync(
+        CreateTokenRequest request, ICurrentUser user, TokenService service, ModuleCatalog catalog,
+        CancellationToken ct)
+    {
+        var errors = Validate(request, catalog);
+        if (errors.Count > 0)
+            return Results.ValidationProblem(errors);
+
+        var created = await service.CreateAsync(
+            user.Id,
+            request.Name,
+            [.. request.Modules.Distinct()],
+            TimeSpan.FromDays(request.ExpiresInDays ?? DefaultDays),
+            ct);
+        return Results.Created($"/api/tokens/{created.Id}", created);
+    }
+
+    // Aus JSON kann trotz der Typen auch null ankommen.
+    private static Dictionary<string, string[]> Validate(CreateTokenRequest request, ModuleCatalog catalog)
+    {
+        var errors = new Dictionary<string, string[]>();
+
+        if (string.IsNullOrWhiteSpace(request.Name))
+            errors["name"] = ["Ein Name ist erforderlich."];
+
+        var active = catalog.Entries.Where(e => e.IsActive).Select(e => e.Id).ToHashSet();
+        if (request.Modules is not { Length: > 0 } || !request.Modules.All(active.Contains))
+            errors["modules"] = [$"Mindestens eines dieser Module ist erforderlich: {string.Join(", ", active)}."];
+
+        if (request.ExpiresInDays is < 1 or > MaxDays)
+            errors["expiresInDays"] = [$"Erlaubt sind 1 bis {MaxDays} Tage."];
+
+        return errors;
+    }
+}

@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -53,6 +56,23 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         return client;
     }
 
+    /// <summary>Ein Client ohne Cookie, mit einem neuen Token dieses Nutzers.</summary>
+    public async Task<HttpClient> CreateTokenClient(string name, params string[] modules)
+    {
+        var session = await CreateSessionClient(name);
+        var response = await session.PostAsJsonAsync(
+            "/api/tokens", new CreateTokenRequest("test", modules, null), TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var created = await response.Content.ReadFromJsonAsync<CreatedToken>(TestContext.Current.CancellationToken);
+
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", created!.Token);
+        return client;
+    }
+
+    /// <summary>Kopfzeile, mit der ein Test die Absenderadresse der Verbindung vorgibt.</summary>
+    public const string RemoteAddressHeader = "X-Test-Remote-Address";
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         var settings = new Dictionary<string, string>
@@ -97,6 +117,13 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            // TestServer kennt keine Absenderadresse; dieser Schritt läuft vor allem im Kern.
+            app.Use((context, pipeline) =>
+            {
+                if (context.Request.Headers.TryGetValue(RemoteAddressHeader, out var address))
+                    context.Connection.RemoteIpAddress = IPAddress.Parse(address.ToString());
+                return pipeline(context);
+            });
             app.Map("/test/login", login => login.Run(async context =>
             {
                 string name = context.Request.Query["name"]!;

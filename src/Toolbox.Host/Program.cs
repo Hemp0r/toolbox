@@ -1,8 +1,14 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Cli;
 using Toolbox.Host.Data;
 using Toolbox.Host.Endpoints;
 using Toolbox.Host.Modules;
+
+// Verwaltung im Container: liest nur die Einstellungen und startet nichts.
+if (args is ["user", .. var userArgs])
+    return await UserCommand.RunAsync(
+        userArgs, WebApplication.CreateBuilder().Configuration, Console.Out, Console.Error);
 
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
@@ -32,6 +38,8 @@ var app = builder.Build();
 
 await app.Services.GetRequiredService<DatabaseMigrator>().MigrateAsync(app.Lifetime.ApplicationStopping);
 
+// Zuerst, denn alles danach sieht Schema und Absenderadresse.
+app.UseTrustedProxyHeaders(config);
 app.Use((context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api"))
@@ -50,6 +58,8 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapCoreEndpoints();
+app.MapTokenEndpoints();
 app.MapModules(catalog);
 
 app.Run();
+return 0;

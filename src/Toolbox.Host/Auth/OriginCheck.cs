@@ -22,7 +22,7 @@ public static class OriginCheck
             || HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method)))
             return true;
 
-        if (request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        if (TokenAuthenticationHandler.IsBearerRequest(request))
             return true;
 
         var site = request.Headers["Sec-Fetch-Site"].ToString();
