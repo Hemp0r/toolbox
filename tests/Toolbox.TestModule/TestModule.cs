@@ -44,5 +44,7 @@ public sealed class TestModule : IModule
 
         if (Id == "anonymous")
             ping.AllowAnonymous();
+        if (Id == "mapthrows")
+            throw new InvalidOperationException("Testfehler in MapEndpoints");
     }
 }

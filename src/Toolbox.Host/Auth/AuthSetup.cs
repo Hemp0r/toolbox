@@ -1,0 +1,202 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Toolbox.Abstractions;
+using Toolbox.Host.Data;
+
+namespace Toolbox.Host.Auth;
+
+/// <summary>Zugriff auf ein Modul: mit Sitzung immer, mit Token nur, wenn es das Modul nennt.</summary>
+public sealed record ModuleAccessRequirement(string ModuleId) : IAuthorizationRequirement;
+
+internal sealed class ModuleAccessHandler : AuthorizationHandler<ModuleAccessRequirement>
+{
+    protected override Task HandleRequirementAsync(
+        AuthorizationHandlerContext context, ModuleAccessRequirement requirement)
+    {
+        if (context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
+            || context.User.HasClaim(ToolboxClaims.Module, requirement.ModuleId))
+            context.Succeed(requirement);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Anmeldung per OIDC bei Authelia, danach ein eigenes Sitzungs-Cookie.</summary>
+public static class AuthSetup
+{
+    public const string SessionPolicy = "session";
+
+    private static readonly TimeSpan IdleTimeout = TimeSpan.FromHours(8);
+
+    // Antwortet Authelia nicht, soll /login das bald sagen.
+    private static readonly TimeSpan AutheliaTimeout = TimeSpan.FromSeconds(5);
+
+    public static IServiceCollection AddToolboxAuth(this IServiceCollection services, IConfiguration config)
+    {
+        var authority = HttpsUrl(config, "Auth:Authority");
+        var clientId = Required(config, "Auth:ClientId");
+        var clientSecret = ClientSecret(config);
+
+        services.AddHttpContextAccessor();
+        services.AddScoped<ICurrentUser, CurrentUser>();
+        services.AddScoped<UserSessions>();
+
+        services.AddDataProtection().SetApplicationName("Toolbox");
+        services.AddOptions<KeyManagementOptions>()
+            .Configure<DataDirectory, ILoggerFactory>((options, data, logging) => options.XmlRepository =
+                new FileSystemXmlRepository(new DirectoryInfo(Path.Combine(data.Root, "keys")), logging));
+
+        services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+            .AddCookie(ConfigureCookie)
+            .AddOpenIdConnect(options =>
+            {
+                options.Authority = authority;
+                options.ClientId = clientId;
+                options.ClientSecret = clientSecret;
+                ConfigureOidc(options);
+            });
+
+        services.AddSingleton<IAuthorizationHandler, ModuleAccessHandler>();
+        services.AddAuthorizationBuilder()
+            // Was nichts anderes sagt, verlangt eine Anmeldung.
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+            .AddPolicy(SessionPolicy, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireClaim(ToolboxClaims.Kind, ToolboxClaims.Session));
+
+        return services;
+    }
+
+    private static void ConfigureCookie(CookieAuthenticationOptions options)
+    {
+        options.Cookie.Name = "__Host-toolbox";
+        // "__Host-" verlangt den Pfad "/"; sonst käme er aus der PathBase.
+        options.Cookie.Path = "/";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.LoginPath = "/login";
+        options.ExpireTimeSpan = IdleTimeout;
+        options.SlidingExpiration = true;
+        // Sonst erneuert ASP.NET Core erst nach der halben Zeit, und die Sitzung endet schon nach 4 Stunden Ruhe.
+        options.Events.OnCheckSlidingExpiration = context =>
+        {
+            context.ShouldRenew = true;
+            return Task.CompletedTask;
+        };
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var sessions = context.HttpContext.RequestServices.GetRequiredService<UserSessions>();
+            if (await sessions.IsValidAsync(context.Principal!, context.HttpContext.RequestAborted))
+                return;
+
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        };
+        // Die API antwortet mit 401, nur der Browser wird zum Login geschickt.
+        options.Events.OnRedirectToLogin = context =>
+        {
+            if (context.Request.Path.StartsWithSegments("/api"))
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            else
+                context.Response.Redirect(context.RedirectUri);
+            return Task.CompletedTask;
+        };
+        options.Events.OnRedirectToAccessDenied = context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        };
+    }
+
+    private static void ConfigureOidc(OpenIdConnectOptions options)
+    {
+        options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.ResponseType = OpenIdConnectResponseType.Code;
+        options.ResponseMode = OpenIdConnectResponseMode.Query;
+        options.UsePkce = true;
+        options.MapInboundClaims = false;
+        options.GetClaimsFromUserInfoEndpoint = true;
+        options.Scope.Clear();
+        options.Scope.Add("openid");
+        options.Scope.Add("profile");
+        options.ClaimActions.MapUniqueJsonKey("preferred_username", "preferred_username");
+        // Der Handler entfernt "iss" sonst, der Nutzer wird aber an Issuer und Subject erkannt.
+        options.ClaimActions.Remove("iss");
+        options.BackchannelTimeout = AutheliaTimeout;
+        // Abgemeldet wird nur über POST /logout; diese Pfade wären ohne Anmeldung erreichbar.
+        options.RemoteSignOutPath = PathString.Empty;
+        options.SignedOutCallbackPath = PathString.Empty;
+
+        options.Events.OnTicketReceived = async context =>
+        {
+            var claims = context.Principal!;
+            var subject = claims.FindFirst("sub")!.Value;
+            var sessions = context.HttpContext.RequestServices.GetRequiredService<UserSessions>();
+            var session = await sessions.CreateAsync(
+                claims.FindFirst("iss")!.Value,
+                subject,
+                claims.FindFirst("preferred_username")?.Value ?? subject,
+                context.HttpContext.RequestAborted);
+
+            if (session is null)
+            {
+                context.HandleResponse();
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+
+            context.Principal = session;
+        };
+        options.Events.OnRemoteFailure = context =>
+        {
+            context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger(typeof(AuthSetup))
+                .LogWarning("Anmeldung fehlgeschlagen: {Reason}", context.Failure?.Message);
+            context.HandleResponse();
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return Task.CompletedTask;
+        };
+    }
+
+    private static string Required(IConfiguration config, string key) => config[key] is { Length: > 0 } value
+        ? value
+        : throw new InvalidOperationException($"Die Einstellung \"{key}\" fehlt.");
+
+    // Sonst prüft erst der OIDC-Handler, und dann scheitert jede Anfrage statt des Starts.
+    private static string HttpsUrl(IConfiguration config, string key)
+        => Required(config, key) is var value
+            && Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+                ? value
+                : throw new InvalidOperationException($"Die Einstellung \"{key}\" muss eine https-Adresse sein.");
+
+    private static string ClientSecret(IConfiguration config)
+    {
+        if (config["Auth:ClientSecret"] is { Length: > 0 } secret)
+            return secret;
+
+        if (config["Auth:ClientSecretFile"] is not { Length: > 0 } file)
+            throw new InvalidOperationException(
+                "Die Einstellung \"Auth:ClientSecret\" oder \"Auth:ClientSecretFile\" fehlt.");
+
+        string content;
+        try
+        {
+            content = File.ReadAllText(file).Trim();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(
+                $"Die Datei aus \"Auth:ClientSecretFile\" ist nicht lesbar: {file}", ex);
+        }
+
+        return content.Length > 0
+            ? content
+            : throw new InvalidOperationException($"Die Datei aus \"Auth:ClientSecretFile\" ist leer: {file}");
+    }
+}
