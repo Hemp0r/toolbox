@@ -125,8 +125,8 @@ docker network connect proxynet <proxy-container>
 ```
 
 Das startet den Proxy nicht neu, geht aber verloren, wenn er neu erstellt wird, etwa bei
-einem Update. Die Toolbox antwortet dann mit 502, die anderen Seiten laufen weiter, und im
-nginx-Log steht `toolbox could not be resolved`. Dann den `connect`-Befehl erneut ausführen.
+einem Update. Die Toolbox antwortet dann mit 502, teils erst nach 30 Sekunden, die anderen
+Seiten laufen weiter, und im nginx-Log steht `toolbox could not be resolved`. Dann den `connect`-Befehl erneut ausführen.
 
 **Achtung:** Die nächste Änderung erstellt den Proxy neu, alle Seiten dahinter sind solange
 weg. Dauerhaft ist, `proxynet` in den Einstellungen des Containers als sein Netz zu wählen
@@ -306,19 +306,30 @@ anmelden und neue Tokens erzeugen.
 **Achtung:** Eine alte Sicherung bringt widerrufene Tokens zurück und entsperrt Nutzer, die
 erst danach gesperrt wurden.
 
+Zuerst die passende Sicherung heraussuchen:
+
 ```bash
-docker stop toolbox
-cd /mnt/cache/appdata/toolbox/data
-cp -a . ../data-vorher                  # bisherigen Stand aufheben
-ls backups
-rm -f toolbox.db-wal toolbox.db-shm     # sonst mischt SQLite den alten Stand hinein
-cp backups/<datei>.db toolbox.db
-chown 99:100 toolbox.db
+ls -l /mnt/cache/appdata/toolbox/data/backups
+```
+
+Dann ihren Namen in der ersten Zeile eintragen und den Block ausführen. Er hebt den bisherigen
+Stand in einem eigenen Ordner auf und hält beim ersten Fehler an:
+
+```bash
+SICHERUNG=daily-JJJJMMTT-HHMMSS.db
+cd /mnt/cache/appdata/toolbox/data &&
+test -f "backups/$SICHERUNG" &&
+docker stop toolbox &&
+cp -a . "../data-vorher-$(date +%Y%m%d-%H%M%S)" &&
+rm -f toolbox.db-wal toolbox.db-shm &&   # sonst mischt SQLite den alten Stand hinein
+cp "backups/$SICHERUNG" toolbox.db &&
+chown 99:100 toolbox.db &&
 docker start toolbox
 ```
 
-Danach mit `docker exec toolbox toolbox user list` prüfen, wer wieder gesperrt werden muss.
-`data-vorher` löschen, wenn alles läuft.
+Erscheint am Ende nicht `toolbox`, ist ein Schritt fehlgeschlagen: Ursache beheben und den
+Block wiederholen. Danach mit `docker exec toolbox toolbox user list` prüfen, wer wieder
+gesperrt werden muss. Die Ordner `data-vorher-…` löschen, wenn alles läuft.
 
 ## Wenn die Anmeldung nicht klappt
 
