@@ -1,0 +1,137 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Web;
+using Toolbox.Client;
+
+namespace Toolbox.Web.Tests;
+
+/// <summary>Die Toolbox, soweit die Webseite sie benutzt. Antwortet wie SnippetEndpoints und TokenEndpoints.</summary>
+internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
+{
+    public const string Secret = "tbx_test-token";
+
+    /// <summary>Neueste zuerst, wie in der API.</summary>
+    public List<Snippet> Snippets { get; } = [];
+
+    public List<TokenInfo> Tokens { get; } = [];
+
+    /// <summary>Methode, Pfad und Inhalt jeder Anfrage.</summary>
+    public List<string> Requests { get; } = [];
+
+    public bool SessionEnded { get; set; }
+
+    public ModuleInfo Module { get; set; } = new("snippets", true);
+
+    /// <summary>Damit antwortet jede schreibende Anfrage.</summary>
+    public (HttpStatusCode Status, string Detail)? WriteError { get; set; }
+
+    /// <summary>Solange das offen ist, warten schreibende Anfragen.</summary>
+    public Task Gate { get; set; } = Task.CompletedTask;
+
+    public Snippet Add(string content, string? title = null, TimeSpan age = default, bool pinned = false)
+    {
+        var created = time.GetUtcNow() - age;
+        var snippet = new Snippet(
+            Guid.NewGuid(), title, content, created, pinned ? null : created.AddDays(7), pinned);
+        Snippets.Add(snippet);
+        return snippet;
+    }
+
+    public TokenInfo AddToken(string name, TimeSpan left)
+    {
+        var token = new TokenInfo(
+            Guid.NewGuid(), name, ["snippets"], time.GetUtcNow().AddDays(-1), time.GetUtcNow() + left);
+        Tokens.Add(token);
+        return token;
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+        Requests.Add($"{request.Method} {request.RequestUri!.PathAndQuery} {body}".TrimEnd());
+
+        if (SessionEnded)
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        if (request.Method != HttpMethod.Get)
+        {
+            await Gate;
+            if (WriteError is { } error)
+                return Problem(error.Status, error.Detail);
+        }
+
+        var parts = request.RequestUri.AbsolutePath.Trim('/').Split('/');
+        if (parts is ["api", "snippets", ..] && !Module.Active)
+            return Problem(HttpStatusCode.NotFound);
+        var id = parts.Length > 2 ? Guid.Parse(parts[2]) : Guid.Empty;
+        return (request.Method.Method, parts) switch
+        {
+            ("POST", ["logout"]) => new HttpResponseMessage(HttpStatusCode.NoContent),
+            ("GET", ["api", "modules"]) => Json(new[] { Module }),
+            ("GET", ["api", "snippets"]) => List(HttpUtility.ParseQueryString(request.RequestUri.Query)),
+            ("POST", ["api", "snippets"]) => Create(body),
+            ("GET", ["api", "snippets", _, "raw"]) => Snippets.Find(s => s.Id == id) is { } snippet
+                ? new HttpResponseMessage { Content = new StringContent(snippet.Content, Encoding.UTF8, "text/plain") }
+                : Problem(HttpStatusCode.NotFound),
+            ("PATCH", ["api", "snippets", _]) => Update(id, JsonDocument.Parse(body).RootElement),
+            ("DELETE", ["api", "snippets", _]) => Deleted(Snippets.RemoveAll(s => s.Id == id)),
+            ("GET", ["api", "tokens"]) => Json(Tokens),
+            ("POST", ["api", "tokens"]) => CreateToken(JsonDocument.Parse(body).RootElement),
+            ("DELETE", ["api", "tokens", _]) => Deleted(Tokens.RemoveAll(t => t.Id == id)),
+            _ => throw new InvalidOperationException(Requests[^1]),
+        };
+    }
+
+    private HttpResponseMessage List(System.Collections.Specialized.NameValueCollection query)
+    {
+        var (page, size) = (int.Parse(query["page"]!), int.Parse(query["pageSize"]!));
+        var items = Snippets.Skip((page - 1) * size).Take(size).Select(s => new SnippetListItem(
+            s.Id, s.Title, s.Content[..Math.Min(200, s.Content.Length)], s.CreatedAt, s.ExpiresAt, s.Pinned));
+        return Json(new SnippetPage([.. items], page, size, Snippets.Count));
+    }
+
+    private HttpResponseMessage Create(string content)
+    {
+        var snippet = Add(content);
+        Snippets.Remove(snippet);
+        Snippets.Insert(0, snippet);
+        return Json(snippet, HttpStatusCode.Created);
+    }
+
+    private HttpResponseMessage Update(Guid id, JsonElement change)
+    {
+        var index = Snippets.FindIndex(s => s.Id == id);
+        if (index < 0)
+            return Problem(HttpStatusCode.NotFound);
+        var snippet = Snippets[index];
+        if (change.GetProperty("title").GetString() is { } title)
+            snippet = snippet with { Title = title.Length == 0 ? null : title };
+        if (change.GetProperty("pinned") is { ValueKind: not JsonValueKind.Null } pinned)
+            snippet = pinned.GetBoolean()
+                ? snippet with { Pinned = true, ExpiresAt = null }
+                : snippet with { Pinned = false, ExpiresAt = time.GetUtcNow().AddDays(7) };
+        Snippets[index] = snippet;
+        return Json(snippet);
+    }
+
+    private HttpResponseMessage CreateToken(JsonElement request)
+    {
+        var token = AddToken(
+            request.GetProperty("name").GetString()!,
+            TimeSpan.FromDays(request.GetProperty("expiresInDays").GetInt32()));
+        return Json(new { token.Id, Token = Secret, token.ExpiresAt }, HttpStatusCode.Created);
+    }
+
+    private static HttpResponseMessage Deleted(int count)
+        => count > 0 ? new HttpResponseMessage(HttpStatusCode.NoContent) : Problem(HttpStatusCode.NotFound);
+
+    private static HttpResponseMessage Json<T>(T value, HttpStatusCode status = HttpStatusCode.OK)
+        => new(status) { Content = JsonContent.Create(value, options: JsonSerializerOptions.Web) };
+
+    private static HttpResponseMessage Problem(HttpStatusCode status, string? detail = null) => new(status)
+    {
+        Content = new StringContent(
+            JsonSerializer.Serialize(new { title = "Error", detail }), Encoding.UTF8, "application/problem+json"),
+    };
+}

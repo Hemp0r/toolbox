@@ -1,0 +1,109 @@
+@inject Session Session
+@inject TimeProvider Time
+@inject ToolboxClient Toolbox
+
+<li class="zeile">
+    <div class="zeile-kopf">
+        <div class="zeile-text">
+            <div class="zeile-info">
+                @if (Item.Pinned)
+                {
+                    <svg class="nadel" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"><path d="M9 3h6l-1 7 4 4H6l4-4z" /><path d="M12 14v7" /></svg>
+                }
+                @if (Item.Title is not null)
+                {
+                    <strong>@Item.Title</strong>
+                }
+                <span class="wann">@When()</span>
+            </div>
+            <div class="vorschau">@Item.Preview</div>
+        </div>
+        <div class="zeile-knoepfe">
+            <CopyButton Read="() => Toolbox.GetContentAsync(Item.Id, CancellationToken.None)" OnResult="error => _error = error" />
+            <button type="button" class="knopf-rand mehr" aria-label="Mehr" aria-expanded="@(Open ? "true" : "false")" @onclick="OnToggle">
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
+            </button>
+        </div>
+    </div>
+    @if (Open)
+    {
+        <div class="bearbeiten">
+            <label class="feld">Titel<input type="text" value="@Item.Title" placeholder="Ohne Titel" autocomplete="off" @onchange="RenameAsync" /></label>
+            <button type="button" class="knopf-rand" @onclick="PinAsync">@(Item.Pinned ? "Lösen" : "Anpinnen")</button>
+            <ConfirmButton Label="Löschen" Question="Wirklich löschen?" OnConfirm="DeleteAsync" />
+        </div>
+    }
+    @if (_error is not null)
+    {
+        <p class="fehler" role="alert">@_error</p>
+    }
+</li>
+
+@code {
+    // Änderungen nacheinander: sonst überschreibt eine ältere Antwort den Stand einer neueren.
+    private readonly SemaphoreSlim _changing = new(1);
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public required SnippetListItem Item { get; set; }
+
+    /// <summary>Ob Titel, Anpinnen und Löschen zu sehen sind.</summary>
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter]
+    public EventCallback OnToggle { get; set; }
+
+    [Parameter]
+    public EventCallback<SnippetListItem> OnChanged { get; set; }
+
+    [Parameter]
+    public EventCallback OnDeleted { get; set; }
+
+    private string When()
+    {
+        if (Item.ExpiresAt is not { } expiresAt)
+            return "angepinnt";
+        var now = Time.GetLocalNow();
+        var left = RelativeTime.Left(expiresAt, now, "Tage");
+        return $"{RelativeTime.Ago(Item.CreatedAt, now)}, {(left is null ? "abgelaufen" : $"noch {left}")}";
+    }
+
+    private Task RenameAsync(ChangeEventArgs args) => ChangeAsync(((string?)args.Value ?? "").Trim(), null);
+
+    private Task PinAsync() => ChangeAsync(null, !Item.Pinned);
+
+    private async Task ChangeAsync(string? title, bool? pinned)
+    {
+        await _changing.WaitAsync();
+        try
+        {
+            _error = await Session.TryAsync(async () =>
+            {
+                var changed = await Toolbox.UpdateSnippetAsync(Item.Id, title, pinned, CancellationToken.None);
+                await OnChanged.InvokeAsync(
+                    Item with { Title = changed.Title, ExpiresAt = changed.ExpiresAt, Pinned = changed.Pinned });
+            });
+        }
+        finally
+        {
+            _changing.Release();
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        _error = await Session.TryAsync(async () =>
+        {
+            try
+            {
+                await Toolbox.DeleteSnippetAsync(Item.Id, CancellationToken.None);
+            }
+            catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
+            {
+                // Abgelaufen oder anderswo gelöscht: weg ist weg.
+            }
+            await OnDeleted.InvokeAsync();
+        });
+    }
+}

@@ -1,4 +1,140 @@
 @page "/"
+@inject Session Session
+@inject ToolboxClient Toolbox
 
 <PageTitle>Snippets – Toolbox</PageTitle>
-<h1>Snippets</h1>
+@if (_inactive)
+{
+    <ModuleHint Module="_module" />
+}
+else
+{
+    <section class="neu">
+        <h1><label for="neu">Neues Snippet</label></h1>
+        <textarea id="neu" rows="4" placeholder="Text hier einfügen" @bind="Session.Draft" @bind:event="oninput"></textarea>
+        @if (_saveError is not null)
+        {
+            <p class="fehler" role="alert">@_saveError</p>
+        }
+        <div class="neu-fuss">
+            <span class="nebentext">Wird nach 7 Tagen gelöscht, außer du pinnst es an.</span>
+            <button type="button" class="knopf" @onclick="SaveAsync">Speichern</button>
+        </div>
+    </section>
+    <section class="kasten" aria-label="Gespeicherte Snippets" tabindex="-1" @ref="_list">
+        @if (_loadError is not null)
+        {
+            <p class="fehler" role="alert">@_loadError</p>
+        }
+        else if (_items is null)
+        {
+            <p class="laden">Wird geladen …</p>
+        }
+        else if (_items.Count == 0)
+        {
+            <p class="leer">Noch keine Snippets. Füg oben einen Text ein und speichere ihn.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var item in _items.OrderByDescending(s => s.Pinned).Take(_shown))
+                {
+                    <SnippetRow @key="item.Id" Item="item" Open="_open == item.Id"
+                                OnToggle="() => _open = _open == item.Id ? null : item.Id"
+                                OnChanged="Replace" OnDeleted="() => RemoveAsync(item.Id)" />
+                }
+            </ul>
+            @if (_items.Count > _shown)
+            {
+                <div class="weitere"><button type="button" class="knopf-rand" @onclick="() => _shown += Step">Mehr laden</button></div>
+            }
+        }
+    </section>
+}
+
+@code {
+    private const int Step = 50;
+    private const int PreviewLength = 200;
+
+    // So viele gibt die API höchstens auf einmal her.
+    private const int PageSize = 200;
+
+    private List<SnippetListItem>? _items;
+    private int _shown = Step;
+    private Guid? _open;
+    private string? _loadError;
+    private string? _saveError;
+    private bool _saving;
+    private bool _inactive;
+    private ModuleInfo? _module;
+    private ElementReference _list;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Session.RestoreDraftAsync();
+        await LoadAsync();
+    }
+
+    // Immer alle, höchstens 1000 Vorschauen: die API sortiert nur nach Alter, und Angepinnte sind meist die
+    // ältesten. "Mehr laden" zeigt nur mehr davon.
+    private async Task LoadAsync() => _loadError = await Session.TryAsync(async () =>
+    {
+        try
+        {
+            var items = new List<SnippetListItem>();
+            SnippetPage page;
+            var number = 0;
+            do
+            {
+                page = await Toolbox.ListSnippetsAsync(++number, PageSize, CancellationToken.None);
+                items.AddRange(page.Items);
+            }
+            while (number * PageSize < page.Total);
+            // Kommt dazwischen ein neues dazu, rutscht eines auf die nächste Seite und käme doppelt.
+            _items = [.. items.DistinctBy(s => s.Id)];
+        }
+        catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
+        {
+            _module = await ModuleHint.LoadAsync(Toolbox);
+            if (_module is { Active: true })
+                throw;
+            _inactive = true;
+        }
+    });
+
+    private async Task SaveAsync()
+    {
+        var text = Session.Draft;
+        if (_saving || string.IsNullOrWhiteSpace(text))
+            return;
+
+        _saving = true;
+        _saveError = await Session.TryAsync(async () =>
+        {
+            var saved = await Toolbox.CreateSnippetAsync(text, CancellationToken.None);
+            // Was inzwischen getippt wurde, bleibt.
+            if (Session.Draft == text)
+                Session.Draft = "";
+            if (_items is null)
+                await LoadAsync();
+            else
+                _items.Insert(0, new SnippetListItem(
+                    saved.Id, saved.Title, Preview(saved.Content), saved.CreatedAt, saved.ExpiresAt, saved.Pinned));
+        });
+        _saving = false;
+    }
+
+    private void Replace(SnippetListItem changed) => _items![_items.FindIndex(s => s.Id == changed.Id)] = changed;
+
+    private async Task RemoveAsync(Guid id)
+    {
+        _items!.RemoveAll(s => s.Id == id);
+        // Der Knopf mit dem Fokus ist weg; sonst finge die Tastatur wieder ganz oben an.
+        await _list.FocusAsync(preventScroll: true);
+    }
+
+    private static string Preview(string content) => content.Length <= PreviewLength
+        ? content
+        // Kein halbes Emoji am Ende.
+        : content[..(char.IsHighSurrogate(content[PreviewLength - 1]) ? PreviewLength - 1 : PreviewLength)];
+}

@@ -10,4 +10,7 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 builder.Services.AddScoped(_ => new ToolboxClient(
     new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) }));
 
+builder.Services.AddScoped<Session>();
+builder.Services.AddSingleton(TimeProvider.System);
+
 await builder.Build().RunAsync();

@@ -67,16 +67,117 @@ nav a.active { background: #3A4C48; }
     align-items: center;
     min-height: 44px;
     padding: 0 20px;
+    border: 0;
     border-radius: 8px;
     background: var(--akzent);
     color: #FFFFFF;
+    font: inherit;
     font-weight: 600;
     text-decoration: none;
+    cursor: pointer;
 }
+
+.knopf-rand {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid #B9C6C2;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: var(--text);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.knopf-rand.gefahr { border-color: var(--gefahr); color: var(--gefahr); }
+
+.kopieren { min-width: 104px; padding: 0; border-color: var(--akzent); color: var(--akzent); font-weight: 600; }
+.kopieren.kopiert { background: var(--akzent); color: #FFFFFF; }
+
+.mehr { display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; }
+.mehr svg { fill: var(--text); }
 
 main { max-width: 920px; margin: 0 auto; padding: 28px 20px 56px; }
 
-.fehler { margin: 0 0 20px; color: var(--gefahr); }
+.nebentext { color: var(--nebentext); font-size: 14px; }
+
+.fehler { margin: 0; color: var(--gefahr); }
+main > .fehler { margin-bottom: 20px; }
+.kasten > .fehler { padding: 28px 16px; }
+.zeile > .fehler { margin-top: 10px; }
+
+.neu { display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; }
+.neu-fuss { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.einleitung { max-width: 60ch; margin: 0; font-size: 16px; }
+
+textarea, input, select {
+    width: 100%;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid #8A9B96;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: var(--text);
+    font: inherit;
+    font-size: 16px;
+}
+
+textarea { padding: 14px; font: 15px/1.5 ui-monospace, monospace; resize: vertical; }
+::placeholder { color: #66756F; opacity: 1; }
+
+.felder, .bearbeiten { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.feld { display: flex; flex: 1 1 200px; flex-direction: column; gap: 4px; color: var(--nebentext); font-size: 14px; }
+.feld.schmal { flex: 0 1 160px; }
+
+.neues-token {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 8px;
+    padding: 16px;
+    border: 1px solid var(--akzent);
+    border-radius: 10px;
+    background: #E0EEEA;
+}
+
+.neues-token strong { font-weight: 600; }
+code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
+
+.kasten { background: #FFFFFF; border: 1px solid #CDD7D3; border-radius: 10px; }
+/* Nach dem Löschen landet der Fokus hier, damit die Tastatur an dieser Stelle weitermacht. */
+.kasten:focus { outline: none; }
+.kasten ul { margin: 0; padding: 0; list-style: none; }
+
+.zeile { padding: 14px 16px; }
+.zeile + .zeile { border-top: 1px solid #DCE4E1; }
+.zeile strong { font-weight: 600; overflow-wrap: anywhere; }
+.zeile-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.zeile-text { flex: 1 1 240px; min-width: 0; }
+.zeile-info { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; color: var(--nebentext); font-size: 14px; }
+.zeile-info strong { min-width: 0; color: var(--text); font-size: 16px; }
+.zeile-knoepfe { display: flex; gap: 8px; }
+.nadel { fill: none; stroke: #8A4B00; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vorschau { overflow: hidden; font: 14px/1.45 ui-monospace, monospace; text-overflow: ellipsis; white-space: nowrap; }
+
+.bearbeiten { margin-top: 14px; padding-top: 14px; border-top: 1px dashed #B9C6C2; }
+.rueckfrage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+@media (max-width: 600px) {
+    /* Sonst rutscht nur "Abbrechen" in die nächste Zeile. */
+    .rueckfrage span { flex-basis: 100%; }
+}
+
+.leer { margin: 0; padding: 28px 16px; color: var(--nebentext); }
+.weitere { display: flex; justify-content: center; padding: 14px 16px; border-top: 1px solid #DCE4E1; }
+
+.hinweis {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 16px;
+    border: 1px solid #CDD7D3;
+    border-radius: 10px;
+    background: #FFFFFF;
+}
 
 .laden { margin: 0; padding: 28px 20px; color: var(--nebentext); text-align: center; }
 

@@ -1,4 +1,142 @@
 @page "/tokens"
+@inject Session Session
+@inject TimeProvider Time
+@inject ToolboxClient Toolbox
 
 <PageTitle>Tokens – Toolbox</PageTitle>
-<h1>Tokens</h1>
+<section class="neu">
+    <h1>Neues Token</h1>
+    @if (_inactive)
+    {
+        <ModuleHint Module="_module" />
+    }
+    else
+    {
+        <p class="nebentext einleitung">Mit einem Token melden sich die Desktop-App und Skripte an. Es gilt nur für Snippets.</p>
+        <form class="felder" @onsubmit="CreateAsync">
+            <label class="feld">Name<input type="text" placeholder="z. B. Laptop" autocomplete="off" @bind="_name" @bind:event="oninput" /></label>
+            <label class="feld schmal">Gültig<select @bind="_days">
+                <option value="90">90 Tage</option>
+                <option value="30">30 Tage</option>
+                <option value="365">365 Tage</option>
+            </select></label>
+            <button type="submit" class="knopf">Token erstellen</button>
+        </form>
+    }
+    @if (_createError is not null)
+    {
+        <p class="fehler" role="alert">@_createError</p>
+    }
+    @if (_created is not null)
+    {
+        <div class="neues-token" role="status">
+            <strong>Jetzt kopieren, das Token wird nur einmal angezeigt.</strong>
+            <code>@_created.Token</code>
+            <CopyButton @key="_created.Id" Read="() => Task.FromResult(_created.Token)" OnResult="error => _createError = error" />
+        </div>
+    }
+</section>
+<section class="kasten" aria-label="Vorhandene Tokens" tabindex="-1" @ref="_list">
+    @if (_loadError is not null)
+    {
+        <p class="fehler" role="alert">@_loadError</p>
+    }
+    else if (_tokens is null)
+    {
+        <p class="laden">Wird geladen …</p>
+    }
+    else if (_tokens.Count == 0)
+    {
+        <p class="leer">Noch keine Tokens.</p>
+    }
+    else
+    {
+        <ul>
+            @foreach (var token in _tokens)
+            {
+                <li class="zeile" @key="token.Id">
+                    <div class="zeile-kopf">
+                        <div class="zeile-text"><strong>@token.Name</strong><div class="nebentext">@Info(token)</div></div>
+                        <ConfirmButton Label="Widerrufen" Question="Wirklich widerrufen?" OnConfirm="() => RevokeAsync(token.Id)" />
+                    </div>
+                    @if (_revokeError is { } error && error.Id == token.Id)
+                    {
+                        <p class="fehler" role="alert">@error.Message</p>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private List<TokenInfo>? _tokens;
+    private string _name = "";
+    private int _days = 90;
+    private CreatedToken? _created;
+    private bool _creating;
+    private bool _inactive;
+    private ModuleInfo? _module;
+    private string? _loadError;
+    private string? _createError;
+    private (Guid Id, string Message)? _revokeError;
+    private ElementReference _list;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync() => _loadError = await Session.TryAsync(async () =>
+    {
+        _module = await ModuleHint.LoadAsync(Toolbox);
+        _inactive = _module is not { Active: true };
+        _tokens = [.. await Toolbox.ListTokensAsync(CancellationToken.None)];
+    });
+
+    private async Task CreateAsync()
+    {
+        if (_creating)
+            return;
+
+        _creating = true;
+        var name = _name;
+        _createError = await Session.TryAsync(async () =>
+        {
+            string[] modules = ["snippets"];
+            _created = await Toolbox.CreateTokenAsync(name, modules, _days, CancellationToken.None);
+            _name = "";
+            if (_tokens is null)
+                await LoadAsync();
+            else
+                _tokens.Insert(0, new TokenInfo(_created.Id, name, modules, Time.GetUtcNow(), _created.ExpiresAt));
+        });
+        _creating = false;
+    }
+
+    private async Task RevokeAsync(Guid id)
+    {
+        var error = await Session.TryAsync(async () =>
+        {
+            try
+            {
+                await Toolbox.RevokeTokenAsync(id, CancellationToken.None);
+            }
+            catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
+            {
+                // Schon anderswo widerrufen.
+            }
+            _tokens!.RemoveAll(t => t.Id == id);
+            if (_created?.Id == id)
+                _created = null;
+            await _list.FocusAsync(preventScroll: true);
+        });
+        _revokeError = error is null ? null : (id, error);
+    }
+
+    private string Info(TokenInfo token)
+    {
+        var now = Time.GetLocalNow();
+        var modules = string.Join(", ", token.Modules.Select(m => m == "snippets" ? "Snippets" : m));
+        return $"{modules}, " + (now - token.CreatedAt < TimeSpan.FromMinutes(1)
+            ? "gerade erstellt"
+            : RelativeTime.Left(token.ExpiresAt, now, "Tagen") is { } left ? $"läuft in {left} ab" : "abgelaufen");
+    }
+}

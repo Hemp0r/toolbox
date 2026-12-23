@@ -1,0 +1,49 @@
+@* Fragt an Ort und Stelle nach. Der Fokus springt auf "Abbrechen", damit zweimal Enter nichts löscht. *@
+@if (_asking)
+{
+    <div class="rueckfrage" role="group" aria-label="@Question">
+        <span>@Question</span>
+        <button type="button" class="knopf-rand gefahr" @onclick="ConfirmAsync">@Label</button>
+        <button type="button" class="knopf-rand" @ref="_cancel" @onclick="() => Ask(false)">Abbrechen</button>
+    </div>
+}
+else
+{
+    <button type="button" class="knopf-rand gefahr" @ref="_button" @onclick="() => Ask(true)">@Label</button>
+}
+
+@code {
+    private bool _asking;
+    private bool _moveFocus;
+    private ElementReference _button;
+    private ElementReference _cancel;
+
+    [Parameter, EditorRequired]
+    public required string Label { get; set; }
+
+    [Parameter, EditorRequired]
+    public required string Question { get; set; }
+
+    [Parameter]
+    public EventCallback OnConfirm { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_moveFocus)
+            return;
+        _moveFocus = false;
+        await (_asking ? _cancel : _button).FocusAsync();
+    }
+
+    private void Ask(bool asking)
+    {
+        _asking = asking;
+        _moveFocus = true;
+    }
+
+    private Task ConfirmAsync()
+    {
+        Ask(false);
+        return OnConfirm.InvokeAsync();
+    }
+}

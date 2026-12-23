@@ -11,5 +11,6 @@
     <Project Path="tests/Microsoft.Extensions.ModuleOnly/Microsoft.Extensions.ModuleOnly.csproj" />
     <Project Path="tests/Toolbox.TestModule/Toolbox.TestModule.csproj" />
     <Project Path="tests/Toolbox.Tests/Toolbox.Tests.csproj" />
+    <Project Path="tests/Toolbox.Web.Tests/Toolbox.Web.Tests.csproj" />
   </Folder>
 </Solution>

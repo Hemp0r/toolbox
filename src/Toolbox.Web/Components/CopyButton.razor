@@ -1,0 +1,62 @@
+@implements IDisposable
+@inject IJSRuntime Js
+@inject Session Session
+@inject TimeProvider Time
+
+<button type="button" class="knopf-rand kopieren @(_copied ? "kopiert" : null)" @onclick="CopyAsync">
+    @(_copied ? "Kopiert" : "Kopieren")
+</button>
+
+@code {
+    private static readonly TimeSpan CopiedFor = TimeSpan.FromSeconds(1.6);
+
+    private readonly CancellationTokenSource _disposed = new();
+    private bool _copied;
+    private int _clicks;
+
+    /// <summary>Holt den Text erst beim Kopieren.</summary>
+    [Parameter, EditorRequired]
+    public required Func<Task<string>> Read { get; set; }
+
+    /// <summary>Die Meldung; null, wenn es geklappt hat.</summary>
+    [Parameter]
+    public EventCallback<string?> OnResult { get; set; }
+
+    public void Dispose() => _disposed.Cancel();
+
+    private async Task CopyAsync()
+    {
+        var click = ++_clicks;
+        var source = new ClipboardSource(Read);
+        using var reference = DotNetObjectReference.Create(source);
+        // Bis zum Aufruf von JavaScript darf hier nichts warten, sonst zählt der Klick in Safari nicht mehr.
+        var error = await Session.TryAsync(async () =>
+        {
+            try
+            {
+                await Js.InvokeVoidAsync("toolbox.copy", reference);
+            }
+            catch (JSException) when (source.Error is ToolboxException)
+            {
+                throw source.Error;
+            }
+        });
+        await OnResult.InvokeAsync(error);
+        _copied = error is null;
+        if (!_copied)
+            return;
+
+        StateHasChanged();
+        try
+        {
+            await Task.Delay(CopiedFor, Time, _disposed.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        // Nach einem weiteren Klick zählt dessen Zeit.
+        if (click == _clicks)
+            _copied = false;
+    }
+}

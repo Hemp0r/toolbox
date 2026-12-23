@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject Session Session
 @inject ToolboxClient Toolbox
 
 <header class="kopf">
@@ -46,11 +47,11 @@
         try
         {
             await Toolbox.LogoutAsync(CancellationToken.None);
-            _signedOut = true;
+            await SignedOutAsync();
         }
         catch (ToolboxException ex) when (ex.Error == ToolboxError.NotSignedIn)
         {
-            _signedOut = true;
+            await SignedOutAsync();
         }
         catch (ToolboxException ex)
         {
@@ -60,5 +61,12 @@
         {
             _busy = false;
         }
+    }
+
+    // Der Nächste an diesem Browser soll den Entwurf nicht sehen.
+    private async Task SignedOutAsync()
+    {
+        _signedOut = true;
+        await Session.ClearDraftAsync();
     }
 }
