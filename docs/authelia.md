@@ -93,38 +93,79 @@ unverschlüsselt. Den Ordner entsprechend schützen.
 
 ## 4. Netz für den Reverse Proxy
 
-Die Toolbox braucht ein **selbst angelegtes** Docker-Netz. Läuft der Proxy als Container,
-hängen beide darin, und er erreicht die Toolbox unter dem Namen `toolbox`.
-
-In welchen Netzen hängt der Proxy?
+Die Toolbox braucht ein **selbst angelegtes** Docker-Netz. Welcher Weg dorthin passt, hängt
+davon ab, in welchem Netz der Proxy heute ist. Zuerst nachsehen, das ändert nichts:
 
 ```bash
-docker inspect <proxy-container> --format '{{range $name, $net := .NetworkSettings.Networks}}{{println $name}}{{end}}'
+docker inspect <proxy-container> --format '{{range $name, $net := .NetworkSettings.Networks}}{{println $name}}{{end}}' \
+  | xargs -n1 docker network inspect --format '{{.Name}} {{.Driver}}'
 ```
 
-Steht dort nur `bridge`, `host` oder ein Netz, in dem der Proxy eine eigene LAN-Adresse hat,
-ein neues anlegen und den Proxy zusätzlich hineinhängen:
+Dann **genau einen** Weg gehen, bei mehreren Zeilen den ersten passenden:
+
+| Ausgabe | Weg |
+|---|---|
+| ein Name außer `bridge`, dahinter `bridge` | A: eigenes Netz |
+| `bridge bridge` | B: Standardnetz |
+| `host host`, oder der Proxy ist kein Container | C: Netz des Servers |
+| dahinter `macvlan` oder `ipvlan` (auf Unraid etwa `br0`) | D: eigene LAN-Adresse |
+
+**A: eigenes Netz.** Nichts anlegen und am Proxy nichts ändern. Der Name aus der Ausgabe ist
+`<docker-netz-des-proxys>` in `compose.example.yml`.
+
+**B: Standardnetz `bridge`.** Dort findet der Proxy die Toolbox nicht unter ihrem Namen.
 
 ```bash
 docker network create proxynet
 docker network connect proxynet <proxy-container>
 ```
 
-Auf Unraid verliert ein Container ein so angehängtes Netz, wenn er neu erstellt wird, etwa
-bei einem Update. Dauerhaft ist es, das Netz in seiner Vorlage als „Network Type“ zu wählen.
-Damit eigene Netze einen Neustart überstehen, unter Settings > Docker „Preserve user defined
-networks“ einschalten.
+Das startet den Proxy nicht neu, geht aber verloren, wenn er neu erstellt wird, etwa bei
+einem Update. Dauerhaft ist, `proxynet` in den Einstellungen des Containers als sein Netz zu
+wählen (in Unraid vermutlich „Network Type“ in der Vorlage).
+**Achtung:** Das erstellt den Proxy neu, alle Seiten dahinter sind solange weg.
 
-Dann das Subnetz auslesen. Jede ausgegebene Zeile ist ein Eintrag für `Proxy__KnownNetworks`:
+**C: Netz `host` oder kein Container.** Nur das Netz anlegen, **nichts** daran anhängen:
+
+```bash
+docker network create proxynet
+```
+
+In `compose.yml` die beiden `ports`-Zeilen einkommentieren. Der Proxy leitet an
+`http://127.0.0.1:8080` weiter. Die Toolbox sieht ihn unter der Gateway-Adresse von
+`proxynet`, nicht unter `127.0.0.1`; die liegt im Subnetz unten.
+
+**D: eigene LAN-Adresse.** Das Netz des Proxys **nicht wechseln**, sonst verliert er seine
+Adresse und alle Seiten dahinter fallen aus. `proxynet` kommt zusätzlich dazu:
+
+```bash
+docker exec <proxy-container> ip route | grep default    # merken
+docker network create proxynet
+docker network connect proxynet <proxy-container>
+docker exec <proxy-container> ip route | grep default    # muss gleich geblieben sein
+```
+
+Hat sich die Zeile geändert, geht der Verkehr des Proxys jetzt über das falsche Netz. Sofort
+zurücknehmen und mit Vorrang für das LAN neu anhängen (ab Docker 28):
+
+```bash
+docker network disconnect proxynet <proxy-container>
+docker network connect --gw-priority=-1 proxynet <proxy-container>
+```
+
+Nach **jedem Neuerstellen** des Proxys, etwa bei einem Update, ist `proxynet` wieder weg und
+der `connect`-Befehl muss erneut laufen.
+
+**Für alle Wege:** Das Subnetz des Netzes auslesen, bei A mit dessen Namen statt `proxynet`.
+Jede ausgegebene Zeile ist ein Eintrag für `Proxy__KnownNetworks`:
 
 ```bash
 docker network inspect proxynet --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}'
 ```
 
-**Proxy direkt auf dem Server** (kein Container): Das Netz trotzdem anlegen und dessen Subnetz
-genauso eintragen. In `compose.yml` zusätzlich die beiden `ports`-Zeilen einkommentieren.
-Die Toolbox sieht diesen Proxy unter der Gateway-Adresse des Netzes, nicht unter `127.0.0.1`;
-die Gateway-Adresse liegt im Subnetz.
+Auf Unraid überstehen selbst angelegte Netze einen Neustart vermutlich nur, wenn unter
+Settings > Docker „Preserve user defined networks“ eingeschaltet ist. **Achtung:** Zum Ändern
+der Docker-Einstellungen werden alle Container angehalten.
 
 ## 5. Container starten
 
@@ -159,7 +200,7 @@ Für nginx:
 
 ```nginx
 location / {
-    proxy_pass http://toolbox:8080;   # Proxy direkt auf dem Server: http://127.0.0.1:8080
+    proxy_pass http://toolbox:8080;   # Weg C: http://127.0.0.1:8080
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;

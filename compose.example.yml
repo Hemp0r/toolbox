@@ -9,8 +9,8 @@ services:
     # unter http://toolbox:8080. Es wird kein Port veröffentlicht.
     networks:
       - proxy
-    # Reverse Proxy direkt auf dem Server: zusätzlich nur auf Loopback veröffentlichen und
-    # an http://127.0.0.1:8080 weiterleiten.
+    # Reverse Proxy im Netz "host" oder direkt auf dem Server: zusätzlich nur auf Loopback
+    # veröffentlichen und an http://127.0.0.1:8080 weiterleiten.
     # ports:
     #   - "127.0.0.1:8080:8080"
     # Unraid: als nobody:users laufen, dann passen die Rechte unter appdata (siehe docs/authelia.md).
