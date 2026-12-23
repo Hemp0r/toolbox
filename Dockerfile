@@ -14,8 +14,10 @@ RUN printf '#!/bin/sh\nexec dotnet /app/Toolbox.Host.dll "$@"\n' > /usr/local/bi
  && chmod 755 /usr/local/bin/toolbox \
  && mkdir /data /modules \
  && chown app:app /data
+# SQLite legt bei Datenbankänderungen Zwischendateien an, so groß wie die Daten. /tmp ist dafür zu klein.
 ENV Modules__Paths__0=/app/modules \
-    Modules__Paths__1=/modules
+    Modules__Paths__1=/modules \
+    SQLITE_TMPDIR=/data
 USER app
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/toolbox"]

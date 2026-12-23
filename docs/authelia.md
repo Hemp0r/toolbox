@@ -128,7 +128,8 @@ docker network connect proxynet <proxy-container>
 
 Das startet den Proxy nicht neu, geht aber verloren, wenn er neu erstellt wird, etwa bei
 einem Update. Die Toolbox antwortet dann mit 502, teils erst nach 30 Sekunden, die anderen
-Seiten laufen weiter, und im nginx-Log steht `toolbox could not be resolved`. Dann den `connect`-Befehl erneut ausführen.
+Seiten laufen weiter, und im nginx-Log steht `toolbox could not be resolved`. Dann den
+`connect`-Befehl erneut ausführen.
 
 **Achtung:** Die nächste Änderung erstellt den Proxy neu, alle Seiten dahinter sind solange
 weg. Dauerhaft ist, `proxynet` in den Einstellungen des Containers als sein Netz zu wählen
@@ -228,20 +229,27 @@ Browser. Ein Name, der nur von außen auflöst, reicht nicht.
 Die Toolbox spricht im Container http auf Port 8080. Der Proxy davor macht https und muss:
 
 - den **Host-Header unverändert** weitergeben,
-- `X-Forwarded-For` und `X-Forwarded-Proto` setzen.
+- `X-Forwarded-For` auf die Adresse des Absenders und `X-Forwarded-Proto` auf das Schema setzen.
 
-Für nginx:
+Für nginx, im `server`-Block der Toolbox:
 
 ```nginx
+# Nur hinter Cloudflare: je Netz von https://www.cloudflare.com/ips/ eine Zeile.
+# Bei einem Cloudflare-Tunnel stattdessen die Adresse, unter der nginx cloudflared sieht.
+set_real_ip_from <cloudflare-netz>;
+real_ip_header CF-Connecting-IP;
+
 location / {
     resolver 127.0.0.11 valid=30s;      # DNS von Docker
     set $toolbox http://toolbox:8080;
     proxy_pass $toolbox;                # Weg C: diese drei Zeilen ersetzen durch
                                         # proxy_pass http://127.0.0.1:8080;
     proxy_set_header Host $http_host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
     client_max_body_size 8m;   # Snippets dürfen größer sein als die 1 MB, die nginx erlaubt
+    proxy_buffer_size 16k;     # sonst kann /login nach mehreren Abbrüchen mit 502 antworten
+    proxy_buffers 8 16k;
 }
 ```
 
@@ -249,16 +257,17 @@ Durch die Variable sucht nginx den Namen `toolbox` erst bei der Anfrage. Fehlt e
 nur die Toolbox mit 502, und nginx startet trotzdem mit allen anderen Seiten. Ein festes
 `proxy_pass http://toolbox:8080;` würde in diesem Fall den ganzen Proxy am Start hindern.
 
-`Proxy__KnownNetworks` muss **jeden Schritt** abdecken, über den eine Anfrage kommt: das
-Netz des Reverse Proxys **und** die [Netze von Cloudflare](https://www.cloudflare.com/ips/),
-je Netz ein Eintrag in CIDR-Schreibweise.
+In `Proxy__KnownNetworks` gehört **nur das Netz des Reverse Proxys** aus Schritt 4, in
+CIDR-Schreibweise. Die Netze von Cloudflare gehören in nginx, nicht hierher: Sonst könnten
+andere Cloudflare-Kunden der Toolbox einen falschen Absender vortäuschen und so die Limits
+umgehen.
 
 - Fehlt das Netz des Proxys oder ist es falsch, hält die Toolbox jede Anfrage für http.
   Man erkennt es so: `/health` und Aufrufe mit Token gehen, aber `/login` antwortet mit 503
   (`redirect_uri ... does not match`), und `/docs` nennt als Server eine `http://`-Adresse.
   Außerdem gelten alle Clients als derselbe: wenige falsche Tokens oder Anmeldeversuche
   sperren alle aus.
-- Fehlt ein Schritt davor, etwa Cloudflare, hält die Toolbox dessen Adresse für den Absender.
+- Fehlt in nginx ein Netz von Cloudflare, hält die Toolbox dessen Adresse für den Absender.
   Dann teilen sich viele oder alle Nutzer die Limits für fehlgeschlagene Token-Anmeldungen
   und für Anfragen an die Anmeldung, und einer kann die anderen aussperren.
 
@@ -287,6 +296,9 @@ Toolbox mit 409, bis alte Snippets gelöscht oder abgelaufen sind.
 
 `POST /logout` beendet **alle** Sitzungen des Nutzers, auch die auf anderen Geräten. Tokens
 gelten weiter; sie einzeln mit `DELETE /api/tokens/{id}` widerrufen.
+
+Das geht nur aus einer gültigen Sitzung. Ist die eigene schon abgelaufen, zum Beispiel wenn ein
+Cookie gestohlen wurde, zuerst neu anmelden und dann abmelden.
 
 Ohne Abmelden endet eine Sitzung nach 8 Stunden ohne Nutzung, spätestens 7 Tage nach dem Login.
 
