@@ -184,19 +184,7 @@ public sealed class ModuleCatalogTests : IDisposable
         Assert.Contains("Der Kern liefert", error.ToString());
     }
 
-    /// <summary>Neuer Modulpfad mit einer Kopie des Testmoduls je Ordnername.</summary>
-    private string Root(params string[] folders)
-    {
-        var root = Path.Combine(_temp, Guid.NewGuid().ToString("n"));
-        var source = Path.Combine(AppContext.BaseDirectory, "module-src", "Toolbox.TestModule");
-        foreach (var folder in folders)
-        {
-            var target = Directory.CreateDirectory(Path.Combine(root, folder)).FullName;
-            foreach (var file in Directory.GetFiles(source))
-                File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
-        }
-        return root;
-    }
+    private string Root(params string[] folders) => ModuleFolders.CreateRoot(_temp, folders);
 
     private static ModuleCatalog Load(string[] paths, string[]? enabled = null)
         => ModuleCatalog.Load(paths, enabled ?? [], NullLogger.Instance);

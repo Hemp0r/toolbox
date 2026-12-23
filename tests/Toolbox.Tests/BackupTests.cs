@@ -1,0 +1,143 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Toolbox.Abstractions;
+using Toolbox.Host.Data;
+using Toolbox.Host.Maintenance;
+
+namespace Toolbox.Tests;
+
+public sealed class BackupTests : IDisposable
+{
+    private readonly TestToolbox _toolbox = new();
+
+    public void Dispose() => _toolbox.Dispose();
+
+    [Fact]
+    public async Task Backup_keeps_7_per_prefix_and_leaves_no_tmp_file()
+    {
+        var provider = await _toolbox.StartAndMigrate();
+        var backups = provider.GetRequiredService<Backups>();
+        var ct = TestContext.Current.CancellationToken;
+        await backups.CreateAsync("daily", ct);
+
+        string last = "";
+        for (var i = 0; i < 9; i++)
+        {
+            _toolbox.Clock.Advance(TimeSpan.FromSeconds(1));
+            last = await backups.CreateAsync("pre-migration", ct);
+        }
+
+        Assert.Equal(Path.Combine(_toolbox.DataDirectory, "backups", "pre-migration-20261223-120009.db"), last);
+        Assert.Equal(
+            ["daily-20261223-120000.db", .. Enumerable.Range(3, 7).Select(s => $"pre-migration-20261223-12000{s}.db")],
+            _toolbox.BackupNames());
+    }
+
+    [Fact]
+    public async Task Daily_backup_runs_once_per_24h_and_keeps_7()
+    {
+        var provider = await _toolbox.StartAndMigrate();
+        var cleanup = CleanupServiceOf(provider);
+        var created = new HashSet<string>();
+
+        for (var hour = 0; hour < 10 * 24; hour++)
+        {
+            await cleanup.RunOnceAsync(TestContext.Current.CancellationToken);
+            created.UnionWith(_toolbox.BackupNames("daily-*"));
+            _toolbox.Clock.Advance(TimeSpan.FromHours(1));
+        }
+
+        Assert.Equal(10, created.Count);
+        Assert.Equal(
+            Enumerable.Range(0, 7).Select(i => $"daily-{new DateTime(2026, 12, 26).AddDays(i):yyyyMMdd}-120000.db"),
+            _toolbox.BackupNames());
+    }
+
+    [Fact]
+    public async Task Failing_cleanup_task_does_not_stop_others()
+    {
+        var recorded = new List<Guid>();
+        var provider = _toolbox.Start(configure: services =>
+        {
+            services.AddScoped<ScopeMarker>();
+            services.AddScoped<ICleanupTask>(sp => new FailingTask(sp.GetRequiredService<ScopeMarker>(), recorded));
+            services.AddScoped<ICleanupTask>(sp => new RecordingTask(sp.GetRequiredService<ScopeMarker>(), recorded));
+        });
+        await TestToolbox.Migrate(provider);
+
+        await CleanupServiceOf(provider).RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, recorded.Count);
+        Assert.NotEqual(recorded[0], recorded[1]);
+    }
+
+    [Fact]
+    public async Task Unconstructable_cleanup_task_does_not_crash_the_service()
+    {
+        // Eine Ausnahme aus dem BackgroundService würde den ganzen Host beenden.
+        var provider = _toolbox.Start(configure: services =>
+            services.AddScoped<ICleanupTask>(_ => throw new InvalidOperationException("Testfehler im Konstruktor")));
+        await TestToolbox.Migrate(provider);
+
+        var error = await Record.ExceptionAsync(
+            () => CleanupServiceOf(provider).RunOnceAsync(TestContext.Current.CancellationToken));
+
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public async Task Cleanup_runs_at_start_and_then_hourly()
+    {
+        var runs = new SemaphoreSlim(0);
+        var provider = _toolbox.Start(configure: services =>
+            services.AddSingleton<ICleanupTask>(new SignalingTask(runs)));
+        await TestToolbox.Migrate(provider);
+        var cleanup = CleanupServiceOf(provider);
+        var ct = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(10);
+
+        await cleanup.StartAsync(ct);
+        Assert.True(await runs.WaitAsync(timeout, ct));
+        Assert.False(await runs.WaitAsync(TimeSpan.FromMilliseconds(100), ct));
+
+        _toolbox.Clock.Advance(TimeSpan.FromHours(1));
+        Assert.True(await runs.WaitAsync(timeout, ct));
+
+        await cleanup.StopAsync(ct);
+    }
+
+    private static CleanupService CleanupServiceOf(IServiceProvider provider)
+        => provider.GetServices<IHostedService>().OfType<CleanupService>().Single();
+
+    private sealed class ScopeMarker
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+    }
+
+    private sealed class FailingTask(ScopeMarker scope, List<Guid> recorded) : ICleanupTask
+    {
+        public Task RunAsync(CancellationToken ct)
+        {
+            recorded.Add(scope.Id);
+            throw new InvalidOperationException("Testfehler beim Aufräumen");
+        }
+    }
+
+    private sealed class RecordingTask(ScopeMarker scope, List<Guid> recorded) : ICleanupTask
+    {
+        public Task RunAsync(CancellationToken ct)
+        {
+            recorded.Add(scope.Id);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class SignalingTask(SemaphoreSlim runs) : ICleanupTask
+    {
+        public Task RunAsync(CancellationToken ct)
+        {
+            runs.Release();
+            return Task.CompletedTask;
+        }
+    }
+}

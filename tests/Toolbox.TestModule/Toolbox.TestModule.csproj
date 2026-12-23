@@ -3,7 +3,8 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime" />
+    <!-- Vertrag, EF Core und SQLite kommen aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
+    <ProjectReference Include="..\..\src\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
     <ProjectReference Include="..\Microsoft.Extensions.KernelShared\Microsoft.Extensions.KernelShared.csproj" />
     <ProjectReference Include="..\Microsoft.Extensions.ModuleOnly\Microsoft.Extensions.ModuleOnly.csproj" />
   </ItemGroup>

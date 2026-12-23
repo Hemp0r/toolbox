@@ -10,15 +10,18 @@ namespace Toolbox.TestModule;
 /// <summary>Das Verhalten hängt vom Namen des Ordners ab, in dem die DLL liegt.</summary>
 public sealed class TestModule : IModule
 {
-    private readonly string _folder =
+    internal static string FolderName { get; } =
         Path.GetFileName(Path.GetDirectoryName(typeof(TestModule).Assembly.Location))!;
 
-    public string Id => _folder == "mismatch" ? "other" : _folder;
+    public string Id => FolderName == "mismatch" ? "other" : FolderName;
 
     public void ConfigureServices(IServiceCollection services, IConfiguration config)
     {
         services.AddKeyedSingleton<object>(Id, "registered");
         services.TryAddSingleton(TimeProvider.System);
+
+        if (Id is "good" or "badmigration")
+            services.AddModuleDbContext<TestDbContext>(Id);
 
         if (Id == "throws")
             throw new InvalidOperationException("Testfehler in ConfigureServices");

@@ -1,0 +1,228 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Toolbox.Host.Data;
+
+namespace Toolbox.Tests;
+
+public sealed class DatabaseTests : IDisposable
+{
+    private readonly TestToolbox _toolbox = new();
+
+    public void Dispose() => _toolbox.Dispose();
+
+    [Fact]
+    public async Task Creates_core_and_module_tables()
+    {
+        await _toolbox.StartAndMigrate("good");
+
+        var tables = await Tables();
+        Assert.Contains("core_users", tables);
+        Assert.Contains("core_tokens", tables);
+        Assert.Contains("core___EFMigrationsHistory", tables);
+        Assert.Contains("good_items", tables);
+        Assert.Contains("good___EFMigrationsHistory", tables);
+    }
+
+    [Fact]
+    public async Task Module_model_uses_prefixed_table_names()
+    {
+        var provider = await _toolbox.StartAndMigrate("good");
+
+        using var scope = provider.CreateScope();
+        var context = TestToolbox.ModuleContext(scope.ServiceProvider, "good");
+
+        Assert.Equal(["good_items"], context.Model.GetEntityTypes().Select(t => t.GetTableName()));
+    }
+
+    [Fact]
+    public async Task Unique_indexes_protect_users_and_tokens()
+    {
+        await _toolbox.StartAndMigrate();
+
+        var indexes = await TestToolbox.Query(_toolbox.DatabaseFile,
+            "SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY sql");
+
+        Assert.Equal(2, indexes.Count);
+        Assert.Contains(indexes, i => i.StartsWith("CREATE UNIQUE INDEX") && i.Contains("(\"Hash\")"));
+        Assert.Contains(indexes, i => i.StartsWith("CREATE UNIQUE INDEX") && i.Contains("(\"Issuer\", \"Subject\")"));
+    }
+
+    [Fact]
+    public async Task Uses_wal()
+    {
+        await _toolbox.StartAndMigrate();
+
+        var mode = await TestToolbox.Query(_toolbox.DatabaseFile, "PRAGMA journal_mode");
+
+        Assert.Equal(["wal"], mode);
+    }
+
+    [Fact]
+    public async Task Datetimes_come_back_as_utc()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var provider = await _toolbox.StartAndMigrate("good");
+        var time = new DateTime(2026, 12, 23, 8, 30, 0, DateTimeKind.Utc);
+
+        using (var scope = provider.CreateScope())
+        {
+            var core = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            core.Users.Add(new User { Issuer = "i", Subject = "s", Name = "n", CreatedAt = time });
+            await core.SaveChangesAsync(ct);
+
+            var module = TestToolbox.ModuleContext(scope.ServiceProvider, "good");
+            var item = Activator.CreateInstance(module.Model.GetEntityTypes().Single().ClrType)!;
+            module.Entry(item).Property("CreatedAt").CurrentValue = time;
+            module.Entry(item).Property("DoneAt").CurrentValue = time;
+            module.Add(item);
+            await module.SaveChangesAsync(ct);
+        }
+
+        using (var scope = provider.CreateScope())
+        {
+            var user = await scope.ServiceProvider.GetRequiredService<CoreDbContext>().Users.SingleAsync(ct);
+            AssertUtc(time, user.CreatedAt);
+
+            var module = TestToolbox.ModuleContext(scope.ServiceProvider, "good");
+            var item = module.Find(module.Model.GetEntityTypes().Single().ClrType,
+                Guid.Parse((await TestToolbox.Query(_toolbox.DatabaseFile, "SELECT Id FROM good_items")).Single()))!;
+            AssertUtc(time, (DateTime)module.Entry(item).Property("CreatedAt").CurrentValue!);
+            AssertUtc(time, (DateTime)module.Entry(item).Property("DoneAt").CurrentValue!);
+        }
+    }
+
+    [Fact]
+    public async Task Failing_module_migration_disables_module()
+    {
+        await _toolbox.StartAndMigrate("badmigration", "good");
+
+        var bad = _toolbox.Catalog.Entries.Single(e => e.Id == "badmigration");
+        Assert.False(bad.IsActive);
+        Assert.Contains("Migration", bad.Error);
+        Assert.True(_toolbox.Catalog.Entries.Single(e => e.Id == "good").IsActive);
+        var tables = await Tables();
+        Assert.Contains("good_items", tables);
+        Assert.DoesNotContain("badmigration_items", tables);
+    }
+
+    [Fact]
+    public async Task Failing_core_migration_aborts_start()
+    {
+        // Eine fremde Tabelle mit dem Namen einer Kern-Tabelle.
+        Directory.CreateDirectory(_toolbox.DataDirectory);
+        await TestToolbox.Query(_toolbox.DatabaseFile, "CREATE TABLE core_users (x TEXT)");
+        var provider = _toolbox.Start(["good"]);
+
+        var error = await Assert.ThrowsAsync<SqliteException>(() => TestToolbox.Migrate(provider));
+
+        Assert.Contains("core_users", error.Message);
+        Assert.DoesNotContain("good_items", await Tables());
+    }
+
+    [Fact]
+    public async Task Pending_migration_on_existing_db_creates_backup()
+    {
+        var provider = await _toolbox.StartAndMigrate();
+        using (var scope = provider.CreateScope())
+        {
+            var core = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            core.Users.Add(new User { Issuer = "i", Subject = "s", Name = "vorher" });
+            await core.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await _toolbox.StartAndMigrate("good");
+
+        var name = Assert.Single(_toolbox.BackupNames());
+        Assert.Equal("pre-migration-20261223-120000.db", name);
+        var backup = Path.Combine(_toolbox.DataDirectory, "backups", name);
+        Assert.Equal(["vorher"], await TestToolbox.Query(backup, "SELECT Name FROM core_users"));
+        Assert.DoesNotContain("good_items", await TestToolbox.Query(backup, "SELECT name FROM sqlite_master"));
+    }
+
+    [Fact]
+    public async Task Fresh_db_creates_no_backup()
+    {
+        await _toolbox.StartAndMigrate("good");
+
+        Assert.Empty(_toolbox.BackupNames());
+    }
+
+    [Fact]
+    public async Task Second_start_without_changes_creates_no_backup()
+    {
+        await _toolbox.StartAndMigrate("good");
+
+        await _toolbox.StartAndMigrate("good");
+
+        Assert.Empty(_toolbox.BackupNames());
+    }
+
+    [Theory]
+    [InlineData("data")]
+    [InlineData("data/nested")]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Unwritable_data_directory_fails_with_path_and_uid(string relative)
+    {
+        Assert.SkipWhen(geteuid() == 0, "root darf überall schreiben");
+        var locked = _toolbox.DataDirectory;
+        _toolbox.DataDirectory = Path.Combine(Path.GetDirectoryName(locked)!, relative);
+        Directory.CreateDirectory(locked);
+        File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var provider = _toolbox.Start();
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => TestToolbox.Migrate(provider));
+
+            Assert.Contains(_toolbox.DataDirectory, error.Message);
+            Assert.Contains($"Benutzer-ID {geteuid()}", error.Message);
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Readonly_database_file_fails_with_path_and_uid()
+    {
+        Assert.SkipWhen(geteuid() == 0, "root darf überall schreiben");
+        Directory.CreateDirectory(_toolbox.DataDirectory);
+        File.WriteAllBytes(_toolbox.DatabaseFile, []);
+        File.SetUnixFileMode(_toolbox.DatabaseFile, UnixFileMode.UserRead);
+        var provider = _toolbox.Start();
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => TestToolbox.Migrate(provider));
+
+        Assert.Contains(_toolbox.DatabaseFile, error.Message);
+        Assert.Contains($"Benutzer-ID {geteuid()}", error.Message);
+    }
+
+    [Fact]
+    public void Module_output_contains_no_ef_or_sqlite_runtime()
+    {
+        var source = Path.Combine(AppContext.BaseDirectory, "module-src", "Toolbox.TestModule");
+
+        var names = Directory.GetFiles(source, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetFileName(f));
+
+        Assert.DoesNotContain(names, n => n.Contains("EntityFrameworkCore") || n.Contains("Sqlite", StringComparison.OrdinalIgnoreCase)
+            || n.Contains("SQLitePCL"));
+    }
+
+    private Task<List<string>> Tables()
+        => TestToolbox.Query(_toolbox.DatabaseFile, "SELECT name FROM sqlite_master WHERE type = 'table'");
+
+    private static void AssertUtc(DateTime expected, DateTime actual)
+    {
+        Assert.Equal(expected, actual);
+        Assert.Equal(DateTimeKind.Utc, actual.Kind);
+    }
+
+    [DllImport("libc")]
+    private static extern uint geteuid();
+}
