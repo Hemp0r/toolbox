@@ -1,12 +1,15 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Json;
+using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.OpenApi;
 using Microsoft.Net.Http.Headers;
 using Toolbox.Abstractions;
 
@@ -29,13 +32,41 @@ internal static class SnippetEndpoints
 
     public static void MapSnippetEndpoints(this RouteGroupBuilder group)
     {
-        group.MapPost("/", CreateAsync);
+        // Die Handler lesen den Body selbst, deshalb steht er nur für die API-Beschreibung hier.
+        // "Accepts" ginge nicht: das weist andere Typen schon vor der Anmeldeprüfung und ohne Erklärung ab.
+        group.MapPost("/", CreateAsync).AddOpenApiOperationTransformer(async (operation, context, ct) =>
+            operation.RequestBody = RequestBody(
+                (Json, await JsonSchemaAsync<CreateSnippet>(context, ct, required: "content"),
+                    new JsonObject { ["content"] = "Hallo Toolbox" }),
+                (PlainText, new OpenApiSchema { Type = JsonSchemaType.String }, null)));
         group.MapGet("/", ListAsync);
         group.MapGet("/latest/raw", LatestRawAsync);
         group.MapGet("/{id:guid}", GetAsync);
         group.MapGet("/{id:guid}/raw", RawAsync);
-        group.MapPatch("/{id:guid}", UpdateAsync);
+        group.MapPatch("/{id:guid}", UpdateAsync).AddOpenApiOperationTransformer(async (operation, context, ct) =>
+            operation.RequestBody = RequestBody((Json, await JsonSchemaAsync<UpdateSnippet>(context, ct),
+                new JsonObject { ["title"] = "Neuer Titel" })));
         group.MapDelete("/{id:guid}", DeleteAsync);
+    }
+
+    // Ohne Beispiel füllt die Testseite jedes Feld vor, auch "pinned": true.
+    private static OpenApiRequestBody RequestBody(
+        params (string Type, OpenApiSchema Schema, JsonNode? Example)[] content) => new()
+    {
+        Required = true,
+        Content = content.ToDictionary(
+            c => c.Type,
+            c => (IOpenApiMediaType)new OpenApiMediaType { Schema = c.Schema, Example = c.Example }),
+    };
+
+    /// <param name="required">Die Felder, ohne die der Server ablehnt; alle anderen dürfen fehlen.</param>
+    private static async Task<OpenApiSchema> JsonSchemaAsync<T>(
+        OpenApiOperationTransformerContext context, CancellationToken ct, params string[] required)
+    {
+        var schema = await context.GetOrCreateSchemaAsync(typeof(T), cancellationToken: ct);
+        // Aus dem Record abgeleitet wäre jedes Feld Pflicht.
+        schema.Required = required.ToHashSet();
+        return schema;
     }
 
     private static async Task<IResult> CreateAsync(

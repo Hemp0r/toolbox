@@ -40,6 +40,77 @@ public sealed class DocsTests : IDisposable
         Assert.Contains("/api/good/ping", paths);
     }
 
+    [Theory]
+    [InlineData("/api/snippets", "post", "application/json", "content expiresAt pinned title")]
+    [InlineData("/api/snippets/{id}", "patch", "application/json", "expiresAt pinned title")]
+    [InlineData("/api/tokens", "post", "application/json", "expiresInDays modules name")]
+    public async Task Openapi_describes_json_request_bodies(string path, string method, string type, string fields)
+    {
+        using var document = await OpenApi();
+
+        var schema = RequestSchema(document, path, method, type);
+
+        Assert.Equal(fields.Split(' '), schema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
+    }
+
+    [Fact]
+    public async Task Openapi_offers_plain_text_for_new_snippets()
+    {
+        using var document = await OpenApi();
+
+        var schema = RequestSchema(document, "/api/snippets", "post", "text/plain");
+
+        Assert.Equal("string", schema.GetProperty("type").GetString());
+    }
+
+    /// <summary>Nur was der Server wirklich verlangt: sonst füllt die Testseite Felder vor, die etwas ändern.</summary>
+    [Theory]
+    [InlineData("/api/snippets", "post", "content")]
+    [InlineData("/api/snippets/{id}", "patch", "")]
+    public async Task Openapi_requires_only_what_the_server_requires(string path, string method, string required)
+    {
+        using var document = await OpenApi();
+
+        var schema = RequestSchema(document, path, method, "application/json");
+
+        var listed = schema.TryGetProperty("required", out var names)
+            ? names.EnumerateArray().Select(n => n.GetString()).ToArray()
+            : [];
+        Assert.Equal(required.Split(' ', StringSplitOptions.RemoveEmptyEntries), listed);
+    }
+
+    /// <summary>Ohne Beispiel füllt die Testseite jedes Feld vor, etwa "pinned": true.</summary>
+    [Theory]
+    [InlineData("/api/snippets", "post", "content")]
+    [InlineData("/api/snippets/{id}", "patch", "title")]
+    public async Task Openapi_example_changes_nothing_unasked(string path, string method, string field)
+    {
+        using var document = await OpenApi();
+
+        var media = document.RootElement.GetProperty("paths").GetProperty(path).GetProperty(method)
+            .GetProperty("requestBody").GetProperty("content").GetProperty("application/json");
+
+        Assert.True(media.TryGetProperty("example", out var example), "Kein Beispiel.");
+        Assert.Equal([field], example.EnumerateObject().Select(p => p.Name));
+    }
+
+    private async Task<JsonDocument> OpenApi()
+    {
+        var client = await _factory.CreateSessionClient("anna");
+        return JsonDocument.Parse(await client.GetStringAsync("/openapi/v1.json", Ct));
+    }
+
+    private static JsonElement RequestSchema(JsonDocument document, string path, string method, string type)
+    {
+        var operation = document.RootElement.GetProperty("paths").GetProperty(path).GetProperty(method);
+        Assert.True(operation.TryGetProperty("requestBody", out var body), $"{method} {path} hat keinen Body.");
+        var schema = body.GetProperty("content").GetProperty(type).GetProperty("schema");
+        if (!schema.TryGetProperty("$ref", out var reference))
+            return schema;
+        var name = reference.GetString()!.Split('/')[^1];
+        return document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty(name);
+    }
+
     [Fact]
     public async Task Docs_page_loads_no_external_scripts()
     {

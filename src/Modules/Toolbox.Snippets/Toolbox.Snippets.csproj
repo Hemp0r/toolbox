@@ -5,6 +5,8 @@
   <!-- Vertrag, EF Core und SQLite kommen aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
   <ItemGroup Condition="'$(EfTools)' != 'true'">
     <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
+    <!-- Nur für die Beschreibung der Request-Bodys; auch das kommt zur Laufzeit aus dem Kern. -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" ExcludeAssets="runtime" />
   </ItemGroup>
 
   <!--
@@ -19,6 +21,7 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(EfTools)' == 'true'">
     <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>
 </Project>
