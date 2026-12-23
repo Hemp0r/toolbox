@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Toolbox.Abstractions;
 using Toolbox.Host.Data;
+using Toolbox.Host.Endpoints;
 
 namespace Toolbox.Host.Auth;
 
@@ -114,9 +115,10 @@ public static class AuthSetup
         options.ExpireTimeSpan = IdleTimeout;
         options.SlidingExpiration = true;
         // Sonst erneuert ASP.NET Core erst nach der halben Zeit, und die Sitzung endet schon nach 4 Stunden Ruhe.
+        // Dateien der Webseite erneuern nie: mit einem Cookie darin dürfte sie auch der Browser nicht behalten.
         options.Events.OnCheckSlidingExpiration = context =>
         {
-            context.ShouldRenew = true;
+            context.ShouldRenew = !Website.IsFile(context.HttpContext);
             return Task.CompletedTask;
         };
         options.Events.OnValidatePrincipal = async context =>
@@ -128,10 +130,11 @@ public static class AuthSetup
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         };
-        // Die API antwortet mit 401, nur der Browser wird zum Login geschickt.
+        // Die API antwortet mit 401, nur der Browser wird zum Login geschickt. Auch das nicht für die Dateien
+        // der Webseite: Dutzende auf einmal würden die Grenze für Anmeldungen aufbrauchen.
         options.Events.OnRedirectToLogin = context =>
         {
-            if (context.Request.Path.StartsWithSegments("/api"))
+            if (context.Request.Path.StartsWithSegments("/api") || Website.IsFile(context.HttpContext))
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             else
                 context.Response.Redirect(context.RedirectUri);

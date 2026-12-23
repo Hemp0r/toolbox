@@ -7,6 +7,7 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="..\..\src\Toolbox.Client\Toolbox.Client.csproj" />
     <ProjectReference Include="..\..\src\Toolbox.Host\Toolbox.Host.csproj" />
     <!-- Steht für eine Bibliothek, die der Kern selbst mitbringt. -->
     <ProjectReference Include="..\Microsoft.Extensions.KernelShared\Microsoft.Extensions.KernelShared.csproj" />

@@ -482,7 +482,7 @@ public sealed class SessionTests : IDisposable
         _factory.Authelia.Nonce = pushed["nonce"];
         var callback = await client.GetAsync(
             $"/signin-oidc?code=the-authorization-code&state={Uri.EscapeDataString(pushed["state"])}", Ct);
-        Assert.Equal("/docs", callback.Headers.Location!.OriginalString);
+        Assert.Equal("/", callback.Headers.Location!.OriginalString);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/me", Ct)).StatusCode);
     }
 
@@ -544,7 +544,7 @@ public sealed class SessionTests : IDisposable
 
         var (callback, _) = await LoginThroughAuthelia(client, returnUrl);
 
-        Assert.Equal("/docs", callback.Headers.Location!.OriginalString);
+        Assert.Equal("/", callback.Headers.Location!.OriginalString);
     }
 
     [Fact]

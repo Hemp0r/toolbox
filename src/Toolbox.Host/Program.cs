@@ -43,13 +43,16 @@ await app.Services.GetRequiredService<DatabaseMigrator>().MigrateAsync(app.Lifet
 app.UseTrustedProxyHeaders(config);
 app.Use((context, next) =>
 {
-    if (context.Request.Path.StartsWithSegments("/api"))
-        context.Response.OnStarting(() =>
-        {
+    var api = context.Request.Path.StartsWithSegments("/api");
+    context.Response.OnStarting(() =>
+    {
+        // Ohne Angabe behält Cloudflare Adressen wie *.js von sich aus, auch Fehler und Weiterleitungen.
+        if (api || context.Response.Headers.CacheControl.Count == 0)
             context.Response.Headers.CacheControl = "no-store";
+        if (api)
             context.Response.Headers.XContentTypeOptions = "nosniff";
-            return Task.CompletedTask;
-        });
+        return Task.CompletedTask;
+    });
     return next(context);
 });
 app.UseExceptionHandler();
@@ -62,6 +65,7 @@ app.UseAuthorization();
 app.MapCoreEndpoints();
 app.MapTokenEndpoints();
 app.MapApiDocs();
+app.MapWebsite();
 // Zuletzt, damit die Prüfung der Modulrouten alle Routen des Kerns kennt.
 app.MapModules(catalog);
 

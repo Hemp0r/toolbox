@@ -1,0 +1,26 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Toolbox.Client;
+
+internal sealed record UpdateSnippetRequest(string? Title, bool? Pinned);
+
+internal sealed record CreateTokenRequest(string Name, string[] Modules, int ExpiresInDays);
+
+/// <summary>Die Felder aus Problem Details, die für Menschen gedacht sind. Der Titel ist immer englisch.</summary>
+internal sealed record Problem(string? Detail = null, Dictionary<string, string[]>? Errors = null);
+
+/// <summary>Zur Bauzeit erzeugt, weil Webseite und Desktop-App gekürzt ausgeliefert werden.</summary>
+// Fehlende Felder sind ein Fehler: sonst käme fremdes JSON als leere Liste an.
+[JsonSourceGenerationOptions(
+    JsonSerializerDefaults.Web, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
+[JsonSerializable(typeof(Me))]
+[JsonSerializable(typeof(IReadOnlyList<ModuleInfo>))]
+[JsonSerializable(typeof(Snippet))]
+[JsonSerializable(typeof(SnippetPage))]
+[JsonSerializable(typeof(IReadOnlyList<TokenInfo>))]
+[JsonSerializable(typeof(CreatedToken))]
+[JsonSerializable(typeof(UpdateSnippetRequest))]
+[JsonSerializable(typeof(CreateTokenRequest))]
+[JsonSerializable(typeof(Problem))]
+internal sealed partial class ToolboxJsonContext : JsonSerializerContext;

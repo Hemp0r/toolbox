@@ -1,0 +1,63 @@
+using System.Net.Mime;
+using Microsoft.AspNetCore.StaticAssets;
+using Toolbox.Host.Auth;
+
+namespace Toolbox.Host.Endpoints;
+
+/// <summary>Liefert die Webseite (Toolbox.Web) aus, auch Skripte und Stile nur mit Browser-Sitzung.</summary>
+public static class Website
+{
+    public const string StartPage = "/";
+
+    // Alles, was die Seite lädt, kommt von hier. WebAssembly braucht 'wasm-unsafe-eval', JavaScript aus
+    // Text auszuführen bleibt damit verboten.
+    private const string ContentSecurityPolicy =
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; "
+        + "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; "
+        + "frame-ancestors 'none'";
+
+    // Die Seiten selbst wählt Blazor im Browser. Einzeln genannt, damit Unbekanntes ein 404 bleibt.
+    private static readonly string[] Pages = [StartPage, "/tokens"];
+
+    /// <summary>Ob die Anfrage einer Datei der Webseite gilt und keiner Seite.</summary>
+    public static bool IsFile(HttpContext context)
+        => context.GetEndpoint()?.Metadata.GetMetadata<StaticAssetDescriptor>() is not null;
+
+    public static void MapWebsite(this IEndpointRouteBuilder app)
+    {
+        var website = app.MapGroup("").RequireAuthorization(AuthSetup.SessionPolicy).ExcludeFromDescription();
+        foreach (var page in Pages)
+            website.MapGet(page, (HttpContext context, IWebHostEnvironment host) =>
+            {
+                SetSecurityHeaders(context.Response.Headers);
+                return Results.Stream(
+                    host.WebRootFileProvider.GetFileInfo("index.html").CreateReadStream(),
+                    $"{MediaTypeNames.Text.Html}; charset=utf-8");
+            });
+
+        app.MapStaticAssets().RequireAuthorization(AuthSetup.SessionPolicy).Add(endpoint =>
+        {
+            var serve = endpoint.RequestDelegate!;
+            endpoint.RequestDelegate = context =>
+            {
+                SetSecurityHeaders(context.Response.Headers);
+                // Erst am Ende, denn die Angabe zum Cache setzt ASP.NET Core selbst. Ohne "private"
+                // dürfte Cloudflare die Dateien an Leute ohne Sitzung ausliefern.
+                context.Response.OnStarting(() =>
+                {
+                    context.Response.Headers.CacheControl = $"private, {context.Response.Headers.CacheControl}";
+                    return Task.CompletedTask;
+                });
+                return serve(context);
+            };
+        });
+    }
+
+    private static void SetSecurityHeaders(IHeaderDictionary headers)
+    {
+        headers.ContentSecurityPolicy = ContentSecurityPolicy;
+        headers.XFrameOptions = "DENY";
+        headers.XContentTypeOptions = "nosniff";
+        headers["Referrer-Policy"] = "same-origin";
+    }
+}

@@ -1,0 +1,201 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using static Toolbox.Client.ToolboxJsonContext;
+
+namespace Toolbox.Client;
+
+/// <summary>
+/// Die HTTP-API der Toolbox. Adresse, Anmeldung und Zeitlimit bringt der <see cref="HttpClient"/> mit.
+/// Jeder Fehler ist eine <see cref="ToolboxException"/>, nur ein Abbruch durch den Aufrufer nicht.
+/// </summary>
+public sealed class ToolboxClient(HttpClient http)
+{
+    private const string Snippets = "/api/snippets";
+    private const string Tokens = "/api/tokens";
+    private const string PlainText = "text/plain";
+    private const string Json = "application/json";
+    private const string ProblemJson = "application/problem+json";
+
+    // Ohne die Prüfung würde aus einem halben Emoji still ein anderes Zeichen.
+    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
+
+    public Task<Me> GetMeAsync(CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, "/api/me", null, Default.Me, ct);
+
+    public Task<IReadOnlyList<ModuleInfo>> GetModulesAsync(CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, "/api/modules", null, Default.IReadOnlyListModuleInfo, ct);
+
+    /// <param name="page">Die erste Seite ist 1.</param>
+    public Task<SnippetPage> ListSnippetsAsync(int page, int pageSize, CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, $"{Snippets}?page={page}&pageSize={pageSize}", null, Default.SnippetPage, ct);
+
+    public Task<Snippet> CreateSnippetAsync(string content, CancellationToken ct)
+    {
+        byte[] bytes;
+        try
+        {
+            bytes = StrictUtf8.GetBytes(content);
+        }
+        catch (EncoderFallbackException)
+        {
+            return Task.FromException<Snippet>(new ToolboxException(
+                ToolboxError.Rejected, "Der Text enthält ungültige Zeichen, zum Beispiel ein halbes Emoji."));
+        }
+
+        return ReadAsync(HttpMethod.Post, Snippets, Body(bytes, PlainText), Default.Snippet, ct);
+    }
+
+    /// <summary>Der ganze Inhalt, nicht nur die Vorschau.</summary>
+    public async Task<string> GetContentAsync(Guid id, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"{Snippets}/{id}/raw", null, ct);
+        return await TextAsync(response, ct);
+    }
+
+    /// <returns>null, wenn es keines gibt.</returns>
+    public async Task<string?> GetLatestContentAsync(CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"{Snippets}/latest/raw", null, ct);
+        // Nur die Toolbox antwortet so; unter einer falschen Adresse kommt eine Webseite.
+        return response.StatusCode == HttpStatusCode.NotFound && MediaType(response) == ProblemJson
+            ? null
+            : await TextAsync(response, ct);
+    }
+
+    /// <param name="title">null lässt ihn unverändert, ein leerer Text entfernt ihn.</param>
+    /// <param name="pinned">null lässt es unverändert.</param>
+    public Task<Snippet> UpdateSnippetAsync(Guid id, string? title, bool? pinned, CancellationToken ct)
+        => ReadAsync(HttpMethod.Patch, $"{Snippets}/{id}",
+            JsonBody(new UpdateSnippetRequest(title, pinned), Default.UpdateSnippetRequest), Default.Snippet, ct);
+
+    public Task DeleteSnippetAsync(Guid id, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Delete, $"{Snippets}/{id}", ct);
+
+    /// <summary>Geht wie alles zu Tokens nur mit Browser-Sitzung.</summary>
+    public Task<IReadOnlyList<TokenInfo>> ListTokensAsync(CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, Tokens, null, Default.IReadOnlyListTokenInfo, ct);
+
+    public Task<CreatedToken> CreateTokenAsync(
+        string name, string[] modules, int expiresInDays, CancellationToken ct)
+        => ReadAsync(HttpMethod.Post, Tokens,
+            JsonBody(new CreateTokenRequest(name, modules, expiresInDays), Default.CreateTokenRequest),
+            Default.CreatedToken, ct);
+
+    public Task RevokeTokenAsync(Guid id, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Delete, $"{Tokens}/{id}", ct);
+
+    /// <summary>Beendet alle Sitzungen des Nutzers; Tokens bleiben gültig.</summary>
+    public Task LogoutAsync(CancellationToken ct) => ExecuteAsync(HttpMethod.Post, "/logout", ct);
+
+    private async Task<T> ReadAsync<T>(
+        HttpMethod method, string path, HttpContent? body, JsonTypeInfo<T> type, CancellationToken ct)
+        where T : class
+    {
+        using var response = await SendAsync(method, path, body, ct);
+        await EnsureAsync(response, response.IsSuccessStatusCode && MediaType(response) == Json, ct);
+        return Parse(await response.Content.ReadAsByteArrayAsync(ct), type) ?? throw Unexpected(response);
+    }
+
+    private async Task ExecuteAsync(HttpMethod method, string path, CancellationToken ct)
+    {
+        using var response = await SendAsync(method, path, null, ct);
+        await EnsureAsync(response, response.StatusCode == HttpStatusCode.NoContent, ct);
+    }
+
+    private static async Task<string> TextAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        await EnsureAsync(response, response.IsSuccessStatusCode && MediaType(response) == PlainText, ct);
+        // Selbst dekodieren: ReadAsStringAsync würde ein BOM entfernen.
+        return Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync(ct));
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method, string path, HttpContent? body, CancellationToken ct)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = body };
+        try
+        {
+            // Liest auch den Body schon ein, deshalb gelten Zeitlimit und Fehlerbehandlung hier für alles.
+            return await http.SendAsync(request, ct);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new ToolboxException(
+                ToolboxError.Unreachable, "Die Toolbox antwortet nicht rechtzeitig.", ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new ToolboxException(
+                ToolboxError.Unreachable, "Die Toolbox ist nicht erreichbar.", ex);
+        }
+    }
+
+    private static async Task EnsureAsync(HttpResponseMessage response, bool expected, CancellationToken ct)
+    {
+        if (expected)
+            return;
+
+        var (error, fallback) = response.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => (ToolboxError.NotSignedIn, "Die Anmeldung fehlt oder ist abgelaufen."),
+            HttpStatusCode.Forbidden => (ToolboxError.Forbidden, "Dafür fehlt die Berechtigung."),
+            HttpStatusCode.NotFound => (ToolboxError.NotFound, "Das gibt es nicht oder nicht mehr."),
+            HttpStatusCode.RequestEntityTooLarge => (ToolboxError.Rejected, "Der Text ist zu groß."),
+            HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.UnsupportedMediaType
+                => (ToolboxError.Rejected, "Die Toolbox hat die Eingabe abgelehnt."),
+            HttpStatusCode.TooManyRequests
+                => (ToolboxError.TooManyRequests, "Zu viele Versuche. Bitte eine Minute warten."),
+            _ => throw Unexpected(response),
+        };
+        throw new ToolboxException(error, await ProblemTextAsync(response, ct) ?? fallback);
+    }
+
+    /// <returns>Der Text der API; null, wenn sie keinen mitschickt.</returns>
+    private static async Task<string?> ProblemTextAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (MediaType(response) != ProblemJson
+            || Parse(await response.Content.ReadAsByteArrayAsync(ct), Default.Problem) is not { } problem)
+            return null;
+
+        var text = problem.Errors is { Count: > 0 } errors
+            ? string.Join(' ', errors.Values.SelectMany(messages => messages))
+            : problem.Detail;
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    // Ohne den Inhalt der Antwort, denn der kann alles Mögliche sein.
+    private static ToolboxException Unexpected(HttpResponseMessage response) => new(
+        ToolboxError.Unexpected,
+        (int)response.StatusCode is >= 300 and < 400
+            ? "Statt der Toolbox antwortet eine Weiterleitung. Stimmt die Adresse?"
+            : $"Unerwartete Antwort (Status {(int)response.StatusCode}). Stimmt die Adresse der Toolbox?");
+
+    /// <returns>null, wenn es kein passendes JSON ist.</returns>
+    private static T? Parse<T>(byte[] json, JsonTypeInfo<T> type)
+        where T : class
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(json, type);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? MediaType(HttpResponseMessage response)
+        => response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
+
+    private static ByteArrayContent JsonBody<T>(T value, JsonTypeInfo<T> type)
+        => Body(JsonSerializer.SerializeToUtf8Bytes(value, type), Json);
+
+    private static ByteArrayContent Body(byte[] bytes, string mediaType) => new(bytes)
+    {
+        Headers = { ContentType = new MediaTypeHeaderValue(mediaType, "utf-8") },
+    };
+}

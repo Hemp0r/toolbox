@@ -1,0 +1,64 @@
+@inherits LayoutComponentBase
+@inject ToolboxClient Toolbox
+
+<header class="kopf">
+    <div class="kopf-inhalt">
+        <strong class="marke">Toolbox</strong>
+        <nav aria-label="Bereiche">
+            @if (!_signedOut)
+            {
+                <NavLink href="" Match="NavLinkMatch.All">Snippets</NavLink>
+                <NavLink href="tokens">Tokens</NavLink>
+            }
+        </nav>
+        @if (!_signedOut)
+        {
+            <button type="button" class="abmelden" disabled="@_busy" @onclick="LogoutAsync">Abmelden</button>
+        }
+    </div>
+</header>
+<main>
+    @if (_error is not null)
+    {
+        <p class="fehler" role="alert">@_error</p>
+    }
+    @if (_signedOut)
+    {
+        <h1>Abgemeldet</h1>
+        @* Mit "target" überlässt der Router den Link dem Browser: den Login gibt es nur auf dem Server. *@
+        <p><a class="knopf" href="login" target="_top">Neu anmelden</a></p>
+    }
+    else
+    {
+        @Body
+    }
+</main>
+
+@code {
+    private bool _busy;
+    private bool _signedOut;
+    private string? _error;
+
+    private async Task LogoutAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Toolbox.LogoutAsync(CancellationToken.None);
+            _signedOut = true;
+        }
+        catch (ToolboxException ex) when (ex.Error == ToolboxError.NotSignedIn)
+        {
+            _signedOut = true;
+        }
+        catch (ToolboxException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

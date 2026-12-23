@@ -82,6 +82,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
             ["Auth:Authority"] = FakeAuthelia.Issuer,
             ["Auth:ClientId"] = FakeAuthelia.ClientId,
             ["Auth:ClientSecret"] = FakeAuthelia.ClientSecret,
+            // Nicht veröffentlichte Dateien bekämen sonst andere Angaben zum Cache als im Betrieb.
+            ["EnableStaticAssetsDevelopmentCaching"] = "true",
         };
         foreach (var (key, value) in Settings)
             settings[key] = value;
@@ -91,6 +93,9 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
             builder.UseSetting(key, value);
 
         builder.UseEnvironment("Production");
+        // Die Dateien der Webseite liegen erst nach dem Veröffentlichen neben dem Kern. Davor sucht
+        // ASP.NET Core sie nur in der Umgebung Development von selbst in den Projektordnern.
+        builder.UseStaticWebAssets();
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<TimeProvider>(Clock);

@@ -1,7 +1,9 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Toolbox.Abstractions/Toolbox.Abstractions.csproj" />
+    <Project Path="src/Toolbox.Client/Toolbox.Client.csproj" />
     <Project Path="src/Toolbox.Host/Toolbox.Host.csproj" />
+    <Project Path="src/Toolbox.Web/Toolbox.Web.csproj" />
     <Project Path="src/Modules/Toolbox.Snippets/Toolbox.Snippets.csproj" />
   </Folder>
   <Folder Name="/tests/">

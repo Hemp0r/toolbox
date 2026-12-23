@@ -12,7 +12,6 @@ namespace Toolbox.Host.Endpoints;
 /// <summary>Die Routen, die zum Kern selbst gehören.</summary>
 public static class CoreEndpoints
 {
-    private const string StartPage = "/docs";
     private const int MaxPendingLoginCookies = 10;
 
     public static void MapCoreEndpoints(this IEndpointRouteBuilder app)
@@ -91,5 +90,5 @@ public static class CoreEndpoints
     private static string LocalPathOrStartPage(string? url)
         => url is ['/', ..] and not ['/', '/' or '\\', ..] && url.All(c => c is > ' ' and <= '~')
             ? url
-            : StartPage;
+            : Website.StartPage;
 }

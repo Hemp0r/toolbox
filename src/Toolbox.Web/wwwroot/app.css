@@ -1,0 +1,92 @@
+:root {
+    --grund: #EDF1EF;
+    --text: #15211F;
+    --nebentext: #4A5B57;
+    --akzent: #0B5D52;
+    --gefahr: #A3261B;
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--grund);
+    color: var(--text);
+    font: 16px/1.45 system-ui, sans-serif;
+}
+
+h1 { margin: 0; font-size: 22px; font-weight: 600; }
+/* Den Fokus setzt die Seitennavigation, nicht der Nutzer. */
+h1:focus { outline: none; }
+
+a { color: var(--akzent); }
+:focus-visible { outline: 3px solid var(--akzent); outline-offset: 2px; }
+
+.kopf { background: var(--text); color: #FFFFFF; }
+.kopf :focus-visible { outline-color: #FFFFFF; outline-offset: -3px; }
+
+.kopf-inhalt {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 8px 20px;
+}
+
+.marke { font-size: 18px; font-weight: 600; }
+
+nav { display: flex; flex-grow: 1; gap: 4px; }
+
+nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 8px;
+    color: #FFFFFF;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+nav a.active { background: #3A4C48; }
+
+.abmelden {
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: #C9D6D2;
+    font: inherit;
+    cursor: pointer;
+}
+
+.knopf {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 20px;
+    border-radius: 8px;
+    background: var(--akzent);
+    color: #FFFFFF;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+main { max-width: 920px; margin: 0 auto; padding: 28px 20px 56px; }
+
+.fehler { margin: 0 0 20px; color: var(--gefahr); }
+
+.laden { margin: 0; padding: 28px 20px; color: var(--nebentext); text-align: center; }
+
+/* Blazor blendet das bei einem unerwarteten Fehler selbst ein. */
+#blazor-error-ui {
+    display: none;
+    position: fixed;
+    inset: auto 0 0;
+    padding: 14px 20px;
+    background: #FFFFFF;
+    border-top: 2px solid var(--gefahr);
+    color: var(--gefahr);
+}
