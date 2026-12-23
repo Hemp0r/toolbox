@@ -66,6 +66,9 @@ docker run --rm authelia/authelia:latest authelia crypto rand --length 64 --char
 docker run --rm -v "$PWD:/keys" authelia/authelia:latest authelia crypto pair rsa generate --directory /keys
 ```
 
+Den Inhalt von `private.pem` in die Konfiguration übernehmen und die beiden Dateien danach
+löschen: `rm -f private.pem public.pem`.
+
 Danach Authelia neu starten. Den zweiten Faktor (TOTP) richtet jeder Nutzer im
 Authelia-Portal ein. Bei der Anmeldung fragt Authelia, ob die Toolbox zugreifen darf.
 
@@ -101,19 +104,20 @@ docker inspect <proxy-container> --format '{{range $name, $net := .NetworkSettin
   | xargs -n1 docker network inspect --format '{{.Name}} {{.Driver}}'
 ```
 
-Dann **genau einen** Weg gehen, bei mehreren Zeilen den ersten passenden:
+Dann **genau einen** Weg gehen, den der ersten passenden Tabellenzeile:
 
-| Ausgabe | Weg |
+| Ausgabe, von oben nach unten prüfen | Weg |
 |---|---|
-| ein Name außer `bridge`, dahinter `bridge` | A: eigenes Netz |
-| `bridge bridge` | B: Standardnetz |
+| irgendeine Zeile endet auf `macvlan` oder `ipvlan` (auf Unraid etwa `br0`) | D: eigene LAN-Adresse |
 | `host host`, oder der Proxy ist kein Container | C: Netz des Servers |
-| dahinter `macvlan` oder `ipvlan` (auf Unraid etwa `br0`) | D: eigene LAN-Adresse |
+| ein Name außer `bridge`, dahinter `bridge` | A: eigenes Netz |
+| nur `bridge bridge` | B: Standardnetz |
 
 **A: eigenes Netz.** Nichts anlegen und am Proxy nichts ändern. Der Name aus der Ausgabe ist
 `<docker-netz-des-proxys>` in `compose.example.yml`.
 
 **B: Standardnetz `bridge`.** Dort findet der Proxy die Toolbox nicht unter ihrem Namen.
+`<docker-netz-des-proxys>` in `compose.example.yml` ist hier `proxynet`.
 
 ```bash
 docker network create proxynet
@@ -121,9 +125,12 @@ docker network connect proxynet <proxy-container>
 ```
 
 Das startet den Proxy nicht neu, geht aber verloren, wenn er neu erstellt wird, etwa bei
-einem Update. Dauerhaft ist, `proxynet` in den Einstellungen des Containers als sein Netz zu
-wählen (in Unraid vermutlich „Network Type“ in der Vorlage).
-**Achtung:** Das erstellt den Proxy neu, alle Seiten dahinter sind solange weg.
+einem Update. Die Toolbox antwortet dann mit 502, die anderen Seiten laufen weiter, und im
+nginx-Log steht `toolbox could not be resolved`. Dann den `connect`-Befehl erneut ausführen.
+
+**Achtung:** Die nächste Änderung erstellt den Proxy neu, alle Seiten dahinter sind solange
+weg. Dauerhaft ist, `proxynet` in den Einstellungen des Containers als sein Netz zu wählen
+(in Unraid vermutlich „Network Type“ in der Vorlage).
 
 **C: Netz `host` oder kein Container.** Nur das Netz anlegen, **nichts** daran anhängen:
 
@@ -131,30 +138,55 @@ wählen (in Unraid vermutlich „Network Type“ in der Vorlage).
 docker network create proxynet
 ```
 
-In `compose.yml` die beiden `ports`-Zeilen einkommentieren. Der Proxy leitet an
-`http://127.0.0.1:8080` weiter. Die Toolbox sieht ihn unter der Gateway-Adresse von
-`proxynet`, nicht unter `127.0.0.1`; die liegt im Subnetz unten.
+`<docker-netz-des-proxys>` in `compose.example.yml` ist hier `proxynet`. In `compose.yml` die
+beiden `ports`-Zeilen einkommentieren. Der Proxy leitet an `http://127.0.0.1:8080` weiter.
+Die Toolbox sieht ihn unter der Gateway-Adresse von `proxynet`, nicht unter `127.0.0.1`; die
+liegt im Subnetz unten.
 
 **D: eigene LAN-Adresse.** Das Netz des Proxys **nicht wechseln**, sonst verliert er seine
-Adresse und alle Seiten dahinter fallen aus. `proxynet` kommt zusätzlich dazu:
+Adresse und alle Seiten dahinter fallen aus. `proxynet` kommt zusätzlich dazu und ist
+`<docker-netz-des-proxys>` in `compose.example.yml`. Zuerst die Standardroute des Proxys
+merken, das ist die Zeile mit dem Ziel `00000000`:
 
 ```bash
-docker exec <proxy-container> ip route | grep default    # merken
-docker network create proxynet
-docker network connect proxynet <proxy-container>
-docker exec <proxy-container> ip route | grep default    # muss gleich geblieben sein
+docker exec <proxy-container> cat /proc/net/route | awk '$2=="00000000"'
 ```
 
-Hat sich die Zeile geändert, geht der Verkehr des Proxys jetzt über das falsche Netz. Sofort
-zurücknehmen und mit Vorrang für das LAN neu anhängen (ab Docker 28):
+Kommt keine Zeile, ist **nichts geprüft**: dann nicht weitermachen. Sonst anhängen und
+denselben Befehl wiederholen:
+
+```bash
+docker network create proxynet
+docker network connect proxynet <proxy-container>
+docker exec <proxy-container> cat /proc/net/route | awk '$2=="00000000"'
+```
+
+Die Zeile muss gleich geblieben sein. Sonst geht der Verkehr des Proxys jetzt über das
+falsche Netz. Dann sofort die Docker-Version ansehen:
+
+```bash
+docker version --format '{{.Server.Version}}'
+```
+
+Ab Version 28 abhängen und mit Vorrang für das LAN neu anhängen, danach die Route erneut
+prüfen:
 
 ```bash
 docker network disconnect proxynet <proxy-container>
 docker network connect --gw-priority=-1 proxynet <proxy-container>
 ```
 
-Nach **jedem Neuerstellen** des Proxys, etwa bei einem Update, ist `proxynet` wieder weg und
-der `connect`-Befehl muss erneut laufen.
+Bei einer älteren Version nur den `disconnect` ausführen, das stellt die alte Route wieder
+her. Weg D geht dann erst nach einem Docker-Update.
+
+Wird der Proxy neu erstellt, etwa bei einem Update, ist `proxynet` weg: Die Toolbox antwortet
+mit 502, die anderen Seiten laufen weiter, und im nginx-Log steht
+`toolbox could not be resolved`. Dann erneut anhängen und die Route wie oben prüfen. War
+`--gw-priority=-1` nötig, gehört es auch jetzt dazu:
+
+```bash
+docker network connect --gw-priority=-1 proxynet <proxy-container>   # sonst ohne --gw-priority
+```
 
 **Für alle Wege:** Das Subnetz des Netzes auslesen, bei A mit dessen Namen statt `proxynet`.
 Jede ausgegebene Zeile ist ein Eintrag für `Proxy__KnownNetworks`:
@@ -163,9 +195,9 @@ Jede ausgegebene Zeile ist ein Eintrag für `Proxy__KnownNetworks`:
 docker network inspect proxynet --format '{{range .IPAM.Config}}{{println .Subnet}}{{end}}'
 ```
 
-Auf Unraid überstehen selbst angelegte Netze einen Neustart vermutlich nur, wenn unter
-Settings > Docker „Preserve user defined networks“ eingeschaltet ist. **Achtung:** Zum Ändern
-der Docker-Einstellungen werden alle Container angehalten.
+**Achtung:** Beim Ändern der Docker-Einstellungen von Unraid werden alle Container
+angehalten. Damit selbst angelegte Netze einen Neustart überstehen, muss dort vermutlich
+unter Settings > Docker „Preserve user defined networks“ eingeschaltet sein.
 
 ## 5. Container starten
 
@@ -200,13 +232,20 @@ Für nginx:
 
 ```nginx
 location / {
-    proxy_pass http://toolbox:8080;   # Weg C: http://127.0.0.1:8080
+    resolver 127.0.0.11 valid=30s;      # DNS von Docker
+    set $toolbox http://toolbox:8080;
+    proxy_pass $toolbox;                # Weg C: diese drei Zeilen ersetzen durch
+                                        # proxy_pass http://127.0.0.1:8080;
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     client_max_body_size 8m;   # Snippets dürfen größer sein als die 1 MB, die nginx erlaubt
 }
 ```
+
+Durch die Variable sucht nginx den Namen `toolbox` erst bei der Anfrage. Fehlt er, antwortet
+nur die Toolbox mit 502, und nginx startet trotzdem mit allen anderen Seiten. Ein festes
+`proxy_pass http://toolbox:8080;` würde in diesem Fall den ganzen Proxy am Start hindern.
 
 `Proxy__KnownNetworks` muss **jeden Schritt** abdecken, über den eine Anfrage kommt: das
 Netz des Reverse Proxys **und** die [Netze von Cloudflare](https://www.cloudflare.com/ips/),
@@ -257,8 +296,29 @@ anmelden und neue Tokens erzeugen.
 - **Datenbank von Authelia sichern.** Darin steht, unter welcher Kennung Authelia jeden
   Nutzer meldet. Geht sie verloren, vergibt Authelia neue Kennungen. Die Toolbox legt dann
   neue Nutzer an, und die sehen ihre alten Snippets nicht.
-- **`/data` der Toolbox sichern.** Die Toolbox legt selbst Sicherungen der Datenbank unter
-  `/data/backups` ab, aber auf derselben Platte.
+- **Sicherungen der Toolbox woandershin kopieren.** Sie legt sie selbst unter `/data/backups`
+  ab, täglich und vor Datenbankänderungen, aber auf derselben Platte. Diese Dateien kann man
+  jederzeit kopieren. `/data` als Ganzes nur bei gestopptem Container, sonst ist die
+  Datenbank in der Kopie womöglich unbrauchbar.
+
+## Wiederherstellen
+
+**Achtung:** Eine alte Sicherung bringt widerrufene Tokens zurück und entsperrt Nutzer, die
+erst danach gesperrt wurden.
+
+```bash
+docker stop toolbox
+cd /mnt/cache/appdata/toolbox/data
+cp -a . ../data-vorher                  # bisherigen Stand aufheben
+ls backups
+rm -f toolbox.db-wal toolbox.db-shm     # sonst mischt SQLite den alten Stand hinein
+cp backups/<datei>.db toolbox.db
+chown 99:100 toolbox.db
+docker start toolbox
+```
+
+Danach mit `docker exec toolbox toolbox user list` prüfen, wer wieder gesperrt werden muss.
+`data-vorher` löschen, wenn alles läuft.
 
 ## Wenn die Anmeldung nicht klappt
 
@@ -278,4 +338,4 @@ Log von Authelia.
 |---|---|
 | `network ... declared as external, but could not be found` | Netzname in `compose.yml` falsch oder Netz noch nicht angelegt |
 | Container startet immer wieder neu, Log: `ist kein Netz in CIDR-Schreibweise` | `Proxy__KnownNetworks__0` ist kein Subnetz, etwa ein stehen gelassener Platzhalter |
-| nginx: `host not found in upstream "toolbox"` | Proxy und Toolbox hängen nicht im selben Netz, oder die Toolbox läuft nicht |
+| Toolbox antwortet mit 502, nginx-Log: `toolbox could not be resolved` | Proxy und Toolbox nicht im selben Netz, etwa nach dem Neuerstellen des Proxys (Schritt 4), oder die Toolbox läuft nicht |

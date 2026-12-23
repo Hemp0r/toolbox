@@ -13,6 +13,11 @@ anderer Module. Nur Code einbinden, dem du vertraust.
 - Reserviert sind `me`, `modules`, `tokens` und `core`.
 - Je Modul genau eine **öffentliche** Klasse mit `IModule` und **parameterlosem Konstruktor**.
 - Kein `AllowAnonymous`, sonst wird das Modul nicht eingehängt.
+- Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein, am besten mit der
+  Modul-ID beginnen: `hallo-gruss`. Bei einem doppelten Namen oder einem unbekannten
+  Routen-Constraint wird das Modul nicht eingehängt.
+- Kein `IHostedService` und kein `AddHostedService`, auch nicht über eine Bibliothek, sonst
+  wird das Modul abgelehnt. Für Hintergrundarbeit gibt es nur `ICleanupTask`.
 - Liegt dieselbe ID in zwei Modulpfaden, startet die Toolbox nicht. Das gilt nur für
   aktivierte Module (`Modules__Enabled`).
 - Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund.
@@ -167,7 +172,11 @@ Dabei beachten:
 
 ## Regelmäßig aufräumen
 
-Eine Klasse mit `ICleanupTask` führt der Kern stündlich aus.
+Eine Klasse mit `ICleanupTask` führt der Kern beim Start und dann stündlich aus. Das ist der
+einzige Weg für Hintergrundarbeit.
+
+Jede Aufgabe hat **10 Minuten**. Danach wird `ct` abgebrochen, ein Fehler geloggt, und die
+übrigen Aufgaben laufen weiter. Solange sie nicht fertig ist, wird sie nicht erneut gestartet.
 
 `src/Modules/Toolbox.Hallo/HalloCleanup.cs`:
 
@@ -199,5 +208,6 @@ Container. Gemeinsamen Zustand deshalb in einen eigenen Dienst legen.
 ## Eigene Pakete
 
 Ein Modul darf eigene NuGet-Pakete mitbringen; die Version steht in
-`Directory.Packages.props`. ASP.NET Core, `Microsoft.Extensions.*`, EF Core und SQLite
-kommen immer aus dem Kern, also keine neuere Version als er verlangen.
+`Directory.Packages.props`. ASP.NET Core, `Microsoft.Extensions.*`, `Microsoft.OpenApi`,
+EF Core und SQLite kommen immer aus dem
+Kern, also keine neuere Version als er verlangen.
