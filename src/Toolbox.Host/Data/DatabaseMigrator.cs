@@ -30,16 +30,11 @@ public sealed class DatabaseMigrator(
         var modules = new List<(ModuleEntry Entry, Type ContextType)>();
         foreach (var registration in registrations)
         {
-            var entry = catalog.Entries.SingleOrDefault(e => e.Id == registration.ModuleId);
-            if (entry is null)
-            {
-                logger.LogError("DbContext {Context} nennt das unbekannte Modul {ModuleId} und wird nicht migriert",
-                    registration.ContextType, registration.ModuleId);
-                continue;
-            }
-
+            // ModuleCatalog lässt nur Registrierungen unter der ID des eigenen Moduls durch.
+            var entry = catalog.Entries.Single(e => e.Id == registration.ModuleId);
             await ForModuleAsync(entry, registration.ContextType, async context =>
             {
+                EnsurePrefix(context, entry);
                 pending.AddRange(await PendingAsync(entry.Id, context, ct));
                 modules.Add((entry, registration.ContextType));
             });
@@ -58,6 +53,15 @@ public sealed class DatabaseMigrator(
 
         if (modules.All(m => m.Entry.IsActive))
             backup.Forget();
+    }
+
+    // Das Tabellenpräfix kennt erst der erzeugte Kontext, deshalb hier und vor jeder Migration.
+    private static void EnsurePrefix(DbContext context, ModuleEntry entry)
+    {
+        if (context is ModuleDbContext module && module.ModuleId != entry.Id)
+            throw new InvalidOperationException(
+                $"{context.GetType().Name} nennt im Konstruktor die Modul-ID \"{module.ModuleId}\", "
+                + $"das Modul heißt \"{entry.Id}\".");
     }
 
     /// <returns>Die ausstehenden Migrationen, je Kontext eindeutig benannt.</returns>

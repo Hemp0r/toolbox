@@ -108,6 +108,28 @@ public sealed class DatabaseTests : IDisposable
         Assert.DoesNotContain("badmigration_items", tables);
     }
 
+    [Theory]
+    [InlineData("unknownid", "nirgends")]
+    [InlineData("foreignid", "good")]
+    [InlineData("wrongprefix", "falsch")]
+    public async Task Module_with_wrong_context_id_is_disabled_before_migrating(string module, string wrongId)
+    {
+        var provider = await _toolbox.StartAndMigrate(module, "good");
+
+        var faulty = _toolbox.Catalog.Entries.Single(e => e.Id == module);
+        Assert.False(faulty.IsActive);
+        Assert.Contains($"\"{module}\"", faulty.Error);
+        Assert.Contains($"\"{wrongId}\"", faulty.Error);
+
+        Assert.True(_toolbox.Catalog.Entries.Single(e => e.Id == "good").IsActive);
+        Assert.Equal(
+            ["__EFMigrationsLock", "core___EFMigrationsHistory", "core_tokens", "core_users",
+             "good___EFMigrationsHistory", "good_items"],
+            (await Tables()).Order(StringComparer.Ordinal));
+        using var scope = provider.CreateScope();
+        Assert.Single(TestToolbox.ModuleContext(scope.ServiceProvider, "good").Model.GetEntityTypes());
+    }
+
     [Fact]
     public async Task Failing_core_migration_aborts_start()
     {

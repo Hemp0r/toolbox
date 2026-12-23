@@ -6,6 +6,9 @@ namespace Toolbox.Abstractions;
 /// <summary>Basis für den DbContext eines Moduls. Alle Tabellen bekommen das Präfix "&lt;id&gt;_".</summary>
 public abstract class ModuleDbContext(DbContextOptions options, string moduleId) : DbContext(options)
 {
+    /// <summary>Bestimmt das Tabellenpräfix und muss die ID des Moduls sein.</summary>
+    public string ModuleId => moduleId;
+
     protected abstract void BuildModel(ModelBuilder model);
 
     protected sealed override void OnModelCreating(ModelBuilder modelBuilder)

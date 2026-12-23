@@ -26,6 +26,14 @@ public sealed class TestModule : IModule
             services.AddScoped<ICleanupTask, TestCleanupTask>();
         }
 
+        // Fehlerhafte DbContext-Registrierungen.
+        if (Id == "unknownid")
+            services.AddModuleDbContext<TestDbContext>("nirgends");
+        if (Id == "foreignid")
+            services.AddModuleDbContext<TestDbContext>("good");
+        if (Id == "wrongprefix")
+            services.AddModuleDbContext<WrongPrefixDbContext>(Id);
+
         if (Id == "throws")
             throw new InvalidOperationException("Testfehler in ConfigureServices");
     }

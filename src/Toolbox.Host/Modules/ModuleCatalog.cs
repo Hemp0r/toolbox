@@ -62,8 +62,23 @@ public sealed partial class ModuleCatalog
                 continue;
             }
 
-            foreach (var added in staged.Except(services, ReferenceEqualityComparer.Instance))
-                _owners[(ServiceDescriptor)added!] = entry;
+            var added = staged.Except(services, ReferenceEqualityComparer.Instance).Cast<ServiceDescriptor>().ToList();
+
+            var foreign = added.Where(d => !d.IsKeyedService)
+                .Select(d => d.ImplementationInstance)
+                .OfType<ModuleDbRegistration>()
+                .FirstOrDefault(r => r.ModuleId != entry.Id);
+            if (foreign is not null)
+            {
+                var error = $"{foreign.ContextType.Name} ist für die Modul-ID \"{foreign.ModuleId}\" registriert, "
+                    + $"das Modul heißt \"{entry.Id}\".";
+                _logger.LogError("Modul {ModuleId} nicht konfiguriert: {Error}", entry.Id, error);
+                entry.Fail(error);
+                continue;
+            }
+
+            foreach (var descriptor in added)
+                _owners[descriptor] = entry;
 
             services.Clear();
             foreach (var descriptor in staged)
