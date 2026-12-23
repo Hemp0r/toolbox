@@ -6,12 +6,12 @@ using Toolbox.Host.Data;
 namespace Toolbox.Host.Cli;
 
 /// <summary>
-/// "toolbox user list | disable &lt;name&gt; | enable &lt;name&gt;": sperrt Nutzer, auch während der Dienst läuft.
+/// "toolbox user list | disable &lt;name|id&gt; | enable &lt;name|id&gt;": sperrt Nutzer, auch während der Dienst läuft.
 /// Migriert nicht und legt keine Datenbank an.
 /// </summary>
 public static class UserCommand
 {
-    private const string Usage = "Aufruf: toolbox user list | disable <name> | enable <name>";
+    private const string Usage = "Aufruf: toolbox user list | disable <name|id> | enable <name|id>";
 
     /// <param name="args">Alles nach "user".</param>
     /// <returns>0 bei Erfolg, 1 bei Fehler.</returns>
@@ -34,8 +34,8 @@ public static class UserCommand
         try
         {
             await using var db = new CoreDbContext(options.Options);
-            return args is [var command, var name]
-                ? await SetDisabledAsync(db, name, command == "disable", output, error)
+            return args is [var command, var nameOrId]
+                ? await SetDisabledAsync(db, nameOrId, command == "disable", output, error)
                 : await ListAsync(db, output);
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException)
@@ -52,19 +52,27 @@ public static class UserCommand
     }
 
     private static async Task<int> SetDisabledAsync(
-        CoreDbContext db, string name, bool disable, TextWriter output, TextWriter error)
+        CoreDbContext db, string nameOrId, bool disable, TextWriter output, TextWriter error)
     {
-        var users = await db.Users.Where(u => u.Name == name).ToListAsync();
+        // Beides zugleich suchen: ein Name, der wie eine fremde ID aussieht, darf nicht das falsche Konto treffen.
+        Guid? id = Guid.TryParseExact(nameOrId, "D", out var parsed) ? parsed : null;
+        var users = await db.Users.Where(u => u.Id == id || u.Name == nameOrId).OrderBy(u => u.Id).ToListAsync();
         if (users is [])
-            return Fail(error, $"Kein Nutzer mit dem Namen \"{name}\".");
+            return Fail(error, $"Kein Nutzer mit dem Namen oder der ID \"{nameOrId}\".");
         if (users is not [var user])
-            return Fail(error, $"Mehrere Nutzer heißen \"{name}\", nichts geändert:\n"
-                + string.Join('\n', users.Select(u => $"{Describe(u)}  {u.Issuer} {u.Subject}")));
+        {
+            var hint = users.Any(u => u.Id == id)
+                ? "Das ist eine ID und zugleich ein Name: den einen Nutzer über seinen Namen ansprechen, "
+                    + "den anderen über seine ID."
+                : "Bitte die ID verwenden.";
+            return Fail(error, $"\"{nameOrId}\" passt auf mehrere Nutzer, nichts geändert. {hint}\n"
+                + string.Join('\n', users.Select(Describe)));
+        }
 
         // Sonst beendete "enable" die Sitzungen und Tokens eines Nutzers, der gar nicht gesperrt war.
         if (!disable && !user.Disabled)
         {
-            await output.WriteLineAsync($"\"{name}\" ist nicht gesperrt.");
+            await output.WriteLineAsync($"\"{user.Name}\" ist nicht gesperrt.");
             return 0;
         }
 
@@ -77,8 +85,8 @@ public static class UserCommand
         await transaction.CommitAsync();
 
         await output.WriteLineAsync(disable
-            ? $"\"{name}\" ist gesperrt. Sitzungen und Tokens sind ungültig."
-            : $"\"{name}\" ist entsperrt und kann sich neu anmelden.");
+            ? $"\"{user.Name}\" ist gesperrt. Sitzungen und Tokens sind ungültig."
+            : $"\"{user.Name}\" ist entsperrt und kann sich neu anmelden.");
         return 0;
     }
 
