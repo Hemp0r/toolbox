@@ -1,0 +1,145 @@
+using System.Text.RegularExpressions;
+using Toolbox.Abstractions;
+
+namespace Toolbox.Host.Modules;
+
+public sealed class ModuleEntry
+{
+    public required string Id { get; init; }
+    public IModule? Module { get; init; }
+    public string? Error { get; private set; }
+    public bool IsActive => Module is not null && Error is null;
+
+    public void Fail(string error) => Error = error;
+}
+
+/// <summary>Alle beim Start gefundenen Module, auch die fehlgeschlagenen.</summary>
+public sealed partial class ModuleCatalog
+{
+    private static readonly string[] ReservedIds = ["me", "modules", "tokens", "core"];
+
+    private readonly ILogger _logger;
+
+    private ModuleCatalog(IReadOnlyList<ModuleEntry> entries, ILogger logger)
+    {
+        Entries = entries;
+        _logger = logger;
+    }
+
+    public IReadOnlyList<ModuleEntry> Entries { get; }
+
+    /// <param name="paths">Ordner, deren Unterordner je ein Modul enthalten.</param>
+    /// <param name="enabled">IDs der zu ladenden Module; leer bedeutet alle.</param>
+    public static ModuleCatalog Load(IReadOnlyList<string> paths, IReadOnlyList<string> enabled, ILogger logger)
+    {
+        var folders = FindFolders(paths, enabled);
+        var entries = folders.Select(folder => LoadEntry(folder.Key, folder.Value, logger)).ToList();
+
+        foreach (var id in enabled.Distinct().Where(id => !folders.ContainsKey(id)))
+            entries.Add(Failed(id, "Modul ist aktiviert, aber in keinem Modulpfad vorhanden.", logger));
+
+        return new ModuleCatalog(entries, logger);
+    }
+
+    public void ConfigureServices(IServiceCollection services, IConfiguration config)
+    {
+        foreach (var entry in Entries.Where(e => e.IsActive))
+        {
+            // Auf einer Kopie, damit ein Fehler nichts hinterlässt und TryAdd die Registrierungen des Kerns sieht.
+            IServiceCollection staged = new ServiceCollection();
+            foreach (var descriptor in services)
+                staged.Add(descriptor);
+
+            try
+            {
+                entry.Module!.ConfigureServices(staged, config);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Modul {ModuleId} konnte nicht konfiguriert werden", entry.Id);
+                entry.Fail($"ConfigureServices fehlgeschlagen: {ex.Message}");
+                continue;
+            }
+
+            services.Clear();
+            foreach (var descriptor in staged)
+                services.Add(descriptor);
+        }
+    }
+
+    private static SortedDictionary<string, string> FindFolders(
+        IReadOnlyList<string> paths, IReadOnlyList<string> enabled)
+    {
+        var folders = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var path in paths.Select(Path.GetFullPath).Distinct().Where(Directory.Exists))
+        {
+            foreach (var folder in Directory.GetDirectories(path))
+            {
+                var id = Path.GetFileName(folder);
+                if (enabled.Count > 0 && !enabled.Contains(id))
+                    continue;
+
+                if (!folders.TryAdd(id, folder))
+                    throw new InvalidOperationException(
+                        $"Modul-ID \"{id}\" ist doppelt vorhanden: {folders[id]} und {folder}");
+            }
+        }
+
+        return folders;
+    }
+
+    private static ModuleEntry LoadEntry(string id, string folder, ILogger logger)
+    {
+        if (!ValidId().IsMatch(id))
+            return Failed(id, "Ungültige Modul-ID: erlaubt sind a-z und 0-9, beginnend mit einem Buchstaben.", logger);
+        if (ReservedIds.Contains(id))
+            return Failed(id, "Diese Modul-ID ist für den Kern reserviert.", logger);
+
+        try
+        {
+            var module = CreateModule(folder);
+            if (module.Id != id)
+                return Failed(id, $"Modul meldet die ID \"{module.Id}\", der Ordner heißt \"{id}\".", logger);
+
+            logger.LogInformation("Modul {ModuleId} geladen aus {Folder}", id, folder);
+            return new ModuleEntry { Id = id, Module = module };
+        }
+        catch (Exception ex)
+        {
+            return Failed(id, $"Laden fehlgeschlagen: {ex.Message}", logger, ex);
+        }
+    }
+
+    private static IModule CreateModule(string folder)
+    {
+        const string suffix = ".deps.json";
+        var depsFiles = Directory.GetFiles(folder, "*" + suffix);
+        if (depsFiles.Length != 1)
+            throw new InvalidOperationException(
+                $"Erwartet genau eine *{suffix} im Ordner, gefunden: {depsFiles.Length}.");
+
+        var assemblyPath = depsFiles[0][..^suffix.Length] + ".dll";
+        var assembly = new ModuleLoadContext(assemblyPath).LoadFromAssemblyPath(assemblyPath);
+
+        var types = assembly.GetExportedTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && t.IsAssignableTo(typeof(IModule)))
+            .ToList();
+        if (types.Count != 1)
+            throw new InvalidOperationException(
+                $"Erwartet genau eine öffentliche IModule-Klasse, gefunden: {types.Count}.");
+
+        return (IModule)Activator.CreateInstance(types[0])!;
+    }
+
+    private static ModuleEntry Failed(string id, string error, ILogger logger, Exception? exception = null)
+    {
+        logger.LogError(exception, "Modul {ModuleId} nicht geladen: {Error}", id, error);
+        var entry = new ModuleEntry { Id = id };
+        entry.Fail(error);
+        return entry;
+    }
+
+    [GeneratedRegex(@"^[a-z][a-z0-9]*\z")]
+    private static partial Regex ValidId();
+}

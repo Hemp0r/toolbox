@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="..\..\src\Toolbox.Host\Toolbox.Host.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!-- Module, die nur zur Laufzeit geladen werden. Weitere Modulprojekte hier ergänzen. -->
+  <ItemGroup>
+    <ModuleProject Include="..\Toolbox.TestModule\Toolbox.TestModule.csproj" />
+    <ProjectReference Include="@(ModuleProject)" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- Läuft je Modulprojekt einmal und kopiert dessen Ausgabe nach module-src/<projekt>/. -->
+  <Target Name="CopyModules" AfterTargets="Build" Outputs="%(ModuleProject.Identity)">
+    <PropertyGroup>
+      <_ModuleTarget>$(OutDir)module-src/%(ModuleProject.Filename)/</_ModuleTarget>
+    </PropertyGroup>
+    <MSBuild Projects="%(ModuleProject.Identity)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" PropertyName="_ModuleAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <_ModuleFile Remove="@(_ModuleFile)" />
+      <_ModuleFile Include="$([System.IO.Path]::GetDirectoryName('$(_ModuleAssembly)'))/**/*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_ModuleTarget)" />
+    <Copy SourceFiles="@(_ModuleFile)" DestinationFiles="@(_ModuleFile->'$(_ModuleTarget)%(RecursiveDir)%(Filename)%(Extension)')" />
+  </Target>
+</Project>
