@@ -37,7 +37,7 @@ public sealed class TokenAuthenticationHandler(
         if (!IsBearerRequest(Request))
             return AuthenticateResult.NoResult();
 
-        var address = Context.Connection.RemoteIpAddress?.ToString() ?? "";
+        var address = Context.Connection.RemoteIpAddress;
         // Vor dem Nachsehen, sonst ließe sich trotz Sperre weiter raten.
         if (_limited = limiter.IsBlocked(address))
             return AuthenticateResult.Fail("Zu viele Fehlversuche.");

@@ -1,17 +1,28 @@
+using System.Net;
+using System.Net.Sockets;
+
 namespace Toolbox.Host.Auth;
 
-/// <summary>Zählt fehlgeschlagene Token-Anmeldungen je Adresse, im Speicher und nur für eine Minute.</summary>
+/// <summary>
+/// Zählt fehlgeschlagene Token-Anmeldungen je Absender, im Speicher und nur für eine Minute.
+/// Ein Absender ist eine IPv4-Adresse oder ein IPv6-Netz /64, denn ein solches gehört meist einem allein.
+/// </summary>
 public sealed class FailedTokenLimiter(TimeProvider time)
 {
     private const int MaxFailures = 10;
 
+    // Ist die Grenze erreicht, weicht der älteste Eintrag, damit neue Fehlversuche weiter zählen.
+    private const int MaxEntries = 10_000;
+
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
 
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, (DateTimeOffset Start, int Failures)> _windows = [];
-    private DateTimeOffset _nextSweep;
+    private readonly Dictionary<IPAddress, (DateTimeOffset Start, int Failures)> _windows = [];
 
-    /// <summary>Gemerkte Adressen.</summary>
+    // Dieselben Schlüssel, je einmal, in der Reihenfolge ihres Fensterbeginns: kein Durchsuchen nötig.
+    private readonly Queue<IPAddress> _oldest = new();
+
+    /// <summary>Gemerkte Absender.</summary>
     public int Count
     {
         get
@@ -21,36 +32,53 @@ public sealed class FailedTokenLimiter(TimeProvider time)
         }
     }
 
-    public bool IsBlocked(string address)
+    public bool IsBlocked(IPAddress? address)
     {
+        var key = Key(address);
         lock (_lock)
-            return _windows.TryGetValue(address, out var window)
+            return _windows.TryGetValue(key, out var window)
                 && !Expired(window.Start, time.GetUtcNow())
                 && window.Failures >= MaxFailures;
     }
 
-    public void RecordFailure(string address)
+    public void RecordFailure(IPAddress? address)
     {
+        var key = Key(address);
         lock (_lock)
         {
             var now = time.GetUtcNow();
-            Sweep(now);
-            _windows[address] = _windows.TryGetValue(address, out var window) && !Expired(window.Start, now)
-                ? (window.Start, window.Failures + 1)
-                : (now, 1);
+            while (_oldest.TryPeek(out var first) && Expired(_windows[first].Start, now))
+                RemoveOldest();
+
+            if (_windows.TryGetValue(key, out var window))
+            {
+                // Abgelaufen, aber noch da, kann ein Eintrag nur sein, wenn die Uhr zurückgestellt wurde.
+                _windows[key] = Expired(window.Start, now) ? (now, 1) : (window.Start, window.Failures + 1);
+                return;
+            }
+
+            if (_windows.Count >= MaxEntries)
+                RemoveOldest();
+            _windows.Add(key, (now, 1));
+            _oldest.Enqueue(key);
         }
     }
 
-    // Höchstens einmal je Fenster, damit viele Adressen nicht jeden Fehlversuch teuer machen.
-    private void Sweep(DateTimeOffset now)
-    {
-        if (now < _nextSweep)
-            return;
+    private void RemoveOldest() => _windows.Remove(_oldest.Dequeue());
 
-        foreach (var (address, window) in _windows)
-            if (Expired(window.Start, now))
-                _windows.Remove(address);
-        _nextSweep = now + Window;
+    private static IPAddress Key(IPAddress? address)
+    {
+        if (address is null)
+            return IPAddress.None;
+        if (address.IsIPv4MappedToIPv6)
+            return address.MapToIPv4();
+        if (address.AddressFamily != AddressFamily.InterNetworkV6)
+            return address;
+
+        // Die hinteren 64 Bit fallen weg, und mit den Bytes auch die Scope-ID.
+        var bytes = address.GetAddressBytes();
+        bytes.AsSpan(8).Clear();
+        return new IPAddress(bytes);
     }
 
     private static bool Expired(DateTimeOffset start, DateTimeOffset now) => now - start >= Window;

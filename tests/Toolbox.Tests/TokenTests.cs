@@ -302,12 +302,100 @@ public sealed class TokenTests : IDisposable
     {
         var limiter = new FailedTokenLimiter(_factory.Clock);
         for (var i = 0; i < 100; i++)
-            limiter.RecordFailure($"198.51.100.{i}");
+            limiter.RecordFailure(IPAddress.Parse($"198.51.100.{i}"));
 
         _factory.Clock.Advance(TimeSpan.FromMinutes(1));
-        limiter.RecordFailure("203.0.113.1");
+        limiter.RecordFailure(IPAddress.Parse("203.0.113.1"));
 
         Assert.Equal(1, limiter.Count);
+    }
+
+    [Theory]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff")]
+    [InlineData("fe80::1%1", "fe80::2%2")]
+    [InlineData("::ffff:198.51.100.1", "198.51.100.1")]
+    [InlineData("198.51.100.1", "::ffff:198.51.100.1")]
+    public void Addresses_of_one_client_share_the_limit(string failing, string next)
+    {
+        var limiter = new FailedTokenLimiter(_factory.Clock);
+
+        Block(limiter, failing);
+
+        Assert.True(limiter.IsBlocked(IPAddress.Parse(next)));
+        Assert.Equal(1, limiter.Count);
+    }
+
+    [Theory]
+    [InlineData("2001:db8:1:2::1", "2001:db8:1:3::1")]
+    [InlineData("198.51.100.1", "198.51.100.2")]
+    [InlineData("::ffff:198.51.100.1", "::ffff:198.51.100.2")]
+    public void Different_clients_have_separate_limits(string failing, string other)
+    {
+        var limiter = new FailedTokenLimiter(_factory.Clock);
+
+        Block(limiter, failing);
+
+        Assert.False(limiter.IsBlocked(IPAddress.Parse(other)));
+    }
+
+    [Fact]
+    public async Task Changing_address_within_a_64_does_not_bypass_limit()
+    {
+        _factory.Settings["Proxy:KnownNetworks:0"] = "10.0.0.0/8";
+        for (var i = 0; i < 10; i++)
+            await Fail(Proxy, $"2001:db8:1:2::{i + 1}");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await Fail(Proxy, "2001:db8:1:2::99")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Fail(Proxy, "2001:db8:1:3::1")).StatusCode);
+    }
+
+    [Fact]
+    public void Limiter_stays_capped_and_keeps_counting()
+    {
+        var limiter = new FailedTokenLimiter(_factory.Clock);
+        Block(limiter, "203.0.113.1");
+        _factory.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        for (var i = 0; i < 10_500; i++)
+            limiter.RecordFailure(Numbered(i));
+
+        Assert.Equal(10_000, limiter.Count);
+        // Verdrängt wird der älteste Eintrag.
+        Assert.False(limiter.IsBlocked(IPAddress.Parse("203.0.113.1")));
+        Block(limiter, "203.0.113.2");
+        Assert.True(limiter.IsBlocked(IPAddress.Parse("203.0.113.2")));
+        Assert.Equal(10_000, limiter.Count);
+
+        _factory.Clock.Advance(TimeSpan.FromMinutes(1));
+        limiter.RecordFailure(Numbered(0));
+
+        Assert.Equal(1, limiter.Count);
+    }
+
+    [Fact]
+    public void Limiter_counts_parallel_failures()
+    {
+        var limiter = new FailedTokenLimiter(_factory.Clock);
+
+        Parallel.For(0, 30_000, i =>
+        {
+            limiter.RecordFailure(Numbered(i));
+            limiter.IsBlocked(Numbered(i / 2));
+            if (i % 3000 == 0)
+                limiter.RecordFailure(IPAddress.Loopback);
+        });
+
+        Assert.Equal(10_000, limiter.Count);
+        Block(limiter, "203.0.113.1");
+        Assert.True(limiter.IsBlocked(IPAddress.Parse("203.0.113.1")));
+    }
+
+    private static IPAddress Numbered(int i) => new([10, (byte)(i >> 16), (byte)(i >> 8), (byte)i]);
+
+    private static void Block(FailedTokenLimiter limiter, string address)
+    {
+        for (var i = 0; i < 10; i++)
+            limiter.RecordFailure(IPAddress.Parse(address));
     }
 
     private Task<HttpResponseMessage> Fail(string sender, string forwardedFor)
