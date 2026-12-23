@@ -21,7 +21,10 @@ public sealed class TestModule : IModule
         services.TryAddSingleton(TimeProvider.System);
 
         if (Id is "good" or "badmigration")
+        {
             services.AddModuleDbContext<TestDbContext>(Id);
+            services.AddScoped<ICleanupTask, TestCleanupTask>();
+        }
 
         if (Id == "throws")
             throw new InvalidOperationException("Testfehler in ConfigureServices");

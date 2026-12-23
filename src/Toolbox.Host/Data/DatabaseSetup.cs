@@ -18,8 +18,11 @@ public static class DatabaseSetup
         services.AddSingleton(new ToolboxDatabase(connectionString));
         services.AddDbContext<CoreDbContext>(options => CoreDbContext.Configure(options, connectionString));
         services.AddSingleton<Backups>();
+        services.AddSingleton<PreMigrationBackup>();
         services.AddSingleton<DatabaseMigrator>();
         services.AddScoped<ICleanupTask, DailyBackupTask>();
+        // Liest die Registrierungen erst später, wenn auch die Module ihre eingetragen haben.
+        services.AddSingleton(_ => new CleanupTasks(services));
         services.AddHostedService<CleanupService>();
         return services;
     }

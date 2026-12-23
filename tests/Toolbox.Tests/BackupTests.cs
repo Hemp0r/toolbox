@@ -72,17 +72,56 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
-    public async Task Unconstructable_cleanup_task_does_not_crash_the_service()
+    public async Task Unconstructible_cleanup_task_does_not_stop_others()
     {
-        // Eine Ausnahme aus dem BackgroundService würde den ganzen Host beenden.
+        var recorded = new List<Guid>();
         var provider = _toolbox.Start(configure: services =>
-            services.AddScoped<ICleanupTask>(_ => throw new InvalidOperationException("Testfehler im Konstruktor")));
+        {
+            services.AddScoped<ScopeMarker>();
+            services.AddScoped<ICleanupTask>(_ => throw new InvalidOperationException("Testfehler im Konstruktor"));
+            services.AddScoped<ICleanupTask, TaskWithMissingDependency>();
+            services.AddScoped<ICleanupTask>(sp => new RecordingTask(sp.GetRequiredService<ScopeMarker>(), recorded));
+        });
         await TestToolbox.Migrate(provider);
 
-        var error = await Record.ExceptionAsync(
-            () => CleanupServiceOf(provider).RunOnceAsync(TestContext.Current.CancellationToken));
+        await CleanupServiceOf(provider).RunOnceAsync(TestContext.Current.CancellationToken);
 
-        Assert.Null(error);
+        Assert.Single(recorded);
+        Assert.Single(_toolbox.BackupNames("daily-*"));
+    }
+
+    [Fact]
+    public async Task Cleanup_tasks_of_failed_modules_are_skipped()
+    {
+        var ran = new List<string>();
+        var provider = _toolbox.Start(["badmigration", "good"], services => services.AddSingleton(ran));
+        await TestToolbox.Migrate(provider);
+
+        await CleanupServiceOf(provider).RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(["good"], ran);
+    }
+
+    [Fact]
+    public async Task Cleanup_disposes_scoped_tasks_after_each_run_and_keeps_singletons()
+    {
+        var log = new List<string>();
+        var provider = _toolbox.Start(configure: services =>
+        {
+            services.AddSingleton(log);
+            services.AddScoped<ICleanupTask, ScopedDisposableTask>();
+            services.AddSingleton<ICleanupTask, SingletonDisposableTask>();
+        });
+        await TestToolbox.Migrate(provider);
+        var cleanup = CleanupServiceOf(provider);
+
+        await cleanup.RunOnceAsync(TestContext.Current.CancellationToken);
+        await cleanup.RunOnceAsync(TestContext.Current.CancellationToken);
+        await provider.DisposeAsync();
+
+        Assert.Equal(2, log.Count(e => e == "scoped disposed"));
+        Assert.Equal(1, log.Count(e => e == "singleton created"));
+        Assert.Equal(1, log.Count(e => e == "singleton disposed"));
     }
 
     [Fact]
@@ -104,6 +143,23 @@ public sealed class BackupTests : IDisposable
         Assert.True(await runs.WaitAsync(timeout, ct));
 
         await cleanup.StopAsync(ct);
+    }
+
+    [Fact]
+    public async Task Cleanup_leaves_services_returned_by_a_factory_to_the_container()
+    {
+        var log = new List<string>();
+        var provider = _toolbox.Start(configure: services =>
+        {
+            services.AddSingleton(log);
+            services.AddSingleton<SingletonDisposableTask>();
+            services.AddScoped<ICleanupTask>(sp => sp.GetRequiredService<SingletonDisposableTask>());
+        });
+        await TestToolbox.Migrate(provider);
+
+        await CleanupServiceOf(provider).RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("singleton disposed", log);
     }
 
     private static CleanupService CleanupServiceOf(IServiceProvider provider)
@@ -130,6 +186,35 @@ public sealed class BackupTests : IDisposable
             recorded.Add(scope.Id);
             return Task.CompletedTask;
         }
+    }
+
+    private interface INotRegistered;
+
+    private sealed class TaskWithMissingDependency(INotRegistered missing) : ICleanupTask
+    {
+        public Task RunAsync(CancellationToken ct) => Task.FromResult(missing);
+    }
+
+    private sealed class ScopedDisposableTask(List<string> log) : ICleanupTask, IDisposable
+    {
+        public Task RunAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public void Dispose() => log.Add("scoped disposed");
+    }
+
+    private sealed class SingletonDisposableTask : ICleanupTask, IDisposable
+    {
+        private readonly List<string> _log;
+
+        public SingletonDisposableTask(List<string> log)
+        {
+            _log = log;
+            log.Add("singleton created");
+        }
+
+        public Task RunAsync(CancellationToken ct) => Task.CompletedTask;
+
+        public void Dispose() => _log.Add("singleton disposed");
     }
 
     private sealed class SignalingTask(SemaphoreSlim runs) : ICleanupTask

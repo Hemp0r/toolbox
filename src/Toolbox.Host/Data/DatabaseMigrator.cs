@@ -10,7 +10,8 @@ namespace Toolbox.Host.Data;
 /// </summary>
 public sealed class DatabaseMigrator(
     DataDirectory data,
-    Backups backups,
+    ToolboxDatabase database,
+    PreMigrationBackup backup,
     ModuleCatalog catalog,
     IEnumerable<ModuleDbRegistration> registrations,
     IServiceScopeFactory scopes,
@@ -19,11 +20,12 @@ public sealed class DatabaseMigrator(
     public async Task MigrateAsync(CancellationToken ct)
     {
         data.EnsureWritable();
+        using var migrationLock = await MigrationLock.AcquireAsync(data, database, ct);
         var existing = new FileInfo(data.DatabaseFile) is { Exists: true, Length: > 0 };
 
         await using var scope = scopes.CreateAsyncScope();
         var core = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
-        var pending = await HasPendingAsync(core, ct);
+        var pending = await PendingAsync("core", core, ct);
 
         var modules = new List<(ModuleEntry Entry, Type ContextType)>();
         foreach (var registration in registrations)
@@ -38,24 +40,31 @@ public sealed class DatabaseMigrator(
 
             await ForModuleAsync(entry, registration.ContextType, async context =>
             {
-                pending |= await HasPendingAsync(context, ct);
+                pending.AddRange(await PendingAsync(entry.Id, context, ct));
                 modules.Add((entry, registration.ContextType));
             });
         }
 
-        if (existing && pending)
-            logger.LogInformation("Sicherung vor der Migration: {Backup}",
-                await backups.CreateAsync("pre-migration", ct));
+        if (pending.Count == 0)
+            backup.Forget();
+        else if (existing)
+            await backup.CreateOnceAsync(pending, ct);
 
         await core.Database.MigrateAsync(ct);
         await core.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL", ct);
 
         foreach (var (entry, contextType) in modules)
             await ForModuleAsync(entry, contextType, context => context.Database.MigrateAsync(ct));
+
+        if (modules.All(m => m.Entry.IsActive))
+            backup.Forget();
     }
 
-    private static async Task<bool> HasPendingAsync(DbContext context, CancellationToken ct)
-        => (await context.Database.GetPendingMigrationsAsync(ct)).Any();
+    /// <returns>Die ausstehenden Migrationen, je Kontext eindeutig benannt.</returns>
+    private static async Task<List<string>> PendingAsync(string owner, DbContext context, CancellationToken ct)
+        => (await context.Database.GetPendingMigrationsAsync(ct))
+            .Select(migration => $"{owner}/{context.GetType().FullName}/{migration}")
+            .ToList();
 
     private async Task ForModuleAsync(ModuleEntry entry, Type contextType, Func<DbContext, Task> action)
     {

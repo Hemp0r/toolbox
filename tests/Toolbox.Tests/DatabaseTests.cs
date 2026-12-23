@@ -160,6 +160,101 @@ public sealed class DatabaseTests : IDisposable
         Assert.Empty(_toolbox.BackupNames());
     }
 
+    [Fact]
+    public async Task Stale_migration_lock_does_not_block_start()
+    {
+        await _toolbox.StartAndMigrate();
+        // So sieht die Datei aus, wenn der Prozess mitten in einer Migration beendet wurde.
+        await TestToolbox.Query(_toolbox.DatabaseFile,
+            "CREATE TABLE IF NOT EXISTS __EFMigrationsLock (Id INTEGER PRIMARY KEY, Timestamp TEXT NOT NULL)");
+        await TestToolbox.Query(_toolbox.DatabaseFile, "INSERT INTO __EFMigrationsLock VALUES (1, '2026-12-23')");
+        var provider = _toolbox.Start(["good"]);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+
+        await provider.GetRequiredService<DatabaseMigrator>().MigrateAsync(timeout.Token);
+
+        Assert.Contains("good_items", await Tables());
+    }
+
+    [Fact]
+    public async Task Concurrent_migration_fails_with_clear_message()
+    {
+        var provider = _toolbox.Start();
+        Directory.CreateDirectory(_toolbox.DataDirectory);
+        var lockFile = Path.Combine(_toolbox.DataDirectory, "migration.lock");
+
+        // Hält die Datei so, wie es ein zweiter Prozess während seiner Migration tut.
+        using (new FileStream(lockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => TestToolbox.Migrate(provider));
+
+            Assert.Contains(lockFile, error.Message);
+            Assert.Contains("anderer Prozess", error.Message);
+            Assert.False(File.Exists(_toolbox.DatabaseFile));
+        }
+
+        // Die liegengebliebene Datei allein sperrt nichts.
+        await TestToolbox.Migrate(provider);
+        Assert.True(File.Exists(lockFile));
+        Assert.Contains("core_users", await Tables());
+    }
+
+    [Fact]
+    public async Task Repeated_failed_module_migration_keeps_first_backup()
+    {
+        await _toolbox.StartAndMigrate();
+
+        for (var restart = 0; restart < 10; restart++)
+        {
+            await _toolbox.StartAndMigrate("badmigration");
+            _toolbox.Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        Assert.Equal(["pre-migration-20261223-120000.db"], _toolbox.BackupNames());
+    }
+
+    [Fact]
+    public async Task Changed_pending_migrations_create_new_backup()
+    {
+        await _toolbox.StartAndMigrate();
+        await StartAMinuteLater("badmigration");
+
+        // Eine weitere ausstehende Migration.
+        await StartAMinuteLater("badmigration", "good");
+        Assert.Equal(2, _toolbox.BackupNames().Length);
+
+        // Nichts steht mehr aus: die nächste Migration wird wieder gesichert, auch dieselbe wie zuvor.
+        await StartAMinuteLater();
+        await StartAMinuteLater("badmigration");
+        Assert.Equal(3, _toolbox.BackupNames().Length);
+    }
+
+    [Fact]
+    public async Task Successful_migration_forgets_the_backed_up_set()
+    {
+        await _toolbox.StartAndMigrate();
+
+        await _toolbox.StartAndMigrate("good");
+
+        Assert.False(File.Exists(Path.Combine(_toolbox.DataDirectory, "pre-migration.pending")));
+    }
+
+    [Fact]
+    public async Task Failed_backup_is_not_recorded_and_nothing_migrates()
+    {
+        await _toolbox.StartAndMigrate();
+        var backups = Path.Combine(_toolbox.DataDirectory, "backups");
+        File.WriteAllText(backups, "eine Datei, wo der Ordner hingehört");
+
+        await Assert.ThrowsAnyAsync<IOException>(() => _toolbox.StartAndMigrate("good"));
+
+        Assert.DoesNotContain("good_items", await Tables());
+        File.Delete(backups);
+        await _toolbox.StartAndMigrate("good");
+        Assert.Single(_toolbox.BackupNames());
+    }
+
     [Theory]
     [InlineData("data")]
     [InlineData("data/nested")]
@@ -212,6 +307,12 @@ public sealed class DatabaseTests : IDisposable
 
         Assert.DoesNotContain(names, n => n.Contains("EntityFrameworkCore") || n.Contains("Sqlite", StringComparison.OrdinalIgnoreCase)
             || n.Contains("SQLitePCL"));
+    }
+
+    private async Task StartAMinuteLater(params string[] modules)
+    {
+        _toolbox.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _toolbox.StartAndMigrate(modules);
     }
 
     private Task<List<string>> Tables()

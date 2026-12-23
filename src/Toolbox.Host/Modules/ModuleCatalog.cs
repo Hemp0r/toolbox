@@ -19,6 +19,7 @@ public sealed partial class ModuleCatalog
     private static readonly string[] ReservedIds = ["me", "modules", "tokens", "core"];
 
     private readonly ILogger _logger;
+    private readonly Dictionary<ServiceDescriptor, ModuleEntry> _owners = new(ReferenceEqualityComparer.Instance);
 
     private ModuleCatalog(IReadOnlyList<ModuleEntry> entries, ILogger logger)
     {
@@ -61,11 +62,17 @@ public sealed partial class ModuleCatalog
                 continue;
             }
 
+            foreach (var added in staged.Except(services, ReferenceEqualityComparer.Instance))
+                _owners[(ServiceDescriptor)added!] = entry;
+
             services.Clear();
             foreach (var descriptor in staged)
                 services.Add(descriptor);
         }
     }
+
+    /// <returns>Das Modul, das diese Registrierung eingetragen hat; null für den Kern.</returns>
+    public ModuleEntry? OwnerOf(ServiceDescriptor registration) => _owners.GetValueOrDefault(registration);
 
     private static SortedDictionary<string, string> FindFolders(
         IReadOnlyList<string> paths, IReadOnlyList<string> enabled)
