@@ -13,7 +13,7 @@ using Toolbox.Host.Mcp;
 
 namespace Toolbox.Host.Auth;
 
-/// <summary>Zugriff auf ein Modul: mit Sitzung immer, mit Token nur, wenn es das Modul nennt.</summary>
+/// <summary>Zugriff auf ein Modul: mit Sitzung immer, mit Token nur, wenn es das Modul nennt. Agenten nie.</summary>
 public sealed record ModuleAccessRequirement(string ModuleId) : IAuthorizationRequirement;
 
 internal sealed class ModuleAccessHandler : AuthorizationHandler<ModuleAccessRequirement>
@@ -22,7 +22,9 @@ internal sealed class ModuleAccessHandler : AuthorizationHandler<ModuleAccessReq
         AuthorizationHandlerContext context, ModuleAccessRequirement requirement)
     {
         if (context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
-            || context.User.HasClaim(ToolboxClaims.Module, requirement.ModuleId))
+            // Ein Agent darf nur an den MCP-Endpunkt. Dorthin kann auch eine Modulroute wie "/{name}" passen.
+            || (!context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Agent)
+                && context.User.HasClaim(ToolboxClaims.Module, requirement.ModuleId)))
             context.Succeed(requirement);
         return Task.CompletedTask;
     }

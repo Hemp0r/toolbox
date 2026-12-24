@@ -24,9 +24,13 @@ public static class McpGate
 
             if (FindReason(context, settings) is { } reason)
             {
+                // Ohne das "::ffff:" vor IPv4, damit die Adresse so in die Einstellung passt.
+                var address = context.Connection.RemoteIpAddress is { IsIPv4MappedToIPv6: true } mapped
+                    ? mapped.MapToIPv4()
+                    : context.Connection.RemoteIpAddress;
                 context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(McpGate)).LogWarning(
                     "MCP-Anfrage von {Address} abgelehnt: {Reason}",
-                    context.Connection.RemoteIpAddress?.ToString() ?? "unbekannt", reason);
+                    address?.ToString() ?? "unbekannt", reason);
                 return Refuse(context, StatusCodes.Status403Forbidden);
             }
             if (!isMcpPath)

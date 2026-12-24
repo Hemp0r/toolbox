@@ -66,6 +66,8 @@ public sealed class TestModule : IModule
             ping.AllowAnonymous();
         if (Id == "mcproute")
             group.MapGet("/MCP", () => "eigene Route");
+        // Passt auch auf /api/<id>/mcp.
+        group.MapDelete("/{name}", (string name) => $"{name} gelöscht {++_changes}");
         group.MapGet("/changes", () => $"{_changes}");
         if (Id == "mapthrows")
             throw new InvalidOperationException("Testfehler in MapEndpoints");

@@ -66,6 +66,21 @@ public sealed class McpTests : IDisposable
         Assert.Equal(HttpStatusCode.Forbidden, await List(agent, "good"));
     }
 
+    /// <summary>Sonst änderte ein Agent mit Leserecht etwas, sobald ein Eintrag "mcp" heißen kann.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Agent_never_reaches_a_normal_route(bool write)
+    {
+        var agent = await _factory.CreateAgentClient("anna", "good", write);
+        var session = await _factory.CreateSessionClient("anna");
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await agent.DeleteAsync("/api/good/mcp", Ct)).StatusCode);
+        Assert.Equal("0", await session.GetStringAsync("/api/good/changes", Ct));
+        await session.DeleteAsync("/api/good/x", Ct);
+        Assert.Equal("1", await session.GetStringAsync("/api/good/changes", Ct));
+    }
+
     [Fact]
     public async Task Revoked_token_stops_working_at_once()
     {

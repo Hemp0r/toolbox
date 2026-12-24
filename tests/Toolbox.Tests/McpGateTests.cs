@@ -134,6 +134,15 @@ public sealed class McpGateTests : IDisposable
         Assert.DoesNotContain(token, string.Join('\n', _factory.LogMessages));
     }
 
+    /// <summary>Mit "::ffff:" davor übernommen, bräche die Adresse aus dem Log den Start ab.</summary>
+    [Fact]
+    public async Task Logged_address_can_be_used_as_setting()
+    {
+        await Call(_factory.CreateMcpPortClient($"::ffff:{Stranger}"));
+
+        Assert.Contains($" {Stranger} ", Assert.Single(_factory.LogMessages, m => m.Contains("MCP-Anfrage")));
+    }
+
     [Theory]
     [InlineData("Mcp:AllowedNetworks:0", "abc")]
     [InlineData("Mcp:AllowedNetworks:0", "")]
