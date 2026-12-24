@@ -28,11 +28,13 @@ if [ "$health" != "Healthy" ]; then
   docker logs "$name" >&2
   exit 1
 fi
-status=$(curl -s -o /dev/null -w '%{http_code}' "$url/api/snippets")
-if [ "$status" != 401 ]; then
-  echo "/api/snippets antwortet ohne Anmeldung mit $status statt 401." >&2
-  exit 1
-fi
+for request in "GET /api/snippets" "POST /api/bilder/convert"; do
+  status=$(curl -s -o /dev/null -w '%{http_code}' -X "${request% *}" "$url${request#* }")
+  if [ "$status" != 401 ]; then
+    echo "$request antwortet ohne Anmeldung mit $status statt 401." >&2
+    exit 1
+  fi
+done
 # Ohne Mcp__AllowedNetworks darf an 8081 nichts antworten. Den Port selbst nimmt Docker trotzdem an.
 if curl -s -o /dev/null --max-time 2 "http://$(docker port "$name" 8081/tcp | head -n 1)/"; then
   echo "Port 8081 ist offen, obwohl Mcp__AllowedNetworks fehlt." >&2

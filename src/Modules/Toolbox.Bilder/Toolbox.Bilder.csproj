@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <!-- Der Vertrag kommt aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
+    <!-- Nur für die Beschreibung des Request-Bodys; auch das kommt zur Laufzeit aus dem Kern. -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" ExcludeAssets="runtime" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" GeneratePathProperty="true" />
+  </ItemGroup>
+  <!-- Die Lizenzen von ImageMagick, libheif und den übrigen Bibliotheken müssen mit ausgeliefert werden. -->
+  <ItemGroup>
+    <None Include="$(PkgMagick_NET-Q8-AnyCPU)\Notice.txt" Link="Magick.NET-Notice.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

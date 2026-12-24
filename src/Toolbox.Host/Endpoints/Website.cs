@@ -17,7 +17,7 @@ public static class Website
         + "frame-ancestors 'none'";
 
     // Die Seiten selbst wählt Blazor im Browser. Einzeln genannt, damit Unbekanntes ein 404 bleibt.
-    private static readonly string[] Pages = [StartPage, "/tokens", "/connect"];
+    private static readonly string[] Pages = [StartPage, "/bilder", "/tokens", "/connect"];
 
     /// <summary>Ob die Anfrage einer Datei der Webseite gilt und keiner Seite.</summary>
     public static bool IsFile(HttpContext context)

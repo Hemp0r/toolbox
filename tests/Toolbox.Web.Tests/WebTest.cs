@@ -21,12 +21,15 @@ public abstract class WebTest : BunitContext
         Services.AddSingleton(new ToolboxClient(new HttpClient(Api) { BaseAddress = new Uri("http://localhost") }));
         Services.AddScoped<Session>();
         Services.AddScoped<BrowserPage>();
+        Services.AddScoped<ImageQueue>();
         JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult(null);
         JSInterop.SetupVoid("sessionStorage.setItem", _ => true).SetVoidResult();
         JSInterop.SetupVoid("sessionStorage.removeItem", DraftKey).SetVoidResult();
         JSInterop.SetupVoid("toolbox.watch", _ => true).SetVoidResult();
         JSInterop.SetupVoid("toolbox.unwatch").SetVoidResult();
         JSInterop.SetupVoid("toolbox.restore").SetVoidResult();
+        foreach (var function in new[] { "attach", "detach", "abort", "remove", "forgetResult", "clear", "download" })
+            JSInterop.SetupVoid($"toolbox.images.{function}", _ => true).SetVoidResult();
         FocusedRow(null);
     }
 

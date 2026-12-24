@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="xunit.v3" />
@@ -12,12 +13,14 @@
     <!-- Steht für eine Bibliothek, die der Kern selbst mitbringt. -->
     <ProjectReference Include="..\Microsoft.Extensions.KernelShared\Microsoft.Extensions.KernelShared.csproj" />
     <Using Include="Xunit" />
+    <None Include="bilder/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Module, die nur zur Laufzeit geladen werden. Weitere Modulprojekte hier ergänzen. -->
   <ItemGroup>
     <ModuleProject Include="..\Toolbox.TestModule\Toolbox.TestModule.csproj" />
     <ModuleProject Include="..\..\src\Modules\Toolbox.Snippets\Toolbox.Snippets.csproj" />
+    <ModuleProject Include="..\..\src\Modules\Toolbox.Bilder\Toolbox.Bilder.csproj" />
     <ProjectReference Include="@(ModuleProject)" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

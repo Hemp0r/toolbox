@@ -38,7 +38,7 @@
                 <legend>Module</legend>
                 @foreach (var module in _modules)
                 {
-                    <label @key="module"><input type="checkbox" checked="@_chosen.Contains(module)" @onchange="e => Choose(module, e.Value is true)" />@Title(module)</label>
+                    <label @key="module"><input type="checkbox" checked="@_chosen.Contains(module)" @onchange="e => Choose(module, e.Value is true)" />@ModuleNames.Title(module)</label>
                 }
             </fieldset>
             @if (_agent)
@@ -224,12 +224,10 @@
         _revokeError = error is null ? null : (id, error);
     }
 
-    private static string Title(string module) => module == "snippets" ? "Snippets" : module;
-
     private string Info(TokenInfo token)
     {
         var now = Time.GetLocalNow();
-        var modules = string.Join(", ", token.Modules.Select(Title));
+        var modules = string.Join(", ", token.Modules.Select(ModuleNames.Title));
         var access = token.Access switch
         {
             TokenAccess.AgentRead => "KI-Agent, nur lesen, ",
