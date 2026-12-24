@@ -262,7 +262,7 @@ location / {
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
-    client_max_body_size 8m;   # Snippets dürfen größer sein als die 1 MB, die nginx erlaubt
+    client_max_body_size 32m;  # Bilder dürfen 30 MB groß sein, nginx erlaubt sonst nur 1 MB
     proxy_buffer_size 16k;     # sonst kann /login nach mehreren Abbrüchen mit 502 antworten
     proxy_buffers 8 16k;
 }

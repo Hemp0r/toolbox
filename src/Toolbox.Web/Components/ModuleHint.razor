@@ -1,6 +1,6 @@
 <div class="hinweis">
-    <strong>Das Modul „snippets“ ist nicht aktiv.</strong>
-    <span>Solange es nicht läuft, gibt es hier keine Snippets.</span>
+    <strong>Das Modul „@Id“ ist nicht aktiv.</strong>
+    <span>Solange es nicht läuft, geht hier nichts.</span>
     @if (Module?.Error is { } error)
     {
         <span>@error</span>
@@ -8,10 +8,13 @@
 </div>
 
 @code {
+    [Parameter, EditorRequired]
+    public required string Id { get; set; }
+
     /// <summary>null, wenn die Toolbox es gar nicht kennt.</summary>
     [Parameter]
     public ModuleInfo? Module { get; set; }
 
-    public static async Task<ModuleInfo?> LoadAsync(ToolboxClient toolbox)
-        => (await toolbox.GetModulesAsync(CancellationToken.None)).FirstOrDefault(m => m.Id == "snippets");
+    public static async Task<ModuleInfo?> LoadAsync(ToolboxClient toolbox, string id)
+        => (await toolbox.GetModulesAsync(CancellationToken.None)).FirstOrDefault(m => m.Id == id);
 }

@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Toolbox.Tests;
 
 /// <summary>Ein Ordner ohne Leserecht. Nur unter Unix, und nicht als root.</summary>
@@ -33,13 +35,19 @@ internal static class ModuleFolders
             var project = folder switch
             {
                 "snippets" => "Toolbox.Snippets",
+                "bilder" => "Toolbox.Bilder",
                 _ => "Toolbox.TestModule",
             };
             var source = Path.Combine(AppContext.BaseDirectory, "module-src", project);
             var target = Directory.CreateDirectory(Path.Combine(root, folder)).FullName;
             foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
             {
-                var copy = Path.Combine(target, Path.GetRelativePath(source, file));
+                var relative = Path.GetRelativePath(source, file);
+                // Native Bibliotheken anderer Systeme sind groß und hier nutzlos.
+                if (relative.Split(Path.DirectorySeparatorChar) is ["runtimes", var system, ..]
+                    && system != RuntimeInformation.RuntimeIdentifier)
+                    continue;
+                var copy = Path.Combine(target, relative);
                 Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
                 File.Copy(file, copy);
             }

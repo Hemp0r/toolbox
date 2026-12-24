@@ -1,0 +1,204 @@
+@page "/bilder"
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject ImageQueue Queue
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+<PageTitle>Bilder – Toolbox</PageTitle>
+@if (_inactive)
+{
+    <ModuleHint Id="bilder" Module="_module" />
+}
+else
+{
+    <section class="neu">
+        <h1>Bilder konvertieren</h1>
+        <div class="ablage" @ref="_zone">
+            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">Bilder auswählen</button>
+            <input type="file" multiple hidden accept=".heic,.heif,.jpg,.jpeg,.png,.webp,.avif,.tif,.tiff,.gif,.bmp" @ref="_input" />
+            <span class="nebentext" id="erlaubt">oder hierher ziehen. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF und BMP, je bis 30 MB</span>
+        </div>
+        <fieldset class="auswahl" disabled="@Queue.Running">
+            <legend>Zielformat</legend>
+            @foreach (var (value, title) in Formats)
+            {
+                <label><input type="radio" name="format" checked="@(Queue.Format == value)" @onchange="() => Queue.SetFormatAsync(value)" />@title</label>
+            }
+        </fieldset>
+        <fieldset class="auswahl" disabled="@Queue.Running">
+            <legend class="nur-vorleser">Metadaten</legend>
+            <label><input type="checkbox" checked="@Queue.StripMetadata" aria-describedby="metadaten" @onchange="e => Queue.SetStripMetadataAsync(e.Value is true)" />Metadaten entfernen?</label>
+            <span class="nebentext erklaerung" id="metadaten">Ohne Haken bleiben Aufnahmedatum, Kamera und GPS-Ort in den Bildern.</span>
+        </fieldset>
+        @if ((_error ?? Queue.Error) is { } error)
+        {
+            <p class="fehler" role="alert">@error</p>
+        }
+        <div class="neu-fuss">
+            <span class="nebentext">@Status()</span>
+            <div class="knoepfe">
+                @if (Queue.Running)
+                {
+                    <button type="button" class="knopf-rand" @onclick="Queue.AbortAsync">Abbrechen</button>
+                }
+                else
+                {
+                    @if (Queue.Items.Count > 0)
+                    {
+                        <button type="button" class="knopf-rand" @onclick="Queue.ClearAsync">Liste leeren</button>
+                    }
+                    @if (Queue.DoneCount > 0)
+                    {
+                        <button type="button" class="@(Queue.CanStart ? "knopf-rand" : "knopf")" disabled="@_zipping" @onclick="ZipAsync">Alle als ZIP herunterladen</button>
+                    }
+                    @if (Queue.CanStart || Queue.Items.Count == 0)
+                    {
+                        <button type="button" class="knopf" @onclick="StartAsync">Start</button>
+                    }
+                }
+            </div>
+        </div>
+    </section>
+    @if (Queue.Items.Count > 0)
+    {
+        <section class="kasten" aria-label="Gewählte Bilder" tabindex="-1" @ref="_list">
+            <ul>
+                @foreach (var item in Queue.Items)
+                {
+                    <li class="zeile" @key="item.Id">
+                        <div class="zeile-kopf">
+                            <div class="zeile-text">
+                                <strong id="@($"bild-{item.Id}")"><bdi>@item.Name</bdi></strong>
+                                <div class="@(item.State == ImageState.Failed ? "fehler" : "nebentext")">@Describe(item)</div>
+                            </div>
+                            @if (item.State == ImageState.Done)
+                            {
+                                <button type="button" class="knopf-rand" aria-describedby="@($"bild-{item.Id}")" @onclick="() => Queue.DownloadAsync(item)">Herunterladen</button>
+                            }
+                            else if (!Queue.Running)
+                            {
+                                <button type="button" class="knopf-rand" aria-describedby="@($"bild-{item.Id}")" @onclick="() => RemoveAsync(item)">Entfernen</button>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}
+
+@code {
+    private static readonly (string Value, string Title)[] Formats = [("jpeg", "JPEG"), ("png", "PNG"), ("webp", "WebP")];
+
+    private DotNetObjectReference<ImageQueue>? _self;
+    private ElementReference _zone;
+    private ElementReference _input;
+    private ElementReference _pick;
+    private ElementReference _list;
+    private bool _inactive;
+    private bool _zipping;
+    private ModuleInfo? _module;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Queue.Changed += Refresh;
+        _error = await Session.TryAsync(async () =>
+        {
+            _module = await ModuleHint.LoadAsync(Toolbox, "bilder");
+            _inactive = _module is not { Active: true };
+        });
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        _self = DotNetObjectReference.Create(Queue);
+        try
+        {
+            await JS.InvokeVoidAsync("toolbox.images.attach", _zone, _input, _pick, _self);
+        }
+        catch (JSException)
+        {
+            _error = "Der Browser hat das nicht erlaubt.";
+            StateHasChanged();
+        }
+    }
+
+    // Auswahl und Durchgang laufen weiter, nur diese Seite ist weg.
+    public async ValueTask DisposeAsync()
+    {
+        Queue.Changed -= Refresh;
+        try
+        {
+            await JS.InvokeVoidAsync("toolbox.images.detach");
+        }
+        catch (JSException)
+        {
+            // Dann war nie etwas angemeldet.
+        }
+        _self?.Dispose();
+    }
+
+    private void Refresh() => _ = InvokeAsync(() =>
+    {
+        // "Wähl zuerst ein Bild" ist mit der Auswahl erledigt.
+        _error = null;
+        StateHasChanged();
+    });
+
+    private async Task StartAsync()
+    {
+        if (Queue.Items.Count == 0)
+        {
+            _error = "Wähl zuerst mindestens ein Bild aus.";
+            return;
+        }
+        _error = null;
+        await Queue.RunAsync();
+        if (Queue.Items.Count > 0)
+            Session.Announce(Status());
+    }
+
+    private async Task ZipAsync()
+    {
+        _zipping = true;
+        await Queue.DownloadAllAsync();
+        _zipping = false;
+    }
+
+    private async Task RemoveAsync(ImageItem item)
+    {
+        await Queue.RemoveAsync(item);
+        // Der Knopf mit dem Fokus ist weg; sonst finge die Tastatur wieder ganz oben an.
+        if (Queue.Items.Count > 0)
+            await _list.FocusAsync(preventScroll: true);
+        else
+            await _pick.FocusAsync();
+    }
+
+    private string Status()
+    {
+        var count = Queue.Items.Count;
+        if (count == 0)
+            return "Die Toolbox speichert keine Bilder.";
+        if (Queue.Running)
+            return $"{Queue.Items.Count(i => i.State is ImageState.Done or ImageState.Failed)} von {count} bearbeitet …";
+        var failed = Queue.Items.Count(i => i.State == ImageState.Failed);
+        if (Queue.DoneCount == 0 && failed == 0)
+            return count == 1 ? "1 Bild ausgewählt" : $"{count} Bilder ausgewählt";
+        return $"{Queue.DoneCount} von {count} fertig" + (failed > 0 ? $", {failed} nicht konvertiert" : "");
+    }
+
+    private string Describe(ImageItem item) => item.State switch
+    {
+        ImageState.Waiting => "Wartet",
+        ImageState.Converting => "Wird konvertiert …",
+        ImageState.Done => $"{ImageQueue.Megabytes(item.Size)} → {Formats.First(f => f.Value == Queue.Format).Title}, "
+            + ImageQueue.Megabytes(item.ResultSize),
+        ImageState.Failed => item.Error!,
+        _ => ImageQueue.Megabytes(item.Size),
+    };
+}

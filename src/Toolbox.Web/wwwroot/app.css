@@ -152,6 +152,14 @@ textarea { padding: 14px; font: 15px/1.5 ui-monospace, monospace; resize: vertic
 .auswahl label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 16px; }
 .auswahl input { flex: none; width: 20px; min-height: 0; height: 20px; margin: 0; padding: 0; accent-color: var(--akzent); }
 
+.auswahl .erklaerung { flex-basis: 100%; }
+.auswahl:disabled label { color: var(--nebentext); }
+
+.ablage { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 20px 16px; border: 1px dashed #8A9B96; border-radius: 10px; background: #FFFFFF; }
+.ablage .nebentext { flex: 1 1 240px; }
+.ablage.darueber { border-color: var(--akzent); background: #E0EEEA; }
+.zeile-text .fehler { font-size: 14px; }
+
 .neues-token {
     display: flex;
     flex-direction: column;

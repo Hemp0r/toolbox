@@ -7,7 +7,7 @@
 <PageTitle>Snippets – Toolbox</PageTitle>
 @if (_inactive)
 {
-    <ModuleHint Module="_module" />
+    <ModuleHint Id="snippets" Module="_module" />
 }
 else
 {
@@ -125,7 +125,7 @@ else
             }
             catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
             {
-                _module = await ModuleHint.LoadAsync(Toolbox);
+                _module = await ModuleHint.LoadAsync(Toolbox, "snippets");
                 if (_module is { Active: true })
                     throw;
                 _inactive = true;

@@ -1,0 +1,437 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using ImageMagick;
+using ModelContextProtocol.Protocol;
+
+namespace Toolbox.Tests;
+
+/// <summary>
+/// Das Modul "bilder" im echten Kern. "gedreht.heic" stammt von macOS: 400 × 600 Pixel, blau mit rotem Rechteck oben
+/// rechts, gespeichert liegend mit Drehung, dazu Aufnahmedatum, Kamera und GPS-Ort.
+/// </summary>
+public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<BilderTests.Toolbox>
+{
+    private const string Url = "/api/bilder/convert";
+
+    public sealed class Toolbox : IDisposable
+    {
+        public ToolboxFactory Factory { get; } = new(["good", "bilder"]);
+
+        public void Dispose() => Factory.Dispose();
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static byte[] Heic => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "bilder", "gedreht.heic"));
+
+    [Theory]
+    [InlineData("jpeg", "image/jpeg", MagickFormat.Jpeg)]
+    [InlineData("png", "image/png", MagickFormat.Png)]
+    [InlineData("webp", "image/webp", MagickFormat.WebP)]
+    [InlineData("PNG", "image/png", MagickFormat.Png)]
+    public async Task Heic_becomes_an_upright_picture(string to, string mediaType, MagickFormat format)
+    {
+        using var response = await Send(Heic, to);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(mediaType, response.Content.Headers.ContentType!.MediaType);
+        using var image = await Read(response);
+        Assert.Equal(format, image.Format);
+        AssertUpright(image);
+    }
+
+    /// <summary>Kameras speichern das Bild liegend und nennen die Drehung nur in den Metadaten.</summary>
+    [Theory]
+    [InlineData(MagickFormat.Jpeg)]
+    [InlineData(MagickFormat.Png)]
+    [InlineData(MagickFormat.WebP)]
+    [InlineData(MagickFormat.Tiff)]
+    public async Task Rotation_from_the_metadata_is_applied_once(MagickFormat format)
+    {
+        using var response = await Send(Turned(format), "jpeg");
+
+        using var image = await Read(response);
+        AssertUpright(image);
+        // Aus TIFF gibt ImageMagick die übrigen Metadaten nicht weiter.
+        if (format != MagickFormat.Tiff)
+            Assert.Equal((ushort)1, image.GetExifProfile()!.GetValue(ExifTag.Orientation)!.Value);
+    }
+
+    [Fact]
+    public async Task Rotation_in_the_xmp_is_reset_too()
+    {
+        using var source = new MagickImage(Turned(MagickFormat.Jpeg));
+        source.SetProfile(new XmpProfile(Encoding.UTF8.GetBytes(
+            """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:tiff="http://ns.adobe.com/tiff/1.0/" tiff:Orientation="6" tiff:Make="Apple"/></rdf:RDF></x:xmpmeta>
+            """)));
+
+        using var response = await Send(source.ToByteArray(MagickFormat.Jpeg), "jpeg");
+
+        using var image = await Read(response);
+        var xmp = Encoding.UTF8.GetString(image.GetXmpProfile()!.ToByteArray()!);
+        Assert.Contains("tiff:Orientation=\"1\"", xmp);
+        Assert.Contains("tiff:Make=\"Apple\"", xmp);
+    }
+
+    [Theory]
+    [InlineData("jpeg")]
+    [InlineData("png")]
+    [InlineData("webp")]
+    public async Task Metadata_stays_by_default(string to)
+    {
+        using var response = await Send(Heic, to);
+
+        using var image = await Read(response);
+        var exif = image.GetExifProfile()!;
+        Assert.Equal("2026:12:24 10:00:00", exif.GetValue(ExifTag.DateTimeOriginal)!.Value);
+        Assert.Equal("Apple", exif.GetValue(ExifTag.Make)!.Value);
+        Assert.NotNull(exif.GetValue(ExifTag.GPSLatitude));
+    }
+
+    [Theory]
+    [InlineData("jpeg")]
+    [InlineData("png")]
+    [InlineData("webp")]
+    public async Task Metadata_is_removed_on_request_but_not_the_colors(string to)
+    {
+        using var source = new MagickImage(Turned(MagickFormat.Jpeg));
+        source.SetProfile(ColorProfiles.AdobeRGB1998);
+        source.Comment = "geheim";
+
+        using var response = await Send(source.ToByteArray(MagickFormat.Jpeg), to, strip: true);
+
+        var bytes = await response.Content.ReadAsByteArrayAsync(Ct);
+        using var image = new MagickImage(bytes);
+        AssertUpright(image);
+        Assert.Null(image.GetExifProfile());
+        Assert.Null(image.GetXmpProfile());
+        Assert.NotNull(image.GetColorProfile());
+        var text = Encoding.Latin1.GetString(bytes);
+        Assert.DoesNotContain("geheim", text);
+        Assert.DoesNotContain("Apple", text);
+        // ImageMagick schreibt EXIF in PNG zusätzlich als Text, auch komprimiert.
+        Assert.DoesNotContain(image.AttributeNames, name => name.StartsWith("exif:", StringComparison.Ordinal));
+        Assert.DoesNotContain("GPS", text);
+        Assert.DoesNotContain("exif", text);
+        Assert.DoesNotContain("date:", text);
+    }
+
+    [Fact]
+    public async Task Transparency_becomes_white_in_jpeg_and_stays_in_png()
+    {
+        using var source = new MagickImage(MagickColors.Transparent, 20, 20);
+        var png = source.ToByteArray(MagickFormat.Png);
+
+        using var jpeg = await Read(await Send(png, "jpeg"));
+        using var same = await Read(await Send(png, "png"));
+
+        AssertColor(jpeg, 10, 10, 255, 255, 255);
+        using var pixels = same.GetPixels();
+        Assert.Equal(0, pixels.GetPixel(10, 10).ToColor()!.A);
+    }
+
+    [Fact]
+    public async Task Print_colors_become_screen_colors()
+    {
+        using var source = new MagickImage(MagickColors.Red, 20, 20) { ColorSpace = ColorSpace.CMYK };
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Jpeg), "png"));
+
+        Assert.Equal(ColorSpace.sRGB, image.ColorSpace);
+        using var pixels = image.GetPixels();
+        var color = pixels.GetPixel(10, 10).ToColor()!;
+        Assert.True(color.R > 200 && color.G < 80 && color.B < 80, color.ToString());
+    }
+
+    [Theory]
+    [InlineData(MagickFormat.Avif)]
+    [InlineData(MagickFormat.Bmp)]
+    [InlineData(MagickFormat.Gif)]
+    public async Task Other_inputs_work_too(MagickFormat format)
+    {
+        using var source = new MagickImage(MagickColors.Blue, 64, 48);
+
+        using var image = await Read(await Send(source.ToByteArray(format), "png"));
+
+        Assert.Equal((64u, 48u), (image.Width, image.Height));
+        AssertColor(image, 30, 20, 0, 0, 255);
+    }
+
+    [Fact]
+    public async Task Only_the_first_picture_of_an_animation_counts()
+    {
+        using var frames = new MagickImageCollection
+        {
+            new MagickImage(MagickColors.Blue, 20, 20), new MagickImage(MagickColors.Red, 20, 20),
+        };
+
+        using var response = await Send(frames.ToByteArray(MagickFormat.Gif), "webp");
+
+        using var result = new MagickImageCollection(await response.Content.ReadAsByteArrayAsync(Ct));
+        AssertColor(Assert.IsType<MagickImage>(Assert.Single(result)), 10, 10, 0, 0, 255);
+    }
+
+    /// <summary>Ein abgeschnittenes HEIC wäre sonst ohne Fehler ein teils grünes Bild.</summary>
+    [Theory]
+    [InlineData(MagickFormat.Heic)]
+    [InlineData(MagickFormat.Avif)]
+    [InlineData(MagickFormat.Jpeg)]
+    [InlineData(MagickFormat.Png)]
+    [InlineData(MagickFormat.WebP)]
+    [InlineData(MagickFormat.Tiff)]
+    [InlineData(MagickFormat.Gif)]
+    public async Task Cut_off_file_is_rejected(MagickFormat format)
+    {
+        var whole = format == MagickFormat.Heic ? Heic : Noise(format);
+
+        await Rejects(whole[..(whole.Length * 4 / 5)], HttpStatusCode.BadRequest,
+            "Die Datei ist beschädigt oder unvollständig.");
+        Assert.Equal(HttpStatusCode.OK, (await Send(whole, "jpeg")).StatusCode);
+    }
+
+    /// <summary>Samsung hängt hinter das HEIC eigene Daten.</summary>
+    [Fact]
+    public async Task Extra_data_of_the_phone_after_the_picture_is_ignored()
+    {
+        using var image = await Read(await Send([.. Heic, .. "\0\0\u0001\u0002SEFHk\0\0\0SEFT"u8], "jpeg"));
+
+        AssertUpright(image);
+    }
+
+    [Theory]
+    [InlineData("hallo")]
+    [InlineData("BM ist auch nur ein Text, der so anfängt.")]
+    [InlineData("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>")]
+    [InlineData("%PDF-1.7")]
+    public async Task Other_files_are_rejected(string content)
+        => await Rejects(Encoding.UTF8.GetBytes(content), HttpStatusCode.UnsupportedMediaType,
+            "Dieses Format geht nicht. Möglich sind: HEIC/HEIF, JPEG, PNG, WebP, AVIF, TIFF, GIF, BMP.");
+
+    /// <summary>Ein RAW-Foto ist auch ein TIFF, ergäbe aber still nur die kleine Vorschau.</summary>
+    [Fact]
+    public async Task Raw_photo_is_rejected()
+    {
+        // Kopf, ein Eintrag: DNGVersion (0xC612), 4 Byte, 1.4.0.0.
+        byte[] dng = [(byte)'I', (byte)'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0xC6, 1, 0, 4, 0, 0, 0, 1, 4, 0, 0, 0, 0, 0, 0];
+
+        using var response = await Send(dng, "jpeg");
+
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Empty_file_is_rejected() => await Rejects([], HttpStatusCode.BadRequest, "Die Datei ist leer.");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Too_large_file_is_rejected(bool announced)
+    {
+        var client = await Client();
+        var data = new MemoryStream(new byte[30_000_001]);
+        using HttpContent body = announced ? new StreamContent(data) : new UnknownLength(data);
+
+        using var response = await client.PostAsync($"{Url}?to=jpeg", body, Ct);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Equal("Die Datei ist zu groß. Erlaubt sind 30 MB je Bild.", await Detail(response));
+    }
+
+    /// <summary>Wenige Byte können ein riesiges Bild ankündigen, das ausgepackt den Speicher füllt.</summary>
+    [Fact]
+    public async Task Too_many_pixels_are_rejected()
+    {
+        using var source = new MagickImage(MagickColors.Blue, 10_000, 5_001);
+
+        await Rejects(source.ToByteArray(MagickFormat.Png), HttpStatusCode.BadRequest,
+            "Das Bild hat zu viele Pixel (10000 × 5001). Erlaubt sind 50 Megapixel.");
+    }
+
+    [Fact]
+    public async Task Long_panorama_does_not_fit_into_webp()
+    {
+        using var source = new MagickImage(MagickColors.Blue, 16_384, 10);
+        var png = source.ToByteArray(MagickFormat.Png);
+
+        using var webp = await Send(png, "webp");
+        using var jpeg = await Send(png, "jpeg");
+
+        Assert.Equal(
+            "Für dieses Zielformat ist das Bild zu lang (16384 × 10). Erlaubt sind 16383 Pixel je Seite; mit PNG geht es.",
+            await Detail(webp));
+        Assert.Equal(HttpStatusCode.OK, jpeg.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("?to=svg")]
+    [InlineData("")]
+    public async Task Unknown_target_is_rejected(string query)
+    {
+        var client = await Client();
+
+        using var response = await client.PostAsync($"{Url}{query}", new ByteArrayContent(Heic), Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Möglich sind: jpeg, png, webp.", await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Bad_files_do_not_hold_up_others_sent_at_the_same_time()
+    {
+        var client = await Client();
+        byte[][] files = [Heic, Heic[..^50], Heic, "hallo"u8.ToArray(), Heic];
+
+        var responses = await Task.WhenAll(
+            files.Select(file => client.PostAsync($"{Url}?to=png", new ByteArrayContent(file), Ct)));
+
+        Assert.Equal(
+            [
+                HttpStatusCode.OK, HttpStatusCode.BadRequest, HttpStatusCode.OK, HttpStatusCode.UnsupportedMediaType,
+                HttpStatusCode.OK,
+            ],
+            responses.Select(r => r.StatusCode));
+    }
+
+    [Fact]
+    public async Task Cancelled_upload_leaves_no_files_and_does_not_block_the_next()
+    {
+        static string[] Folders() => Directory.GetDirectories(Path.GetTempPath(), "toolbox-bild-*");
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var upload = (await Client()).PostAsync($"{Url}?to=png", new Endless(), cancel.Token);
+        while (Folders().Length == 0)
+            await Task.Delay(20, Ct);
+
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => upload);
+        using var next = await Send(Heic, "png");
+
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+        Assert.Empty(Folders());
+    }
+
+    [Fact]
+    public async Task Agent_learns_formats_and_limits()
+    {
+        await using var agent = await toolbox.Factory.CreateMcpClient("anna", "bilder", write: false);
+
+        var tools = await agent.ListToolsAsync(cancellationToken: Ct);
+        var result = await agent.CallToolAsync("bilder_formats", cancellationToken: Ct);
+
+        Assert.Equal("bilder_formats", Assert.Single(tools).Name);
+        using var json = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Equal(["jpeg", "png", "webp"], json.RootElement.GetProperty("output").EnumerateArray().Select(o => o.GetString()));
+        Assert.Contains("HEIC/HEIF", json.RootElement.GetProperty("input").EnumerateArray().Select(o => o.GetString()));
+        Assert.Equal(30_000_000, json.RootElement.GetProperty("maxBytes").GetInt32());
+    }
+
+    [Fact]
+    public async Task Requires_a_token_for_this_module()
+    {
+        var other = await toolbox.Factory.CreateTokenClient("anna", "good");
+
+        using var anonymous = await toolbox.Factory.CreateAnonymousClient()
+            .PostAsync($"{Url}?to=png", new ByteArrayContent(Heic), Ct);
+        using var forbidden = await other.PostAsync($"{Url}?to=png", new ByteArrayContent(Heic), Ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+    }
+
+    private Task<HttpClient> Client() => toolbox.Factory.CreateTokenClient("anna", "bilder");
+
+    private async Task<HttpResponseMessage> Send(byte[] file, string to, bool strip = false)
+        => await (await Client()).PostAsync(
+            $"{Url}?to={to}{(strip ? "&stripMetadata=true" : "")}", new ByteArrayContent(file), Ct);
+
+    private async Task Rejects(byte[] file, HttpStatusCode status, string message)
+    {
+        using var response = await Send(file, "jpeg");
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal(message, await Detail(response));
+    }
+
+    private static async Task<string?> Detail(HttpResponseMessage response)
+        => (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("detail").GetString();
+
+    private static async Task<MagickImage> Read(HttpResponseMessage response)
+    {
+        Assert.True(response.IsSuccessStatusCode, response.IsSuccessStatusCode ? "" : await Detail(response));
+        return new MagickImage(await response.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    /// <summary>Wie "gedreht.heic", in einem anderen Format.</summary>
+    private static byte[] Turned(MagickFormat format)
+    {
+        using var image = new MagickImage(MagickColors.Blue, 600, 400);
+        using var corner = new MagickImage(MagickColors.Red, 150, 100);
+        image.Composite(corner, 0, 0, CompositeOperator.Over);
+        image.Orientation = Orientation.RightTop;
+        var exif = new ExifProfile();
+        exif.SetValue(ExifTag.Orientation, (ushort)6);
+        exif.SetValue(ExifTag.Make, "Apple");
+        exif.SetValue(ExifTag.GPSLatitudeRef, "N");
+        exif.SetValue(ExifTag.GPSLatitude, [new Rational(52), new Rational(30), new Rational(0)]);
+        image.SetProfile(exif);
+        return image.ToByteArray(format);
+    }
+
+    private static byte[] Noise(MagickFormat format)
+    {
+        using var image = new MagickImage(MagickColors.Gray, 200, 200);
+        image.AddNoise(NoiseType.Gaussian);
+        return image.ToByteArray(format);
+    }
+
+    private static void AssertUpright(MagickImage image)
+    {
+        Assert.Equal((400u, 600u), (image.Width, image.Height));
+        AssertColor(image, 380, 20, 255, 0, 0);
+        AssertColor(image, 20, 20, 0, 0, 255);
+        AssertColor(image, 20, 580, 0, 0, 255);
+    }
+
+    private static void AssertColor(MagickImage image, int x, int y, byte r, byte g, byte b)
+    {
+        using var pixels = image.GetPixels();
+        var color = pixels.GetPixel(x, y).ToColor()!;
+        Assert.True(
+            Math.Abs(color.R - r) < 12 && Math.Abs(color.G - g) < 12 && Math.Abs(color.B - b) < 12,
+            $"Bei {x},{y} ist {color}.");
+    }
+
+    /// <summary>Ein Upload, der nach dem ersten Stück hängen bleibt.</summary>
+    private sealed class Endless : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(
+            Stream stream, TransportContext? context, CancellationToken ct)
+        {
+            await stream.WriteAsync(Heic, ct);
+            await stream.FlushAsync(ct);
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    private sealed class UnknownLength(Stream data) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => data.CopyToAsync(stream);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+}
