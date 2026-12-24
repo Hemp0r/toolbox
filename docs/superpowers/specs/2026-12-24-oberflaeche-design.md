@@ -40,17 +40,33 @@ automatische Updates der App, signierte Installationspakete.
   `toolbox-desktop latest` über die Tastenkürzel des Systems auf.
 - Jede Aktion meldet Erfolg oder Fehler in einem kleinen Hinweis, der von selbst verschwindet.
 - Sie lädt nie von selbst etwas hoch. Nur Text, sonst ein Hinweis.
-- Einrichtung mit Adresse und Token. Das Token braucht nur das Modul `snippets` und liegt im
+- Einrichtung über den Browser: Adresse eintragen, „Im Browser anmelden“, dort „Verbinden“ bestätigen.
+  Ein Token von Hand einzutragen bleibt als zweiter Weg.
+- Das Token braucht nur das Modul `snippets` und liegt im
   Schlüsselbund (Mac), in der Anmeldeinformationsverwaltung (Windows) oder im Secret Service (Linux),
   nie in einer Datei, einem Log oder auf einer Befehlszeile.
 - Nur `https`-Adressen, `http` nur für `localhost`. Weiterleitungen werden nicht verfolgt, damit das
   Token nie an einen anderen Host geht.
 - Optional beim Anmelden am Rechner starten.
 
+## Verbinden über den Browser
+
+Ablauf wie bei OAuth für native Apps (RFC 8252). In der Adresse steht nie das Token, nur ein Einmalcode.
+
+1. Die App lauscht auf `127.0.0.1` und öffnet `/connect` mit Port, `state`, PKCE-Challenge und Rechnername.
+2. Die Seite verlangt eine Sitzung und fragt „Desktop-App auf <Name> verbinden?“. Ohne Klick passiert nichts.
+3. `POST /api/connect` (nur Sitzung) liefert den Code, der Browser bringt ihn zu `127.0.0.1`.
+4. Die App tauscht ihn über `POST /api/connect/token` gegen ein Token.
+
+- Ziel ist immer `127.0.0.1`. Der Code gilt 60 Sekunden und genau einmal, nur mit dem passenden PKCE-Verifier.
+- Die zweite Route ist ohne Anmeldung erreichbar. Fehlversuche zählen im Limit für Token-Anmeldungen.
+- Gesperrte Nutzer und inzwischen beendete Sitzungen bekommen kein Token.
+- Das Token gilt nur für `snippets`, 90 Tage, und steht als „Desktop-App (<Name>)“ unter Tokens.
+
 ## Fertig, wenn
 
 1. Im Browser: anmelden, Text speichern, kopieren, benennen, anpinnen, löschen, Token anlegen und widerrufen.
-2. Auf dem Mac: App einrichten, Text per Tastenkürzel senden und auf einem zweiten Gerät holen.
+2. Auf dem Mac: App über den Browser verbinden, Text per Tastenkürzel senden und auf einem zweiten Gerät holen.
 3. Ohne Sitzung ist nichts von der Webseite abrufbar, und die bestehenden Tests bleiben grün.
 
 Windows und Linux werden gebaut und so weit geprüft, wie es von einem Mac aus geht. Was dort nicht

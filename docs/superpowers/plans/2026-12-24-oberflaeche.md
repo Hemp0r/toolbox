@@ -18,8 +18,12 @@
 - Texte der Oberfläche auf Deutsch, Aussehen und Wortlaut nach dem Mockup. Farben: Grund `#EDF1EF`, Text `#15211F`, Nebentext `#4A5B57`, Akzent `#0B5D52`, Gefahr `#A3261B`. Bedienelemente mindestens 44 px hoch, Kontrast mindestens 4,5:1, alles per Tastatur bedienbar.
 - Keine Anfragen an fremde Hosts, auch nicht für Schriften (Systemschriften).
 - Logs, Fehlermeldungen und Befehlszeilen enthalten weder Snippet-Inhalte noch Tokens.
-- API, Datenbank und Modulvertrag bleiben unverändert.
+- API, Datenbank und Modulvertrag bleiben unverändert, bis auf die zwei Routen aus Task 5.
 - Commits enden mit `Co-Authored-By:` und dem Namen des ausführenden Modells.
+
+## Reihenfolge
+
+Task 5 kam während der Umsetzung dazu und wird vor Task 4 gebaut.
 
 ## Review Focus
 
@@ -113,11 +117,40 @@ public sealed record Notice(string Title, string? Detail, bool IsError);
 
 **Interfaces – Consumes:** die vier Schnittstellen aus Task 3.
 
-- [ ] Mac: Schlüsselbund über `SecItem*`, Tastenkürzel über `RegisterEventHotKey` (braucht keine Sonderrechte, erprobt), LaunchAgent, `LSUIElement`.
+- [ ] Mac: Symbol über ein eigenes `NSStatusItem`, weil Avalonia dort keinen Klick meldet: Klick öffnet das Fenster, Rechtsklick das Menü. Schlüsselbund über `SecItem*`, Tastenkürzel über `RegisterEventHotKey` (braucht keine Sonderrechte, erprobt), LaunchAgent, `LSUIElement`.
 - [ ] Windows: `CredWrite`/`CredRead`, `RegisterHotKey` auf eigenem Nachrichten-Thread, `HKCU\…\Run`.
 - [ ] Linux: `secret-tool` mit dem Token über stdin, `Supported = false` für Tastenkürzel, `~/.config/autostart`.
 - [ ] Tests: Mac-Schlüsselbund und Tastenkürzel echt unter einem Testnamen, danach entfernt; belegtes Kürzel ergibt einen Hinweis. Windows und Linux: Umrechnung von Tasten und erzeugte Dateien; der Bau für `win-x64` und `linux-x64` läuft durch.
-- [ ] `packaging/desktop.sh <osx-arm64|osx-x64|win-x64|linux-x64>` erzeugt nach `dist/` eine eigenständige App, auf dem Mac als `Toolbox.app` mit Ad-hoc-Signatur. `dist/` wird nicht eingecheckt.
+- [ ] `packaging/desktop.sh <osx-arm64|osx-x64|win-x64|linux-x64>` erzeugt nach `dist/` eine eigenständige App, auf dem Mac als `Toolbox.app` mit Ad-hoc-Signatur. `dist/` wird nicht eingecheckt. Das Skript setzt `AVALONIA_TELEMETRY_OPTOUT=1`, die Anleitung nennt die Einstellung.
 - [ ] Auf dem Mac gegen eine laufende Toolbox prüfen: einrichten, senden, holen, Neustart der App behält die Anmeldung.
 - [ ] `docs/oberflaeche.md`: bauen, einrichten, Token anlegen, Tastenkürzel, Linux-Befehle, was nicht ausprobiert ist.
+- [ ] Commit.
+
+### Task 5: Desktop-App über den Browser verbinden
+
+**Files:** `src/Toolbox.Host/{Auth,Endpoints}/*`, `src/Toolbox.Web/Pages/Connect.razor`, `src/Toolbox.Client/*`, `src/Toolbox.Desktop/{Services,Views,ViewModels}/*`, passende Tests
+
+Ablauf wie OAuth für native Apps (RFC 8252): Das Token steht nie in einer Adresse, nur ein Einmalcode.
+
+1. Die App lauscht auf `http://127.0.0.1:<freier Port>/`, erzeugt `state` und PKCE-Verifier und öffnet
+   `https://<toolbox>/connect?port=…&state=…&challenge=…&name=<Rechnername>` im Browser.
+2. `/connect` verlangt eine Sitzung, sonst Login mit Rücksprung samt Query. Die Seite fragt
+   „Desktop-App auf <Name> verbinden?“ und tut ohne Klick nichts.
+3. Klick: `POST /api/connect` (nur Sitzung, Herkunftsprüfung) liefert einen Einmalcode, gebunden an Nutzer,
+   Challenge und Name. Der Browser geht zu `http://127.0.0.1:<port>/?code=…&state=…`.
+4. Die App prüft `state` und tauscht den Code über `POST /api/connect/token` mit dem Verifier gegen ein Token.
+
+Regeln
+- Ziel ist immer `127.0.0.1`, nur der Port (1024 bis 65535) kommt aus der Anfrage.
+- Code: 256 Bit Zufall, 60 Sekunden, einmal gültig, auch nach falschem Verifier verbraucht; nur im Speicher, als Hash, mit fester Obergrenze.
+- PKCE nur S256. `/api/connect/token` ist ohne Anmeldung erreichbar, Fehlversuche zählen im bestehenden Limiter, Antwort `no-store`.
+- Gesperrte Nutzer und inzwischen beendete Sitzungen bekommen kein Token.
+- Token: nur Modul `snippets`, 90 Tage, Name `Desktop-App (<Rechnername>)`, sichtbar und widerrufbar unter Tokens.
+- Der Name kommt von außen: höchstens 80 Zeichen, nur als Text anzeigen.
+- Weder Code, Verifier noch Token im Log.
+- App: Abbruch nach 5 Minuten, lauscht nur währenddessen, nimmt genau eine passende Antwort an, zeigt im Browser „Verbunden, du kannst das Fenster schließen“. Abgelaufenes Token: Hinweis mit „Neu verbinden“.
+- Token von Hand eingeben bleibt als zweiter Weg, etwa ohne Browser auf demselben Rechner.
+
+- [ ] Tests zuerst: ganzer Ablauf; falscher, verbrauchter und abgelaufener Code; falscher Verifier; falscher `state`; Port außerhalb des Bereichs; fremde Herkunft und Token-Aufrufer bei `POST /api/connect`; Nutzer gesperrt oder abgemeldet zwischen Klick und Tausch; Name mit HTML; Limit; nichts im Log.
+- [ ] Umsetzen, im Browser und mit der App auf dem Mac prüfen.
 - [ ] Commit.
