@@ -72,5 +72,5 @@ public sealed class TokenService(CoreDbContext db, TimeProvider time)
         return new ClaimsPrincipal(identity);
     }
 
-    private static string Hash(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
+    internal static string Hash(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
 }

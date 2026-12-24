@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using System.Web;
 using Toolbox.Client;
 using Toolbox.Desktop.Services;
 
@@ -71,10 +73,51 @@ internal sealed class FakeAutostart : IAutostart
     public bool Enabled { get; set; }
 }
 
+/// <summary>Der Browser samt dem, der darin bestätigt. Ohne <see cref="AnswerAsync"/> passiert nichts.</summary>
+internal sealed class FakeBrowser : IBrowser
+{
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false });
+
+    public List<Uri> Opened { get; } = [];
+    public bool Broken { get; set; }
+
+    public Task<bool> OpenAsync(Uri address)
+    {
+        Opened.Add(address);
+        return Task.FromResult(!Broken);
+    }
+
+    /// <summary>Ein Wert aus der zuletzt geöffneten Adresse.</summary>
+    public string Value(string name) => HttpUtility.ParseQueryString(Opened[^1].Query)[name]!;
+
+    /// <summary>Kommt zurück, wie es die Webseite nach dem Klick auf „Verbinden“ veranlasst.</summary>
+    public Task<HttpResponseMessage> AnswerAsync(string code = FakeToolbox.Code, string? state = null)
+        => GetAsync($"/?code={code}&state={state ?? Value("state")}");
+
+    public Task<HttpResponseMessage> GetAsync(string path)
+        => Http.GetAsync($"http://127.0.0.1:{Value("port")}{path}");
+
+    /// <summary>Ob die App noch lauscht.</summary>
+    public bool CanConnect()
+    {
+        using var client = new TcpClient();
+        try
+        {
+            client.Connect(IPAddress.Loopback, int.Parse(Value("port")));
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
+    }
+}
+
 /// <summary>Die Toolbox, soweit die App sie benutzt. Antwortet wie SnippetEndpoints.</summary>
 internal sealed class FakeToolbox : HttpMessageHandler
 {
     public const string Token = "tbx_test-token";
+    public const string Code = "einmal-code";
     public static readonly Uri Address = new("https://toolbox.test");
 
     /// <summary>So steht das Token im Schlüsselbund.</summary>
@@ -83,6 +126,12 @@ internal sealed class FakeToolbox : HttpMessageHandler
     /// <summary>Neueste zuerst.</summary>
     public List<Snippet> Snippets { get; } = [];
     public List<string> Requests { get; } = [];
+
+    /// <summary>Was die App zum Abholen des Tokens geschickt hat.</summary>
+    public List<string> Redeemed { get; } = [];
+
+    /// <summary>Antwortet beim Abholen des Tokens statt der Toolbox.</summary>
+    public Func<HttpResponseMessage>? RedeemAnswer { get; set; }
 
     /// <summary>Antwortet statt der Toolbox.</summary>
     public Func<HttpResponseMessage>? Answer { get; set; }
@@ -106,6 +155,12 @@ internal sealed class FakeToolbox : HttpMessageHandler
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
         await Delay.WaitAsync(ct);
         Answered++;
+        if (path == "/api/connect/token")
+        {
+            Assert.Null(request.Headers.Authorization);
+            Redeemed.Add(body);
+            return RedeemAnswer?.Invoke() ?? Json(new CreatedToken(Guid.NewGuid(), Token, Now.AddDays(90)));
+        }
         if (Answer is not null)
             return Answer();
         if (request.Headers.Authorization is not { Scheme: "Bearer", Parameter: Token })

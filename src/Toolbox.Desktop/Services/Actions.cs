@@ -138,7 +138,7 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
         }
         catch (ToolboxException ex)
         {
-            return new Notice(failure, Explanation.Of(ex), IsError: true);
+            return new Notice(failure, Explanation.Of(ex), IsError: true, ex.Error == ToolboxError.NotSignedIn);
         }
         finally
         {

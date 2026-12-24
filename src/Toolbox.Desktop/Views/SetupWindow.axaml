@@ -16,13 +16,26 @@
       <TextBlock Name="Error" Foreground="{StaticResource Danger}" LineHeight="23" TextWrapping="Wrap"
                  AutomationProperties.LiveSetting="Assertive"
                  Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
-      <Button Name="Connect" Classes="primary" MinHeight="48" HorizontalContentAlignment="Center"
-              IsDefault="True" IsEnabled="{Binding !IsBusy}" Click="OnConnect">
-        <Panel>
-          <TextBlock Text="Verbinden" IsVisible="{Binding !IsBusy}" />
-          <TextBlock Text="Wird geprüft …" IsVisible="{Binding IsBusy}" />
-        </Panel>
-      </Button>
+      <StackPanel Spacing="10">
+        <Button Name="SignIn" Classes.primary="{Binding !TokenFirst}" Classes.outline="{Binding TokenFirst}" MinHeight="48"
+                HorizontalContentAlignment="Center" IsDefault="{Binding !TokenFirst}" IsEnabled="{Binding !IsBusy}"
+                Click="OnSignIn">
+          <Panel>
+            <TextBlock Text="Im Browser anmelden" IsVisible="{Binding !IsWaiting}" />
+            <TextBlock Text="Bestätige im Browser …" IsVisible="{Binding IsWaiting}" />
+          </Panel>
+        </Button>
+        <Button Name="Connect" Classes.primary="{Binding TokenFirst}" Classes.outline="{Binding !TokenFirst}" MinHeight="48"
+                HorizontalContentAlignment="Center" IsDefault="{Binding TokenFirst}" IsEnabled="{Binding !IsBusy}"
+                IsVisible="{Binding !IsWaiting}" Click="OnConnect">
+          <Panel>
+            <TextBlock Text="{Binding ConnectText}" IsVisible="{Binding !IsBusy}" />
+            <TextBlock Text="Wird geprüft …" IsVisible="{Binding IsBusy}" />
+          </Panel>
+        </Button>
+        <Button Name="Cancel" Classes="outline" MinHeight="48" HorizontalContentAlignment="Center" IsCancel="True"
+                IsVisible="{Binding IsWaiting}" Click="OnCancel" Content="Abbrechen" />
+      </StackPanel>
     </StackPanel>
     <ScrollViewer>
       <StackPanel Margin="32,32,32,0" Spacing="20">
@@ -37,7 +50,7 @@
                    AutomationProperties.LabeledBy="{Binding #AddressLabel}" />
         </StackPanel>
         <StackPanel Spacing="4">
-          <TextBlock Name="TokenLabel" Classes="label" Text="Token" />
+          <TextBlock Name="TokenLabel" Classes="label" Text="Token von Hand eintragen" />
           <TextBox Name="Token" Text="{Binding Token}" PasswordChar="•" PlaceholderText="{Binding TokenPlaceholder}"
                    AutomationProperties.LabeledBy="{Binding #TokenLabel}"
                    AutomationProperties.HelpText="{Binding TokenHint}" />

@@ -7,6 +7,10 @@ internal sealed record UpdateSnippetRequest(string? Title, bool? Pinned);
 
 internal sealed record CreateTokenRequest(string Name, string[] Modules, int ExpiresInDays);
 
+internal sealed record ConnectRequest(string Challenge, string Name);
+
+internal sealed record RedeemCodeRequest(string Code, string Verifier);
+
 /// <summary>Die Felder aus Problem Details, die für Menschen gedacht sind. Der Titel ist immer englisch.</summary>
 internal sealed record Problem(string? Detail = null, Dictionary<string, string[]>? Errors = null);
 
@@ -22,5 +26,8 @@ internal sealed record Problem(string? Detail = null, Dictionary<string, string[
 [JsonSerializable(typeof(CreatedToken))]
 [JsonSerializable(typeof(UpdateSnippetRequest))]
 [JsonSerializable(typeof(CreateTokenRequest))]
+[JsonSerializable(typeof(ConnectRequest))]
+[JsonSerializable(typeof(ConnectCode))]
+[JsonSerializable(typeof(RedeemCodeRequest))]
 [JsonSerializable(typeof(Problem))]
 internal sealed partial class ToolboxJsonContext : JsonSerializerContext;

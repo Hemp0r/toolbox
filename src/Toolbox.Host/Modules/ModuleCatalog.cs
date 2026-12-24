@@ -16,7 +16,7 @@ public sealed class ModuleEntry
 /// <summary>Alle beim Start gefundenen Module, auch die fehlgeschlagenen.</summary>
 public sealed partial class ModuleCatalog
 {
-    private static readonly string[] ReservedIds = ["me", "modules", "tokens", "core"];
+    private static readonly string[] ReservedIds = ["me", "modules", "tokens", "connect", "core"];
 
     private readonly ILogger _logger;
     private readonly Dictionary<ServiceDescriptor, ModuleEntry> _owners = new(ReferenceEqualityComparer.Instance);

@@ -24,6 +24,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/", "%2F")]
     [InlineData("/tokens", "%2Ftokens")]
     [InlineData("/tokens?a=b", "%2Ftokens%3Fa%3Db")]
+    [InlineData("/connect?port=54321&name=a%20b", "%2Fconnect%3Fport%3D54321%26name%3Da%2520b")]
     public async Task Page_without_session_redirects_to_login_and_back(string path, string returnUrl)
     {
         var response = await _factory.CreateAnonymousClient().GetAsync(path, Ct);
@@ -36,6 +37,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/tokens")]
+    [InlineData("/connect")]
     public async Task Page_with_session_is_html(string path)
     {
         var client = await _factory.CreateSessionClient("anna");
@@ -60,6 +62,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/tokens")]
+    [InlineData("/connect")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]
     [InlineData(Script)]
@@ -111,6 +114,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/tokens")]
+    [InlineData("/connect")]
     public async Task Page_with_token_is_forbidden(string path)
     {
         var client = await _factory.CreateTokenClient("anna", "good");
@@ -211,6 +215,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/tokens")]
+    [InlineData("/connect")]
     public async Task Pages_answer_head_requests(string path)
     {
         var head = new HttpRequestMessage(HttpMethod.Head, path);
@@ -238,6 +243,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/tokens")]
+    [InlineData("/connect")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]
     [InlineData(Script)]

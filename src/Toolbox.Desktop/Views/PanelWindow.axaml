@@ -35,6 +35,8 @@
         <TextBlock Name="Status" Margin="14,8,14,16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="21"
                    AutomationProperties.LiveSetting="Polite"
                    Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <Button Name="Reconnect" Classes="outline" Margin="14,0,14,16" MinHeight="44" HorizontalContentAlignment="Center"
+                IsVisible="{Binding NeedsSignIn}" Click="OnReconnect" Content="Neu verbinden" />
         <ItemsControl Name="Items" ItemsSource="{Binding Items}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:SnippetItem">

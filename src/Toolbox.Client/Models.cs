@@ -26,3 +26,9 @@ public sealed record CreatedToken(Guid Id, string Token, DateTimeOffset ExpiresA
     // Sonst stünde das Token in jedem Log, in dem der Wert landet.
     public override string ToString() => $"{nameof(CreatedToken)} {Id}";
 }
+
+/// <summary>Der Einmalcode, mit dem die Desktop-App ihr Token abholt.</summary>
+public sealed record ConnectCode(string Code)
+{
+    public override string ToString() => nameof(ConnectCode);
+}

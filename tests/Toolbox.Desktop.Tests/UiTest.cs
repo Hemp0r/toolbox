@@ -36,7 +36,7 @@ public abstract class UiTest : IDisposable
     private protected FakeHotkeys Hotkeys { get; } = new();
     private protected FakeAutostart Autostart { get; } = new();
     protected FakeTimeProvider Clock { get; } = new(Now);
-    protected List<Uri> Opened { get; } = [];
+    private protected FakeBrowser Browser { get; } = new();
 
     public void Dispose()
     {
@@ -60,12 +60,7 @@ public abstract class UiTest : IDisposable
         {
             using var shell = new Shell(
                 new Connection(new SettingsStore(_directory.Path), Secrets, _ => Api), Clipboard,
-                new PlatformServices(Secrets, keepsSecrets, Hotkeys, Autostart), Clock,
-                address =>
-                {
-                    Opened.Add(address);
-                    return Task.CompletedTask;
-                });
+                new PlatformServices(Secrets, keepsSecrets, Hotkeys, Autostart), Clock, Browser);
             var started = shell.StartAsync(command, () => Listening = true);
             await UntilAsync(() => Listening);
             await test(shell);

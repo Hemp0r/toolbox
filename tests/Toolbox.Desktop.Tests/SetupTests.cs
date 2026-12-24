@@ -216,6 +216,157 @@ public sealed class SetupTests : UiTest
     }
 
     [Fact]
+    public async Task Connects_through_the_browser()
+    {
+        await RunAsync(async shell =>
+        {
+            var setup = shell.Setup!;
+            Type(Find<TextBox>(setup, "Address"), "https://toolbox.test");
+            Press(setup, Key.Enter);
+            await WaitingAsync(setup);
+            Assert.False(Find<Button>(setup, "SignIn").IsEnabled);
+            Assert.False(Find<Button>(setup, "Connect").IsVisible);
+            Assert.True(Find<Button>(setup, "Cancel").IsFocused);
+
+            await Browser.AnswerAsync();
+            await UntilAsync(() => shell.Panel is { IsVisible: true });
+            Assert.Null(shell.Setup);
+            Assert.Null(shell.Notice);
+        });
+        Assert.Equal(FakeToolbox.Address, SavedSettings!.Address);
+        Assert.Equal(FakeToolbox.Secret, Secrets.Token);
+        Assert.Equal(2, Hotkeys.Registered.Count);
+        Assert.True(Autostart.Enabled);
+    }
+
+    [Fact]
+    public Task Cancelling_stops_listening_and_allows_another_try() => RunAsync(async shell =>
+    {
+        var setup = shell.Setup!;
+        Type(Find<TextBox>(setup, "Address"), "https://toolbox.test");
+        Click(Find<Button>(setup, "SignIn"));
+        await WaitingAsync(setup);
+        var state = Browser.Value("state");
+        // Ein zweiter Klick, solange die App wartet, öffnet nichts.
+        Click(Find<Button>(setup, "SignIn"));
+        Assert.Single(Browser.Opened);
+
+        Press(setup, Key.Escape);
+        await UntilAsync(() => Find<Button>(setup, "SignIn").IsEnabled);
+        Assert.False(Browser.CanConnect());
+        Assert.False(Find<Button>(setup, "Cancel").IsVisible);
+        Assert.False(Find<TextBlock>(setup, "Error").IsVisible);
+        Assert.True(Find<Button>(setup, "SignIn").IsFocused);
+        Assert.True(setup.IsVisible);
+
+        Click(Find<Button>(setup, "SignIn"));
+        await UntilAsync(() => Browser.Opened.Count == 2);
+        Assert.NotEqual(state, Browser.Value("state"));
+        await Browser.AnswerAsync();
+        await UntilAsync(() => shell.Panel is not null);
+    });
+
+    [Fact]
+    public Task Closing_setup_stops_listening() => RunAsync(async shell =>
+    {
+        var setup = shell.Setup!;
+        Type(Find<TextBox>(setup, "Address"), "https://toolbox.test");
+        Click(Find<Button>(setup, "SignIn"));
+        await WaitingAsync(setup);
+        setup.Close();
+        await UntilAsync(() => !Browser.CanConnect());
+        Assert.Null(shell.Notice);
+        Assert.Null(SavedSettings);
+        Assert.Empty(Api.Requests);
+    });
+
+    /// <summary>Ab der Bestätigung im Browser gibt es ein Token. Es soll nicht unbemerkt übrig bleiben.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Closing_setup_after_the_confirmation_still_finishes(bool fails)
+    {
+        var answer = new TaskCompletionSource();
+        Api.Delay = answer.Task;
+        await RunAsync(async shell =>
+        {
+            var setup = shell.Setup!;
+            Type(Find<TextBox>(setup, "Address"), "https://toolbox.test");
+            Click(Find<Button>(setup, "SignIn"));
+            await WaitingAsync(setup);
+            var page = Browser.AnswerAsync();
+            await UntilAsync(() => Api.Requests.Count == 1);
+            Assert.False(Find<Button>(setup, "Cancel").IsVisible);
+            setup.Close();
+            Secrets.Broken = fails;
+            answer.SetResult();
+            await UntilAsync(() => page.IsCompleted);
+            if (fails)
+            {
+                await UntilAsync(() => shell.Notice is not null);
+                Assert.Contains("Widerrufe auf der Webseite", Find<TextBlock>(shell.Notice!, "Detail").Text);
+            }
+            else
+            {
+                await UntilAsync(() => Hotkeys.Registered.Count == 2);
+                Assert.Null(shell.Notice);
+            }
+            Assert.Null(shell.Panel);
+        });
+        Assert.Equal(fails ? null : FakeToolbox.Secret, Secrets.Token);
+    }
+
+    [Fact]
+    public Task Enter_uses_the_token_once_there_is_one() => RunAsync(shell =>
+    {
+        var setup = shell.Setup!;
+        var (signIn, connect) = (Find<Button>(setup, "SignIn"), Find<Button>(setup, "Connect"));
+        Assert.Equal((true, false), (signIn.IsDefault, connect.IsDefault));
+        Assert.Contains("primary", signIn.Classes);
+        Assert.Contains("outline", connect.Classes);
+        Fill(setup);
+        Assert.Equal((false, true), (signIn.IsDefault, connect.IsDefault));
+        Assert.Contains("outline", signIn.Classes);
+        Assert.Contains("primary", connect.Classes);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public async Task Changing_a_setting_needs_no_browser()
+    {
+        SetUp();
+        await RunAsync(async shell =>
+        {
+            shell.ShowSetup();
+            var connect = Find<Button>(shell.Setup!, "Connect");
+            Assert.True(connect.IsDefault);
+            Assert.Contains(connect.GetVisualDescendants().OfType<TextBlock>(), t => t is { Text: "Speichern", IsVisible: true });
+            Press(shell.Setup!, Key.Enter);
+            await UntilAsync(() => shell.Setup is null);
+        });
+        Assert.Empty(Browser.Opened);
+    }
+
+    [Fact]
+    public async Task Replacing_a_working_token_says_that_the_old_one_stays_valid()
+    {
+        SetUp();
+        await RunAsync(async shell =>
+        {
+            shell.ShowSetup();
+            Click(Find<Button>(shell.Setup!, "SignIn"));
+            await WaitingAsync(shell.Setup!);
+            await Browser.AnswerAsync();
+            await UntilAsync(() => shell.Notice is not null);
+            Assert.StartsWith("Das bisherige Token gilt noch.", Find<TextBlock>(shell.Notice!, "Detail").Text);
+            Assert.NotNull(shell.Panel);
+        });
+    }
+
+    private static Task WaitingAsync(SetupWindow setup)
+        => UntilAsync(() => Find<Button>(setup, "Cancel").IsVisible);
+
+    [Fact]
     public Task Sending_before_setup_opens_it() => RunAsync(async shell =>
     {
         await UntilAsync(() => shell.Notice is not null);
@@ -263,7 +414,7 @@ public sealed class SetupTests : UiTest
     public Task Everything_is_big_enough() => RunAsync(shell =>
     {
         Assert.All(
-            shell.Setup!.GetVisualDescendants().OfType<Control>().Where(c => c is Button or TextBox),
+            shell.Setup!.GetVisualDescendants().OfType<Control>().Where(c => c is Button { IsVisible: true } or TextBox),
             c => Assert.True(c.Bounds.Height >= 44, c.Name));
         return Task.CompletedTask;
     });

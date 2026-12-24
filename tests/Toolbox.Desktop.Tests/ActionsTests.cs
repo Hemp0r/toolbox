@@ -112,7 +112,7 @@ public sealed class ActionsTests
         { "zertifikat", "Die Toolbox hat kein gültiges Zertifikat, deshalb wurde nichts übertragen." },
         { "zeit", "Die Toolbox antwortet nicht rechtzeitig." },
         { "proxy", "Die Toolbox ist gerade nicht erreichbar." },
-        { "token", "Das Token ist falsch oder abgelaufen. Trage in den Einstellungen ein neues ein." },
+        { "token", "Das Token ist abgelaufen oder widerrufen. Verbinde die App neu." },
         { "gesperrt", "Zu viele Versuche. Bitte eine Minute warten." },
         { "recht", "Das Token gilt nicht für Snippets. Erstelle eines mit dem Modul „snippets“." },
         { "modul", "Auf der Toolbox läuft das Modul „snippets“ nicht." },
@@ -142,10 +142,11 @@ public sealed class ActionsTests
     public async Task Failure_names_the_cause_and_keeps_the_clipboard(string failure, string detail)
     {
         _api.Answer = () => Fail(failure);
-        Assert.Equal(new Notice("Nichts gesendet", detail, true), await _actions.SendAsync(Ct));
-        Assert.Equal(new Notice("Nichts geholt", detail, true), await _actions.FetchLatestAsync(Ct));
+        var expired = failure == "token";
+        Assert.Equal(new Notice("Nichts gesendet", detail, true, expired), await _actions.SendAsync(Ct));
+        Assert.Equal(new Notice("Nichts geholt", detail, true, expired), await _actions.FetchLatestAsync(Ct));
         if (failure != "modul")
-            Assert.Equal(new Notice("Nichts geholt", detail, true), await _actions.FetchAsync(Guid.NewGuid(), Ct));
+            Assert.Equal(new Notice("Nichts geholt", detail, true, expired), await _actions.FetchAsync(Guid.NewGuid(), Ct));
         Assert.Equal("Vorher", _clipboard.Text);
     }
 

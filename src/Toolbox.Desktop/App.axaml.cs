@@ -39,7 +39,7 @@ public sealed class App : Application
         var platform = PlatformServices.Create();
         var shell = new Shell(
             new Connection(new SettingsStore(start.Directory), platform.Secrets, Connection.CreateHandler),
-            new AvaloniaClipboard(owner), platform, TimeProvider.System, address => owner.Launcher.LaunchUriAsync(address));
+            new AvaloniaClipboard(owner), platform, TimeProvider.System, new AvaloniaBrowser(owner));
         var stopping = new CancellationTokenSource();
         desktop.Exit += (_, _) =>
         {

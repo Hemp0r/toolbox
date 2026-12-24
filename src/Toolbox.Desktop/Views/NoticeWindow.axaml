@@ -20,6 +20,10 @@
       <TextBlock Name="Heading" Text="{Binding Title}" FontWeight="SemiBold" LineHeight="21" TextWrapping="Wrap" />
       <TextBlock Name="Detail" Text="{Binding Detail}" FontSize="14" LineHeight="20" TextWrapping="Wrap"
                  IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+      <Button Name="Reconnect" Margin="0,10,0,0" MinHeight="44" Padding="16,0" CornerRadius="8" HorizontalAlignment="Left"
+              Background="White" IsVisible="{Binding NeedsSignIn}">
+        <TextBlock Text="Neu verbinden" FontWeight="SemiBold" />
+      </Button>
     </StackPanel>
   </Border>
   <Window.Styles>
@@ -28,6 +32,9 @@
     </Style>
     <Style Selector="TextBlock">
       <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource Danger}" />
     </Style>
     <Style Selector="TextBlock#Detail">
       <Setter Property="Foreground" Value="#C9D6D2" />

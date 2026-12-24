@@ -25,10 +25,13 @@ public sealed partial class SetupWindow : Window
         // Wer das Fenster schließt, will auch nicht mehr verbinden.
         _closed = CancellationTokenSource.CreateLinkedTokenSource(stopping);
         Closed += (_, _) => _closed.Cancel();
-        Opened += (_, _) => (string.IsNullOrEmpty(Address.Text) ? Address : Token).Focus();
+        Opened += (_, _) => (string.IsNullOrEmpty(Address.Text) ? Address : Model.TokenFirst ? Token : (Control)SignIn).Focus();
     }
 
     public event Action? Connected;
+
+    /// <summary>Das Verbinden ging nach dem Schließen weiter und scheiterte; mit der Meldung zum Anzeigen.</summary>
+    public event Action<string>? FailedAfterClosing;
 
     private SetupViewModel Model => (SetupViewModel)DataContext!;
 
@@ -36,12 +39,29 @@ public sealed partial class SetupWindow : Window
     public void FitTo(double availableHeight)
         => (Page.MinHeight, Page.MaxHeight) = (Math.Min(PreferredHeight, availableHeight), availableHeight);
 
-    private async void OnConnect(object? sender, RoutedEventArgs e)
+    private void OnConnect(object? sender, RoutedEventArgs e) => _ = RunAsync(Model.ConnectAsync);
+
+    private async void OnSignIn(object? sender, RoutedEventArgs e)
+    {
+        var done = RunAsync(Model.SignInAsync);
+        // Der eben gedrückte Knopf ist jetzt gesperrt und hat den Fokus verloren.
+        if (Model.IsWaiting)
+            Cancel.Focus();
+        await done;
+        if (!_closed.IsCancellationRequested)
+            SignIn.Focus();
+    }
+
+    private void OnCancel(object? sender, RoutedEventArgs e) => Model.CancelSignIn();
+
+    private async Task RunAsync(Func<CancellationToken, Task<bool>> connect)
     {
         try
         {
-            if (await Model.ConnectAsync(_closed.Token))
+            if (await connect(_closed.Token))
                 Connected?.Invoke();
+            else if (_closed.IsCancellationRequested && Model.Error is { } error)
+                FailedAfterClosing?.Invoke(error);
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested)
         {

@@ -32,6 +32,9 @@ public sealed class PanelViewModel(
     /// <summary>Steht anstelle der Liste, zum Beispiel warum sie fehlt.</summary>
     public string? Status { get; private set => Set(ref field, value); }
 
+    /// <summary>Die Toolbox nimmt das Token nicht mehr an.</summary>
+    public bool NeedsSignIn { get; private set => Set(ref field, value); }
+
     public Task SendAsync() => RunAsync(actions.SendAsync(stopping));
 
     public Task FetchLatestAsync() => RunAsync(actions.FetchLatestAsync(stopping));
@@ -68,6 +71,7 @@ public sealed class PanelViewModel(
                     snippet.Title is { } title ? $"{SingleLine.Of(title, MaxTextLength)}, {ago}" : ago));
             }
             Status = Items.Count == 0 ? "Noch keine Snippets." : null;
+            NeedsSignIn = false;
             if (latestCopied && Items.Count > 0)
                 MarkCopied(Items[0].Id);
         }
@@ -75,6 +79,7 @@ public sealed class PanelViewModel(
         {
             Items.Clear();
             Status = Explanation.Of(ex);
+            NeedsSignIn = ex.Error == ToolboxError.NotSignedIn;
         }
         catch (ToolboxException)
         {

@@ -7,7 +7,7 @@ namespace Toolbox.Host.Endpoints;
 /// <summary>Verwaltung der eigenen API-Tokens, nur mit Browser-Sitzung.</summary>
 public static class TokenEndpoints
 {
-    private const int DefaultDays = 90;
+    public const int DefaultDays = 90;
     private const int MaxDays = 365;
     private const int MaxNameLength = 100;
 

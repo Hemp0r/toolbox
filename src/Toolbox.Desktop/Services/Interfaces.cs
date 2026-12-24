@@ -40,7 +40,14 @@ public interface IClipboard
     Task SetTextAsync(string text);
 }
 
+public interface IBrowser
+{
+    /// <returns>false, wenn er sich nicht öffnen ließ.</returns>
+    Task<bool> OpenAsync(Uri address);
+}
+
 public enum HotkeyAction { Send, Latest }
 
 /// <param name="IsError">Die Aktion hat nicht getan, was sie sollte.</param>
-public sealed record Notice(string Title, string? Detail, bool IsError);
+/// <param name="NeedsSignIn">Die Toolbox nimmt das Token nicht mehr an; es hilft nur, neu zu verbinden.</param>
+public sealed record Notice(string Title, string? Detail, bool IsError, bool NeedsSignIn = false);

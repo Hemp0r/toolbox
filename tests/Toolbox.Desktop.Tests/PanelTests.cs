@@ -111,7 +111,7 @@ public sealed class PanelTests : UiTest
         await PanelAsync(async (shell, panel) =>
         {
             Assert.True(Find<TextBlock>(panel, "Status").IsVisible);
-            Assert.StartsWith("Das Token ist falsch oder abgelaufen.", Model(panel).Status);
+            Assert.StartsWith("Das Token ist abgelaufen oder widerrufen.", Model(panel).Status);
 
             Click(Find<Button>(panel, "Latest"));
             await UntilAsync(() => shell.Notice is not null);
@@ -120,6 +120,48 @@ public sealed class PanelTests : UiTest
             Assert.Equal("Vorher", Clipboard.Text);
         });
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Expired_token_leads_to_connecting_again(bool fromNotice)
+    {
+        Secrets.Token = "https://toolbox.test/ tbx_abgelaufen";
+        await PanelAsync(async (shell, panel) =>
+        {
+            if (fromNotice)
+            {
+                await shell.ExecuteAsync(AppCommand.Latest);
+                Click(Find<Button>(shell.Notice!, "Reconnect"));
+                await UntilAsync(() => shell.Notice is null);
+            }
+            else
+            {
+                Click(Find<Button>(panel, "Reconnect"));
+            }
+            await UntilAsync(() => shell.Setup is not null);
+            var setup = shell.Setup!;
+            Assert.StartsWith("Das Token ist abgelaufen oder widerrufen.", Find<TextBlock>(setup, "Error").Text);
+            Assert.Equal("https://toolbox.test", Find<TextBox>(setup, "Address").Text);
+            Assert.True(Find<Button>(setup, "SignIn").IsDefault);
+
+            Click(Find<Button>(setup, "SignIn"));
+            await UntilAsync(() => Browser.Opened.Count == 1);
+            await Browser.AnswerAsync();
+            await UntilAsync(() => shell.Panel is not null && shell.Setup is null);
+        });
+        Assert.Equal(FakeToolbox.Secret, Secrets.Token);
+    }
+
+    [Fact]
+    public Task Other_problems_do_not_ask_to_connect_again() => PanelAsync(async (shell, panel) =>
+    {
+        Assert.False(Find<Button>(panel, "Reconnect").IsVisible);
+        Api.Answer = () => new HttpResponseMessage(HttpStatusCode.BadGateway);
+        await shell.ExecuteAsync(AppCommand.Latest);
+        Assert.True(Find<TextBlock>(shell.Notice!, "Detail").IsVisible);
+        Assert.False(Find<Button>(shell.Notice!, "Reconnect").IsVisible);
+    });
 
     [Fact]
     public Task Escape_closes() => PanelAsync(async (shell, panel) =>
@@ -170,7 +212,7 @@ public sealed class PanelTests : UiTest
         Api.Add("Text", title: "Titel");
         await PanelAsync((_, panel) =>
         {
-            Assert.All(panel.GetVisualDescendants().OfType<Button>(), b => Assert.True(b.Bounds.Height >= 44, b.Name));
+            Assert.All(panel.GetVisualDescendants().OfType<Button>().Where(b => b.IsVisible), b => Assert.True(b.Bounds.Height >= 44, b.Name));
             Assert.Equal("Text", AutomationProperties.GetName(Items(panel)[0]));
             return Task.CompletedTask;
         });
@@ -195,8 +237,8 @@ public sealed class PanelTests : UiTest
     public Task Opens_the_website() => PanelAsync(async (_, panel) =>
     {
         Click(Find<Button>(panel, "Website"));
-        await UntilAsync(() => Opened.Count > 0);
-        Assert.Equal([FakeToolbox.Address], Opened);
+        await UntilAsync(() => Browser.Opened.Count > 0);
+        Assert.Equal([FakeToolbox.Address], Browser.Opened);
     });
 
     [Fact]

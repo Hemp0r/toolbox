@@ -9,6 +9,8 @@ public sealed partial class NoticeWindow : Window
 {
     private readonly DispatcherTimer _timer = new();
 
+    public event Action? ReconnectRequested;
+
     public NoticeWindow()
     {
         InitializeComponent();
@@ -20,5 +22,6 @@ public sealed partial class NoticeWindow : Window
             _timer.Start();
         };
         Closed += (_, _) => _timer.Stop();
+        Reconnect.Click += (_, _) => ReconnectRequested?.Invoke();
     }
 }

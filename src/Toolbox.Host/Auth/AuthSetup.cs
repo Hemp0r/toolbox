@@ -58,6 +58,7 @@ public static class AuthSetup
                 new FileSystemXmlRepository(new DirectoryInfo(Path.Combine(data.Root, "keys")), logging));
 
         services.AddScoped<TokenService>();
+        services.AddSingleton<ConnectCodes>();
         services.AddSingleton<FailedTokenLimiter>();
         services.AddSingleton<LoginLimiter>();
 

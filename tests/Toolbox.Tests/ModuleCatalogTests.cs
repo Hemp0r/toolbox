@@ -118,6 +118,7 @@ public sealed class ModuleCatalogTests : IDisposable
     [InlineData("me")]
     [InlineData("modules")]
     [InlineData("tokens")]
+    [InlineData("connect")]
     [InlineData("core")]
     [InlineData("Foo-Bar")]
     [InlineData("1abc")]

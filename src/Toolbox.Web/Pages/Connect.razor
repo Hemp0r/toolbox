@@ -1,0 +1,86 @@
+@page "/connect"
+@using System.Globalization
+@using System.Text.RegularExpressions
+@inject NavigationManager Navigation
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+<PageTitle>Desktop-App verbinden – Toolbox</PageTitle>
+<section class="neu">
+    @if (_port is null)
+    {
+        <h1>Dieser Link ist unvollständig</h1>
+        <p class="nebentext einleitung">Klicke in der Desktop-App noch einmal auf „Im Browser anmelden“.</p>
+    }
+    else
+    {
+        <h1 class="umbrechen">Desktop-App auf <bdi>@Name</bdi> verbinden?</h1>
+        @if (_sent)
+        {
+            <p class="nebentext einleitung" role="status">Weiter in der Desktop-App …</p>
+        }
+        else
+        {
+            <p class="einleitung"><strong>Bestätige nur, wenn du das gerade eben in der Desktop-App auf diesem Rechner gestartet hast.</strong></p>
+            <p class="nebentext einleitung">Die App kann dann 90 Tage lang deine Snippets lesen, anlegen und löschen. Unter „Tokens“ kannst du das jederzeit widerrufen.</p>
+            <div class="knoepfe">
+                <button type="button" class="knopf" disabled="@_busy" @onclick="ConnectAsync">Verbinden</button>
+                <a class="knopf-rand" href="">Abbrechen</a>
+            </div>
+            @if (_error is not null)
+            {
+                <p class="fehler" role="alert">@_error</p>
+            }
+        }
+    }
+</section>
+
+@code {
+    private int? _port;
+    private bool _busy;
+    private bool _sent;
+    private string? _error;
+
+    [SupplyParameterFromQuery]
+    private string? Port { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? State { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Challenge { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Name { get; set; }
+
+    // Alles davon kann sich jemand ausgedacht haben, der nur einen Link verschickt.
+    protected override void OnParametersSet() => _port =
+        int.TryParse(Port, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is >= 1024 and <= 65535
+        && Secret.IsMatch(State ?? "") && Secret.IsMatch(Challenge ?? "")
+        && !string.IsNullOrWhiteSpace(Name) && Name.Length <= 80
+            ? port
+            : null;
+
+    /// <summary>Holt den Einmalcode und bringt ihn zur App. Das Ziel ist immer dieser Rechner.</summary>
+    public async Task ConnectAsync()
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        _error = await Session.TryAsync(async () =>
+        {
+            var code = await Toolbox.CreateConnectCodeAsync(Challenge!, Name!, CancellationToken.None);
+            _sent = true;
+            // Ersetzt diese Seite im Verlauf. "Zurück" soll nicht noch einmal fragen.
+            Navigation.NavigateTo(
+                $"http://127.0.0.1:{_port}/?code={Uri.EscapeDataString(code.Code)}&state={State}",
+                new NavigationOptions { ForceLoad = true, ReplaceHistoryEntry = true });
+        });
+        _busy = false;
+    }
+
+    // Beides sind 256 Bit in Base64Url.
+    [GeneratedRegex(@"^[A-Za-z0-9_-]{43}\z")]
+    private static partial Regex Secret { get; }
+}

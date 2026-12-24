@@ -74,7 +74,7 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
         var parts = request.RequestUri!.AbsolutePath.Trim('/').Split('/');
         if (parts is ["api", "snippets", ..] && !Module.Active)
             return Problem(HttpStatusCode.NotFound);
-        var id = parts.Length > 2 ? Guid.Parse(parts[2]) : Guid.Empty;
+        var id = parts is ["api", _, _, ..] ? Guid.Parse(parts[2]) : Guid.Empty;
         return (request.Method.Method, parts) switch
         {
             ("POST", ["logout"]) => new HttpResponseMessage(HttpStatusCode.NoContent),
@@ -87,6 +87,7 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
                 : Problem(HttpStatusCode.NotFound),
             ("PATCH", ["api", "snippets", _]) => Update(id, JsonDocument.Parse(body).RootElement),
             ("DELETE", ["api", "snippets", _]) => Deleted(Snippets.RemoveAll(s => s.Id == id)),
+            ("POST", ["api", "connect"]) => Json(new { code = "einmal-code" }),
             ("GET", ["api", "tokens"]) => Json(Tokens),
             ("POST", ["api", "tokens"]) => CreateToken(JsonDocument.Parse(body).RootElement),
             ("DELETE", ["api", "tokens", _]) => Deleted(Tokens.RemoveAll(t => t.Id == id)),

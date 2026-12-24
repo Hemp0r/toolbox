@@ -177,7 +177,7 @@ public sealed class ModuleRoutingTests : IDisposable
     }
 
     [Fact]
-    public void Only_health_and_login_are_anonymous()
+    public void Only_these_routes_are_anonymous()
     {
         var endpoints = _factory.Services.GetRequiredService<EndpointDataSource>().Endpoints;
 
@@ -186,7 +186,7 @@ public sealed class ModuleRoutingTests : IDisposable
             .Select(e => ((RouteEndpoint)e).RoutePattern.RawText)
             .Order();
 
-        Assert.Equal(["/health", "/login"], anonymous);
+        Assert.Equal(["/api/connect/token", "/health", "/login"], anonymous);
     }
 
     private static async Task<ModuleInfo[]> Modules(HttpClient client)

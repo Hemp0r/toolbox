@@ -15,6 +15,7 @@ public sealed class ToolboxClient(HttpClient http)
 {
     private const string Snippets = "/api/snippets";
     private const string Tokens = "/api/tokens";
+    private const string Connect = "/api/connect";
     private const string PlainText = "text/plain";
     private const string Json = "application/json";
     private const string ProblemJson = "application/problem+json";
@@ -89,6 +90,18 @@ public sealed class ToolboxClient(HttpClient http)
 
     public Task RevokeTokenAsync(Guid id, CancellationToken ct)
         => ExecuteAsync(HttpMethod.Delete, $"{Tokens}/{id}", ct);
+
+    /// <summary>Erlaubt einer Desktop-App das Verbinden. Geht nur mit Browser-Sitzung.</summary>
+    /// <param name="challenge">Der SHA-256 des Verifiers, den nur die App kennt (PKCE, S256).</param>
+    /// <param name="name">Der Name des Rechners.</param>
+    public Task<ConnectCode> CreateConnectCodeAsync(string challenge, string name, CancellationToken ct)
+        => ReadAsync(HttpMethod.Post, Connect,
+            JsonBody(new ConnectRequest(challenge, name), Default.ConnectRequest), Default.ConnectCode, ct);
+
+    /// <summary>Tauscht den Code gegen ein Token. Geht ohne Anmeldung, aber je Code nur einmal.</summary>
+    public Task<CreatedToken> RedeemConnectCodeAsync(string code, string verifier, CancellationToken ct)
+        => ReadAsync(HttpMethod.Post, $"{Connect}/token",
+            JsonBody(new RedeemCodeRequest(code, verifier), Default.RedeemCodeRequest), Default.CreatedToken, ct);
 
     /// <summary>Beendet alle Sitzungen des Nutzers; Tokens bleiben gültig.</summary>
     public Task LogoutAsync(CancellationToken ct) => ExecuteAsync(HttpMethod.Post, "/logout", ct);

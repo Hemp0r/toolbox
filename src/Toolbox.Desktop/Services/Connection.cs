@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using Toolbox.Client;
 
 namespace Toolbox.Desktop.Services;
@@ -6,6 +7,8 @@ namespace Toolbox.Desktop.Services;
 /// <summary>Die eingerichtete Toolbox: Einstellungen, Token und der passende Client.</summary>
 public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<Uri, HttpMessageHandler> handler)
 {
+    private static readonly TimeSpan ConfirmTimeout = TimeSpan.FromMinutes(5);
+
     private string? _token;
 
     public Settings? Settings { get; private set; }
@@ -26,11 +29,12 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
     };
 
-    public static HttpClient CreateHttpClient(HttpMessageHandler handler, Uri address, string token) => new(handler)
+    /// <param name="token">null für das Abholen eines Tokens: das geht ohne Anmeldung.</param>
+    public static HttpClient CreateHttpClient(HttpMessageHandler handler, Uri address, string? token) => new(handler)
     {
         BaseAddress = address,
         Timeout = TimeSpan.FromSeconds(10),
-        DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+        DefaultRequestHeaders = { Authorization = token is null ? null : new AuthenticationHeaderValue("Bearer", token) },
     };
 
     /// <returns>Die Meldung zum Anzeigen; null, wenn nichts schiefging.</returns>
@@ -58,30 +62,105 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
     public async Task<string?> ConnectAsync(
         string address, string token, Hotkey send, Hotkey latest, CancellationToken ct)
     {
+        if (Check(address, send, latest, out var settings) is { } problem)
+            return problem;
+
+        token = token.Trim();
+        if (token.Length == 0 && _token is not null)
+        {
+            if (settings.Address != Settings?.Address)
+                return "Für eine andere Adresse ist das Token noch einmal nötig.";
+            token = _token;
+        }
+        return await UseIfAcceptedAsync(settings, token, ct);
+    }
+
+    /// <summary>
+    /// Holt das Token über den Browser: dort bestätigt man das Verbinden, und die App bekommt dafür einen
+    /// Einmalcode, den nur sie eintauschen kann.
+    /// </summary>
+    /// <param name="confirmed">Der Code ist da. Ab jetzt bricht <paramref name="ct"/> nichts mehr ab.</param>
+    /// <returns>Die Meldung zum Anzeigen; null, wenn es geklappt hat.</returns>
+    public async Task<string?> SignInAsync(
+        string address, Hotkey send, Hotkey latest, IBrowser browser, TimeProvider time, Action confirmed,
+        CancellationToken ct)
+    {
+        // Vor dem Browser: danach gäbe es schon ein Token, das niemand benutzt.
+        if (Check(address, send, latest, out var settings) is { } problem)
+            return problem;
+
+        var name = Environment.MachineName;
+        using var timeout = new CancellationTokenSource(ConfirmTimeout, time);
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+        try
+        {
+            using var answer = new BrowserAnswer();
+            if (!await browser.OpenAsync(answer.ConfirmAddress(settings.Address, name)))
+                return "Der Browser ließ sich nicht öffnen. Trage stattdessen ein Token von Hand ein.";
+            var code = await answer.CodeAsync(waiting.Token);
+            confirmed();
+            var error = await RedeemAsync(settings, code, answer.Verifier, name);
+            await answer.ShowAsync(error);
+            return error;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return "Im Browser kam fünf Minuten lang keine Bestätigung. Versuche es noch einmal.";
+        }
+        catch (SocketException)
+        {
+            return "Die Antwort des Browsers lässt sich hier nicht empfangen. Trage stattdessen ein Token von Hand ein.";
+        }
+    }
+
+    // Ohne Abbruch: sonst bliebe ein Token gültig, von dem niemand weiß.
+    private async Task<string?> RedeemAsync(Settings settings, string code, string verifier, string name)
+    {
+        string? error;
+        try
+        {
+            using var http = CreateHttpClient(handler(settings.Address), settings.Address, token: null);
+            var created = await new ToolboxClient(http).RedeemConnectCodeAsync(code, verifier, CancellationToken.None);
+            error = await UseIfAcceptedAsync(settings, created.Token, CancellationToken.None);
+        }
+        catch (ToolboxException ex) when (ex.Error is ToolboxError.Rejected or ToolboxError.TooManyRequests)
+        {
+            // Dann ist sicher keines entstanden.
+            return ex.Message;
+        }
+        catch (ToolboxException ex)
+        {
+            error = ex.Error == ToolboxError.Unreachable ? Explanation.Of(ex) : ex.Message;
+        }
+        // Selbst widerrufen kann die App nicht, das geht nur mit Browser-Sitzung.
+        return error is null ? null : $"{error} Widerrufe auf der Webseite unter „Tokens“ den neuesten Eintrag "
+            + $"„Desktop-App ({name})“, falls er dort steht.";
+    }
+
+    /// <returns>Die Meldung zum Anzeigen; null, wenn die Angaben in Ordnung sind.</returns>
+    private static string? Check(string address, Hotkey send, Hotkey latest, out Settings settings)
+    {
+        settings = null!;
         if (Settings.ParseAddress(address) is not { } uri)
             return "Die Adresse muss mit https:// beginnen.";
         if (!send.IsUsable || !latest.IsUsable)
             return "Diese Tastenkombination ist schon überall vergeben.";
         if (send == latest)
             return "Beide Tastenkombinationen sind gleich.";
+        settings = new Settings(uri, send, latest);
+        return null;
+    }
 
-        token = token.Trim();
-        if (token.Length == 0 && _token is not null)
-        {
-            if (uri != Settings?.Address)
-                return "Für eine andere Adresse ist das Token noch einmal nötig.";
-            token = _token;
-        }
+    private async Task<string?> UseIfAcceptedAsync(Settings settings, string token, CancellationToken ct)
+    {
         // Vor dem Senden: wer hier versehentlich ein Passwort einfügt, soll es nicht verschicken.
         if (TokenError(token) is { } error)
             return error;
 
         try
         {
-            using var http = CreateHttpClient(handler(uri), uri, token);
+            using var http = CreateHttpClient(handler(settings.Address), settings.Address, token);
             await new ToolboxClient(http).ListSnippetsAsync(1, 1, ct);
-
-            var settings = new Settings(uri, send, latest);
             await Task.Run(() => Save(settings, token), ct);
             Use(settings, token);
             return null;

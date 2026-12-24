@@ -17,7 +17,7 @@ public sealed class Shell : IDisposable
     private readonly Connection _connection;
     private readonly PlatformServices _platform;
     private readonly TimeProvider _time;
-    private readonly Func<Uri, Task> _openWebsite;
+    private readonly IBrowser _browser;
     private readonly Shortcuts _shortcuts;
     private readonly Actions _actions;
     private readonly CancellationTokenSource _stopping = new();
@@ -25,9 +25,9 @@ public sealed class Shell : IDisposable
 
     public Shell(
         Connection connection, IClipboard clipboard, PlatformServices platform, TimeProvider time,
-        Func<Uri, Task> openWebsite)
+        IBrowser browser)
     {
-        (_connection, _platform, _time, _openWebsite) = (connection, platform, time, openWebsite);
+        (_connection, _platform, _time, _browser) = (connection, platform, time, browser);
         _shortcuts = new Shortcuts(platform.Hotkeys);
         _actions = new Actions(() => connection.Toolbox, clipboard, () => _shortcuts.Latest);
         platform.Hotkeys.Pressed += action => Dispatcher.UIThread.Post(
@@ -102,7 +102,8 @@ public sealed class Shell : IDisposable
 
         var model = new PanelViewModel(_connection, _actions, _shortcuts, _time, ShowNotice, _stopping.Token);
         Panel = new PanelWindow { DataContext = model };
-        Panel.WebsiteRequested += () => _ = _openWebsite(_connection.Settings!.Address);
+        Panel.WebsiteRequested += () => _ = _browser.OpenAsync(_connection.Settings!.Address);
+        Panel.ReconnectRequested += () => ShowSetup(model.Status);
         Panel.SettingsRequested += () => ShowSetup();
         Panel.Closed += (_, _) =>
         {
@@ -125,7 +126,7 @@ public sealed class Shell : IDisposable
 
         // Sonst löst das Drücken einer schon benutzten Kombination sie aus, statt sie einzutragen.
         _shortcuts.Clear();
-        var model = new SetupViewModel(_connection, _platform, error);
+        var model = new SetupViewModel(_connection, _platform, _browser, _time, error);
         var window = new SetupWindow(_stopping.Token) { DataContext = model };
         var connected = false;
         window.Connected += () =>
@@ -139,6 +140,14 @@ public sealed class Shell : IDisposable
                 // Schon geschlossen, aber da lief das Speichern bereits.
                 RegisterShortcuts();
             SetAutostart(model.StartAtLogin);
+            if (model.ReplacedToken)
+                ShowNotice(new Notice("Neu verbunden",
+                    "Das bisherige Token gilt noch. Auf der Webseite unter „Tokens“ kannst du es widerrufen.", IsError: false));
+        };
+        window.FailedAfterClosing += message =>
+        {
+            if (!_stopping.IsCancellationRequested)
+                ShowNotice(new Notice("Nicht verbunden", message, IsError: true));
         };
         window.Closed += (_, _) =>
         {
@@ -159,6 +168,11 @@ public sealed class Shell : IDisposable
         Notice?.Close();
         var window = new NoticeWindow { DataContext = notice };
         Notice = window;
+        window.ReconnectRequested += () =>
+        {
+            window.Close();
+            ShowSetup(notice.Detail);
+        };
         window.Closed += (_, _) =>
         {
             if (Notice == window)

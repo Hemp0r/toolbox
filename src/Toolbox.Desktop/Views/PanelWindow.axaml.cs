@@ -20,6 +20,7 @@ public sealed partial class PanelWindow : Window
 
     public event Action? WebsiteRequested;
     public event Action? SettingsRequested;
+    public event Action? ReconnectRequested;
 
     /// <summary>Ohne den durchsichtigen Rand.</summary>
     public Rect VisibleBounds => Card.Bounds;
@@ -48,6 +49,8 @@ public sealed partial class PanelWindow : Window
         => _ = Model.CopyAsync((SnippetItem)((Control)sender!).DataContext!);
 
     private void OnWebsite(object? sender, RoutedEventArgs e) => WebsiteRequested?.Invoke();
+
+    private void OnReconnect(object? sender, RoutedEventArgs e) => ReconnectRequested?.Invoke();
 
     private void OnSettings(object? sender, RoutedEventArgs e) => SettingsRequested?.Invoke();
 }

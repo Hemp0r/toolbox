@@ -10,7 +10,7 @@ anderer Module. Nur Code einbinden, dem du vertraust.
 
 - Die ID besteht aus `a-z` und `0-9` und beginnt mit einem Buchstaben.
 - Die ID ist gleich dem **Ordnernamen**.
-- Reserviert sind `me`, `modules`, `tokens` und `core`.
+- Reserviert sind `me`, `modules`, `tokens`, `connect` und `core`.
 - Je Modul genau eine **öffentliche** Klasse mit `IModule` und **parameterlosem Konstruktor**.
 - Kein `AllowAnonymous`, sonst wird das Modul nicht eingehängt.
 - Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein, am besten mit der

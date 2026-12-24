@@ -78,6 +78,9 @@ nav a.active { background: #3A4C48; }
 }
 
 .knopf-rand {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-height: 44px;
     padding: 0 16px;
     border: 1px solid #B9C6C2;
@@ -86,6 +89,7 @@ nav a.active { background: #3A4C48; }
     color: var(--text);
     font: inherit;
     font-weight: 500;
+    text-decoration: none;
     cursor: pointer;
 }
 
@@ -118,6 +122,8 @@ main > .fehler { margin-bottom: 20px; }
 .zeile > .fehler { margin-top: 10px; }
 
 .neu { display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; }
+.umbrechen { overflow-wrap: anywhere; }
+.knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
 .neu-fuss { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .einleitung { max-width: 60ch; margin: 0; font-size: 16px; }
 

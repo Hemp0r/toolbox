@@ -7,16 +7,23 @@ namespace Toolbox.Desktop.ViewModels;
 public sealed class SetupViewModel : ViewModel
 {
     private readonly Connection _connection;
+    private readonly IBrowser _browser;
+    private readonly TimeProvider _time;
+    private readonly bool _isConnected;
+    private CancellationTokenSource? _waiting;
 
     /// <param name="error">Warum die gespeicherte Einrichtung nicht genügt, falls es dafür einen Grund gibt.</param>
-    public SetupViewModel(Connection connection, PlatformServices platform, string? error = null)
+    public SetupViewModel(
+        Connection connection, PlatformServices platform, IBrowser browser, TimeProvider time, string? error = null)
     {
-        _connection = connection;
+        (_connection, _browser, _time) = (connection, browser, time);
+        _isConnected = connection.Toolbox is not null && error is null;
         Address = connection.Settings?.Address.GetLeftPart(UriPartial.Authority) ?? "";
         Send = connection.Settings?.Send ?? Hotkey.DefaultSend;
         Latest = connection.Settings?.Latest ?? Hotkey.DefaultLatest;
         TokenPlaceholder = connection.Toolbox is null ? "tbx_…" : "unverändert";
-        TokenHint = "Auf der Webseite unter „Tokens“ erstellen. " + (platform.KeepsSecrets
+        ConnectText = connection.Toolbox is null ? "Mit Token verbinden" : "Speichern";
+        TokenHint = "Nur nötig, wenn du dich nicht im Browser anmeldest. " + (platform.KeepsSecrets
             ? "Es landet im Schlüsselbund deines Systems."
             : "Hier gibt es keinen Schlüsselbund, deshalb gilt es nur, bis du die App beendest.");
         HotkeysSupported = platform.Hotkeys.Supported;
@@ -24,10 +31,30 @@ public sealed class SetupViewModel : ViewModel
         // Beim ersten Einrichten vorgeschlagen, danach so, wie es ist.
         StartAtLogin = connection.Settings is null || platform.Autostart.Enabled;
         Error = error;
+        TokenFirst = _isConnected;
     }
 
     public string Address { get; set => Set(ref field, value); }
-    public string Token { get; set => Set(ref field, value); } = "";
+
+    public string Token
+    {
+        get;
+        set
+        {
+            Set(ref field, value);
+            TokenFirst = _isConnected || value.Length > 0;
+        }
+    } = "";
+
+    /// <summary>
+    /// Was Enter tut und hervorgehoben ist: mit dem Token verbinden oder im Browser anmelden. Wer schon
+    /// verbunden ist, will meist nur eine Einstellung ändern.
+    /// </summary>
+    public bool TokenFirst { get; private set => Set(ref field, value); }
+
+    /// <summary>Die Beschriftung zu <see cref="ConnectAsync"/>.</summary>
+    public string ConnectText { get; }
+
     public string TokenPlaceholder { get; }
     public string TokenHint { get; }
     public Hotkey Send { get; set => Set(ref field, value); }
@@ -37,6 +64,9 @@ public sealed class SetupViewModel : ViewModel
     public bool StartAtLogin { get; set => Set(ref field, value); }
     public string? Error { get; private set => Set(ref field, value); }
     public bool IsBusy { get; private set => Set(ref field, value); }
+
+    /// <summary>Die App wartet auf die Bestätigung im Browser.</summary>
+    public bool IsWaiting { get; private set => Set(ref field, value); }
 
     /// <summary>Erklärt, warum die gedrückte Kombination nicht geht, oder räumt die Erklärung wieder weg.</summary>
     public void CheckHotkey(Hotkey pressed) => Error = pressed.IsUsable
@@ -60,4 +90,36 @@ public sealed class SetupViewModel : ViewModel
             IsBusy = false;
         }
     }
+
+    /// <summary>Die Anmeldung im Browser hat ein Token ersetzt, das vermutlich noch gilt.</summary>
+    public bool ReplacedToken { get; private set; }
+
+    /// <returns>true, wenn die App danach verbunden und alles gespeichert ist.</returns>
+    public async Task<bool> SignInAsync(CancellationToken ct)
+    {
+        if (IsBusy)
+            return false;
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _waiting = waiting;
+        Error = null;
+        IsBusy = IsWaiting = true;
+        try
+        {
+            Error = await _connection.SignInAsync(
+                Address, Send, Latest, _browser, _time, () => IsWaiting = false, waiting.Token);
+            ReplacedToken = _isConnected && Error is null;
+            return Error is null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+        finally
+        {
+            _waiting = null;
+            IsBusy = IsWaiting = false;
+        }
+    }
+
+    public void CancelSignIn() => _waiting?.Cancel();
 }
