@@ -5,7 +5,7 @@ namespace Toolbox.Client;
 
 internal sealed record UpdateSnippetRequest(string? Title, bool? Pinned);
 
-internal sealed record CreateTokenRequest(string Name, string[] Modules, int ExpiresInDays);
+internal sealed record CreateTokenRequest(string Name, string[] Modules, int ExpiresInDays, TokenAccess Access);
 
 internal sealed record ConnectRequest(string Challenge, string Name);
 

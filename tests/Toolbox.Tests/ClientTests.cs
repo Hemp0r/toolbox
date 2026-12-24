@@ -73,12 +73,13 @@ public sealed class ClientTests : IDisposable
     {
         var client = await Session();
 
-        var created = await client.CreateTokenAsync("Laptop", ["snippets"], 30, Ct);
+        var created = await client.CreateTokenAsync("Laptop", ["snippets"], 30, TokenAccess.Api, Ct);
         var listed = Assert.Single(await client.ListTokensAsync(Ct));
         var withToken = WithToken(created.Token);
         await withToken.CreateSnippetAsync("vom Laptop", Ct);
 
         Assert.Equal((created.Id, "Laptop"), (listed.Id, listed.Name));
+        Assert.Equal(TokenAccess.Api, listed.Access);
         Assert.Equal(["snippets"], listed.Modules);
         Assert.Equal((Now, Now.AddDays(30)), (listed.CreatedAt, listed.ExpiresAt));
         Assert.Equal(listed.ExpiresAt, created.ExpiresAt);
@@ -141,8 +142,20 @@ public sealed class ClientTests : IDisposable
             (await Fails(ToolboxError.Rejected,
                 () => client.CreateSnippetAsync(new string('a', MiB + 1), Ct))).Message);
         // Mehrere Fehler zugleich stehen alle in der Meldung.
-        var token = await Fails(ToolboxError.Rejected, () => client.CreateTokenAsync("", ["snippets"], 366, Ct));
+        var token = await Fails(ToolboxError.Rejected, () => client.CreateTokenAsync("", ["snippets"], 366, TokenAccess.Api, Ct));
         Assert.Equal("Ein Name ist erforderlich. Erlaubt sind 1 bis 365 Tage.", token.Message);
+    }
+
+    [Theory]
+    [InlineData(TokenAccess.AgentRead)]
+    [InlineData(TokenAccess.AgentWrite)]
+    public async Task Agent_tokens_keep_their_right(TokenAccess access)
+    {
+        var client = await Session();
+
+        await client.CreateTokenAsync("Agent", ["snippets"], 30, access, Ct);
+
+        Assert.Equal(access, Assert.Single(await client.ListTokensAsync(Ct)).Access);
     }
 
     [Fact]
@@ -236,7 +249,7 @@ public sealed class ClientTests : IDisposable
             () => client.CreateSnippetAsync("x", Ct), () => client.GetContentAsync(Guid.Empty, Ct),
             () => client.GetLatestContentAsync(Ct), () => client.UpdateSnippetAsync(Guid.Empty, "x", null, Ct),
             () => client.DeleteSnippetAsync(Guid.Empty, Ct), () => client.ListTokensAsync(Ct),
-            () => client.CreateTokenAsync("x", ["snippets"], 1, Ct), () => client.RevokeTokenAsync(Guid.Empty, Ct),
+            () => client.CreateTokenAsync("x", ["snippets"], 1, TokenAccess.Api, Ct), () => client.RevokeTokenAsync(Guid.Empty, Ct),
             () => client.LogoutAsync(Ct),
         ];
 

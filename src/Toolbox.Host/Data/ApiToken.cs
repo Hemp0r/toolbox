@@ -7,6 +7,7 @@ public class ApiToken
     public required string Name { get; set; }
     public required string Hash { get; set; }
     public string[] Modules { get; set; } = [];
+    public TokenAccess Access { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime ExpiresAt { get; set; }
 }

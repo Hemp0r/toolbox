@@ -68,7 +68,7 @@ public sealed class TokensPageTests : WebTest
         page.WaitForAssertion(() => Assert.Equal(FakeApi.Secret, page.Find(".neues-token code").TextContent));
         Assert.Contains("Jetzt kopieren, das Token wird nur einmal angezeigt.", page.Markup);
         Assert.Contains(
-            """POST /api/tokens {"name":"Laptop","modules":["snippets"],"expiresInDays":30}""", Api.Requests);
+            """POST /api/tokens {"name":"Laptop","modules":["snippets"],"expiresInDays":30,"access":"api"}""", Api.Requests);
         Assert.Equal(["Laptop", "Alt"], page.FindAll(".zeile strong").Select(n => n.TextContent));
         Assert.Equal("Snippets, gerade erstellt", page.Find(".zeile .nebentext").TextContent);
         Assert.Equal("", page.Find("input").GetAttribute("value"));

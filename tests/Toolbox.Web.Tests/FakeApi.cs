@@ -46,10 +46,10 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
         return snippet;
     }
 
-    public TokenInfo AddToken(string name, TimeSpan left)
+    public TokenInfo AddToken(string name, TimeSpan left, TokenAccess access = TokenAccess.Api)
     {
         var token = new TokenInfo(
-            Guid.NewGuid(), name, ["snippets"], Now.AddDays(-1), Now + left);
+            Guid.NewGuid(), name, ["snippets"], Now.AddDays(-1), Now + left, access);
         Tokens.Add(token);
         return token;
     }

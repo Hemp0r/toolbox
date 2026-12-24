@@ -50,6 +50,7 @@ public sealed class ConnectTests : IDisposable
         Assert.Equal((created.Id, $"Desktop-App ({Name})"), (token.Id, token.Name));
         Assert.Equal(["snippets"], token.Modules);
         Assert.Equal(TimeSpan.FromDays(90), token.ExpiresAt - token.CreatedAt);
+        Assert.Equal(Toolbox.Client.TokenAccess.Api, token.Access);
 
         Assert.Equal(HttpStatusCode.OK, await StatusWith(created.Token, "/api/snippets"));
         Assert.Equal(HttpStatusCode.Forbidden, await StatusWith(created.Token, "/api/good/ping"));

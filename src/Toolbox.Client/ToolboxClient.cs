@@ -83,9 +83,9 @@ public sealed class ToolboxClient(HttpClient http)
         => ReadAsync(HttpMethod.Get, Tokens, null, Default.IReadOnlyListTokenInfo, ct);
 
     public Task<CreatedToken> CreateTokenAsync(
-        string name, string[] modules, int expiresInDays, CancellationToken ct)
+        string name, string[] modules, int expiresInDays, TokenAccess access, CancellationToken ct)
         => ReadAsync(HttpMethod.Post, Tokens,
-            JsonBody(new CreateTokenRequest(name, modules, expiresInDays), Default.CreateTokenRequest),
+            JsonBody(new CreateTokenRequest(name, modules, expiresInDays, access), Default.CreateTokenRequest),
             Default.CreatedToken, ct);
 
     public Task RevokeTokenAsync(Guid id, CancellationToken ct)

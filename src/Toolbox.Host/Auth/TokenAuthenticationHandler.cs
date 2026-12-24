@@ -43,7 +43,7 @@ public sealed class TokenAuthenticationHandler(
             return AuthenticateResult.Fail("Zu viele Fehlversuche.");
 
         var secret = Request.Headers.Authorization.ToString()[Bearer.Length..].Trim();
-        var principal = await tokens.AuthenticateAsync(secret, Context.RequestAborted);
+        var principal = await tokens.AuthenticateAsync(secret, agent: false, Context.RequestAborted);
         if (principal is not null)
             return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
 

@@ -118,7 +118,7 @@
         _createError = await Session.TryAsync(async () =>
         {
             string[] modules = ["snippets"];
-            _created = await Toolbox.CreateTokenAsync(name, modules, _days, CancellationToken.None);
+            _created = await Toolbox.CreateTokenAsync(name, modules, _days, TokenAccess.Api, CancellationToken.None);
             _name = "";
             Session.Announce("Token erstellt. Jetzt kopieren, es wird nur einmal angezeigt.");
             if (_tokens is null)
@@ -127,7 +127,8 @@
             {
                 // Ein Laden zwischendurch kann es schon mitgebracht haben.
                 _tokens.RemoveAll(t => t.Id == _created.Id);
-                _tokens.Insert(0, new TokenInfo(_created.Id, name, modules, Time.GetUtcNow(), _created.ExpiresAt));
+                _tokens.Insert(0, new TokenInfo(
+                    _created.Id, name, modules, Time.GetUtcNow(), _created.ExpiresAt, TokenAccess.Api));
             }
         });
         _creating = false;

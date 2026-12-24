@@ -43,7 +43,7 @@ public sealed class DocsTests : IDisposable
     [Theory]
     [InlineData("/api/snippets", "post", "application/json", "content expiresAt pinned title")]
     [InlineData("/api/snippets/{id}", "patch", "application/json", "expiresAt pinned title")]
-    [InlineData("/api/tokens", "post", "application/json", "expiresInDays modules name")]
+    [InlineData("/api/tokens", "post", "application/json", "access expiresInDays modules name")]
     public async Task Openapi_describes_json_request_bodies(string path, string method, string type, string fields)
     {
         using var document = await OpenApi();

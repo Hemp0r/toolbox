@@ -35,6 +35,7 @@ public static class TokenEndpoints
             request.Name,
             [.. request.Modules.Distinct()],
             TimeSpan.FromDays(request.ExpiresInDays ?? DefaultDays),
+            request.Access,
             ct);
         return Results.Created($"/api/tokens/{created.Id}", created);
     }
