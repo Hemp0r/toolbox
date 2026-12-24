@@ -1,8 +1,10 @@
 # Vorlage: nach compose.yml kopieren und alles in <...> ersetzen. Anleitung: docs/authelia.md
 services:
   toolbox:
-    build: .
-    image: toolbox:latest
+    image: ghcr.io/hemp0r/toolbox:latest
+    # Selbst bauen statt laden: die Zeile darüber durch diese beiden ersetzen.
+    # build: .
+    # image: toolbox:latest
     container_name: toolbox
     restart: unless-stopped
     # Reverse Proxy als Container (Normalfall): Er erreicht die Toolbox im gemeinsamen Netz

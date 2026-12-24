@@ -1,0 +1,91 @@
+# Prüft jeden Pull Request und legt das Image von main und von Versionen (v1.2.3) in ghcr.io ab.
+name: Toolbox
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  # Wöchentlich neu bauen: nur so kommen Sicherheitsupdates von .NET und Ubuntu ins Image.
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Bei main nacheinander, damit "latest" nie auf einen älteren Stand zurückfällt.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      AVALONIA_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # Die Fenstertests der Desktop-App zeichnen mit Skia.
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libfontconfig1
+      - run: dotnet build -c Release
+      # Ohne die JSON-Logzeilen des Kerns, sonst gehen die Fehlermeldungen darin unter.
+      # "shell: bash" schaltet pipefail ein: das Ergebnis der Tests zählt, nicht das von grep.
+      - run: dotnet test --no-build -c Release --solution Toolbox.slnx | grep -v '^{"EventId"'
+        shell: bash
+
+  image:
+    name: Image
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          pull: true
+          load: true
+          tags: |
+            toolbox:test
+            ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - name: Image starten
+        run: bash .github/image-testen.sh toolbox:test
+      # Erst jetzt, und genau das Image, das eben lief.
+      - name: In ghcr.io ablegen
+        if: env.PUBLISH == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in $TAGS; do docker push "$tag"; done
+          docker logout ghcr.io
+          for tag in $TAGS; do echo "- $tag"; done >> "$GITHUB_STEP_SUMMARY"
