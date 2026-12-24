@@ -46,6 +46,9 @@ Für jede Funktion, auch wenn sie später zu einem bestehenden Modul dazukommt, 
 
 ## Ablauf
 
+**Bestehendes Modul erweitern:** Schritt 1 entfällt, das Skript legt nur neue an. Dienst, Route, Werkzeug und Test
+ergänzen, bei neuen Feldern eine weitere Migration, dann prüfen (Schritt 4).
+
 Alle Befehle im Hauptordner des Repositorys.
 
 ```bash
@@ -170,6 +173,8 @@ die Testuhr.
 Webseite, `Toolbox.Client` und Desktop-App kennen nur Snippets; nur auf Wunsch erweitern. Zum Schluss sagen:
 
 - Welche Werkzeuge KI-Agenten bekommen und welche Funktionen bewusst keines haben.
-- Agenten brauchen ein neues Token, das `links` nennt. Die Adresse bleibt dieselbe (`docs/mcp.md`).
+- Die Adresse für Agenten bleibt dieselbe (`docs/mcp.md`). **Neues Modul:** Der Agent braucht ein neues Token, das
+  `links` nennt. **Neues Werkzeug in einem bestehenden Modul:** Vorhandene Tokens bekommen es nach dem Update sofort,
+  ein schreibendes, wenn sie schreiben dürfen.
 - Ist `Modules__Enabled` gesetzt, muss die neue ID dort dazu.
 - Welche Grenzen und Regeln du selbst festgelegt hast.

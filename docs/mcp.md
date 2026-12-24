@@ -79,7 +79,7 @@ Das Token gilt nur am MCP-Port, an der normalen API kommt 401. Umgekehrt genauso
 | 401 | Token fehlt, ist abgelaufen, widerrufen oder für „Skript oder App“ |
 | 403, Log: `Adresse steht nicht in Mcp:AllowedNetworks` | siehe Schritt 2 |
 | 403, Log: `über einen Proxy weitergeleitet` | der Agent geht über einen Proxy statt direkt an den Port |
-| 404 | Adresse falsch oder der normale Port statt 8081 |
+| 404 | der normale Port statt 8081 oder die alte Adresse `/api/<id>/mcp`: Agent mit `/mcp` neu eintragen, das Token gilt weiter |
 | verbunden, aber Werkzeuge fehlen | das Token nennt das Modul nicht, hat nur Leserecht, oder das Modul ist nicht aktiv |
 | 429 | zu viele falsche Tokens von dieser Adresse, kurz warten |
 | Container startet nicht, Log nennt `Mcp:…` | ungültige Adresse, `/0` oder ein schon benutzter Port |

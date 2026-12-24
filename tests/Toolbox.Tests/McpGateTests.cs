@@ -122,6 +122,22 @@ public sealed class McpGateTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await _factory.CreateMcpPortClient().GetAsync(path, Ct)).StatusCode);
     }
 
+    /// <summary>Das Routing nimmt alle Schreibweisen an, also muss die Sperre sie auch kennen.</summary>
+    [Theory]
+    [InlineData("/mcp")]
+    [InlineData("/MCP")]
+    [InlineData("/mcp/")]
+    [InlineData("/%6dcp")]
+    public async Task Every_spelling_of_the_path_is_treated_alike(string path)
+    {
+        var body = new { jsonrpc = "2.0", id = 1, method = "tools/list" };
+        var session = await _factory.CreateSessionClient("anna");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await session.PostAsJsonAsync(path, body, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await _factory.CreateMcpPortClient().PostAsJsonAsync(path, body, Ct)).StatusCode);
+    }
+
     [Fact]
     public async Task Refusals_are_logged_with_address_and_reason()
     {

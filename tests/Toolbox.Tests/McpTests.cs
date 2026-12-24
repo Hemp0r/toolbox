@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Mcp;
 
 namespace Toolbox.Tests;
 
@@ -112,7 +115,8 @@ public sealed class McpTests : IDisposable
     [InlineData("badtool", "falsch")]
     [InlineData("doubletool", "doubletool_a")]
     [InlineData("toolthrows", "Testfehler in MapTools")]
-    public async Task Module_without_valid_tools_is_skipped(string id, string error)
+    [InlineData("anonymous", "AllowAnonymous")]
+    public async Task Rejected_module_has_neither_routes_nor_tools(string id, string error)
     {
         using var factory = new ToolboxFactory(["good", id]);
         var session = await factory.CreateSessionClient("anna");
@@ -124,8 +128,14 @@ public sealed class McpTests : IDisposable
         Assert.Contains(error, module.GetProperty("error").GetString());
         Assert.Equal(HttpStatusCode.NotFound, (await session.GetAsync($"/api/{id}/ping", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await session.GetAsync("/api/good/ping", Ct)).StatusCode);
+        // Für ein abgelehntes Modul gibt es kein Token, deshalb hier direkt mit einem, das es nennt.
+        var both = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new(ToolboxClaims.Module, "good"), new(ToolboxClaims.Module, id), new(ToolboxClaims.Write, "true"),
+        ]));
+        Assert.Equal(["good_change", "good_crash", "good_ping"],
+            factory.Services.GetRequiredService<McpTools>().For(both).Select(t => t.ProtocolTool.Name).Order());
         await using var agent = await factory.CreateMcpClient("anna", "good", write: false);
-        Assert.Equal(["good_crash", "good_ping"], (await agent.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).Order());
         Assert.Equal("pong anna", Text(await Call(agent, "good_ping")));
     }
 

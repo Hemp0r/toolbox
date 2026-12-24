@@ -50,7 +50,8 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
         return null;
     }
 
-    internal McpServerPrimitiveCollection<McpServerTool> For(ClaimsPrincipal agent)
+    /// <summary>Was dieser Agent sieht und benutzen darf.</summary>
+    public McpServerPrimitiveCollection<McpServerTool> For(ClaimsPrincipal agent)
     {
         var write = agent.HasClaim(claim => claim.Type == ToolboxClaims.Write);
         var visible = new McpServerPrimitiveCollection<McpServerTool>();
