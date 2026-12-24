@@ -6,16 +6,18 @@ using Toolbox.Desktop.Services;
 namespace Toolbox.Desktop.Platform.Windows;
 
 /// <summary>Die Anmeldeinformationsverwaltung.</summary>
-public sealed class WindowsCredentials : ISecretStore
+/// <param name="target">Der Name des Eintrags.</param>
+public sealed class WindowsCredentials(string target) : ISecretStore
 {
-    private const string Target = "Toolbox";
     private const uint Generic = 1;
     private const uint OnThisComputer = 2;
     private const int NotFound = 1168;
 
+    public void Check() => SecretStoreCheck.Run(target, probe => new WindowsCredentials(probe));
+
     public string? Read()
     {
-        if (!CredRead(Target, Generic, 0, out var pointer))
+        if (!CredRead(target, Generic, 0, out var pointer))
             return Marshal.GetLastPInvokeError() == NotFound ? null : throw Failed();
         try
         {
@@ -40,7 +42,7 @@ public sealed class WindowsCredentials : ISecretStore
             var credential = new Credential
             {
                 Type = Generic,
-                TargetName = Target,
+                TargetName = target,
                 UserName = "toolbox",
                 BlobSize = (uint)bytes.Length,
                 Blob = blob,
@@ -51,13 +53,15 @@ public sealed class WindowsCredentials : ISecretStore
         }
         finally
         {
+            // Freigegebener Speicher behält seinen Inhalt.
+            Marshal.Copy(new byte[bytes.Length], 0, blob, bytes.Length);
             Marshal.FreeHGlobal(blob);
         }
     }
 
     public void Delete()
     {
-        if (!CredDelete(Target, Generic, 0) && Marshal.GetLastPInvokeError() != NotFound)
+        if (!CredDelete(target, Generic, 0) && Marshal.GetLastPInvokeError() != NotFound)
             throw Failed();
     }
 

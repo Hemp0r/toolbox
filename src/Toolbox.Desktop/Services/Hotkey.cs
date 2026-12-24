@@ -46,7 +46,9 @@ public sealed record Hotkey(KeyModifiers Modifiers, Key Key)
 
     public bool IsUsableOn(bool windows) => IsCombination
         && (IsFunctionKey || ActiveModifiers.Count() >= 2 && !TypesCharacter(windows))
-        && !Reserved.Contains(this);
+        && !Reserved.Contains(this)
+        // Die Windows-Taste behält sich das System vor, F12 der Debugger.
+        && !(windows && (Key == Key.F12 || Modifiers.HasFlag(KeyModifiers.Meta)));
 
     // Alt+Umschalt tippt am Mac ein Sonderzeichen. Unter Windows ist Ctrl+Alt dasselbe wie AltGr; welche Tasten
     // damit tippen, hängt von der Tastatur ab. Nur die beiden Vorschläge bleiben, auf der deutschen sind sie frei.

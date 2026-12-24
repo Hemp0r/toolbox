@@ -396,8 +396,8 @@ public sealed class SetupTests : UiTest
         });
     }
 
-    private static Task WaitingAsync(SetupWindow setup)
-        => UntilAsync(() => Find<Button>(setup, "Cancel").IsVisible);
+    private Task WaitingAsync(SetupWindow setup)
+        => UntilAsync(() => Browser.Opened.Count > 0 && Find<Button>(setup, "Cancel").IsVisible);
 
     [Fact]
     public Task Sending_before_setup_opens_it() => RunAsync(async shell =>

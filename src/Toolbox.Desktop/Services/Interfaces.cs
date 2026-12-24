@@ -5,6 +5,12 @@ public interface ISecretStore
 {
     /// <returns>null, wenn keines gespeichert ist.</returns>
     string? Read();
+
+    /// <summary>
+    /// Stellt fest, ob Lesen und Schreiben gehen, ohne den Eintrag anzufassen. Kann den Nutzer fragen und lange dauern.
+    /// </summary>
+    void Check();
+
     void Write(string token);
     void Delete();
 }

@@ -32,7 +32,9 @@ Dann einmal öffnen, die Meldung schließen und unter Systemeinstellungen > Date
 „Dennoch öffnen“ wählen.
 
 **Windows:** den ganzen Ordner `win-x64` an einen festen Platz kopieren und `toolbox-desktop.exe`
-starten.
+starten. Kommt der Ordner von einem anderen Rechner, blockiert Windows das unsignierte Programm
+womöglich: „Weitere Informationen“, dann „Trotzdem ausführen“. Fehlt das Symbol, steckt es vermutlich
+hinter dem Pfeil „^“ neben der Uhr und lässt sich von dort in die Taskleiste ziehen.
 
 **Linux:** den ganzen Ordner `linux-x64` an einen festen Platz kopieren. Für die Anmeldung braucht
 die App `secret-tool` und einen Schlüsselbund wie GNOME Keyring oder KWallet:
@@ -76,6 +78,9 @@ Token „Desktop-App (<Name>)“ auf der Webseite widerrufen.
   speichern.
 - Ist eine schon vergeben, sagt die App es und läuft weiter. Am Mac fällt das oft nicht auf; dann
   reagiert die Toolbox, und die andere App bekommt die Tasten nicht mehr.
+- Nach einem Wechsel der Tastaturbelegung am Mac die App neu starten. Bis dahin liegen Buchstaben wie Y
+  und Z für sie wohl noch auf den alten Tasten (nicht ausprobiert).
+- Windows: Wer den Autostart im Task-Manager abschaltet, sieht das in der App nicht; der Haken bleibt.
 - Die App liest die Zwischenablage nur beim Senden und verschickt nur Text, höchstens 1 MiB.
 
 **Linux:** Die App kann hier keine Tastenkombinationen anlegen. In den Tastatureinstellungen des
@@ -103,8 +108,9 @@ setzen.
 ## Entfernen
 
 Den Haken „Beim Anmelden am Rechner starten“ wegnehmen und speichern, die App beenden und löschen.
-Dann das Token auf der Webseite widerrufen. Übrig bleiben der Eintrag „Toolbox“ im Schlüsselbund und
-ein Ordner mit den Einstellungen:
+Dann das Token auf der Webseite widerrufen. Übrig bleiben die Anmeldung und ein Ordner mit den
+Einstellungen. Die Anmeldung heißt im Schlüsselbund „Toolbox“, in der Anmeldeinformationsverwaltung
+von Windows `toolbox-desktop`.
 
 | System | Ordner |
 |---|---|
@@ -114,11 +120,12 @@ ein Ordner mit den Einstellungen:
 
 ## Was nicht ausprobiert ist
 
-- **Windows:** gar nicht. Die App ist nur gebaut.
+- **Windows:** gar nicht. Die App ist nur gebaut, und was hier über Windows steht, ist angenommen.
 - **Linux:** nur, dass sie auf Debian ohne echte Oberfläche startet und dass `secret-tool` die
   Anmeldung behält. Nicht das Symbol, die Fenster und der Start beim Anmelden.
 - **Mac:** Verbinden, Senden, Holen, Klick und Rechtsklick sind geprüft, aber mit nachgestellten
   Klicks und Tasten bei gesperrtem Bildschirm. Nicht geprüft sind echte Tasten, der Start beim
   Anmelden, mehrere Bildschirme und die Nachfragen von macOS.
-- Wird die App am Mac gestartet, während der Bildschirm aus ist, stürzt sie ab. Dann einfach noch
-  einmal starten.
+- **Mac, Start bei ausgeschaltetem Bildschirm:** Die App wartet dann und erscheint, sobald er an ist.
+  Dass sie wartet, ist geprüft, das Erscheinen danach nicht. Bis dahin antworten `send` und `latest`,
+  dass der Bildschirm aus ist.

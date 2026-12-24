@@ -17,6 +17,9 @@ public sealed class App : Application
     /// <summary>Warum die App nicht starten kann; dann zeigt sie nur das.</summary>
     public string? Failure { get; init; }
 
+    /// <summary>Tests setzen hier etwas anderes ein.</summary>
+    public Func<PlatformServices> CreatePlatform { get; init; } = PlatformServices.Create;
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
@@ -24,18 +27,41 @@ public sealed class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             if (Start is { } start)
-                _ = RunAsync(start, desktop);
+                _ = RunOrFailAsync(start, desktop);
             else if (Failure is { } failure)
                 ShowFailure(failure, desktop);
         }
         base.OnFrameworkInitializationCompleted();
     }
 
+    private async Task RunOrFailAsync(AppStart start, IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        try
+        {
+            await RunAsync(start, desktop);
+        }
+        catch (Exception ex)
+        {
+            // Nur die Art des Fehlers: in seiner Meldung könnte etwas Vertrauliches stehen.
+            var message = $"Beim Starten gab es einen unerwarteten Fehler ({ex.GetType().Name}).";
+            Console.Error.WriteLine(message);
+            try
+            {
+                ShowFailure(message, desktop);
+            }
+            catch (Exception)
+            {
+                // Sonst bliebe ein Prozess ohne Symbol, der jeden weiteren Start verhindert.
+                Environment.Exit(1);
+            }
+        }
+    }
+
     private async Task RunAsync(AppStart start, IClassicDesktopStyleApplicationLifetime desktop)
     {
         // Bleibt unsichtbar; die Zwischenablage und der Browser sind nur über ein Fenster zu erreichen.
         var owner = new Window();
-        var platform = PlatformServices.Create();
+        var platform = CreatePlatform();
         var shell = new Shell(
             new Connection(new SettingsStore(start.Directory), platform.Secrets, Connection.CreateHandler),
             new AvaloniaClipboard(owner, platform.ClipboardChanges), platform, TimeProvider.System, new AvaloniaBrowser(owner));

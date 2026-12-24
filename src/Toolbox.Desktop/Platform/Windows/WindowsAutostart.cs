@@ -10,7 +10,7 @@ namespace Toolbox.Desktop.Platform.Windows;
 public sealed class WindowsAutostart(string program) : IAutostart
 {
     private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string Name = "Toolbox";
+    private const string Name = "toolbox-desktop";
 
     // In Anführungszeichen, sonst endet der Pfad am ersten Leerzeichen.
     private readonly string _command = $"\"{program}\"";

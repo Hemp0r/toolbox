@@ -21,39 +21,44 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
     /// <summary>Der zuletzt eingereihte Abruf; null, wenn danach noch ein Senden dazukam.</summary>
     private PendingFetch? _lastFetch;
 
+    private int _sends;
+
     /// <summary>
     /// Gesendet wird, was beim Auslösen in der Zwischenablage liegt, auch wenn vorher noch etwas anderes läuft.
     /// Zweimal derselbe Text kurz nacheinander ist nur ein Snippet.
     /// </summary>
     public async Task<Notice> SendAsync(CancellationToken ct)
     {
-        string? text;
+        // Beides vor dem Lesen: das kann dauern, und was danach ausgelöst wird, kommt auch danach dran.
+        _sends++;
+        _lastFetch = null;
+        var turn = _turn.WaitAsync(ct);
+        string text;
         try
         {
-            text = await UseClipboardAsync(clipboard.GetTextAsync);
+            text = await ReadTextAsync();
         }
         catch (ActionException ex)
         {
+            GiveBack(turn);
             return new Notice(NotSent, ex.Message, IsError: true);
         }
 
-        if (string.IsNullOrEmpty(text))
-            return new Notice(NotSent, "In der Zwischenablage ist kein Text.", IsError: true);
-        if (Encoding.UTF8.GetByteCount(text) > MaxBytes)
-            return new Notice(NotSent, "Der Text ist größer als 1 MiB.", IsError: true);
         if (_lastSend is { Task.IsCompleted: false } last && last.Text == text)
+        {
+            GiveBack(turn);
             return await last.Task;
+        }
 
-        var send = RunAsync(NotSent, async toolbox =>
+        var send = RunAsync(NotSent, turn, async toolbox =>
         {
             await toolbox.CreateSnippetAsync(text, ct);
             return new Notice(
                 "An die Toolbox gesendet",
                 latestKey() is { } key ? $"Auf jedem Gerät mit {key} abrufbar" : "Auf jedem Gerät abrufbar",
                 IsError: false);
-        }, ct);
+        });
         _lastSend = (text, send);
-        _lastFetch = null;
         try
         {
             return await send;
@@ -91,6 +96,8 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
     /// <param name="id">null für das neueste.</param>
     private async Task<Notice> FetchAsync(Guid? id, Func<ToolboxClient, Task<string>> load, CancellationToken ct)
     {
+        var sends = _sends;
+        var turn = _turn.WaitAsync(ct);
         ClipboardState state;
         try
         {
@@ -98,15 +105,22 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
         }
         catch (ActionException ex)
         {
+            GiveBack(turn);
             return new Notice(NotFetched, ex.Message, IsError: true);
         }
-        if (_lastFetch is { } last && last.Id == id && last.Replaces == state)
+        // Kam während des Lesens ein Senden dazu, gehört dieser Abruf davor und spätere gehören dahinter.
+        var isLatest = _sends == sends;
+        if (isLatest && _lastFetch is { } last && last.Id == id && last.Replaces == state)
+        {
+            GiveBack(turn);
             return await last.Task;
+        }
 
         var fetch = new PendingFetch { Id = id, Replaces = state };
         _fetches.Add(fetch);
-        _lastFetch = fetch;
-        fetch.Task = ReplaceClipboardAsync(fetch, load, ct);
+        if (isLatest)
+            _lastFetch = fetch;
+        fetch.Task = ReplaceClipboardAsync(fetch, turn, load);
         try
         {
             return await fetch.Task;
@@ -120,8 +134,8 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
     }
 
     private Task<Notice> ReplaceClipboardAsync(
-        PendingFetch fetch, Func<ToolboxClient, Task<string>> load, CancellationToken ct)
-        => RunAsync(NotFetched, async toolbox =>
+        PendingFetch fetch, Task turn, Func<ToolboxClient, Task<string>> load)
+        => RunAsync(NotFetched, turn, async toolbox =>
         {
             var content = await load(toolbox);
             if (await UseClipboardAsync(StateAsync) != fetch.Replaces)
@@ -135,16 +149,31 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
             foreach (var waiting in _fetches)
                 waiting.Replaces = state;
             return new Notice("In die Zwischenablage kopiert", SingleLine.Of(content, ExcerptLength), IsError: false);
-        }, ct);
+        });
 
     // Gelesen wird nur, wenn das System nicht mitzählt: macOS kann beim Lesen erst den Nutzer fragen.
     private async Task<ClipboardState> StateAsync()
         => clipboard.ChangeCount is { } count ? new(count, null) : new(null, await clipboard.GetTextAsync());
 
-    private async Task<Notice> RunAsync(
-        string failure, Func<ToolboxClient, Task<Notice>> action, CancellationToken ct)
+    private async Task<string> ReadTextAsync()
     {
-        await _turn.WaitAsync(ct);
+        var text = await UseClipboardAsync(clipboard.GetTextAsync);
+        if (string.IsNullOrEmpty(text))
+            throw new ActionException("In der Zwischenablage ist kein Text.");
+        if (Encoding.UTF8.GetByteCount(text) > MaxBytes)
+            throw new ActionException("Der Text ist größer als 1 MiB.");
+        return text;
+    }
+
+    /// <summary>Gibt einen Platz in der Reihe zurück, sobald er dran wäre. Ein abgebrochener hatte nie einen.</summary>
+    private void GiveBack(Task turn) => turn.ContinueWith(
+        _ => _turn.Release(), CancellationToken.None,
+        TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+    /// <param name="turn">Der Platz in der Reihe; wird hier am Ende frei.</param>
+    private async Task<Notice> RunAsync(string failure, Task turn, Func<ToolboxClient, Task<Notice>> action)
+    {
+        await turn;
         try
         {
             return toolbox() is { } client

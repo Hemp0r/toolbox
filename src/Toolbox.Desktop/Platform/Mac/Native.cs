@@ -103,6 +103,7 @@ internal static class CoreFoundation
     private static readonly IntPtr KeyCallbacks = NativeLibrary.GetExport(Handle, "kCFTypeDictionaryKeyCallBacks");
     private static readonly IntPtr ValueCallbacks = NativeLibrary.GetExport(Handle, "kCFTypeDictionaryValueCallBacks");
 
+    public static readonly IntPtr DefaultMode = Constant(Handle, "kCFRunLoopDefaultMode");
     public static readonly IntPtr True = Constant(Handle, "kCFBooleanTrue");
 
     /// <summary>Der Wert einer Konstante; die Bibliothek gibt nur ihre Adresse her.</summary>
@@ -140,6 +141,9 @@ internal static class CoreFoundation
             : null;
     }
 
+    [DllImport(Library)]
+    public static extern int CFRunLoopRunInMode(
+        IntPtr mode, double seconds, [MarshalAs(UnmanagedType.I1)] bool returnAfterSourceHandled);
     [DllImport(Library)]
     public static extern void CFRelease(IntPtr value);
     [DllImport(Library)]

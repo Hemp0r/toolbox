@@ -9,9 +9,12 @@ namespace Toolbox.Desktop.Platform.Linux;
 /// Der Secret Service über das Programm „secret-tool“. Das Token geht nur über Eingabe und Ausgabe: Argumente
 /// kann jeder auf dem Rechner lesen.
 /// </summary>
-public sealed class SecretTool(string program = "secret-tool") : ISecretStore
+/// <param name="name">Woran der Eintrag zu erkennen ist.</param>
+public sealed class SecretTool(string name, string program = "secret-tool") : ISecretStore
 {
-    private static readonly string[] Item = ["application", "toolbox-desktop"];
+    private string[] Item => ["application", name];
+
+    public void Check() => SecretStoreCheck.Run(name, probe => new SecretTool(probe, program));
 
     public string? Read()
     {

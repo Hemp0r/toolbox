@@ -24,7 +24,10 @@ public sealed class MacTests
         {
             Assert.Null(keychain.Read());
             keychain.Delete();
+            keychain.Check();
+            Assert.Null(keychain.Read());
             keychain.Write(FakeToolbox.Secret);
+            keychain.Check();
             Assert.Equal(FakeToolbox.Secret, keychain.Read());
             keychain.Write("https://toolbox.test/ tbx_ä");
             Assert.Equal("https://toolbox.test/ tbx_ä", keychain.Read());

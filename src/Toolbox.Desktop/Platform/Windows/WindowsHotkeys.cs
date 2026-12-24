@@ -13,6 +13,7 @@ public sealed class WindowsHotkeys : IHotkeys
 {
     private const uint QuitMessage = 0x0012, HotkeyMessage = 0x0312, WorkMessage = 0x8000;
     private const int AlreadyRegistered = 1409;
+    private const int UnknownError = -1;
 
     private readonly ConcurrentQueue<Action> _work = new();
     private readonly Lazy<uint> _thread;
@@ -73,11 +74,19 @@ public sealed class WindowsHotkeys : IHotkeys
         return (modifiers, (uint)code);
     }
 
+    /// <returns>Der Fehler von Windows; 0, wenn es geklappt hat.</returns>
     private int Run(Func<int> work)
     {
         var result = new TaskCompletionSource<int>();
-        _work.Enqueue(() => result.SetResult(work()));
-        PostThreadMessage(_thread.Value, WorkMessage, 0, 0);
+        var thread = _thread.Value;
+        _work.Enqueue(() =>
+        {
+            if (!result.Task.IsCompleted)
+                result.SetResult(work());
+        });
+        if (!PostThreadMessage(thread, WorkMessage, 0, 0))
+            // Der Thread erfährt nichts davon, also nicht warten. Holt er den Auftrag später doch, ist er hinfällig.
+            result.SetResult(Marshal.GetLastPInvokeError() is var error and not 0 ? error : UnknownError);
         return result.Task.GetAwaiter().GetResult();
     }
 
@@ -93,8 +102,9 @@ public sealed class WindowsHotkeys : IHotkeys
             {
                 if (message.Id == HotkeyMessage)
                     Pressed?.Invoke((HotkeyAction)(int)message.First);
-                else if (message.Id == WorkMessage && _work.TryDequeue(out var work))
-                    work();
+                else if (message.Id == WorkMessage)
+                    while (_work.TryDequeue(out var work))
+                        work();
             }
         })
         { IsBackground = true, Name = "Tastenkürzel" }.Start();
@@ -121,7 +131,7 @@ public sealed class WindowsHotkeys : IHotkeys
     private static extern int GetMessage(out Message message, IntPtr window, uint first, uint last);
     [DllImport("user32", EntryPoint = "PeekMessageW")]
     private static extern bool PeekMessage(out Message message, IntPtr window, uint first, uint last, uint remove);
-    [DllImport("user32", EntryPoint = "PostThreadMessageW")]
+    [DllImport("user32", EntryPoint = "PostThreadMessageW", SetLastError = true)]
     private static extern bool PostThreadMessage(uint thread, uint message, nint first, nint second);
     [DllImport("kernel32")]
     private static extern uint GetCurrentThreadId();

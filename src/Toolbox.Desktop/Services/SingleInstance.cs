@@ -7,10 +7,25 @@ namespace Toolbox.Desktop.Services;
 /// <summary>Ein Auftrag an die laufende App; auf der Befehlszeile nichts, "send" oder "latest".</summary>
 public enum AppCommand { Show, Send, Latest }
 
+/// <summary>Was aus einem Auftrag wurde.</summary>
+public enum HandOver
+{
+    Accepted,
+
+    /// <summary>Die App ist gestartet, wartet aber noch auf einen Bildschirm.</summary>
+    NoDisplay,
+
+    /// <summary>Die laufende App antwortet nicht.</summary>
+    NoAnswer,
+}
+
 /// <summary>Sorgt dafür, dass die App nur einmal läuft, und nimmt Aufträge weiterer Starts an.</summary>
 public sealed class SingleInstance : IDisposable
 {
     private const int MaxMessageBytes = 16;
+
+    // Die Antwort auf einen Auftrag.
+    private const byte Accepted = 0, NoDisplay = 1;
 
     // Wer sich verbindet und nichts schickt, soll die anderen nicht aufhalten.
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(2);
@@ -71,8 +86,7 @@ public sealed class SingleInstance : IDisposable
         => OperatingSystem.IsWindows() ? (ex.HResult & 0xFFFF) is 32 or 33 // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
             : ex.HResult == (OperatingSystem.IsMacOS() ? 35 : 11); // EWOULDBLOCK
 
-    /// <returns>false, wenn die laufende App nicht antwortet.</returns>
-    public static async Task<bool> TrySendAsync(string directory, AppCommand command, TimeSpan timeout)
+    public static async Task<HandOver> TrySendAsync(string directory, AppCommand command, TimeSpan timeout)
     {
         using var deadline = new CancellationTokenSource(timeout);
         while (true)
@@ -85,8 +99,9 @@ public sealed class SingleInstance : IDisposable
                 await pipe.ConnectAsync(deadline.Token);
                 await pipe.WriteAsync(Encoding.ASCII.GetBytes($"{command}\n"), deadline.Token);
                 // Ohne Bestätigung hat die App die Verbindung nicht mehr bedient, dann noch einmal.
-                if (await pipe.ReadAsync(new byte[1], deadline.Token) == 1)
-                    return true;
+                var answer = new byte[1];
+                if (await pipe.ReadAsync(answer, deadline.Token) == 1)
+                    return answer[0] == Accepted ? HandOver.Accepted : HandOver.NoDisplay;
             }
             catch (IOException)
             {
@@ -96,14 +111,15 @@ public sealed class SingleInstance : IDisposable
                 ex is OperationCanceledException or UnauthorizedAccessException or ArgumentException)
             {
                 // Das letzte: der Pfad ist zu lang für einen Socket.
-                return false;
+                return HandOver.NoAnswer;
             }
         }
     }
 
     /// <summary>Läuft bis zum Abbruch. Beide Rückrufe kommen auf irgendeinem Thread.</summary>
+    /// <param name="received">null, solange ein Bildschirm fehlt; dann bekommen alle eine Absage.</param>
     /// <param name="failed">Es kommen keine Aufträge an, auch beim zweiten Versuch nicht. Einmal je Ausfall; versucht wird weiter.</param>
-    public async Task ListenAsync(Action<AppCommand> received, Action<Exception> failed, CancellationToken ct)
+    public async Task ListenAsync(Action<AppCommand>? received, Action<Exception> failed, CancellationToken ct)
     {
         var failures = 0;
         while (!ct.IsCancellationRequested)
@@ -138,7 +154,7 @@ public sealed class SingleInstance : IDisposable
     }
 
     private static async Task ServeAsync(
-        NamedPipeServerStream pipe, Action<AppCommand> received, CancellationToken ct)
+        NamedPipeServerStream pipe, Action<AppCommand>? received, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(ReadTimeout);
@@ -146,8 +162,8 @@ public sealed class SingleInstance : IDisposable
         {
             if (await ReadAsync(pipe, timeout.Token) is not { } command)
                 return;
-            await pipe.WriteAsync(new byte[1], timeout.Token);
-            received(command);
+            await pipe.WriteAsync(new[] { received is null ? NoDisplay : Accepted }, timeout.Token);
+            received?.Invoke(command);
             // Trennen verwirft unter Windows, was noch unterwegs ist. Die Gegenseite legt auf, sobald sie die
             // Bestätigung hat.
             await pipe.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false, timeout.Token);

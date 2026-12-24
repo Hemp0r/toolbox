@@ -326,6 +326,72 @@ public sealed class ActionsTests
         Assert.Equal("meins", _clipboard.Text);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fetching_right_after_sending_waits_even_while_the_clipboard_is_read(bool fetchRunning)
+    {
+        var (answer, read) = (new TaskCompletionSource(), new TaskCompletionSource());
+        (_clipboard.Counts, _clipboard.Text) = (true, "meins");
+        _api.Add("älter");
+        _api.Delay = answer.Task;
+        var before = fetchRunning ? _actions.FetchLatestAsync(Ct) : null;
+        _clipboard.ReadDelay = read.Task;
+        var send = _actions.SendAsync(Ct);
+        var fetch = _actions.FetchLatestAsync(Ct);
+        answer.SetResult();
+        if (before is not null)
+            await before;
+        read.SetResult();
+        Assert.False((await send).IsError);
+        Assert.Equal("meins", (await fetch).Detail);
+        Assert.Equal("meins", _clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Sending_right_after_fetching_keeps_the_order_while_the_clipboard_is_read()
+    {
+        var read = new TaskCompletionSource();
+        (_clipboard.Text, _clipboard.ReadDelay) = ("meins", read.Task);
+        _api.Add("von der Toolbox");
+        var fetch = _actions.FetchLatestAsync(Ct);
+        _clipboard.ReadDelay = Task.CompletedTask;
+        var send = _actions.SendAsync(Ct);
+        read.SetResult();
+        Assert.Equal("von der Toolbox", (await fetch).Detail);
+        await send;
+        Assert.Equal("meins", _api.Snippets[0].Content);
+    }
+
+    [Fact]
+    public async Task Fetching_after_sending_does_not_join_a_fetch_that_was_still_reading()
+    {
+        var read = new TaskCompletionSource();
+        (_clipboard.Text, _clipboard.ReadDelay) = ("meins", read.Task);
+        _api.Add("älter");
+        var before = _actions.FetchLatestAsync(Ct);
+        _clipboard.ReadDelay = Task.CompletedTask;
+        var send = _actions.SendAsync(Ct);
+        var after = _actions.FetchLatestAsync(Ct);
+        read.SetResult();
+        Assert.Equal("älter", (await before).Detail);
+        await send;
+        Assert.Equal("meins", (await after).Detail);
+    }
+
+    [Fact]
+    public async Task Action_that_does_nothing_gives_its_turn_back()
+    {
+        _api.Add("neu");
+        _clipboard.Text = null;
+        Assert.True((await _actions.SendAsync(Ct)).IsError);
+        _clipboard.Broken = true;
+        Assert.True((await _actions.SendAsync(Ct)).IsError);
+        Assert.True((await _actions.FetchLatestAsync(Ct)).IsError);
+        _clipboard.Broken = false;
+        Assert.Equal("neu", (await _actions.FetchLatestAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct)).Detail);
+    }
+
     [Fact]
     public async Task Fetching_the_latest_after_another_snippet_leaves_the_latest()
     {

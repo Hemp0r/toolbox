@@ -48,7 +48,7 @@ public sealed class SingleInstanceTests : IDisposable
         // Viele hintereinander: dabei trifft ein Start auch auf eine Verbindung, die gerade zugeht.
         foreach (var command in Enumerable.Repeat(Enum.GetValues<AppCommand>(), 20).SelectMany(all => all))
         {
-            Assert.True(await SingleInstance.TrySendAsync(_directory.Path, command, Timeout));
+            Assert.Equal(HandOver.Accepted, await SingleInstance.TrySendAsync(_directory.Path, command, Timeout));
             Assert.Equal(command, await received.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct));
         }
 
@@ -79,7 +79,7 @@ public sealed class SingleInstanceTests : IDisposable
             }
         }
 
-        Assert.True(await SingleInstance.TrySendAsync(_directory.Path, AppCommand.Send, Timeout));
+        Assert.Equal(HandOver.Accepted, await SingleInstance.TrySendAsync(_directory.Path, AppCommand.Send, Timeout));
         Assert.Equal(AppCommand.Send, await received.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct));
         await stop.CancelAsync();
         await listening;
@@ -107,7 +107,7 @@ public sealed class SingleInstanceTests : IDisposable
         other?.Dispose();
         if (!OperatingSystem.IsWindows())
             Directory.Delete(path);
-        Assert.True(await SingleInstance.TrySendAsync(_directory.Path, AppCommand.Send, TimeSpan.FromSeconds(10)));
+        Assert.Equal(HandOver.Accepted, await SingleInstance.TrySendAsync(_directory.Path, AppCommand.Send, TimeSpan.FromSeconds(10)));
         Assert.Equal(AppCommand.Send, await received.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct));
         await stop.CancelAsync();
         await listening;
@@ -123,7 +123,7 @@ public sealed class SingleInstanceTests : IDisposable
         var failed = new TaskCompletionSource<Exception>();
         var listening = instance.ListenAsync(_ => { }, ex => failed.TrySetResult(ex), stop.Token);
         await failed.Task.WaitAsync(Timeout, Ct);
-        Assert.False(await SingleInstance.TrySendAsync(folder, AppCommand.Send, TimeSpan.FromMilliseconds(200)));
+        Assert.Equal(HandOver.NoAnswer, await SingleInstance.TrySendAsync(folder, AppCommand.Send, TimeSpan.FromMilliseconds(200)));
         await stop.CancelAsync();
         await listening;
     }
@@ -142,5 +142,38 @@ public sealed class SingleInstanceTests : IDisposable
 
     [Fact]
     public async Task Nobody_listens()
-        => Assert.False(await SingleInstance.TrySendAsync(_directory.Path, AppCommand.Send, TimeSpan.FromMilliseconds(200)));
+        => Assert.Equal(HandOver.NoAnswer, await SingleInstance.TrySendAsync(_directory.Path, AppCommand.Send, TimeSpan.FromMilliseconds(200)));
+
+    [Fact]
+    public async Task Waiting_for_a_display_turns_commands_away_at_once_and_then_makes_room()
+    {
+        using var instance = SingleInstance.TryClaim(_directory.Path)!;
+        var active = false;
+        var pauses = 0;
+        var wait = Task.Run(() => DisplayWait.UntilActive(instance, () => Volatile.Read(ref active), () =>
+        {
+            Interlocked.Increment(ref pauses);
+            Thread.Sleep(1);
+        }), Ct);
+
+        foreach (var command in Enum.GetValues<AppCommand>())
+            Assert.Equal(HandOver.NoDisplay, await SingleInstance.TrySendAsync(_directory.Path, command, Timeout));
+        Assert.False(wait.IsCompleted);
+        Assert.NotEqual(0, pauses);
+        Volatile.Write(ref active, true);
+        await wait.WaitAsync(Timeout, Ct);
+
+        // Danach nimmt die App selbst an.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var received = Channel.CreateUnbounded<AppCommand>();
+        var listening = instance.ListenAsync(command => received.Writer.TryWrite(command), ex => Assert.Fail(ex.ToString()), stop.Token);
+        Assert.Equal(HandOver.Accepted, await SingleInstance.TrySendAsync(_directory.Path, AppCommand.Send, Timeout));
+        Assert.Equal(AppCommand.Send, await received.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct));
+        await stop.CancelAsync();
+        await listening;
+    }
+
+    [Fact]
+    public void Active_display_needs_no_wait()
+        => DisplayWait.UntilActive(null, () => true, () => Assert.Fail("Gewartet."));
 }

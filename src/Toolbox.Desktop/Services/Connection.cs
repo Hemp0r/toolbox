@@ -103,6 +103,15 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         // Vor dem Browser: danach gäbe es schon ein Token, das niemand benutzt.
         if (Check(address, send, latest, out var settings) is { } problem)
             return problem;
+        try
+        {
+            // Der Schlüsselbund kann nachfragen und dabei lange warten.
+            await Task.Run(secrets.Check, ct).WaitAsync(ct);
+        }
+        catch (SecretStoreException ex)
+        {
+            return ex.Message;
+        }
 
         var name = ComputerName(Environment.MachineName);
         using var timeout = new CancellationTokenSource(ConfirmTimeout, time);

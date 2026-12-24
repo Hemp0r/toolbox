@@ -30,10 +30,15 @@ internal sealed class FakeClipboard : IClipboard
 
     private long _changes;
 
-    public Task<string?> GetTextAsync()
+    /// <summary>So lange dauert das Lesen, etwa weil macOS erst den Nutzer fragt.</summary>
+    public Task ReadDelay { get; set; } = Task.CompletedTask;
+
+    public async Task<string?> GetTextAsync()
     {
         Reads++;
-        return Broken ? throw new InvalidOperationException("belegt") : Task.FromResult(Text);
+        var text = Broken ? throw new InvalidOperationException("belegt") : Text;
+        await ReadDelay;
+        return text;
     }
 
     public Task SetTextAsync(string text)
@@ -53,6 +58,16 @@ internal sealed class FakeSecrets : ISecretStore
     /// <summary>Hält das Schreiben auf, als fragte der Schlüsselbund erst den Nutzer.</summary>
     public ManualResetEventSlim MayWrite { get; } = new(initialState: true);
     public volatile bool Writing;
+
+    /// <summary>Hält die Prüfung auf, als fragte der Schlüsselbund erst den Nutzer.</summary>
+    public ManualResetEventSlim MayCheck { get; } = new(initialState: true);
+
+    public void Check()
+    {
+        Assert.True(MayCheck.Wait(TimeSpan.FromSeconds(15)));
+        if (Broken)
+            throw new SecretStoreException("Der Schlüsselbund ist gesperrt.");
+    }
 
     public string? Read() => Broken ? throw new SecretStoreException("Der Schlüsselbund ist gesperrt.") : Token;
 

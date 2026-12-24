@@ -18,12 +18,11 @@ public sealed class PlatformTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     [Theory]
-    [InlineData("Ctrl+Alt+C", 0x4003u, 0x43u)]
-    [InlineData("Ctrl+Shift+A", 0x4006u, 0x41u)]
-    [InlineData("Shift+Meta+7", 0x400Cu, 0x37u)]
-    [InlineData("Alt+F12", 0x4001u, 0x7Bu)]
-    public void Windows_key_numbers(string text, uint modifiers, uint code)
-        => Assert.Equal((modifiers, code), WindowsHotkeys.Convert(Hotkey.Parse(text)!));
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.C, 0x4003u, 0x43u)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Shift, Key.D7, 0x4006u, 0x37u)]
+    [InlineData(KeyModifiers.Alt, Key.F11, 0x4001u, 0x7Au)]
+    public void Windows_key_numbers(KeyModifiers modifiers, Key key, uint windowsModifiers, uint code)
+        => Assert.Equal((windowsModifiers, code), WindowsHotkeys.Convert(new Hotkey(modifiers, key)));
 
     [Fact]
     public void Mac_modifiers()
@@ -109,7 +108,7 @@ public sealed class PlatformTests : IDisposable
         File.WriteAllText(path, $"#!/bin/sh\ncd '{_directory.Path}'\necho \"$@\" >> argumente\n{script}\n");
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return new SecretTool(path);
+        return new SecretTool("toolbox-desktop", path);
     }
 
     [Fact]
@@ -136,6 +135,35 @@ public sealed class PlatformTests : IDisposable
     }
 
     [Fact]
+    public void Checking_the_store_leaves_the_entry_alone_and_nothing_behind()
+    {
+        var tool = Tool("""
+            case $1 in
+              store) cat > "eintrag-$4";;
+              lookup) [ -f "eintrag-$3" ] && cat "eintrag-$3";;
+              clear) rm "eintrag-$3" 2>/dev/null;;
+            esac
+            """);
+        tool.Check();
+        Assert.Empty(Directory.GetFiles(_directory.Path, "eintrag-*"));
+
+        tool.Write(FakeToolbox.Secret);
+        tool.Check();
+        Assert.Equal(FakeToolbox.Secret, tool.Read());
+        Assert.Equal("eintrag-toolbox-desktop", Path.GetFileName(Assert.Single(Directory.GetFiles(_directory.Path, "eintrag-*"))));
+    }
+
+    [Theory]
+    [InlineData("lookup) echo gesperrt >&2; exit 1;; store) cat >/dev/null;;")]
+    [InlineData("lookup) exit 1;; store) echo voll >&2; exit 1;;")]
+    // Nur der vorhandene Eintrag ist nicht freigegeben.
+    [InlineData("lookup) [ $3 = toolbox-desktop ] && echo nein >&2 && exit 1; cat probe;; store) cat > probe;;")]
+    // Nimmt an, behält aber nichts.
+    [InlineData("lookup) exit 1;; store) cat >/dev/null;;")]
+    public void Check_notices_a_store_that_cannot_be_used(string cases)
+        => Assert.Throws<SecretStoreException>(Tool($"case $1 in {cases} esac").Check);
+
+    [Fact]
     public void Secret_tool_that_fails_is_explained()
     {
         var tool = Tool("echo 'Cannot autolaunch D-Bus' >&2; exit 1");
@@ -149,7 +177,7 @@ public sealed class PlatformTests : IDisposable
     [Fact]
     public void Missing_secret_tool_is_named()
         => Assert.Contains("secret-tool", Assert.Throws<SecretStoreException>(
-            () => new SecretTool(Path.Combine(_directory.Path, "fehlt")).Read()).Message);
+            () => new SecretTool("toolbox-desktop", Path.Combine(_directory.Path, "fehlt")).Read()).Message);
 
     private static readonly PixelRect Left = new(0, 0, 1500, 1000);
     private static readonly PixelRect LeftArea = new(0, 30, 1500, 900);

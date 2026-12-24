@@ -23,6 +23,8 @@ public sealed class MacKeychain(string service) : ISecretStore
 
     private static readonly IntPtr Security = NativeLibrary.Load(Library);
 
+    public void Check() => SecretStoreCheck.Run(service, probe => new MacKeychain(probe));
+
     public string? Read()
     {
         using var item = new Item(service);
@@ -32,7 +34,7 @@ public sealed class MacKeychain(string service) : ISecretStore
             var status = SecItemCopyMatching(query, out var data);
             if (status == NotFound)
                 return null;
-            Check(status);
+            ThrowIfFailed(status);
             try
             {
                 return Encoding.UTF8.GetString(Bytes(data));
@@ -60,7 +62,7 @@ public sealed class MacKeychain(string service) : ISecretStore
         try
         {
             var status = SecItemUpdate(query, update);
-            Check(status == NotFound ? SecItemAdd(add, 0) : status);
+            ThrowIfFailed(status == NotFound ? SecItemAdd(add, 0) : status);
         }
         finally
         {
@@ -79,7 +81,7 @@ public sealed class MacKeychain(string service) : ISecretStore
         {
             var status = SecItemDelete(query);
             if (status != NotFound)
-                Check(status);
+                ThrowIfFailed(status);
         }
         finally
         {
@@ -87,7 +89,7 @@ public sealed class MacKeychain(string service) : ISecretStore
         }
     }
 
-    private static void Check(int status)
+    private static void ThrowIfFailed(int status)
     {
         if (status == Success)
             return;

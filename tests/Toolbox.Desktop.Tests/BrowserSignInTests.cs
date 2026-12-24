@@ -38,11 +38,23 @@ public sealed class BrowserSignInTests : IDisposable
         => _connection.SignInAsync(
             address, Hotkey.DefaultSend, Hotkey.DefaultLatest, _browser, _clock, () => _confirmed = true, ct ?? Ct);
 
+    /// <summary>Kommt zurück, sobald der Browser offen ist und die App auf ihn wartet.</summary>
+    private async Task<Task<string?>> SignInOpened(CancellationToken? ct = null)
+    {
+        var signIn = SignIn(ct: ct);
+        while (_browser.Opened.Count == 0)
+        {
+            Assert.False(signIn.IsCompleted);
+            await Task.Delay(1, Ct);
+        }
+        return signIn;
+    }
+
     [Fact]
     public async Task Whole_way()
     {
         _api.Account = "<b>Anna</b>";
-        var signIn = SignIn();
+        var signIn = await SignInOpened();
 
         var address = Assert.Single(_browser.Opened);
         Assert.Equal("https://toolbox.test/connect", address.GetLeftPart(UriPartial.Path));
@@ -83,7 +95,7 @@ public sealed class BrowserSignInTests : IDisposable
     {
         var delay = new TaskCompletionSource();
         _api.Delay = delay.Task;
-        var signIn = SignIn();
+        var signIn = await SignInOpened();
         var state = _browser.Value("state");
 
         foreach (var path in new[]
@@ -109,7 +121,7 @@ public sealed class BrowserSignInTests : IDisposable
     [Fact]
     public async Task Silent_or_strange_connections_do_not_block()
     {
-        var signIn = SignIn();
+        var signIn = await SignInOpened();
         using var silent = new TcpClient();
         await silent.ConnectAsync(IPAddress.Loopback, int.Parse(_browser.Value("port")), Ct);
         foreach (var text in new[] { "\r\n\r\n", "Unsinn\r\n\r\n", "POST /?code=a HTTP/1.1\r\n\r\n", "GET http://[ HTTP/1.1\r\n\r\n", new string('x', 100_000) })
@@ -133,7 +145,7 @@ public sealed class BrowserSignInTests : IDisposable
     [Fact]
     public async Task Gives_up_after_five_minutes()
     {
-        var signIn = SignIn();
+        var signIn = await SignInOpened();
         _clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
         Assert.True(_browser.CanConnect());
         Assert.False(signIn.IsCompleted);
@@ -148,7 +160,7 @@ public sealed class BrowserSignInTests : IDisposable
     public async Task Cancelling_stops_listening()
     {
         using var cancel = new CancellationTokenSource();
-        var signIn = SignIn(ct: cancel.Token);
+        var signIn = await SignInOpened(cancel.Token);
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => signIn);
         Assert.False(_browser.CanConnect());
@@ -161,6 +173,28 @@ public sealed class BrowserSignInTests : IDisposable
         _browser.Broken = true;
         Assert.StartsWith("Der Browser ließ sich nicht öffnen.", await SignIn());
         Assert.False(_browser.CanConnect());
+    }
+
+    /// <summary>Sonst entstünde bei jedem Versuch ein Token, das niemand benutzt.</summary>
+    [Fact]
+    public async Task Secret_store_that_does_not_work_never_opens_the_browser()
+    {
+        _secrets.Broken = true;
+        Assert.Equal("Der Schlüsselbund ist gesperrt.", await SignIn().WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        Assert.Empty(_browser.Opened);
+        Assert.Empty(_api.Requests);
+    }
+
+    [Fact]
+    public async Task Cancelling_works_while_the_secret_store_asks_the_user()
+    {
+        using var cancel = new CancellationTokenSource();
+        _secrets.MayCheck.Reset();
+        var signIn = SignIn(ct: cancel.Token);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => signIn.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        _secrets.MayCheck.Set();
+        Assert.Empty(_browser.Opened);
     }
 
     [Theory]
@@ -177,7 +211,7 @@ public sealed class BrowserSignInTests : IDisposable
     public async Task Refused_code_leaves_nothing_to_revoke()
     {
         _api.RedeemAnswer = () => FakeToolbox.Problem(HttpStatusCode.BadRequest, "Der Code ist <abgelaufen>.");
-        var signIn = SignIn();
+        var signIn = await SignInOpened();
         var page = await _browser.AnswerAsync();
 
         Assert.Equal("Der Code ist <abgelaufen>.", await signIn);
@@ -203,11 +237,11 @@ public sealed class BrowserSignInTests : IDisposable
             _api.Answer = () => new HttpResponseMessage(HttpStatusCode.BadGateway);
         else if (broken == "Konto")
             _api.MeAnswer = () => new HttpResponseMessage(HttpStatusCode.BadGateway);
-        else if (broken == "Schlüsselbund")
-            _secrets.Broken = true;
-        else
+        else if (broken == "Einstellungen")
             Directory.CreateDirectory(_store.Path);
-        var signIn = SignIn();
+        var signIn = await SignInOpened();
+        // Vorher ging er noch.
+        _secrets.Broken = broken == "Schlüsselbund";
         var page = await _browser.AnswerAsync();
 
         var error = (await signIn)!;
@@ -222,7 +256,7 @@ public sealed class BrowserSignInTests : IDisposable
     public async Task Unusable_token_is_never_used()
     {
         _api.RedeemAnswer = () => FakeToolbox.Json(new { id = Guid.NewGuid(), token = "tbx_a\r\nb", expiresAt = UiTest.Now });
-        var signIn = SignIn();
+        var signIn = await SignInOpened();
         await _browser.AnswerAsync();
         Assert.StartsWith("Das Token enthält ungültige Zeichen.", await signIn);
         AssertNothingSaved();
@@ -231,7 +265,7 @@ public sealed class BrowserSignInTests : IDisposable
     [Fact]
     public async Task Browser_that_never_asks_for_the_result_does_not_hold_up_the_app()
     {
-        var signIn = SignIn();
+        var signIn = await SignInOpened();
         using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false });
         var answer = await http.GetAsync(
             $"http://127.0.0.1:{_browser.Value("port")}/?code=a&state={_browser.Value("state")}", Ct);

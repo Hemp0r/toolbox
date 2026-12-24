@@ -113,6 +113,7 @@ public abstract class UiTest : IDisposable
 
     protected static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
     {
+        Dispatcher.UIThread.RunJobs();
         window.KeyPress(key, modifiers, PhysicalKey.None, null);
         // Escape hat es da schon geschlossen.
         if (window.IsVisible)

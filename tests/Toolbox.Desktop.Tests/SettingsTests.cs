@@ -34,7 +34,7 @@ public sealed class SettingsTests : IDisposable
     public void Saved_settings_come_back()
     {
         var settings = new Settings(
-            new Uri("https://toolbox.test"), new Hotkey(KeyModifiers.Meta | KeyModifiers.Shift, Key.D1), Hotkey.DefaultLatest);
+            new Uri("https://toolbox.test"), new Hotkey(KeyModifiers.Control | KeyModifiers.Shift, Key.D1), Hotkey.DefaultLatest);
         _store.Save(settings);
         _store.Save(settings);
         Assert.Equal(settings, _store.Load());
@@ -84,8 +84,8 @@ public sealed class SettingsTests : IDisposable
 
     [Theory]
     [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.C, "Ctrl+Alt+C", "⌃⌥C")]
-    [InlineData(KeyModifiers.Meta | KeyModifiers.Shift, Key.D7, "Shift+Meta+7", "⇧⌘7")]
-    [InlineData(KeyModifiers.Alt, Key.F12, "Alt+F12", "⌥F12")]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Shift, Key.D7, "Ctrl+Shift+7", "⌃⇧7")]
+    [InlineData(KeyModifiers.Alt, Key.F11, "Alt+F11", "⌥F11")]
     [InlineData(KeyModifiers.Control | KeyModifiers.Shift, Key.X, "Ctrl+Shift+X", "⌃⇧X")]
     public void Hotkey_as_text(KeyModifiers modifiers, Key key, string text, string mac)
     {
@@ -94,6 +94,14 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal(text, hotkey.ToString());
         Assert.Equal(hotkey, Hotkey.Parse(text));
         Assert.Equal(mac, hotkey.Display(mac: true));
+    }
+
+    [Fact]
+    public void Hotkey_with_the_command_key()
+    {
+        var hotkey = new Hotkey(KeyModifiers.Meta | KeyModifiers.Shift, Key.D7);
+        Assert.Equal("Shift+Meta+7", hotkey.ToString());
+        Assert.Equal("⇧⌘7", hotkey.Display(mac: true));
     }
 
     [Fact]
@@ -129,9 +137,12 @@ public sealed class SettingsTests : IDisposable
     [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.C, true)]
     [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.V, true)]
     [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.F7, true)]
-    [InlineData(KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta, Key.Q, true)]
+    // Die Windows-Taste gehört dem System, F12 dem Debugger.
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta, Key.Q, false)]
+    [InlineData(KeyModifiers.Meta, Key.F7, false)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Shift, Key.F12, false)]
     [InlineData(KeyModifiers.Control | KeyModifiers.Shift, Key.Q, true)]
-    public void On_windows_ctrl_alt_types_characters(KeyModifiers modifiers, Key key, bool usable)
+    public void On_windows_some_more_are_refused(KeyModifiers modifiers, Key key, bool usable)
     {
         Assert.Equal(usable, new Hotkey(modifiers, key).IsUsableOn(windows: true));
         Assert.True(new Hotkey(modifiers, key).IsUsableOn(windows: false));

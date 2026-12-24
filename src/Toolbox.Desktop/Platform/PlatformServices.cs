@@ -16,7 +16,20 @@ public sealed record PlatformServices(ISecretStore Secrets, IHotkeys Hotkeys, IA
 
     public ShowTray ShowTray { get; init; } = AvaloniaTray.Show;
 
-    /// <summary>Die einzige Stelle, die nach Betriebssystem auswählt.</summary>
+    /// <summary>Ob es einen Bildschirm gibt, mit dem Avalonia starten kann.</summary>
+    public static bool HasDisplay() => !OperatingSystem.IsMacOS() || MacDisplay.IsActive();
+
+    /// <summary>Die Pause zwischen zwei Fragen nach <see cref="HasDisplay"/>. Nur vom Haupt-Thread aus.</summary>
+    public static void WaitForDisplay()
+    {
+        var time = TimeSpan.FromSeconds(1);
+        if (OperatingSystem.IsMacOS())
+            MacDisplay.Pause(time);
+        else
+            Thread.Sleep(time);
+    }
+
+    /// <summary>Wählt nach Betriebssystem aus.</summary>
     public static PlatformServices Create()
     {
         var program = Environment.ProcessPath!;
@@ -24,7 +37,7 @@ public sealed record PlatformServices(ISecretStore Secrets, IHotkeys Hotkeys, IA
         var data = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (OperatingSystem.IsWindows())
             return new PlatformServices(
-                new WindowsCredentials(), new WindowsHotkeys(), new WindowsAutostart(program))
+                new WindowsCredentials(DefaultName), new WindowsHotkeys(), new WindowsAutostart(program))
             {
                 ClipboardChanges = WindowsClipboard.Changes,
             };
@@ -41,7 +54,7 @@ public sealed record PlatformServices(ISecretStore Secrets, IHotkeys Hotkeys, IA
             };
         }
         return new PlatformServices(
-            new SecretTool(), new UnsupportedHotkeys(), new FileAutostart(
+            new SecretTool(DefaultName), new UnsupportedHotkeys(), new FileAutostart(
                 Path.Combine(data, "autostart", $"{DefaultName}.desktop"), DesktopEntry.Content(program)));
     }
 }
