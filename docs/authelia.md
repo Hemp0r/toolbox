@@ -236,7 +236,14 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
 | `Modules__Enabled__0`, `__1`, … | nur diese Module laden; ohne Eintrag alle |
 | `Mcp__AllowedNetworks__0`, `__1`, … | Rechner, von denen KI-Agenten zugreifen dürfen; ohne Eintrag aus, siehe [mcp.md](mcp.md) |
+| `Dateien__MaxFileMegabytes` | größte Datei unter „Dateien“, Vorgabe 1024 |
+| `Dateien__MaxUserMegabytes` | alle Dateien eines Nutzers zusammen, Vorgabe 10240 |
+| `Dateien__Days` | so viele Tage bleibt eine Datei liegen, Vorgabe 7 |
 | `Mcp__Port` | Port für KI-Agenten, Vorgabe 8081; **nie** in den Reverse Proxy eintragen |
+
+**Platz für Dateien:** Abgelegte Dateien liegen in `/data/dateien`, je Nutzer bis zu 10 GB. Sollen sie auf eine andere
+Platte, dort einen Ordner mit denselben Rechten wie in Schritt 3 anlegen und in `compose.yml` zusätzlich nach
+`/data/dateien` einbinden. Blieben auf der Platte weniger als 1 GB frei, lehnt die Toolbox neue Dateien ab.
 
 Der Container muss Authelia unter derselben öffentlichen https-Adresse erreichen wie der
 Browser. Ein Name, der nur von außen auflöst, reicht nicht.
@@ -264,7 +271,7 @@ location / {
     proxy_set_header Host $http_host;
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
-    client_max_body_size 32m;  # Bilder dürfen 30 MB groß sein, nginx erlaubt sonst nur 1 MB
+    client_max_body_size 32m;  # für Bilder bis 30 MB und Dateien in Teilen zu 20 MB, sonst nur 1 MB
     proxy_buffer_size 16k;     # sonst kann /login nach mehreren Abbrüchen mit 502 antworten
     proxy_buffers 8 16k;
 }

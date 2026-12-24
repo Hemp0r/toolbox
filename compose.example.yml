@@ -49,6 +49,8 @@ services:
     volumes:
       - "<datenordner-auf-lokaler-platte>:/data"
       - "<datei-mit-client-secret>:/run/secrets/toolbox_client_secret:ro"
+      # Abgelegte Dateien (bis 10 GB je Nutzer) auf eine andere Platte legen.
+      # - "<ordner-auf-großer-platte>:/data/dateien"
       # Eigene Module, je ein Unterordner.
       # - "<modulordner>:/modules:ro"
 

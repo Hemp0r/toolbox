@@ -3,6 +3,7 @@
 @inject ImageQueue Images
 @inject Session Session
 @inject ToolboxClient Toolbox
+@inject UploadQueue Uploads
 
 <header class="kopf">
     <div class="kopf-inhalt">
@@ -12,6 +13,7 @@
             {
                 <NavLink href="" Match="NavLinkMatch.All">Snippets</NavLink>
                 <NavLink href="bilder">Bilder</NavLink>
+                <NavLink href="dateien">Dateien</NavLink>
                 <NavLink href="tokens">Tokens</NavLink>
             }
         </nav>
@@ -81,11 +83,12 @@
         }
     }
 
-    // Der Nächste an diesem Browser soll weder Entwurf noch Bilder sehen.
+    // Der Nächste an diesem Browser soll weder Entwurf noch Bilder oder Uploads sehen.
     private async Task SignedOutAsync()
     {
         _signedOut = true;
         await Images.ClearAsync();
+        await Uploads.ClearAsync();
         await Session.ClearDraftAsync();
     }
 }

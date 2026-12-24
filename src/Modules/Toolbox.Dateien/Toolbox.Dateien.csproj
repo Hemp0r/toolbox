@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <!-- Vertrag, EF Core und SQLite kommen aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
+  <ItemGroup Condition="'$(EfTools)' != 'true'">
+    <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <!-- Nur für "dotnet ef": das braucht alle Bibliotheken neben dem Modul, mit eigener Ausgabe. -->
+  <PropertyGroup Condition="'$(EfTools)' == 'true'">
+    <OutputPath>bin\ef\</OutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(EfTools)' == 'true'">
+    <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

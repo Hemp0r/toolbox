@@ -13,6 +13,7 @@ builder.Services.AddScoped(_ => new ToolboxClient(
 builder.Services.AddScoped<Session>();
 builder.Services.AddScoped<BrowserPage>();
 builder.Services.AddScoped<ImageQueue>();
+builder.Services.AddScoped<UploadQueue>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 await builder.Build().RunAsync();

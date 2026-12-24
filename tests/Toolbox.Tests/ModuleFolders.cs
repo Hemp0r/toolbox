@@ -36,6 +36,7 @@ internal static class ModuleFolders
             {
                 "snippets" => "Toolbox.Snippets",
                 "bilder" => "Toolbox.Bilder",
+                "dateien" => "Toolbox.Dateien",
                 _ => "Toolbox.TestModule",
             };
             var source = Path.Combine(AppContext.BaseDirectory, "module-src", project);

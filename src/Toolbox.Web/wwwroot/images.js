@@ -8,46 +8,16 @@
     let running = null;
     let detach = () => { };
 
-    // Den Klick reicht das Skript selbst weiter: Safari öffnet die Auswahl nur direkt darin.
     function attach(zone, input, button, page) {
         detach();
-        const listening = new AbortController();
-        const on = (target, type, handler) => target.addEventListener(type, handler, { signal: listening.signal });
-        const add = list => {
-            const added = [...list].map(file => {
+        detach = toolbox.pick(zone, input, button, list => {
+            const added = list.map(file => {
                 const id = nextId++;
                 files.set(id, file);
                 return { id, name: file.name, size: file.size };
             });
-            if (added.length)
-                page.invokeMethodAsync('AddAsync', added).catch(() => { });
-        };
-        on(button, 'click', () => input.click());
-        on(input, 'change', () => {
-            add(input.files);
-            // Sonst meldet der Browser dieselbe Datei beim nächsten Mal nicht mehr.
-            input.value = '';
+            page.invokeMethodAsync('AddAsync', added).catch(() => { });
         });
-        // Auf der ganzen Seite: neben das Feld gezogen, öffnete der Browser sonst das Bild und die Liste wäre weg.
-        on(document, 'dragover', event => {
-            if (!event.dataTransfer?.types.includes('Files'))
-                return;
-            event.preventDefault();
-            zone.classList.toggle('darueber', zone.contains(event.target));
-        });
-        on(document, 'dragleave', event => {
-            if (!event.relatedTarget)
-                zone.classList.remove('darueber');
-        });
-        on(document, 'drop', event => {
-            if (!event.dataTransfer?.types.includes('Files'))
-                return;
-            event.preventDefault();
-            zone.classList.remove('darueber');
-            if (zone.contains(event.target))
-                add(event.dataTransfer.files);
-        });
-        detach = () => listening.abort();
     }
 
     // Status 0: keine Antwort. Status -1: abgebrochen.

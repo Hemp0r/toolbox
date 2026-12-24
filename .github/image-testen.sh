@@ -28,7 +28,7 @@ if [ "$health" != "Healthy" ]; then
   docker logs "$name" >&2
   exit 1
 fi
-for request in "GET /api/snippets" "POST /api/bilder/convert"; do
+for request in "GET /api/snippets" "POST /api/bilder/convert" "GET /api/dateien"; do
   status=$(curl -s -o /dev/null -w '%{http_code}' -X "${request% *}" "$url${request#* }")
   if [ "$status" != 401 ]; then
     echo "$request antwortet ohne Anmeldung mit $status statt 401." >&2

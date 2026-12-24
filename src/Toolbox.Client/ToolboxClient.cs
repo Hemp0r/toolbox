@@ -14,6 +14,7 @@ namespace Toolbox.Client;
 public sealed class ToolboxClient(HttpClient http)
 {
     private const string Snippets = "/api/snippets";
+    private const string Files = "/api/dateien";
     private const string Tokens = "/api/tokens";
     private const string Connect = "/api/connect";
     private const string PlainText = "text/plain";
@@ -77,6 +78,21 @@ public sealed class ToolboxClient(HttpClient http)
 
     public Task DeleteSnippetAsync(Guid id, CancellationToken ct)
         => ExecuteAsync(HttpMethod.Delete, $"{Snippets}/{id}", ct);
+
+    public Task<StoredFiles> ListFilesAsync(CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, Files, null, Default.StoredFiles, ct);
+
+    /// <summary>Meldet eine Datei an. Den Inhalt nimmt danach <c>PUT …/content?offset=</c> in Teilen entgegen.</summary>
+    public Task<StoredFile> CreateFileAsync(string name, long size, CancellationToken ct)
+        => ReadAsync(HttpMethod.Post, Files,
+            JsonBody(new CreateFileRequest(name, size), Default.CreateFileRequest), Default.StoredFile, ct);
+
+    /// <summary>Auch für angefangene Uploads.</summary>
+    public Task<StoredFile> GetFileAsync(Guid id, CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, $"{Files}/{id}", null, Default.StoredFile, ct);
+
+    public Task DeleteFileAsync(Guid id, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Delete, $"{Files}/{id}", ct);
 
     /// <summary>Geht wie alles zu Tokens nur mit Browser-Sitzung.</summary>
     public Task<IReadOnlyList<TokenInfo>> ListTokensAsync(CancellationToken ct)
@@ -166,6 +182,7 @@ public sealed class ToolboxClient(HttpClient http)
             HttpStatusCode.NotFound => (ToolboxError.NotFound, "Das gibt es nicht oder nicht mehr."),
             HttpStatusCode.RequestEntityTooLarge => (ToolboxError.Rejected, "Der Text ist zu groß."),
             HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.UnsupportedMediaType
+                or HttpStatusCode.InsufficientStorage
                 => (ToolboxError.Rejected, "Die Toolbox hat die Eingabe abgelehnt."),
             HttpStatusCode.TooManyRequests
                 => (ToolboxError.TooManyRequests, "Zu viele Versuche. Bitte eine Minute warten."),

@@ -18,6 +18,8 @@ New tools are added as modules, so the toolbox can grow without touching its cor
 - **Image converter:** convert up to 50 images in one go and download them one by one or as a ZIP.
   Reads HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF and BMP, writes JPEG, PNG and WebP. Metadata such as the GPS location
   can be removed. Images are not stored.
+- **File drop:** upload files of up to 1 GB on one device and download them on another. Files are deleted after 7 days.
+  Uploads are split into parts, so they pass through Cloudflare and nginx.
 
 **Ways to use them**
 
@@ -31,7 +33,7 @@ New tools are added as modules, so the toolbox can grow without touching its cor
 **Under the hood**
 
 - Sign-in through [Authelia](https://www.authelia.com) (OpenID Connect), so there are no passwords in Toolbox.
-- Data is stored in a single SQLite database, with backups next to it.
+- Data is stored in a single SQLite database, with backups next to it. Dropped files are kept in a folder beside it.
 - Runs in Docker with a read-only file system and without extra privileges.
 
 ## Getting started

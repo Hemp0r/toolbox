@@ -1,7 +1,8 @@
 # Webseite und Desktop-App benutzen
 
 Die **Webseite** ist die Adresse der Toolbox, zum Beispiel `https://toolbox.example.com`. Dort
-liegen Snippets und Tokens, dort lassen sich Bilder konvertieren, und es ist nichts einzurichten. Die **Desktop-App** sitzt in der
+liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren, und es ist nichts einzurichten.
+Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
 ## Bilder konvertieren
@@ -19,6 +20,20 @@ gibt es einzeln oder zusammen als ZIP. Kaputte Dateien nennt die Seite, die übr
 - Die Toolbox speichert keine Bilder. Wer die Seite neu lädt oder sich abmeldet, verliert auch die Ergebnisse.
 - Meldet die Seite schon bei kleineren Dateien „zu groß“, fehlt `client_max_body_size 32m` im nginx, siehe
   [authelia.md](authelia.md).
+
+## Dateien ablegen
+
+Auf der Webseite unter „Dateien“: Datei auswählen oder hineinziehen, der Upload beginnt sofort. Auf einem anderen
+Gerät anmelden und dort herunterladen.
+
+- **Grenzen:** 1 GB je Datei, zusammen 10 GB und 1.000 Dateien je Nutzer. Nach 7 Tagen löscht die Toolbox die Datei.
+  Beides lässt sich ändern, siehe [authelia.md](authelia.md).
+- Jeder sieht nur seine eigenen Dateien. Öffentliche Links gibt es nicht.
+- Der Tab muss offen bleiben, bis alles oben ist; andere Seiten der Toolbox sind in Ordnung. Nach einer Störung im
+  Netz geht es an derselben Stelle weiter, nach dem Neuladen der Seite beginnt der Upload von vorn.
+- Ordner gehen nicht, vorher als ZIP packen.
+- Die Dateien liegen unverschlüsselt auf dem Server und nicht in den Sicherungen der Toolbox.
+- Die Webseite schickt 20 MB je Anfrage. Meldet sie `client_max_body_size`, fehlt `32m` im nginx.
 
 ## 1. App bauen
 

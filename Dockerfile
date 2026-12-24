@@ -7,7 +7,8 @@ COPY src/ src/
 # "bilder" bringt je System rund 35 MB native Bibliothek mit, ins Image gehört nur die passende.
 RUN dotnet publish src/Toolbox.Host -c Release -o /out/app \
  && dotnet publish src/Modules/Toolbox.Snippets -c Release -o /out/app/modules/snippets \
- && dotnet publish src/Modules/Toolbox.Bilder -c Release -a $TARGETARCH --no-self-contained -o /out/app/modules/bilder
+ && dotnet publish src/Modules/Toolbox.Bilder -c Release -a $TARGETARCH --no-self-contained -o /out/app/modules/bilder \
+ && dotnet publish src/Modules/Toolbox.Dateien -c Release -o /out/app/modules/dateien
 
 # Das Standard-Image (Ubuntu) statt Alpine, weil spätere Module native Bibliotheken mitbringen können.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
