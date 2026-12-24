@@ -46,6 +46,9 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Überschreibt Einstellungen; muss vor dem ersten Client gesetzt werden.</summary>
     public Dictionary<string, string> Settings { get; } = [];
 
+    /// <summary>Ersetzt Dienste, auch die von Modulen; muss vor dem ersten Client gesetzt werden.</summary>
+    public Action<IServiceCollection>? ReplaceServices { get; set; }
+
     public HttpClient CreateAnonymousClient() => CreateClient();
 
     public async Task<HttpClient> CreateSessionClient(string name)
@@ -103,6 +106,7 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
             services.AddSingleton<IStartupFilter, TestLogin>();
             services.Configure<OpenIdConnectOptions>(
                 OpenIdConnectDefaults.AuthenticationScheme, options => options.BackchannelHttpHandler = Authelia);
+            ReplaceServices?.Invoke(services);
         });
     }
 

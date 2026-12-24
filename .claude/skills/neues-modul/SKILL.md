@@ -1,0 +1,148 @@
+---
+name: neues-modul
+description: Verwenden, wenn in der Toolbox (Toolbox.slnx, src/Modules) ein neues Modul, ein neuer Dienst oder ein neues Werkzeug unter /api/<id> entstehen soll, z. B. Dateiablage, Secrets, Konverter, Ping oder DNS, oder wenn ein Modul eine EF-Migration braucht, nicht geladen wird oder in Tests mit 404 antwortet.
+---
+
+# Neues Modul
+
+Ein Skript legt Projekt, Tests und alle Einträge an. Danach bleibt nur das Fachliche. `Toolbox.Snippets`,
+den Kern und das Skript musst du dafür nicht lesen: das Gerüst folgt schon ihrem Muster.
+Den vollständigen Vertrag beschreibt `docs/modul-schreiben.md`; lies dort nur den Abschnitt, den du brauchst.
+
+## Vorher klären
+
+Was aus der Anfrage nicht hervorgeht, selbst sinnvoll festlegen und am Ende nennen. Nur fragen, wenn die
+Antwort das Modul grundlegend ändert.
+
+- **Name:** Die ID ist der Modulname in Kleinbuchstaben (`Links` → `links`).
+- **Speichert es etwas?** Dann hat es einen Eintrag (Einzahl, `Link`), sonst keine Datenbank.
+- **Läuft etwas ab?** Dann Aufräumaufgabe, siehe unten.
+- **Fest ins Image** (`--image`) oder nur über den eingebundenen Ordner `/modules`?
+
+## Ablauf
+
+Alle Befehle im Hauptordner des Repositorys.
+
+```bash
+dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link --image
+```
+
+1. **Gerüst** anlegen wie oben; ohne `Link` entsteht ein Modul ohne Datenbank. Das Skript trägt es auch in
+   `Toolbox.slnx`, `Toolbox.Tests.csproj` und `ModuleFolders.cs` ein, mit `--image` auch ins `Dockerfile`.
+2. **Fachliches** ausfüllen. `Title` ist nur ein Beispielfeld: in `Link.cs`, `LinkEndpoints.cs` und
+   `LinksTests.cs` durch die echten Felder ersetzen. Für jede eigene Regel ein Test.
+3. **Migration**, erst wenn die Felder stehen. Vorher lädt der Kern das Modul nicht.
+   Ohne Datenbank entfällt sie.
+   ```bash
+   dotnet run .claude/skills/neues-modul/scripts/modul.cs -- migration Links Initial
+   ```
+   Ändern sich die Felder noch, bevor das Modul irgendwo lief: `Migrations/` löschen und neu erzeugen.
+   Danach nur noch weitere Migrationen anhängen.
+4. **Prüfen:** erst das Modul, dann alles.
+   ```bash
+   dotnet build && dotnet test --no-build --project tests/Toolbox.Tests --filter-class "*LinksTests"
+   dotnet test --no-build --solution Toolbox.slnx
+   dotnet publish src/Modules/Toolbox.Links -c Release -o "$(mktemp -d)/links"
+   ```
+   Die Testausgabe enthält viele Logzeilen; `| grep -v '^{'` blendet sie aus.
+   Im Ausgabeordner liegen nur `Toolbox.Links.*` und eigene Pakete, kein EF Core, SQLite oder `Toolbox.Abstractions`.
+
+## Muster
+
+**Aufräumen** (einziger Weg für Hintergrundarbeit; ein `IHostedService` führt zur Ablehnung des Moduls):
+
+```csharp
+using Microsoft.EntityFrameworkCore;
+using Toolbox.Abstractions;
+
+namespace Toolbox.Links;
+
+internal sealed class ReadLinksCleanup(LinksDbContext db, TimeProvider time) : ICleanupTask
+{
+    public Task RunAsync(CancellationToken ct)
+    {
+        var limit = time.GetUtcNow().UtcDateTime.AddDays(-30);
+        return db.Links.Where(l => l.ReadAt <= limit).ExecuteDeleteAsync(ct);
+    }
+}
+```
+
+In `ConfigureServices`: `services.AddScoped<ICleanupTask, ReadLinksCleanup>();`. Der Kern räumt nur stündlich auf.
+Abgelaufenes deshalb auch in `Own(...)` ausfiltern, dann ist es sofort unsichtbar. Dafür bekommt `Own` die
+aktuelle Zeit als Parameter und jeder Handler einen `TimeProvider time`.
+
+**Aufräumen testen:** `_factory.Clock.Advance` ab einer Stunde startet das Aufräumen auch im Hintergrund.
+
+- Aufräumen selbst: Uhr vorstellen, `RunCleanup()` aufrufen, Zeilen zählen.
+- Unsichtbar schon vor dem Aufräumen: den Zeitpunkt in der Datenbank zurückdatieren statt die Uhr vorzustellen.
+
+```csharp
+// using Microsoft.Data.Sqlite; using Microsoft.Extensions.DependencyInjection;
+// using Microsoft.Extensions.Hosting; using Toolbox.Host.Maintenance;
+private Task RunCleanup()
+    => _factory.Services.GetServices<IHostedService>().OfType<CleanupService>().Single().RunOnceAsync(Ct);
+
+private async Task<object?> Sql(string sql, params (string Name, object Value)[] parameters)
+{
+    await using var connection = new SqliteConnection(
+        $"Data Source={Path.Combine(_factory.DataDirectory, "toolbox.db")}");
+    await connection.OpenAsync(Ct);
+    await using var command = connection.CreateCommand();
+    command.CommandText = sql;
+    foreach (var (name, value) in parameters)
+        command.Parameters.AddWithValue(name, value);
+    return await command.ExecuteScalarAsync(Ct);
+}
+
+// Tabelle: <id>_<id>
+Assert.Equal(1L, await Sql("SELECT COUNT(*) FROM links_links"));
+await Sql("UPDATE links_links SET ReadAt = $at", ("$at", _factory.Clock.GetUtcNow().UtcDateTime.AddDays(-30)));
+```
+
+**Teilweise ändern** (`PATCH`): alle Felder im Record nullable; ein fehlendes Feld bleibt unverändert.
+
+**Einstellungen:** in `ConfigureServices` lesen und prüfen. Bei einem ungültigen Wert eine Ausnahme mit klarer
+Meldung werfen: nur dieses Modul fällt aus, der Grund steht unter `/api/modules`. Im Container heißt
+`Dns:TimeoutSeconds` dann `Dns__TimeoutSeconds`, im Test `_factory.Settings["Dns:TimeoutSeconds"] = "2"`.
+
+**Netz, Programme und andere Dienste ersetzbar machen:** Tests laufen ohne Internet, können aber keine Typen des
+Moduls verwenden, weil es erst zur Laufzeit geladen wird. Deshalb unter der Modul-ID eine Funktion eintragen,
+in deren Signatur nur Typen aus .NET stehen:
+
+```csharp
+// Modul, in ConfigureServices
+services.AddKeyedSingleton<Func<string, CancellationToken, Task<IPAddress[]>>>(
+    Id, (_, _) => System.Net.Dns.GetHostAddressesAsync);
+
+// Modul, im Handler
+[FromKeyedServices("dns")] Func<string, CancellationToken, Task<IPAddress[]>> resolve
+
+// Test, vor dem ersten Client
+_factory.ReplaceServices = services => services.AddKeyedSingleton<Func<string, CancellationToken, Task<IPAddress[]>>>(
+    "dns", (_, _) => (_, _) => Task.FromResult(new[] { IPAddress.Parse("192.0.2.1") }));
+```
+
+Ein Zeitlimit für solche Aufrufe mit `WaitAsync(limit, time, ct)` und dem `TimeProvider` setzen, dann gilt im Test
+die Testuhr.
+
+## Stolperstellen
+
+| Symptom | Ursache |
+|---|---|
+| Route antwortet 404 | Modul nicht aktiv. Grund steht im Log und unter `/api/modules` (Browser-Sitzung, im Test `CreateSessionClient`). Bei „konnte nicht migriert werden“ fehlt die Migration oder passt nicht mehr zu den Feldern. |
+| Test bekommt `pong` oder 404 trotz aktivem Modul | Eintrag in `ModuleFolders.cs` fehlt, es läuft das Testmodul. |
+| 403 mit Token | Token nennt das Modul nicht. |
+| `CreateTokenClient("anna")` scheitert mit 400 | Ein Token braucht ein aktives Modul; für „falsches Modul“ gibt es `good`. |
+| `Dns.…` oder ein anderer .NET-Typ wird nicht gefunden | Das Modul heißt genauso, gemeint ist sein Namensraum. Voll ausschreiben: `System.Net.Dns`. |
+| Endpunktname schon vergeben | `WithName` gilt über alle Module: `links-liste`. |
+| Sortieren nach Zeit schlägt fehl | `DateTime` in UTC aus `TimeProvider`, nie `DateTimeOffset`. |
+| Nach `dotnet ef` von Hand liegen fremde DLLs im Modul | `dotnet restore src/Modules/Toolbox.Links`; das Skript macht das selbst. |
+
+## Gehört nicht automatisch dazu
+
+Webseite, `Toolbox.Client` und Desktop-App kennen nur Snippets; nur auf Wunsch erweitern. Zum Schluss sagen:
+
+- Die Token-Seite erstellt nur Tokens für `snippets`. Für ein anderes Modul: `/docs`, `POST /api/tokens`
+  mit `"modules": ["links"]`.
+- Ist `Modules__Enabled` gesetzt, muss die neue ID dort dazu.
+- Welche Grenzen und Regeln du selbst festgelegt hast.

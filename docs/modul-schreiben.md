@@ -6,6 +6,16 @@ hängt ihre Routen unter `/api/<id>` ein, immer mit Anmeldepflicht. Das Beispiel
 **Module haben die vollen Rechte der Toolbox.** Sie können alle Daten lesen, auch die
 anderer Module. Nur Code einbinden, dem du vertraust.
 
+**Schneller mit Skript:** Es legt Projekt und Tests an und trägt das Modul überall ein. Mit Claude Code
+übernimmt das der Skill `/neues-modul`.
+
+```bash
+dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link --image
+```
+
+Von Hand gehört außer den Schritten unten noch dazu: das Projekt in `Toolbox.slnx`, für Tests ein
+`ModuleProject` in `tests/Toolbox.Tests/Toolbox.Tests.csproj` und die ID in `tests/Toolbox.Tests/ModuleFolders.cs`.
+
 ## Regeln
 
 - Die ID besteht aus `a-z` und `0-9` und beginnt mit einem Buchstaben.
