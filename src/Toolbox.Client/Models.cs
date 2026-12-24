@@ -36,6 +36,9 @@ public sealed record TokenInfo(
     Guid Id, string Name, IReadOnlyList<string> Modules, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt,
     TokenAccess Access);
 
+/// <param name="Port">Der eigene Port für KI-Agenten, nur im Heimnetz erreichbar.</param>
+public sealed record McpInfo(bool Enabled, int Port);
+
 /// <summary>Enthält das Token zum einzigen Mal im Klartext.</summary>
 public sealed record CreatedToken(Guid Id, string Token, DateTimeOffset ExpiresAt)
 {

@@ -9,6 +9,7 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Toolbox.Abstractions;
 using Toolbox.Host.Data;
 using Toolbox.Host.Endpoints;
+using Toolbox.Host.Mcp;
 
 namespace Toolbox.Host.Auth;
 
@@ -32,7 +33,7 @@ public static class AuthSetup
 {
     public const string SessionPolicy = "session";
 
-    // Wählt je Anfrage zwischen Token und Sitzungs-Cookie, nie beides.
+    // Wählt je Anfrage zwischen Token und Sitzungs-Cookie, nie beides. Am MCP-Port gilt das Cookie nie.
     private const string SelectorScheme = "toolbox";
 
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromHours(8);
@@ -64,7 +65,7 @@ public static class AuthSetup
 
         services.AddAuthentication(SelectorScheme)
             .AddPolicyScheme(SelectorScheme, displayName: null, options => options.ForwardDefaultSelector =
-                context => TokenAuthenticationHandler.IsBearerRequest(context.Request)
+                context => McpGate.IsMcpRequest(context) || TokenAuthenticationHandler.IsBearerRequest(context.Request)
                     ? TokenAuthenticationHandler.SchemeName
                     : CookieAuthenticationDefaults.AuthenticationScheme)
             .AddScheme<AuthenticationSchemeOptions, TokenAuthenticationHandler>(

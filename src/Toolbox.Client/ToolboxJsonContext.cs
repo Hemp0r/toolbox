@@ -24,6 +24,7 @@ internal sealed record Problem(string? Detail = null, Dictionary<string, string[
 [JsonSerializable(typeof(SnippetPage))]
 [JsonSerializable(typeof(IReadOnlyList<TokenInfo>))]
 [JsonSerializable(typeof(CreatedToken))]
+[JsonSerializable(typeof(McpInfo))]
 [JsonSerializable(typeof(UpdateSnippetRequest))]
 [JsonSerializable(typeof(CreateTokenRequest))]
 [JsonSerializable(typeof(ConnectRequest))]

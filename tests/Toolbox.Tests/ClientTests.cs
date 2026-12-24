@@ -146,6 +146,10 @@ public sealed class ClientTests : IDisposable
         Assert.Equal("Ein Name ist erforderlich. Erlaubt sind 1 bis 365 Tage.", token.Message);
     }
 
+    [Fact]
+    public async Task Mcp_info_names_the_port()
+        => Assert.Equal(new McpInfo(true, 8081), await (await Session()).GetMcpInfoAsync(Ct));
+
     [Theory]
     [InlineData(TokenAccess.AgentRead)]
     [InlineData(TokenAccess.AgentWrite)]

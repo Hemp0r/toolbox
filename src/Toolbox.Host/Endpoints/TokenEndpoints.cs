@@ -1,8 +1,11 @@
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
 
 namespace Toolbox.Host.Endpoints;
+
+public sealed record McpInfo(bool Enabled, int Port);
 
 /// <summary>Verwaltung der eigenen API-Tokens, nur mit Browser-Sitzung.</summary>
 public static class TokenEndpoints
@@ -18,6 +21,8 @@ public static class TokenEndpoints
         tokens.MapGet("/", (ICurrentUser user, TokenService service, CancellationToken ct)
             => service.ListAsync(user.Id, ct));
         tokens.MapPost("/", CreateAsync);
+        // Für die Seite: wohin sich ein Agent verbindet.
+        tokens.MapGet("/agents", (McpSettings mcp) => new McpInfo(mcp.Enabled, mcp.Port));
         tokens.MapDelete("/{id:guid}", async (Guid id, ICurrentUser user, TokenService service, CancellationToken ct)
             => await service.DeleteAsync(user.Id, id, ct) ? Results.NoContent() : Results.NotFound());
     }

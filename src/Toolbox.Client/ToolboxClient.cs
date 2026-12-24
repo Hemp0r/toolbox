@@ -88,6 +88,10 @@ public sealed class ToolboxClient(HttpClient http)
             JsonBody(new CreateTokenRequest(name, modules, expiresInDays, access), Default.CreateTokenRequest),
             Default.CreatedToken, ct);
 
+    /// <summary>Ob und an welchem Port sich KI-Agenten verbinden können.</summary>
+    public Task<McpInfo> GetMcpInfoAsync(CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, $"{Tokens}/agents", null, Default.McpInfo, ct);
+
     public Task RevokeTokenAsync(Guid id, CancellationToken ct)
         => ExecuteAsync(HttpMethod.Delete, $"{Tokens}/{id}", ct);
 

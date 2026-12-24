@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
+using Toolbox.Host.Mcp;
 
 namespace Toolbox.Host.Auth;
 
@@ -43,7 +44,7 @@ public sealed class TokenAuthenticationHandler(
             return AuthenticateResult.Fail("Zu viele Fehlversuche.");
 
         var secret = Request.Headers.Authorization.ToString()[Bearer.Length..].Trim();
-        var principal = await tokens.AuthenticateAsync(secret, agent: false, Context.RequestAborted);
+        var principal = await tokens.AuthenticateAsync(secret, McpGate.IsMcpRequest(Context), Context.RequestAborted);
         if (principal is not null)
             return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
 

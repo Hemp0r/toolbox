@@ -43,6 +43,14 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
 
     public IEnumerable<string> LogMessages => _logs.Messages;
 
+    /// <summary>Ohne erlaubte Adresse ist MCP aus.</summary>
+    public bool Mcp { get; init; } = true;
+
+    public const int McpPort = 8081;
+
+    /// <summary>Die einzige Adresse, die ohne eigene Einstellung an den MCP-Port darf.</summary>
+    public const string AgentAddress = "192.168.1.20";
+
     /// <summary>Überschreibt Einstellungen; muss vor dem ersten Client gesetzt werden.</summary>
     public Dictionary<string, string> Settings { get; } = [];
 
@@ -73,6 +81,36 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         return client;
     }
 
+    /// <summary>Ein Client am MCP-Port, von einer erlaubten Adresse, mit einem neuen Token für Agenten.</summary>
+    public async Task<HttpClient> CreateAgentClient(string name, string module, bool write)
+    {
+        var session = await CreateSessionClient(name);
+        var response = await session.PostAsJsonAsync(
+            "/api/tokens",
+            new CreateTokenRequest("agent", [module], null, write ? TokenAccess.AgentWrite : TokenAccess.AgentRead),
+            TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var created = await response.Content.ReadFromJsonAsync<CreatedToken>(TestContext.Current.CancellationToken);
+
+        var client = CreateMcpPortClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", created!.Token);
+        return client;
+    }
+
+    /// <summary>Ein Client am MCP-Port ohne Anmeldung.</summary>
+    /// <param name="address">null: die Verbindung nennt keine Adresse.</param>
+    public HttpClient CreateMcpPortClient(string? address = AgentAddress)
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add(LocalPortHeader, $"{McpPort}");
+        if (address is not null)
+            client.DefaultRequestHeaders.Add(RemoteAddressHeader, address);
+        return client;
+    }
+
+    /// <summary>Kopfzeile, mit der ein Test den Port vorgibt, an dem die Anfrage ankommt.</summary>
+    public const string LocalPortHeader = "X-Test-Local-Port";
+
     /// <summary>Kopfzeile, mit der ein Test die Absenderadresse der Verbindung vorgibt.</summary>
     public const string RemoteAddressHeader = "X-Test-Remote-Address";
 
@@ -88,6 +126,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
             // Nicht veröffentlichte Dateien bekämen sonst andere Angaben zum Cache als im Betrieb.
             ["EnableStaticAssetsDevelopmentCaching"] = "true",
         };
+        if (Mcp)
+            settings["Mcp:AllowedNetworks:0"] = AgentAddress;
         foreach (var (key, value) in Settings)
             settings[key] = value;
 
@@ -131,6 +171,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
             {
                 if (context.Request.Headers.TryGetValue(RemoteAddressHeader, out var address))
                     context.Connection.RemoteIpAddress = IPAddress.Parse(address.ToString());
+                if (context.Request.Headers.TryGetValue(LocalPortHeader, out var port))
+                    context.Connection.LocalPort = int.Parse(port.ToString());
                 return pipeline(context);
             });
             app.Map("/test/login", login => login.Run(async context =>
