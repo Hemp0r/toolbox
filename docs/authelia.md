@@ -207,10 +207,23 @@ unter Settings > Docker „Preserve user defined networks“ eingeschaltet sein.
 `compose.example.yml` nach `compose.yml` kopieren, alle `<...>` ersetzen und starten:
 
 ```bash
-docker compose up -d --build
+docker compose up -d
 ```
 
-Wer das Image auf einem anderen Rechner baut, gibt für Unraid die Plattform an:
+Das Image baut GitHub und legt es unter `ghcr.io/hemp0r/toolbox` ab, für `linux/amd64`:
+
+| Tag | Inhalt |
+|---|---|
+| `latest` | aktueller Stand von `main`, jede Woche neu gebaut |
+| `1.2.3`, `1.2` | Version aus dem Git-Tag `v1.2.3` |
+| `sha-<commit>` | genau dieser Commit |
+
+Antwortet ghcr.io mit `denied` oder `unauthorized`, ist das Paket noch privat. Entweder auf GitHub in den
+Einstellungen des Pakets auf „Public“ stellen oder auf dem Server einmal `docker login ghcr.io`
+ausführen, mit einem klassischen Token, das nur `read:packages` darf.
+
+Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrieben und startet mit
+`docker compose up -d --build`. Auf einem anderen Rechner gehört für Unraid die Plattform dazu:
 `docker build --platform linux/amd64 -t toolbox .`
 
 | Einstellung | Bedeutung |
@@ -322,15 +335,16 @@ anmelden und neue Tokens erzeugen.
 
 ## Updates
 
-Regelmäßig, zum Beispiel monatlich, das Image neu bauen. Nur so kommen Sicherheitsupdates von
-.NET und Ubuntu hinein; ein Neustart allein reicht nicht. Im Ordner mit der `compose.yml`:
+Regelmäßig, zum Beispiel monatlich, das neue Image holen. Nur so kommen Sicherheitsupdates von
+.NET und Ubuntu an; ein Neustart allein reicht nicht. Im Ordner mit der `compose.yml`:
 
 ```bash
-docker compose build --pull
+docker compose pull
 docker compose up -d
 ```
 
-`--pull` holt dabei die aktuellen Basis-Images. Vor Datenbankänderungen sichert die Toolbox selbst.
+Wer selbst baut, nimmt `docker compose build --pull` statt `docker compose pull`; das holt die aktuellen
+Basis-Images. Vor Datenbankänderungen sichert die Toolbox selbst.
 
 ## Sicherung
 
