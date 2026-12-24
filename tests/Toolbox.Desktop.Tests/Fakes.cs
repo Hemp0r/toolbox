@@ -29,9 +29,19 @@ internal sealed class FakeSecrets : ISecretStore
     public string? Token { get; set; }
     public bool Broken { get; set; }
 
+    /// <summary>Hält das Schreiben auf, als fragte der Schlüsselbund erst den Nutzer.</summary>
+    public ManualResetEventSlim MayWrite { get; } = new(initialState: true);
+    public volatile bool Writing;
+
     public string? Read() => Broken ? throw new SecretStoreException("Der Schlüsselbund ist gesperrt.") : Token;
+
     public void Write(string token)
-        => Token = Broken ? throw new SecretStoreException("Der Schlüsselbund ist gesperrt.") : token;
+    {
+        Writing = true;
+        Assert.True(MayWrite.Wait(TimeSpan.FromSeconds(15)));
+        Token = Broken ? throw new SecretStoreException("Der Schlüsselbund ist gesperrt.") : token;
+    }
+
     public void Delete() => Token = null;
 }
 
@@ -67,6 +77,9 @@ internal sealed class FakeToolbox : HttpMessageHandler
     public const string Token = "tbx_test-token";
     public static readonly Uri Address = new("https://toolbox.test");
 
+    /// <summary>So steht das Token im Schlüsselbund.</summary>
+    public const string Secret = $"https://toolbox.test/ {Token}";
+
     /// <summary>Neueste zuerst.</summary>
     public List<Snippet> Snippets { get; } = [];
     public List<string> Requests { get; } = [];
@@ -74,6 +87,9 @@ internal sealed class FakeToolbox : HttpMessageHandler
     /// <summary>Antwortet statt der Toolbox.</summary>
     public Func<HttpResponseMessage>? Answer { get; set; }
     public Task Delay { get; set; } = Task.CompletedTask;
+
+    /// <summary>So viele Anfragen hat die Toolbox fertig beantwortet.</summary>
+    public int Answered { get; private set; }
     public DateTimeOffset Now { get; set; } = UiTest.Now;
 
     public Snippet Add(string content, string? title = null, TimeSpan age = default)
@@ -89,6 +105,7 @@ internal sealed class FakeToolbox : HttpMessageHandler
         Requests.Add($"{request.Method} {request.RequestUri}");
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
         await Delay.WaitAsync(ct);
+        Answered++;
         if (Answer is not null)
             return Answer();
         if (request.Headers.Authorization is not { Scheme: "Bearer", Parameter: Token })

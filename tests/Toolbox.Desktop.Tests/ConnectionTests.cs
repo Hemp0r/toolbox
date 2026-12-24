@@ -1,4 +1,8 @@
+using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using Avalonia.Input;
 using Toolbox.Desktop.Services;
 
 namespace Toolbox.Desktop.Tests;
@@ -15,7 +19,7 @@ public sealed class ConnectionTests : IDisposable
     public ConnectionTests()
     {
         _store = new SettingsStore(_directory.Path);
-        _connection = new Connection(_store, _secrets, _api);
+        _connection = new Connection(_store, _secrets, _ => _api);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -37,11 +41,11 @@ public sealed class ConnectionTests : IDisposable
     {
         Assert.Null(await Connect(token: $" {FakeToolbox.Token}\n"));
         Assert.Equal(["GET https://toolbox.test/api/snippets?page=1&pageSize=1"], _api.Requests);
-        Assert.Equal(FakeToolbox.Token, _secrets.Token);
+        Assert.Equal(FakeToolbox.Secret, _secrets.Token);
         Assert.DoesNotContain("tbx_", File.ReadAllText(_store.Path));
         Assert.NotNull(_connection.Toolbox);
 
-        var restarted = new Connection(_store, _secrets, _api);
+        var restarted = new Connection(_store, _secrets, _ => _api);
         Assert.Null(await restarted.LoadAsync());
         Assert.Equal(_connection.Settings, restarted.Settings);
         Assert.Equal(0, (await restarted.Toolbox!.ListSnippetsAsync(1, 1, Ct)).Total);
@@ -94,7 +98,7 @@ public sealed class ConnectionTests : IDisposable
         var key = Hotkey.Parse("Ctrl+Shift+X")!;
         Assert.Null(await _connection.ConnectAsync($"{Address}/", "", key, Hotkey.DefaultLatest, Ct));
         Assert.Equal(key, _store.Load()!.Send);
-        Assert.Equal(FakeToolbox.Token, _secrets.Token);
+        Assert.Equal(FakeToolbox.Secret, _secrets.Token);
     }
 
     [Fact]
@@ -141,34 +145,96 @@ public sealed class ConnectionTests : IDisposable
     [Fact]
     public async Task Token_never_follows_a_redirect()
     {
-        using var server = new RedirectingServer();
-        var connection = new Connection(_store, _secrets, Connection.CreateHandler());
+        using var server = new OneAnswerServer("302 Found", "Location: /login");
+        var connection = new Connection(_store, _secrets, Connection.CreateHandler);
         var error = await connection.ConnectAsync(
             server.Address, FakeToolbox.Token, Hotkey.DefaultSend, Hotkey.DefaultLatest, Ct);
         Assert.StartsWith("Statt der Toolbox antwortet eine Weiterleitung.", error);
-        Assert.Equal(1, server.Requests);
+        Assert.Single(server.Requests);
         Assert.Null(_secrets.Token);
     }
 
-    /// <summary>Leitet jede Anfrage an sich selbst weiter; wer folgt, wird also noch einmal gezählt.</summary>
-    private sealed class RedirectingServer : IDisposable
+    [Fact]
+    public async Task Token_for_localhost_never_goes_through_a_proxy()
     {
-        private readonly HttpListener _listener = new();
-
-        public RedirectingServer()
+        using var toolbox = new OneAnswerServer("401 Unauthorized");
+        using var proxy = new OneAnswerServer("502 Bad Gateway");
+        var system = HttpClient.DefaultProxy;
+        HttpClient.DefaultProxy = new WebProxy(proxy.Address);
+        try
         {
-            using (var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
-            {
-                probe.Start();
-                Address = $"http://localhost:{((IPEndPoint)probe.LocalEndpoint).Port}";
-            }
-            _listener.Prefixes.Add($"{Address}/");
+            var connection = new Connection(_store, _secrets, Connection.CreateHandler);
+            await connection.ConnectAsync(
+                toolbox.Address, FakeToolbox.Token, Hotkey.DefaultSend, Hotkey.DefaultLatest, Ct);
+            Assert.Empty(proxy.Requests);
+            Assert.Contains(FakeToolbox.Token, Assert.Single(toolbox.Requests));
+
+            // Mit https sieht der Proxy nur den Namen des Hosts.
+            await connection.ConnectAsync(
+                "https://toolbox.test", FakeToolbox.Token, Hotkey.DefaultSend, Hotkey.DefaultLatest, Ct);
+            var request = Assert.Single(proxy.Requests);
+            Assert.StartsWith("CONNECT toolbox.test:443", request);
+            Assert.DoesNotContain("tbx_", request);
+        }
+        finally
+        {
+            HttpClient.DefaultProxy = system;
+        }
+    }
+
+    [Fact]
+    public async Task Token_is_only_used_for_the_address_it_was_saved_for()
+    {
+        await Connect();
+        // Als wäre die App zwischen den beiden Schritten des Speicherns abgestürzt.
+        _store.Save(_store.Load()! with { Address = new Uri("https://anderswo.test") });
+        _api.Requests.Clear();
+        var restarted = new Connection(_store, _secrets, _ => _api);
+        Assert.Null(await restarted.LoadAsync());
+        Assert.Null(restarted.Toolbox);
+        Assert.Equal("Das Token fehlt.", await restarted.ConnectAsync(
+            "https://anderswo.test", "", Hotkey.DefaultSend, Hotkey.DefaultLatest, Ct));
+        Assert.Empty(_api.Requests);
+    }
+
+    [Theory]
+    [InlineData("tbx_ohne-adresse")]
+    [InlineData("")]
+    [InlineData("https://toolbox.test/ ")]
+    [InlineData("https://toolbox.test/ tbx_a tbx_b")]
+    public async Task Unknown_secret_means_setting_up_again(string secret)
+    {
+        await Connect();
+        _secrets.Token = secret;
+        var restarted = new Connection(_store, _secrets, _ => _api);
+        Assert.Null(await restarted.LoadAsync());
+        Assert.Null(restarted.Toolbox);
+    }
+
+    [Fact]
+    public async Task Reserved_combination_is_refused()
+    {
+        Assert.StartsWith("Diese Tastenkombination", await _connection.ConnectAsync(
+            Address, FakeToolbox.Token, new Hotkey(KeyModifiers.Meta, Key.V), Hotkey.DefaultLatest, Ct));
+        Assert.Empty(_api.Requests);
+    }
+
+    /// <summary>Beantwortet jede Anfrage gleich und merkt sich deren Kopf.</summary>
+    private sealed class OneAnswerServer : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly byte[] _answer;
+
+        public OneAnswerServer(string status, string? header = null)
+        {
+            _answer = Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 {status}\r\n{(header is null ? "" : $"{header}\r\n")}Content-Length: 0\r\nConnection: close\r\n\r\n");
             _listener.Start();
             _ = RunAsync();
         }
 
-        public string Address { get; }
-        public int Requests { get; private set; }
+        public string Address => $"http://localhost:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+        public ConcurrentQueue<string> Requests { get; } = [];
 
         private async Task RunAsync()
         {
@@ -176,17 +242,22 @@ public sealed class ConnectionTests : IDisposable
             {
                 while (true)
                 {
-                    var context = await _listener.GetContextAsync();
-                    Requests++;
-                    context.Response.Redirect($"{Address}/login");
-                    context.Response.Close();
+                    using var client = await _listener.AcceptTcpClientAsync();
+                    using var reader = new StreamReader(client.GetStream(), Encoding.ASCII);
+                    var head = "";
+                    while (await reader.ReadLineAsync() is { Length: > 0 } line)
+                        head += line + "\n";
+                    // Vor der Antwort: danach ist der Aufrufer schon fertig.
+                    Requests.Enqueue(head);
+                    await client.GetStream().WriteAsync(_answer);
                 }
             }
-            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException or IOException)
             {
+                // Der Test ist zu Ende.
             }
         }
 
-        public void Dispose() => _listener.Close();
+        public void Dispose() => _listener.Stop();
     }
 }

@@ -15,6 +15,8 @@ public sealed class SingleInstance : IDisposable
     // Wer sich verbindet und nichts schickt, soll die anderen nicht aufhalten.
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(2);
 
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(1);
+
     private readonly string _directory;
     private readonly FileStream _lock;
 
@@ -39,25 +41,35 @@ public sealed class SingleInstance : IDisposable
 
     /// <param name="directory">Der Ordner der App; entsteht hier, nur für den eigenen Benutzer.</param>
     /// <returns>null, wenn die App schon läuft.</returns>
+    /// <exception cref="IOException">Der Ordner ist nicht benutzbar.</exception>
     public static SingleInstance? TryClaim(string directory)
     {
-        if (OperatingSystem.IsWindows())
-            Directory.CreateDirectory(directory);
-        else
-            Directory.CreateDirectory(
-                directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         try
         {
+            if (OperatingSystem.IsWindows())
+                Directory.CreateDirectory(directory);
+            else
+                Directory.CreateDirectory(
+                    directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             // Die Sperre endet auch bei einem Absturz. Die Pipe allein genügt nicht: unter Mac und Linux
             // nähme ein zweiter Server sie dem ersten einfach weg.
             return new SingleInstance(directory, new FileStream(
                 Path.Combine(directory, "lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
         }
-        catch (IOException)
+        catch (IOException ex) when (IsLocked(ex))
         {
             return null;
         }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new IOException(ex.Message, ex);
+        }
     }
+
+    // .NET unterscheidet das nur über die Nummer des Systems.
+    private static bool IsLocked(IOException ex)
+        => OperatingSystem.IsWindows() ? (ex.HResult & 0xFFFF) is 32 or 33 // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+            : ex.HResult == (OperatingSystem.IsMacOS() ? 35 : 11); // EWOULDBLOCK
 
     /// <returns>false, wenn die laufende App nicht antwortet.</returns>
     public static async Task<bool> TrySendAsync(string directory, AppCommand command, TimeSpan timeout)
@@ -80,35 +92,69 @@ public sealed class SingleInstance : IDisposable
             {
                 // Wie ohne Bestätigung.
             }
-            catch (Exception ex) when (ex is OperationCanceledException or UnauthorizedAccessException)
+            catch (Exception ex) when (
+                ex is OperationCanceledException or UnauthorizedAccessException or ArgumentException)
             {
+                // Das letzte: der Pfad ist zu lang für einen Socket.
                 return false;
             }
         }
     }
 
-    /// <summary>Läuft bis zum Abbruch. <paramref name="received"/> kommt auf irgendeinem Thread.</summary>
-    public async Task ListenAsync(Action<AppCommand> received, CancellationToken ct)
+    /// <summary>Läuft bis zum Abbruch. Beide Rückrufe kommen auf irgendeinem Thread.</summary>
+    /// <param name="failed">Es kommen keine Aufträge an, auch beim zweiten Versuch nicht. Einmal je Ausfall; versucht wird weiter.</param>
+    public async Task ListenAsync(Action<AppCommand> received, Action<Exception> failed, CancellationToken ct)
     {
+        var failures = 0;
         while (!ct.IsCancellationRequested)
         {
-            await using var pipe = new NamedPipeServerStream(
-                PipeName(_directory), PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             try
             {
-                await pipe.WaitForConnectionAsync(ct);
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(ReadTimeout);
-                if (await ReadAsync(pipe, timeout.Token) is not { } command)
-                    continue;
-                await pipe.WriteAsync(new byte[1], timeout.Token);
-                received(command);
+                // Eine Pipe für alle nacheinander. Unter Windows wäre ihr Name sonst zwischendurch frei, und
+                // solange die alte noch zugeht, ließe sich keine neue anlegen.
+                await using var pipe = new NamedPipeServerStream(
+                    PipeName(_directory), PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                while (true)
+                {
+                    await pipe.WaitForConnectionAsync(ct);
+                    failures = 0;
+                    await ServeAsync(pipe, received, ct);
+                    pipe.Disconnect();
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                // Abgebrochen, ein fremder Benutzer oder keine Antwort: weiter mit dem Nächsten.
+                return;
             }
+            catch (Exception ex)
+            {
+                // Ein einzelner Fehler ist oft nur ein Aufrufer, der sofort wieder aufgelegt hat.
+                if (++failures == 2)
+                    failed(ex);
+                await Task.Delay(RetryDelay, ct).ContinueWith(_ => { }, TaskScheduler.Default);
+            }
+        }
+    }
+
+    private static async Task ServeAsync(
+        NamedPipeServerStream pipe, Action<AppCommand> received, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(ReadTimeout);
+        try
+        {
+            if (await ReadAsync(pipe, timeout.Token) is not { } command)
+                return;
+            await pipe.WriteAsync(new byte[1], timeout.Token);
+            received(command);
+            // Trennen verwirft unter Windows, was noch unterwegs ist. Die Gegenseite legt auf, sobald sie die
+            // Bestätigung hat.
+            await pipe.ReadAtLeastAsync(new byte[1], 1, throwOnEndOfStream: false, timeout.Token);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException)
+        {
+            // Die Gegenseite ist weg oder schickt nichts: weiter mit dem Nächsten.
         }
     }
 

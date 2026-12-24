@@ -14,5 +14,10 @@ public sealed class AvaloniaClipboard(TopLevel owner) : Services.IClipboard
         // Bei einer kopierten Datei liegt oft ihr Name als Text dabei, gemeint ist aber die Datei.
         => (await Clipboard.GetDataFormatsAsync()).Contains(DataFormat.File) ? null : await Clipboard.TryGetTextAsync();
 
-    public Task SetTextAsync(string text) => Clipboard.SetTextAsync(text);
+    public async Task SetTextAsync(string text)
+    {
+        await Clipboard.SetTextAsync(text);
+        // Unter Windows bleibt der Text so auch nach dem Beenden der App; anderswo tut es nichts.
+        await Clipboard.FlushAsync();
+    }
 }

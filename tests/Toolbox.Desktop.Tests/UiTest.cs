@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -45,7 +47,7 @@ public abstract class UiTest : IDisposable
     /// <summary>Als wäre die App schon einmal eingerichtet worden.</summary>
     protected void SetUp()
     {
-        Secrets.Token = FakeToolbox.Token;
+        Secrets.Token = FakeToolbox.Secret;
         new SettingsStore(_directory.Path).Save(
             new Settings(FakeToolbox.Address, Hotkey.DefaultSend, Hotkey.DefaultLatest));
     }
@@ -57,26 +59,35 @@ public abstract class UiTest : IDisposable
         => await HeadlessUnitTestSession.GetOrStartForAssembly(typeof(UiTest).Assembly).Dispatch(async () =>
         {
             using var shell = new Shell(
-                new Connection(new SettingsStore(_directory.Path), Secrets, Api), Clipboard,
+                new Connection(new SettingsStore(_directory.Path), Secrets, _ => Api), Clipboard,
                 new PlatformServices(Secrets, keepsSecrets, Hotkeys, Autostart), Clock,
                 address =>
                 {
                     Opened.Add(address);
                     return Task.CompletedTask;
                 });
-            await shell.StartAsync(command);
-            await SettleAsync();
+            var started = shell.StartAsync(command, () => Listening = true);
+            await UntilAsync(() => Listening);
             await test(shell);
+            await started;
             return true;
         }, TestContext.Current.CancellationToken);
 
-    /// <summary>Wartet, bis nichts mehr passiert; die nachgestellte Toolbox antwortet sofort.</summary>
-    protected static async Task SettleAsync()
+    /// <summary>Ab da nimmt die App Aufträge weiterer Starts an.</summary>
+    protected bool Listening { get; private set; }
+
+    /// <summary>Lässt die App weiterlaufen, bis es so weit ist.</summary>
+    protected static async Task UntilAsync(
+        Func<bool> condition, [CallerArgumentExpression(nameof(condition))] string? expected = null)
     {
-        for (var i = 0; i < 5; i++)
+        var start = Stopwatch.GetTimestamp();
+        while (true)
         {
-            await Task.Delay(5);
             Dispatcher.UIThread.RunJobs();
+            if (condition())
+                return;
+            Assert.True(Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(15), $"Nicht eingetreten: {expected}");
+            await Task.Delay(1);
         }
     }
 
@@ -87,36 +98,28 @@ public abstract class UiTest : IDisposable
         => [.. window.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("item"))];
 
     /// <summary>Klickt wirklich mit der Maus auf die Mitte.</summary>
-    protected static async Task ClickAsync(Control control)
+    protected static void Click(Control control)
     {
+        // Erst danach steht fest, wo es liegt.
+        Dispatcher.UIThread.RunJobs();
         var window = (Window)TopLevel.GetTopLevel(control)!;
         var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
         window.MouseDown(center, MouseButton.Left);
         window.MouseUp(center, MouseButton.Left);
-        await SettleAsync();
     }
 
-    protected static async Task TypeAsync(TextBox box, string text)
+    protected static void Type(TextBox box, string text)
     {
         box.Focus();
         box.SelectAll();
         ((Window)TopLevel.GetTopLevel(box)!).KeyTextInput(text);
-        await SettleAsync();
     }
 
-    protected static async Task PressAsync(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
+    protected static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
     {
         window.KeyPress(key, modifiers, PhysicalKey.None, null);
         // Escape hat es da schon geschlossen.
         if (window.IsVisible)
             window.KeyRelease(key, modifiers, PhysicalKey.None, null);
-        await SettleAsync();
-    }
-
-    /// <summary>Als hätte jemand woanders hingeklickt. Ohne Bildschirm meldet nur das Verstecken den Verlust.</summary>
-    protected static async Task LoseFocusAsync(Window window)
-    {
-        window.Hide();
-        await SettleAsync();
     }
 }

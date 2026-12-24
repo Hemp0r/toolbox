@@ -6,6 +6,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Toolbox.Desktop.Platform;
 using Toolbox.Desktop.Services;
+using Toolbox.Desktop.Views;
 
 namespace Toolbox.Desktop;
 
@@ -14,12 +15,20 @@ public sealed class App : Application
     /// <summary>Womit das Programm gestartet wurde; null in Tests, dann entstehen nur die Stile.</summary>
     public AppStart? Start { get; init; }
 
+    /// <summary>Warum die App nicht starten kann; dann zeigt sie nur das.</summary>
+    public string? Failure { get; init; }
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
     {
-        if (Start is { } start && ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            _ = RunAsync(start, desktop);
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            if (Start is { } start)
+                _ = RunAsync(start, desktop);
+            else if (Failure is { } failure)
+                ShowFailure(failure, desktop);
+        }
         base.OnFrameworkInitializationCompleted();
     }
 
@@ -29,7 +38,7 @@ public sealed class App : Application
         var owner = new Window();
         var platform = PlatformServices.Create();
         var shell = new Shell(
-            new Connection(new SettingsStore(start.Directory), platform.Secrets, Connection.CreateHandler()),
+            new Connection(new SettingsStore(start.Directory), platform.Secrets, Connection.CreateHandler),
             new AvaloniaClipboard(owner), platform, TimeProvider.System, address => owner.Launcher.LaunchUriAsync(address));
         var stopping = new CancellationTokenSource();
         desktop.Exit += (_, _) =>
@@ -47,17 +56,21 @@ public sealed class App : Application
                     shell.ShowPanel();
             };
 
-        await shell.StartAsync(start.Command);
-        // Erst jetzt: vorher ist unklar, ob die App eingerichtet ist. Aufträge warten so lange.
-        try
-        {
-            await start.Instance.ListenAsync(
-                command => Dispatcher.UIThread.Post(() => _ = shell.ExecuteAsync(command)), stopping.Token);
-        }
-        catch (Exception ex)
-        {
-            shell.ShowNotice(new Notice("Befehle „send“ und „latest“ gehen gerade nicht", ex.Message, IsError: true));
-        }
+        await shell.StartAsync(start.Command, () => _ = start.Instance.ListenAsync(
+            command => Dispatcher.UIThread.Post(() => _ = shell.ExecuteAsync(command)),
+            // Ohne den Pfad aus der Meldung des Systems: mit ihm lässt sich hier nichts anfangen.
+            _ => Dispatcher.UIThread.Post(() => shell.ShowNotice(new Notice(
+                "Aufträge kommen nicht an", "Ein weiterer Start, „send“ und „latest“ gehen gerade nicht.", IsError: true))),
+            stopping.Token));
+    }
+
+    /// <summary>Sagt, warum die App nicht starten kann, und beendet sie.</summary>
+    private static void ShowFailure(string message, IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var window = new NoticeWindow { DataContext = new Notice("Die Toolbox-App startet nicht", message, IsError: true) };
+        window.Closed += (_, _) => desktop.Shutdown(1);
+        Placement.KeepAtTray(window);
+        window.Show();
     }
 
     private static TrayIcon CreateTrayIcon(Shell shell, IClassicDesktopStyleApplicationLifetime desktop)

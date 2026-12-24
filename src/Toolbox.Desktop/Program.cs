@@ -19,19 +19,32 @@ internal static class Program
         var directory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.Create),
             "Toolbox");
-        using var instance = SingleInstance.TryClaim(directory);
-        if (instance is null)
+        SingleInstance? instance;
+        try
         {
-            if (SingleInstance.TrySendAsync(directory, command, HandOverTimeout).GetAwaiter().GetResult())
-                return 0;
-            Console.Error.WriteLine("Die laufende Toolbox-App antwortet nicht.");
-            return 1;
+            instance = SingleInstance.TryClaim(directory);
+        }
+        catch (IOException ex)
+        {
+            Console.Error.WriteLine($"Der Ordner der App ist nicht benutzbar: {ex.Message}");
+            return Run(() => new App { Failure = $"Der Ordner „{directory}“ ist nicht benutzbar." });
         }
 
-        return AppBuilder.Configure(() => new App { Start = new AppStart(instance, directory, command) })
-            .UsePlatformDetect()
-            // Nur in der Menüleiste, nicht im Dock.
-            .With(new MacOSPlatformOptions { ShowInDock = false })
-            .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
+        using (instance)
+        {
+            if (instance is not null)
+                return Run(() => new App { Start = new AppStart(instance, directory, command) });
+        }
+
+        if (SingleInstance.TrySendAsync(directory, command, HandOverTimeout).GetAwaiter().GetResult())
+            return 0;
+        Console.Error.WriteLine("Die laufende Toolbox-App antwortet nicht.");
+        return 1;
     }
+
+    private static int Run(Func<App> app) => AppBuilder.Configure(app)
+        .UsePlatformDetect()
+        // Nur in der Menüleiste, nicht im Dock.
+        .With(new MacOSPlatformOptions { ShowInDock = false })
+        .StartWithClassicDesktopLifetime([], ShutdownMode.OnExplicitShutdown);
 }

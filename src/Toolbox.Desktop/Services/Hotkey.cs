@@ -17,12 +17,38 @@ public sealed record Hotkey(KeyModifiers Modifiers, Key Key)
         (KeyModifiers.Meta, "Meta", "⌘"),
     ];
 
+    /// <summary>Was das System oder fast jede App mit zwei Zusatztasten oder einer F-Taste schon benutzt.</summary>
+    private static readonly HashSet<Hotkey> Reserved =
+    [
+        new(KeyModifiers.Alt, Key.F4),
+        new(KeyModifiers.Control, Key.F4),
+        // Mac: Bildschirmfotos, Wiederholen, Abmelden, Sperren.
+        new(KeyModifiers.Shift | KeyModifiers.Meta, Key.D3),
+        new(KeyModifiers.Shift | KeyModifiers.Meta, Key.D4),
+        new(KeyModifiers.Shift | KeyModifiers.Meta, Key.D5),
+        new(KeyModifiers.Shift | KeyModifiers.Meta, Key.Z),
+        new(KeyModifiers.Shift | KeyModifiers.Meta, Key.Q),
+        new(KeyModifiers.Control | KeyModifiers.Meta, Key.Q),
+        // Windows und Linux: Wiederholen, Kopieren und Einfügen im Terminal.
+        new(KeyModifiers.Control | KeyModifiers.Shift, Key.Z),
+        new(KeyModifiers.Control | KeyModifiers.Shift, Key.C),
+        new(KeyModifiers.Control | KeyModifiers.Shift, Key.V),
+    ];
+
+    /// <summary>Buchstabe, Ziffer oder F-Taste mit mehr als nur Umschalt; Umschalt allein ist normales Tippen.</summary>
+    public bool IsCombination => (Modifiers & ~KeyModifiers.Shift) != 0 && (IsCharacter || IsFunctionKey);
+
     /// <summary>
-    /// Buchstabe, Ziffer oder F-Taste, und mehr als nur Umschalt dazu: sonst ließe sich das Zeichen in keiner
-    /// App mehr tippen.
+    /// Buchstaben und Ziffern brauchen zwei Zusatztasten: mit einer sind sie überall vergeben (Cmd+C, Ctrl+V)
+    /// oder tippen am Mac ein Sonderzeichen (Alt).
     /// </summary>
-    public bool IsUsable => (Modifiers & ~KeyModifiers.Shift) != 0
-        && Key is >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9 or >= Key.F1 and <= Key.F12;
+    public bool IsUsable => IsCombination
+        && (IsFunctionKey || ActiveModifiers.Count() >= 2)
+        && !Reserved.Contains(this);
+
+    private bool IsCharacter => Key is >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9;
+
+    private bool IsFunctionKey => Key is >= Key.F1 and <= Key.F12;
 
     /// <returns>null, wenn der Text keine brauchbare Kombination ist.</returns>
     public static Hotkey? Parse(string? text)

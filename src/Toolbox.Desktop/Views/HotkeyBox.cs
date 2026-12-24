@@ -21,6 +21,9 @@ public sealed class HotkeyBox : TextBox
         TextAlignment = TextAlignment.Center;
     }
 
+    /// <summary>Jede gedrückte Kombination, auch eine, die das Feld nicht übernimmt.</summary>
+    public event Action<Hotkey>? Pressed;
+
     public Hotkey? Hotkey
     {
         get => GetValue(HotkeyProperty);
@@ -39,13 +42,15 @@ public sealed class HotkeyBox : TextBox
     protected override void OnKeyDown(KeyEventArgs e)
     {
         var pressed = new Hotkey(e.KeyModifiers, e.Key);
-        if (!pressed.IsUsable)
+        if (!pressed.IsCombination)
         {
             // Tab und Enter sollen weiter funktionieren.
             base.OnKeyDown(e);
             return;
         }
-        Hotkey = pressed;
+        if (pressed.IsUsable)
+            Hotkey = pressed;
+        Pressed?.Invoke(pressed);
         e.Handled = true;
     }
 }

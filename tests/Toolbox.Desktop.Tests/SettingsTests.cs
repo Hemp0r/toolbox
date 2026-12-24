@@ -72,6 +72,7 @@ public sealed class SettingsTests : IDisposable
     [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.C, "Ctrl+Alt+C", "⌃⌥C")]
     [InlineData(KeyModifiers.Meta | KeyModifiers.Shift, Key.D7, "Shift+Meta+7", "⇧⌘7")]
     [InlineData(KeyModifiers.Alt, Key.F12, "Alt+F12", "⌥F12")]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Shift, Key.X, "Ctrl+Shift+X", "⌃⇧X")]
     public void Hotkey_as_text(KeyModifiers modifiers, Key key, string text, string mac)
     {
         var hotkey = new Hotkey(modifiers, key);
@@ -89,7 +90,19 @@ public sealed class SettingsTests : IDisposable
     [InlineData(KeyModifiers.Shift, Key.C)]
     [InlineData(KeyModifiers.Control, Key.Tab)]
     [InlineData(KeyModifiers.Control, Key.LeftCtrl)]
-    public void Hotkey_must_not_block_typing(KeyModifiers modifiers, Key key)
+    [InlineData(KeyModifiers.Meta, Key.C)]
+    [InlineData(KeyModifiers.Meta, Key.V)]
+    [InlineData(KeyModifiers.Control, Key.C)]
+    [InlineData(KeyModifiers.Control, Key.V)]
+    [InlineData(KeyModifiers.Alt, Key.L)]
+    [InlineData(KeyModifiers.Alt, Key.F4)]
+    [InlineData(KeyModifiers.Control, Key.F4)]
+    [InlineData(KeyModifiers.Meta | KeyModifiers.Shift, Key.D4)]
+    [InlineData(KeyModifiers.Meta | KeyModifiers.Shift, Key.Z)]
+    [InlineData(KeyModifiers.Meta | KeyModifiers.Shift, Key.Q)]
+    [InlineData(KeyModifiers.Meta | KeyModifiers.Control, Key.Q)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Shift, Key.V)]
+    public void Hotkey_must_not_block_typing_or_what_every_app_uses(KeyModifiers modifiers, Key key)
         => Assert.False(new Hotkey(modifiers, key).IsUsable);
 
     [Theory]

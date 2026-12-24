@@ -4,7 +4,7 @@ using Toolbox.Client;
 namespace Toolbox.Desktop.Services;
 
 /// <summary>Die eingerichtete Toolbox: Einstellungen, Token und der passende Client.</summary>
-public sealed class Connection(SettingsStore store, ISecretStore secrets, HttpMessageHandler handler)
+public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<Uri, HttpMessageHandler> handler)
 {
     private string? _token;
 
@@ -13,22 +13,25 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, HttpMe
     /// <summary>null, solange Adresse oder Token fehlen.</summary>
     public ToolboxClient? Toolbox { get; private set; }
 
-    /// <summary>Folgt keiner Weiterleitung, damit das Token nie an einen anderen Host geht.</summary>
-    public static HttpMessageHandler CreateHandler() => new SocketsHttpHandler
+    /// <summary>
+    /// Das Token geht nur an die Toolbox: keine Weiterleitungen, und ohne Verschlüsselung (nur bei localhost
+    /// erlaubt) auch kein Proxy, denn der läse es mit.
+    /// </summary>
+    public static HttpMessageHandler CreateHandler(Uri address) => new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
         UseCookies = false,
+        UseProxy = address.Scheme == Uri.UriSchemeHttps,
         // Die App läuft wochenlang; so merkt sie, wenn die Adresse umzieht.
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
     };
 
-    public static HttpClient CreateHttpClient(HttpMessageHandler handler, Uri address, string token)
-        => new(handler, disposeHandler: false)
-        {
-            BaseAddress = address,
-            Timeout = TimeSpan.FromSeconds(10),
-            DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
-        };
+    public static HttpClient CreateHttpClient(HttpMessageHandler handler, Uri address, string token) => new(handler)
+    {
+        BaseAddress = address,
+        Timeout = TimeSpan.FromSeconds(10),
+        DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
+    };
 
     /// <returns>Die Meldung zum Anzeigen; null, wenn nichts schiefging.</returns>
     public async Task<string?> LoadAsync()
@@ -39,7 +42,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, HttpMe
         try
         {
             // Der Schlüsselbund kann nachfragen und dabei lange warten.
-            if (await Task.Run(secrets.Read) is { } token)
+            if (TokenFor(Settings.Address, await Task.Run(secrets.Read)) is { } token)
                 Use(Settings, token);
             return null;
         }
@@ -57,6 +60,8 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, HttpMe
     {
         if (Settings.ParseAddress(address) is not { } uri)
             return "Die Adresse muss mit https:// beginnen.";
+        if (!send.IsUsable || !latest.IsUsable)
+            return "Diese Tastenkombination ist schon überall vergeben.";
         if (send == latest)
             return "Beide Tastenkombinationen sind gleich.";
 
@@ -73,7 +78,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, HttpMe
 
         try
         {
-            using var http = CreateHttpClient(handler, uri, token);
+            using var http = CreateHttpClient(handler(uri), uri, token);
             await new ToolboxClient(http).ListSnippetsAsync(1, 1, ct);
 
             var settings = new Settings(uri, send, latest);
@@ -103,17 +108,27 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, HttpMe
             : !token.All(c => c is > ' ' and <= '~') ? "Das Token enthält ungültige Zeichen."
             : null;
 
+    // Adresse und Token stehen zusammen in einem Eintrag: so passt das Token auch nach einem Absturz mitten im
+    // Speichern nie zu einer anderen Adresse. Leerzeichen kommen in beiden nicht vor.
+    private static string Secret(Uri address, string token) => $"{address.AbsoluteUri} {token}";
+
+    /// <returns>null, wenn das gespeicherte Token zu einer anderen Adresse gehört oder keines ist.</returns>
+    private static string? TokenFor(Uri address, string? secret)
+        => secret?.Split(' ') is [var saved, var token] && saved == address.AbsoluteUri && TokenError(token) is null
+            ? token
+            : null;
+
     private void Save(Settings settings, string token)
     {
         var previous = secrets.Read();
-        secrets.Write(token);
+        secrets.Write(Secret(settings.Address, token));
         try
         {
             store.Save(settings);
         }
         catch (IOException)
         {
-            // In der Datei steht noch die alte Adresse, und dorthin darf das neue Token nicht.
+            // In der Datei steht noch die alte Adresse, und die soll weiter funktionieren.
             if (previous is null)
                 secrets.Delete();
             else
@@ -126,6 +141,6 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, HttpMe
     {
         _token = token;
         Settings = settings;
-        Toolbox = new ToolboxClient(CreateHttpClient(handler, settings.Address, token));
+        Toolbox = new ToolboxClient(CreateHttpClient(handler(settings.Address), settings.Address, token));
     }
 }

@@ -39,13 +39,15 @@ public sealed class Shell : IDisposable
     public NoticeWindow? Notice { get; private set; }
 
     /// <summary>Ohne Auftrag erscheint kein Fenster, denn so startet die App auch beim Anmelden am Rechner.</summary>
-    public async Task StartAsync(AppCommand command)
+    /// <param name="listen">Ab hier steht fest, ob die App eingerichtet ist; weitere Aufträge dürfen kommen.</param>
+    public async Task StartAsync(AppCommand command, Action listen)
     {
         var error = await _connection.LoadAsync();
         if (_connection.Toolbox is null)
             ShowSetup(error);
         else
             RegisterShortcuts();
+        listen();
         if (command != AppCommand.Show)
             await ExecuteAsync(command);
     }
@@ -124,24 +126,30 @@ public sealed class Shell : IDisposable
         // Sonst löst das Drücken einer schon benutzten Kombination sie aus, statt sie einzutragen.
         _shortcuts.Clear();
         var model = new SetupViewModel(_connection, _platform, error);
+        var window = new SetupWindow(_stopping.Token) { DataContext = model };
         var connected = false;
-        Setup = new SetupWindow(_stopping.Token) { DataContext = model };
-        Setup.Connected += () =>
+        window.Connected += () =>
         {
+            if (_stopping.IsCancellationRequested)
+                return;
             connected = true;
-            Setup?.Close();
+            if (Setup == window)
+                window.Close();
+            else if (Setup is null)
+                // Schon geschlossen, aber da lief das Speichern bereits.
+                RegisterShortcuts();
+            SetAutostart(model.StartAtLogin);
         };
-        Setup.Closed += (_, _) =>
+        window.Closed += (_, _) =>
         {
             Setup = null;
             if (_stopping.IsCancellationRequested || _connection.Toolbox is null)
                 return;
             RegisterShortcuts();
-            if (!connected)
-                return;
-            SetAutostart(model.StartAtLogin);
-            ShowPanel();
+            if (connected)
+                ShowPanel();
         };
+        Setup = window;
         Setup.Show();
         Setup.Activate();
     }

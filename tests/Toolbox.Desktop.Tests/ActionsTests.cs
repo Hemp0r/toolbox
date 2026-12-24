@@ -206,6 +206,69 @@ public sealed class ActionsTests
     }
 
     [Fact]
+    public async Task Text_copied_while_another_one_is_sent_is_sent_too()
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        _clipboard.Text = "eins";
+        var first = _actions.SendAsync(Ct);
+        _clipboard.Text = "zwei";
+        var second = _actions.SendAsync(Ct);
+        var third = _actions.SendAsync(Ct);
+        answer.SetResult();
+        Assert.All(await Task.WhenAll(first, second, third), notice => Assert.False(notice.IsError));
+        Assert.Equal(["zwei", "eins"], _api.Snippets.Select(s => s.Content));
+    }
+
+    [Fact]
+    public async Task Sending_during_a_fetch_sends_what_was_copied_then()
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        _api.Add("von der Toolbox");
+        _clipboard.Text = "meins";
+        var fetch = _actions.FetchLatestAsync(Ct);
+        var send = _actions.SendAsync(Ct);
+        answer.SetResult();
+        await fetch;
+        Assert.False((await send).IsError);
+        Assert.Equal("meins", _api.Snippets[0].Content);
+    }
+
+    [Theory]
+    [InlineData("gerade kopiert")]
+    [InlineData(null)]
+    public async Task Fetching_never_overwrites_what_was_copied_meanwhile(string? copied)
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        var id = _api.Add("von der Toolbox").Id;
+        const string detail = "Die Zwischenablage hat sich inzwischen geändert und bleibt, wie sie ist.";
+        foreach (var fetch in new[] { _actions.FetchLatestAsync, ct => _actions.FetchAsync(id, ct) })
+        {
+            _api.Delay = (answer = new TaskCompletionSource()).Task;
+            _clipboard.Text = "Vorher";
+            var running = fetch(Ct);
+            _clipboard.Text = copied;
+            answer.SetResult();
+            Assert.Equal(new Notice("Nichts geholt", detail, true), await running);
+            Assert.Equal(copied, _clipboard.Text);
+        }
+    }
+
+    [Fact]
+    public async Task Two_fetches_in_a_row_do_not_block_each_other()
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        var (first, second) = (_api.Add("eins"), _api.Add("zwei"));
+        var running = new[] { _actions.FetchAsync(first.Id, Ct), _actions.FetchAsync(second.Id, Ct) };
+        answer.SetResult();
+        Assert.All(await Task.WhenAll(running), notice => Assert.False(notice.IsError));
+        Assert.Equal("zwei", _clipboard.Text);
+    }
+
+    [Fact]
     public async Task Cancelling_is_not_an_error()
     {
         _api.Delay = new TaskCompletionSource().Task;

@@ -43,7 +43,7 @@ public sealed class SingleInstanceTests : IDisposable
         using var instance = SingleInstance.TryClaim(_directory.Path)!;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var received = Channel.CreateUnbounded<AppCommand>();
-        var listening = instance.ListenAsync(command => received.Writer.TryWrite(command), stop.Token);
+        var listening = instance.ListenAsync(command => received.Writer.TryWrite(command), ex => Assert.Fail(ex.ToString()), stop.Token);
 
         // Viele hintereinander: dabei trifft ein Start auch auf eine Verbindung, die gerade zugeht.
         foreach (var command in Enumerable.Repeat(Enum.GetValues<AppCommand>(), 20).SelectMany(all => all))
@@ -62,7 +62,7 @@ public sealed class SingleInstanceTests : IDisposable
         using var instance = SingleInstance.TryClaim(_directory.Path)!;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var received = Channel.CreateUnbounded<AppCommand>();
-        var listening = instance.ListenAsync(command => received.Writer.TryWrite(command), stop.Token);
+        var listening = instance.ListenAsync(command => received.Writer.TryWrite(command), ex => Assert.Fail(ex.ToString()), stop.Token);
 
         foreach (var garbage in new[] { "", "delete\n", new string('x', 100_000) })
         {
@@ -83,6 +83,61 @@ public sealed class SingleInstanceTests : IDisposable
         Assert.Equal(AppCommand.Send, await received.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct));
         await stop.CancelAsync();
         await listening;
+    }
+
+    [Fact]
+    public async Task Listener_recovers_when_the_pipe_cannot_be_created()
+    {
+        // Am Platz der Pipe liegt etwas anderes; unter Windows belegt eine zweite Pipe den Namen.
+        var path = SingleInstance.PipeName(_directory.Path);
+        IDisposable? other = null;
+        if (OperatingSystem.IsWindows())
+            other = new NamedPipeServerStream(path, PipeDirection.InOut, 1);
+        else
+            Directory.CreateDirectory(path);
+
+        using var instance = SingleInstance.TryClaim(_directory.Path)!;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var received = Channel.CreateUnbounded<AppCommand>();
+        var failed = Channel.CreateUnbounded<Exception>();
+        var listening = instance.ListenAsync(
+            command => received.Writer.TryWrite(command), ex => failed.Writer.TryWrite(ex), stop.Token);
+        await failed.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct);
+
+        other?.Dispose();
+        if (!OperatingSystem.IsWindows())
+            Directory.Delete(path);
+        Assert.True(await SingleInstance.TrySendAsync(_directory.Path, AppCommand.Send, TimeSpan.FromSeconds(10)));
+        Assert.Equal(AppCommand.Send, await received.Reader.ReadAsync(Ct).AsTask().WaitAsync(Timeout, Ct));
+        await stop.CancelAsync();
+        await listening;
+    }
+
+    [Fact]
+    public async Task Too_long_path_is_reported_and_nothing_crashes()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Unter Windows ist der Name immer kurz.");
+        var folder = Path.Combine(_directory.Path, new string('x', 120));
+        using var instance = SingleInstance.TryClaim(folder)!;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var failed = new TaskCompletionSource<Exception>();
+        var listening = instance.ListenAsync(_ => { }, ex => failed.TrySetResult(ex), stop.Token);
+        await failed.Task.WaitAsync(Timeout, Ct);
+        Assert.False(await SingleInstance.TrySendAsync(folder, AppCommand.Send, TimeSpan.FromMilliseconds(200)));
+        await stop.CancelAsync();
+        await listening;
+    }
+
+    [Fact]
+    public void Folder_that_cannot_be_used_is_not_taken_for_a_running_app()
+    {
+        var file = Path.Combine(_directory.Path, "datei");
+        File.WriteAllText(file, "");
+        Assert.ThrowsAny<IOException>(() => SingleInstance.TryClaim(Path.Combine(file, "Toolbox")));
+
+        // Statt der Sperrdatei ein Ordner.
+        Directory.CreateDirectory(Path.Combine(_directory.Path, "lock"));
+        Assert.ThrowsAny<IOException>(() => SingleInstance.TryClaim(_directory.Path));
     }
 
     [Fact]

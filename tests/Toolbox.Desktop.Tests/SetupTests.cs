@@ -1,19 +1,24 @@
-using System.Net;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Toolbox.Desktop.Services;
+using Toolbox.Desktop.ViewModels;
 using Toolbox.Desktop.Views;
 
 namespace Toolbox.Desktop.Tests;
 
 public sealed class SetupTests : UiTest
 {
-    private static async Task FillAsync(SetupWindow setup, string token = FakeToolbox.Token)
+    private static void Fill(SetupWindow setup, string token = FakeToolbox.Token)
     {
-        await TypeAsync(Find<TextBox>(setup, "Address"), "https://toolbox.test");
-        await TypeAsync(Find<TextBox>(setup, "Token"), token);
+        Type(Find<TextBox>(setup, "Address"), "https://toolbox.test");
+        Type(Find<TextBox>(setup, "Token"), token);
     }
+
+    private static Task ErrorAsync(SetupWindow setup, string start)
+        => UntilAsync(() => Find<TextBlock>(setup, "Error") is { IsVisible: true, Text: { } text } && text.StartsWith(start));
 
     [Fact]
     public async Task First_start_asks_then_connects()
@@ -22,14 +27,14 @@ public sealed class SetupTests : UiTest
         {
             var setup = shell.Setup!;
             Assert.True(Find<TextBox>(setup, "Address").IsFocused);
-            await FillAsync(setup);
-            await ClickAsync(Find<Button>(setup, "Connect"));
+            Fill(setup);
+            Click(Find<Button>(setup, "Connect"));
+            await UntilAsync(() => shell.Panel is { IsVisible: true });
             Assert.Null(shell.Setup);
-            Assert.True(shell.Panel!.IsVisible);
             Assert.Null(shell.Notice);
         });
         Assert.Equal(FakeToolbox.Address, SavedSettings!.Address);
-        Assert.Equal(FakeToolbox.Token, Secrets.Token);
+        Assert.Equal(FakeToolbox.Secret, Secrets.Token);
         Assert.Equal(2, Hotkeys.Registered.Count);
         Assert.True(Autostart.Enabled);
     }
@@ -37,21 +42,19 @@ public sealed class SetupTests : UiTest
     [Fact]
     public Task Wrong_token_is_explained_in_the_window() => RunAsync(async shell =>
     {
-        await FillAsync(shell.Setup!, "tbx_falsch");
-        await PressAsync(shell.Setup!, Key.Enter);
-        var error = Find<TextBlock>(shell.Setup!, "Error");
-        Assert.True(error.IsVisible);
-        Assert.StartsWith("Das Token ist falsch oder abgelaufen.", error.Text);
+        Fill(shell.Setup!, "tbx_falsch");
+        Press(shell.Setup!, Key.Enter);
+        await ErrorAsync(shell.Setup!, "Das Token ist falsch oder abgelaufen.");
         Assert.True(Find<Button>(shell.Setup!, "Connect").IsEnabled);
         Assert.Null(SavedSettings);
         Assert.False(Autostart.Enabled);
     });
 
     [Fact]
-    public Task Token_is_never_shown() => RunAsync(async shell =>
+    public Task Token_is_never_shown() => RunAsync(shell =>
     {
-        await FillAsync(shell.Setup!);
         Assert.Equal('•', Find<TextBox>(shell.Setup!, "Token").PasswordChar);
+        return Task.CompletedTask;
     });
 
     [Fact]
@@ -59,12 +62,15 @@ public sealed class SetupTests : UiTest
     {
         var answer = new TaskCompletionSource();
         Api.Delay = answer.Task;
-        await FillAsync(shell.Setup!);
-        await ClickAsync(Find<Button>(shell.Setup!, "Connect"));
-        Assert.False(Find<Button>(shell.Setup!, "Connect").IsEnabled);
-        shell.Setup!.Close();
+        Fill(shell.Setup!);
+        var setup = shell.Setup!;
+        var model = (SetupViewModel)setup.DataContext!;
+        Click(Find<Button>(setup, "Connect"));
+        await UntilAsync(() => Api.Requests.Count == 1);
+        Assert.False(Find<Button>(setup, "Connect").IsEnabled);
+        setup.Close();
         answer.SetResult();
-        await SettleAsync();
+        await UntilAsync(() => !model.IsBusy);
         Assert.Null(SavedSettings);
         Assert.Null(Secrets.Token);
         Assert.Null(shell.Panel);
@@ -77,24 +83,101 @@ public sealed class SetupTests : UiTest
         await RunAsync(async shell =>
         {
             shell.ShowSetup();
-            await SettleAsync();
             // Sonst löst die alte Kombination beim Eintragen das Senden aus.
             Assert.Empty(Hotkeys.Registered);
-            var box = Find<HotkeyBox>(shell.Setup!, "SendKey");
+            var setup = shell.Setup!;
+            var box = Find<HotkeyBox>(setup, "SendKey");
             box.Focus();
-            await PressAsync(shell.Setup!, Key.X, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Press(setup, Key.X, RawInputModifiers.Control | RawInputModifiers.Shift);
             Assert.Equal(Shortcuts.Display(Hotkey.Parse("Ctrl+Shift+X")!), box.Text);
-            await PressAsync(shell.Setup!, Key.Y);
-            await PressAsync(shell.Setup!, Key.Tab);
+            Press(setup, Key.Y);
+            Press(setup, Key.Tab);
             Assert.Equal(Hotkey.Parse("Ctrl+Shift+X"), box.Hotkey);
             Assert.False(box.IsFocused);
 
-            await ClickAsync(Find<Button>(shell.Setup!, "Connect"));
+            Click(Find<Button>(setup, "Connect"));
+            await UntilAsync(() => shell.Setup is null);
             Assert.Equal(Hotkey.Parse("Ctrl+Shift+X"), Hotkeys.Registered[HotkeyAction.Send]);
         });
         Assert.Equal(Hotkey.Parse("Ctrl+Shift+X"), SavedSettings!.Send);
-        Assert.Equal(FakeToolbox.Token, Secrets.Token);
+        Assert.Equal(FakeToolbox.Secret, Secrets.Token);
     }
+
+    [Fact]
+    public Task Combination_every_app_uses_is_refused() => RunAsync(shell =>
+    {
+        var setup = shell.Setup!;
+        var box = Find<HotkeyBox>(setup, "SendKey");
+        var error = Find<TextBlock>(setup, "Error");
+        box.Focus();
+        Press(setup, Key.V, RawInputModifiers.Meta);
+        Assert.Equal(Hotkey.DefaultSend, box.Hotkey);
+        Assert.StartsWith(Shortcuts.Display(new Hotkey(KeyModifiers.Meta, Key.V)), error.Text);
+
+        Press(setup, Key.X, RawInputModifiers.Control | RawInputModifiers.Alt);
+        Assert.False(error.IsVisible);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Closing_while_it_saves_keeps_the_hotkeys_and_a_newer_window(bool reopen)
+    {
+        SetUp();
+        Secrets.MayWrite.Reset();
+        var key = Hotkey.Parse("Ctrl+Shift+X")!;
+        await RunAsync(async shell =>
+        {
+            shell.ShowSetup();
+            var model = (SetupViewModel)shell.Setup!.DataContext!;
+            model.Send = key;
+            Click(Find<Button>(shell.Setup!, "Connect"));
+            await UntilAsync(() => Secrets.Writing);
+            shell.Setup!.Close();
+            await UntilAsync(() => shell.Setup is null);
+            if (reopen)
+                shell.ShowSetup();
+            var second = shell.Setup;
+
+            Secrets.MayWrite.Set();
+            await UntilAsync(() => !model.IsBusy);
+            if (reopen)
+            {
+                Assert.Same(second, shell.Setup);
+                Assert.True(second!.IsVisible);
+                Assert.Empty(Hotkeys.Registered);
+                second.Close();
+            }
+            await UntilAsync(() => Hotkeys.Registered.GetValueOrDefault(HotkeyAction.Send) == key);
+            Assert.Null(shell.Panel);
+        });
+        Assert.Equal(key, SavedSettings!.Send);
+    }
+
+    [Fact]
+    public Task Fits_on_a_small_screen() => RunAsync(async shell =>
+    {
+        var setup = shell.Setup!;
+        setup.FitTo(400);
+        await UntilAsync(() => setup.Bounds.Height <= 400);
+        var connect = Find<Button>(setup, "Connect");
+        await UntilAsync(() => Bottom(connect) <= setup.Bounds.Height);
+        var autostart = Find<CheckBox>(setup, "Autostart");
+        Assert.True(Bottom(autostart) > setup.Bounds.Height);
+
+        setup.MouseWheel(new Point(240, 150), new Vector(0, -50));
+        await UntilAsync(() => Bottom(autostart) < Bottom(connect));
+        // Auch mit der Tastatur kommt jedes Feld in Sicht.
+        foreach (var name in new[] { "Token", "Autostart", "Address" })
+        {
+            var field = setup.GetVisualDescendants().OfType<Control>().Single(c => c.Name == name);
+            field.Focus();
+            await UntilAsync(() => field.TranslatePoint(default, setup)!.Value.Y >= 0 && Bottom(field) < Bottom(connect));
+        }
+
+        double Bottom(Control control) => control.TranslatePoint(new Point(0, control.Bounds.Height), setup)!.Value.Y;
+    });
 
     [Fact]
     public async Task Closing_the_settings_changes_nothing()
@@ -106,7 +189,7 @@ public sealed class SetupTests : UiTest
             Assert.Equal("https://toolbox.test", Find<TextBox>(shell.Setup!, "Address").Text);
             Assert.False(Find<CheckBox>(shell.Setup!, "Autostart").IsChecked);
             shell.Setup!.Close();
-            await SettleAsync();
+            await UntilAsync(() => shell.Setup is null);
             Assert.Equal(Hotkey.DefaultSend, Hotkeys.Registered[HotkeyAction.Send]);
             Assert.Null(shell.Panel);
         });
@@ -116,29 +199,29 @@ public sealed class SetupTests : UiTest
     public async Task Expired_token_can_be_replaced_in_the_settings()
     {
         SetUp();
-        Secrets.Token = "tbx_abgelaufen";
+        Secrets.Token = "https://toolbox.test/ tbx_abgelaufen";
         await RunAsync(async shell =>
         {
             shell.ShowPanel();
-            await SettleAsync();
-            await ClickAsync(Find<Button>(shell.Panel!, "OpenSettings"));
-            await ClickAsync(Find<Button>(shell.Setup!, "Connect"));
-            Assert.StartsWith("Das Token ist falsch oder abgelaufen.", Find<TextBlock>(shell.Setup!, "Error").Text);
+            Click(Find<Button>(shell.Panel!, "OpenSettings"));
+            await UntilAsync(() => shell.Setup is not null);
+            Click(Find<Button>(shell.Setup!, "Connect"));
+            await ErrorAsync(shell.Setup!, "Das Token ist falsch oder abgelaufen.");
 
-            await TypeAsync(Find<TextBox>(shell.Setup!, "Token"), FakeToolbox.Token);
-            await ClickAsync(Find<Button>(shell.Setup!, "Connect"));
-            Assert.Null(shell.Setup);
+            Type(Find<TextBox>(shell.Setup!, "Token"), FakeToolbox.Token);
+            Click(Find<Button>(shell.Setup!, "Connect"));
+            await UntilAsync(() => shell.Setup is null);
         });
-        Assert.Equal(FakeToolbox.Token, Secrets.Token);
+        Assert.Equal(FakeToolbox.Secret, Secrets.Token);
     }
 
     [Fact]
-    public async Task Sending_before_setup_opens_it() => await RunAsync(shell =>
+    public Task Sending_before_setup_opens_it() => RunAsync(async shell =>
     {
+        await UntilAsync(() => shell.Notice is not null);
         Assert.NotNull(shell.Setup);
         Assert.Equal(
             "Die App ist noch nicht mit der Toolbox verbunden.", Find<TextBlock>(shell.Notice!, "Detail").Text);
-        return Task.CompletedTask;
     }, AppCommand.Send);
 
     [Fact]
@@ -149,6 +232,8 @@ public sealed class SetupTests : UiTest
         await RunAsync(shell =>
         {
             Assert.Equal("Der Schlüsselbund ist gesperrt.", Find<TextBlock>(shell.Setup!, "Error").Text);
+            // Eingerichtet ist die App ja schon, und zwar ohne Autostart.
+            Assert.False(Find<CheckBox>(shell.Setup!, "Autostart").IsChecked);
             return Task.CompletedTask;
         });
     }
@@ -167,9 +252,9 @@ public sealed class SetupTests : UiTest
                 setup.GetVisualDescendants().OfType<TextBlock>(),
                 t => t.Text?.Contains("nur, bis du die App beendest") == true);
 
-            await FillAsync(setup);
-            await ClickAsync(Find<Button>(setup, "Connect"));
-            Assert.NotNull(shell.Panel);
+            Fill(setup);
+            Click(Find<Button>(setup, "Connect"));
+            await UntilAsync(() => shell.Panel is not null);
             Assert.Null(shell.Notice);
         }, keepsSecrets: false);
     }

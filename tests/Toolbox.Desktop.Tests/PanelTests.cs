@@ -17,7 +17,9 @@ public sealed class PanelTests : UiTest
     private Task PanelAsync(Func<Shell, PanelWindow, Task> test) => RunAsync(async shell =>
     {
         shell.ShowPanel();
-        await SettleAsync();
+        // Geladen ist, wenn die Liste oder an ihrer Stelle ein Satz dasteht.
+        await UntilAsync(() => Model(shell.Panel!).Status != "Wird geladen …"
+            && Items(shell.Panel!).Count == Model(shell.Panel!).Items.Count);
         await test(shell, shell.Panel!);
     });
 
@@ -59,7 +61,8 @@ public sealed class PanelTests : UiTest
         Api.Add(text);
         await PanelAsync(async (shell, panel) =>
         {
-            await ClickAsync(Items(panel)[1]);
+            Click(Items(panel)[1]);
+            await UntilAsync(() => Model(panel).Items[1].IsCopied);
             Assert.Equal(text, Clipboard.Text);
             Assert.Equal([false, true], Model(panel).Items.Select(i => i.IsCopied));
             Assert.Equal("In die Zwischenablage kopiert", Find<TextBlock>(shell.Notice!, "Heading").Text);
@@ -74,7 +77,8 @@ public sealed class PanelTests : UiTest
         Clipboard.Text = "neu";
         await PanelAsync(async (shell, panel) =>
         {
-            await ClickAsync(Find<Button>(panel, "Send"));
+            Click(Find<Button>(panel, "Send"));
+            await UntilAsync(() => Model(panel).Items.Any(i => i.IsCopied));
             Assert.Equal([("neu", true), ("alt", false)], Model(panel).Items.Select(i => (i.Text, i.IsCopied)));
             Assert.Equal("An die Toolbox gesendet", Find<TextBlock>(shell.Notice!, "Heading").Text);
         });
@@ -87,9 +91,9 @@ public sealed class PanelTests : UiTest
         await PanelAsync(async (_, panel) =>
         {
             Clipboard.Text = "anderes";
-            await ClickAsync(Find<Button>(panel, "Latest"));
+            Click(Find<Button>(panel, "Latest"));
+            await UntilAsync(() => Model(panel).Items[0].IsCopied);
             Assert.Equal("neu", Clipboard.Text);
-            Assert.True(Model(panel).Items[0].IsCopied);
         });
     }
 
@@ -109,7 +113,8 @@ public sealed class PanelTests : UiTest
             Assert.True(Find<TextBlock>(panel, "Status").IsVisible);
             Assert.StartsWith("Das Token ist falsch oder abgelaufen.", Model(panel).Status);
 
-            await ClickAsync(Find<Button>(panel, "Latest"));
+            Click(Find<Button>(panel, "Latest"));
+            await UntilAsync(() => shell.Notice is not null);
             Assert.Equal("Nichts geholt", Find<TextBlock>(shell.Notice!, "Heading").Text);
             Assert.Equal(Color.Parse("#A3261B"), ((ISolidColorBrush)Find<Border>(shell.Notice!, "Card").Background!).Color);
             Assert.Equal("Vorher", Clipboard.Text);
@@ -119,16 +124,17 @@ public sealed class PanelTests : UiTest
     [Fact]
     public Task Escape_closes() => PanelAsync(async (shell, panel) =>
     {
-        await PressAsync(panel, Key.Escape);
-        Assert.Null(shell.Panel);
+        Press(panel, Key.Escape);
+        await UntilAsync(() => shell.Panel is null);
         Assert.False(panel.IsVisible);
     });
 
     [Fact]
     public Task Clicking_elsewhere_closes() => PanelAsync(async (shell, panel) =>
     {
-        await LoseFocusAsync(panel);
-        Assert.Null(shell.Panel);
+        // Ohne Bildschirm meldet nur das Verstecken, dass der Fokus weg ist.
+        panel.Hide();
+        await UntilAsync(() => shell.Panel is null);
         Assert.False(panel.IsVisible);
 
         // Derselbe Klick kann der auf das Symbol sein und soll nicht gleich wieder öffnen.
@@ -145,16 +151,17 @@ public sealed class PanelTests : UiTest
     public Task Works_by_keyboard() => PanelAsync(async (_, panel) =>
     {
         Clipboard.Text = "getippt";
-        await PressAsync(panel, Key.Tab);
-        await PressAsync(panel, Key.Enter);
+        Press(panel, Key.Tab);
+        Press(panel, Key.Enter);
+        await UntilAsync(() => Items(panel).Count == 1);
         Assert.Equal("getippt", Assert.Single(Api.Snippets).Content);
 
         // Holen, dann das neue Snippet.
-        await PressAsync(panel, Key.Tab);
-        await PressAsync(panel, Key.Tab);
+        Press(panel, Key.Tab);
+        Press(panel, Key.Tab);
         Clipboard.Text = "anderes";
-        await PressAsync(panel, Key.Space);
-        Assert.Equal("getippt", Clipboard.Text);
+        Press(panel, Key.Space);
+        await UntilAsync(() => Clipboard.Text == "getippt");
     });
 
     [Fact]
@@ -187,7 +194,8 @@ public sealed class PanelTests : UiTest
     [Fact]
     public Task Opens_the_website() => PanelAsync(async (_, panel) =>
     {
-        await ClickAsync(Find<Button>(panel, "Website"));
+        Click(Find<Button>(panel, "Website"));
+        await UntilAsync(() => Opened.Count > 0);
         Assert.Equal([FakeToolbox.Address], Opened);
     });
 
@@ -197,15 +205,14 @@ public sealed class PanelTests : UiTest
         Clipboard.Text = "per Taste";
         // Auch von einem anderen Thread.
         await Task.Run(() => Hotkeys.Press(HotkeyAction.Send));
-        await SettleAsync();
+        await UntilAsync(() => shell.Notice is not null);
         Assert.Equal("per Taste", Assert.Single(Api.Snippets).Content);
         Assert.False(shell.Notice!.ShowActivated);
         Assert.Null(shell.Panel);
 
         Clipboard.Text = "anderes";
         Hotkeys.Press(HotkeyAction.Latest);
-        await SettleAsync();
-        Assert.Equal("per Taste", Clipboard.Text);
+        await UntilAsync(() => Clipboard.Text == "per Taste");
     });
 
     [Theory]
@@ -214,9 +221,24 @@ public sealed class PanelTests : UiTest
     public async Task Command_that_started_the_app_is_carried_out(AppCommand command)
     {
         Api.Add("neu");
-        await RunAsync(_ => Task.CompletedTask, command);
+        await RunAsync(shell => UntilAsync(() => shell.Notice is not null), command);
         Assert.Equal(command == AppCommand.Send ? 2 : 1, Api.Snippets.Count);
         Assert.Equal(command == AppCommand.Send ? "Vorher" : "neu", Clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Further_starts_are_heard_while_the_first_command_runs()
+    {
+        var answer = new TaskCompletionSource();
+        Api.Delay = answer.Task;
+        await RunAsync(shell =>
+        {
+            Assert.True(Listening);
+            Assert.Null(shell.Notice);
+            answer.SetResult();
+            return Task.CompletedTask;
+        }, AppCommand.Send);
+        Assert.Single(Api.Snippets);
     }
 
     [Fact]
@@ -234,7 +256,6 @@ public sealed class PanelTests : UiTest
         shell.ShowNotice(new Notice("Zwei", null, false));
         Assert.False(first.IsVisible);
         Assert.False(Find<TextBlock>(shell.Notice!, "Detail").IsVisible);
-        await Task.Delay(TimeSpan.FromSeconds(4.5));
-        Assert.Null(shell.Notice);
+        await UntilAsync(() => shell.Notice is null);
     });
 }

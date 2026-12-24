@@ -22,7 +22,7 @@ public sealed class SetupViewModel : ViewModel
         HotkeysSupported = platform.Hotkeys.Supported;
         AutostartSupported = platform.Autostart.Supported;
         // Beim ersten Einrichten vorgeschlagen, danach so, wie es ist.
-        StartAtLogin = connection.Toolbox is null || platform.Autostart.Enabled;
+        StartAtLogin = connection.Settings is null || platform.Autostart.Enabled;
         Error = error;
     }
 
@@ -37,6 +37,12 @@ public sealed class SetupViewModel : ViewModel
     public bool StartAtLogin { get; set => Set(ref field, value); }
     public string? Error { get; private set => Set(ref field, value); }
     public bool IsBusy { get; private set => Set(ref field, value); }
+
+    /// <summary>Erklärt, warum die gedrückte Kombination nicht geht, oder räumt die Erklärung wieder weg.</summary>
+    public void CheckHotkey(Hotkey pressed) => Error = pressed.IsUsable
+        ? null
+        : $"{Shortcuts.Display(pressed)} benutzen schon das System oder andere Apps. Nimm eine andere mit zwei "
+            + $"Zusatztasten, zum Beispiel {Shortcuts.Display(Hotkey.DefaultSend)}.";
 
     /// <returns>true, wenn die Toolbox Adresse und Token angenommen hat und beides gespeichert ist.</returns>
     public async Task<bool> ConnectAsync(CancellationToken ct)
