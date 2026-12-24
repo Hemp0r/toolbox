@@ -71,7 +71,9 @@ public sealed class BackupTests : IDisposable
                 + "PRAGMA wal_checkpoint(TRUNCATE)";
             await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
-        SqliteConnection.ClearAllPools();
+        // Nur der eigene Pool: das Schließen sperrt die Datei kurz, und daran scheitert ein Test, der gerade startet.
+        using (var pooled = new SqliteConnection($"Data Source={_toolbox.DatabaseFile}"))
+            SqliteConnection.ClearPool(pooled);
         // Eine zerstörte Seite am Ende: VACUUM INTO bricht erst ab, wenn die Zieldatei schon da ist.
         await using (var file = File.Open(_toolbox.DatabaseFile, FileMode.Open))
         {
