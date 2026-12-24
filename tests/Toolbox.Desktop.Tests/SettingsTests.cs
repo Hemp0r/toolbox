@@ -1,0 +1,106 @@
+using Avalonia.Input;
+using Toolbox.Desktop.Services;
+
+namespace Toolbox.Desktop.Tests;
+
+public sealed class SettingsTests : IDisposable
+{
+    private readonly TempDirectory _directory = new();
+    private readonly SettingsStore _store;
+
+    public SettingsTests() => _store = new SettingsStore(Path.Combine(_directory.Path, "Toolbox"));
+
+    public void Dispose() => _directory.Dispose();
+
+    [Theory]
+    [InlineData("https://toolbox.example.com", "https://toolbox.example.com/")]
+    [InlineData(" https://Toolbox.example.com:8443/docs?x=1#y ", "https://toolbox.example.com:8443/")]
+    [InlineData("https://name:passwort@toolbox.example.com", "https://toolbox.example.com/")]
+    [InlineData("http://localhost:8080", "http://localhost:8080/")]
+    [InlineData("http://toolbox.example.com", null)]
+    [InlineData("http://localhost.example.com", null)]
+    [InlineData("http://localhost@example.com", null)]
+    [InlineData("http://127.0.0.1", null)]
+    [InlineData("toolbox.example.com", null)]
+    [InlineData("ftp://toolbox.example.com", null)]
+    [InlineData("file:///etc/passwd", null)]
+    [InlineData("https://", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Only_https_or_localhost(string? text, string? address)
+        => Assert.Equal(address, Settings.ParseAddress(text)?.AbsoluteUri);
+
+    [Fact]
+    public void Saved_settings_come_back()
+    {
+        var settings = new Settings(
+            new Uri("https://toolbox.test"), new Hotkey(KeyModifiers.Meta | KeyModifiers.Shift, Key.D1), Hotkey.DefaultLatest);
+        _store.Save(settings);
+        _store.Save(settings);
+        Assert.Equal(settings, _store.Load());
+        Assert.Equal([_store.Path], Directory.GetFiles(Path.GetDirectoryName(_store.Path)!));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("""{"address":null,"send":"Ctrl+Alt+C","latest":"Ctrl+Alt+V"}""")]
+    [InlineData("""{"address":"http://example.com","send":"Ctrl+Alt+C","latest":"Ctrl+Alt+V"}""")]
+    [InlineData("""{"address":"https://example.com","send":"C","latest":"Ctrl+Alt+V"}""")]
+    [InlineData("""{"address":"https://example.com","send":"Ctrl+Alt+C"}""")]
+    public void Broken_file_means_setting_up_again(string json)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_store.Path)!);
+        File.WriteAllText(_store.Path, json);
+        Assert.Null(_store.Load());
+    }
+
+    [Fact]
+    public void No_file_means_setting_up() => Assert.Null(_store.Load());
+
+    [Fact]
+    public void Unreadable_file_means_setting_up()
+    {
+        Directory.CreateDirectory(_store.Path);
+        Assert.Null(_store.Load());
+    }
+
+    [Theory]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.C, "Ctrl+Alt+C", "⌃⌥C")]
+    [InlineData(KeyModifiers.Meta | KeyModifiers.Shift, Key.D7, "Shift+Meta+7", "⇧⌘7")]
+    [InlineData(KeyModifiers.Alt, Key.F12, "Alt+F12", "⌥F12")]
+    public void Hotkey_as_text(KeyModifiers modifiers, Key key, string text, string mac)
+    {
+        var hotkey = new Hotkey(modifiers, key);
+        Assert.True(hotkey.IsUsable);
+        Assert.Equal(text, hotkey.ToString());
+        Assert.Equal(hotkey, Hotkey.Parse(text));
+        Assert.Equal(mac, hotkey.Display(mac: true));
+    }
+
+    [Fact]
+    public void Hotkey_outside_the_mac() => Assert.Equal("Ctrl+Alt+C", Hotkey.DefaultSend.Display(mac: false));
+
+    [Theory]
+    [InlineData(KeyModifiers.None, Key.C)]
+    [InlineData(KeyModifiers.Shift, Key.C)]
+    [InlineData(KeyModifiers.Control, Key.Tab)]
+    [InlineData(KeyModifiers.Control, Key.LeftCtrl)]
+    public void Hotkey_must_not_block_typing(KeyModifiers modifiers, Key key)
+        => Assert.False(new Hotkey(modifiers, key).IsUsable);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("C")]
+    [InlineData("Shift+C")]
+    [InlineData("Ctrl+")]
+    [InlineData("Ctrl+Ctrl")]
+    [InlineData("Ctrl+ä")]
+    [InlineData("Ctrl+12")]
+    [InlineData("Hyper+C")]
+    public void Hotkey_text_that_makes_no_sense(string? text) => Assert.Null(Hotkey.Parse(text));
+}

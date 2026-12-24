@@ -1,0 +1,69 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Toolbox.Desktop.ViewModels"
+        xmlns:v="using:Toolbox.Desktop.Views"
+        x:Class="Toolbox.Desktop.Views.SetupWindow"
+        x:DataType="vm:SetupViewModel"
+        Title="Toolbox einrichten"
+        Icon="/Assets/icon.png"
+        Width="480"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen"
+        FontSize="16">
+  <DockPanel Margin="32" MinHeight="596">
+    <Button Name="Connect" DockPanel.Dock="Bottom" Classes="primary" MinHeight="48" Margin="0,20,0,0"
+            HorizontalContentAlignment="Center" IsDefault="True" IsEnabled="{Binding !IsBusy}" Click="OnConnect">
+      <Panel>
+        <TextBlock Text="Verbinden" IsVisible="{Binding !IsBusy}" />
+        <TextBlock Text="Wird geprüft …" IsVisible="{Binding IsBusy}" />
+      </Panel>
+    </Button>
+    <StackPanel Spacing="20">
+      <StackPanel Spacing="6">
+        <TextBlock FontSize="24" FontWeight="SemiBold" Text="Mit der Toolbox verbinden"
+                   AutomationProperties.HeadingLevel="1" />
+        <TextBlock Foreground="{StaticResource Muted}" Text="Das machst du auf jedem Rechner einmal." />
+      </StackPanel>
+      <StackPanel Spacing="4">
+        <TextBlock Name="AddressLabel" Classes="label" Text="Adresse" />
+        <TextBox Name="Address" Text="{Binding Address}" PlaceholderText="https://toolbox.example.com"
+                 AutomationProperties.LabeledBy="{Binding #AddressLabel}" />
+      </StackPanel>
+      <StackPanel Spacing="4">
+        <TextBlock Name="TokenLabel" Classes="label" Text="Token" />
+        <TextBox Name="Token" Text="{Binding Token}" PasswordChar="•" PlaceholderText="{Binding TokenPlaceholder}"
+                 AutomationProperties.LabeledBy="{Binding #TokenLabel}"
+                 AutomationProperties.HelpText="{Binding TokenHint}" />
+        <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding TokenHint}" />
+      </StackPanel>
+      <StackPanel Spacing="8">
+        <TextBlock FontWeight="SemiBold" Text="Tastenkombinationen" />
+        <DockPanel IsVisible="{Binding HotkeysSupported}">
+          <v:HotkeyBox x:Name="SendKey" DockPanel.Dock="Right" Hotkey="{Binding Send, Mode=TwoWay}"
+                       AutomationProperties.LabeledBy="{Binding #SendLabel}" />
+          <TextBlock Name="SendLabel" VerticalAlignment="Center" Text="Zwischenablage senden" />
+        </DockPanel>
+        <DockPanel IsVisible="{Binding HotkeysSupported}">
+          <v:HotkeyBox x:Name="LatestKey" DockPanel.Dock="Right" Hotkey="{Binding Latest, Mode=TwoWay}"
+                       AutomationProperties.LabeledBy="{Binding #LatestLabel}" />
+          <TextBlock Name="LatestLabel" VerticalAlignment="Center" Text="Neuestes holen" />
+        </DockPanel>
+        <TextBlock Name="NoHotkeys" Classes="label" TextWrapping="Wrap" IsVisible="{Binding !HotkeysSupported}"
+                   Text="Hier kann die App selbst keine einrichten. Lege in den Einstellungen deines Systems welche an, die „toolbox-desktop send“ und „toolbox-desktop latest“ aufrufen." />
+      </StackPanel>
+      <CheckBox Name="Autostart" IsVisible="{Binding AutostartSupported}" IsChecked="{Binding StartAtLogin}"
+                Content="Beim Anmelden am Rechner starten" />
+      <TextBlock Name="Error" Foreground="{StaticResource Danger}" LineHeight="23" TextWrapping="Wrap"
+                 AutomationProperties.LiveSetting="Assertive"
+                 Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </StackPanel>
+  </DockPanel>
+  <Window.Styles>
+    <Style Selector="TextBlock.label">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="LineHeight" Value="20" />
+      <Setter Property="Foreground" Value="{StaticResource Muted}" />
+    </Style>
+  </Window.Styles>
+</Window>

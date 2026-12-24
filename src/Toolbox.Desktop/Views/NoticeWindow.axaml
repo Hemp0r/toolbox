@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:s="using:Toolbox.Desktop.Services"
+        x:Class="Toolbox.Desktop.Views.NoticeWindow"
+        x:DataType="s:Notice"
+        Title="Toolbox"
+        Width="300"
+        SizeToContent="Height"
+        CanResize="False"
+        ShowActivated="False"
+        ShowInTaskbar="False"
+        Topmost="True"
+        WindowDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent">
+  <Border Name="Card" Padding="16,14" CornerRadius="10"
+          Classes.error="{Binding IsError}"
+          AutomationProperties.LiveSetting="Polite">
+    <StackPanel Spacing="2">
+      <TextBlock Name="Heading" Text="{Binding Title}" FontWeight="SemiBold" LineHeight="21" TextWrapping="Wrap" />
+      <TextBlock Name="Detail" Text="{Binding Detail}" FontSize="14" LineHeight="20" TextWrapping="Wrap"
+                 IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}" />
+    </StackPanel>
+  </Border>
+  <Window.Styles>
+    <Style Selector="Border">
+      <Setter Property="Background" Value="{StaticResource Ink}" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="TextBlock#Detail">
+      <Setter Property="Foreground" Value="#C9D6D2" />
+    </Style>
+    <Style Selector="Border.error">
+      <Setter Property="Background" Value="{StaticResource Danger}" />
+      <Style Selector="^ TextBlock#Detail">
+        <Setter Property="Foreground" Value="White" />
+      </Style>
+    </Style>
+  </Window.Styles>
+</Window>

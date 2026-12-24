@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- WinExe: unter Windows ohne Konsolenfenster. -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>toolbox-desktop</AssemblyName>
+    <RootNamespace>Toolbox.Desktop</RootNamespace>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" />
+    <ProjectReference Include="..\Toolbox.Client\Toolbox.Client.csproj" />
+    <!-- Dieselben Zeitangaben wie auf der Webseite. -->
+    <Compile Include="..\Toolbox.Web\RelativeTime.cs" Link="Services\RelativeTime.cs" />
+    <AvaloniaResource Include="Assets\*" />
+  </ItemGroup>
+</Project>

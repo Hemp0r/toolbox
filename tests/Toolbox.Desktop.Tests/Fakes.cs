@@ -1,0 +1,143 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Toolbox.Client;
+using Toolbox.Desktop.Services;
+
+namespace Toolbox.Desktop.Tests;
+
+internal sealed class FakeClipboard : IClipboard
+{
+    public string? Text { get; set; } = "Vorher";
+    public bool Broken { get; set; }
+
+    public Task<string?> GetTextAsync()
+        => Broken ? throw new InvalidOperationException("belegt") : Task.FromResult(Text);
+
+    public Task SetTextAsync(string text)
+    {
+        if (Broken)
+            throw new InvalidOperationException("belegt");
+        Text = text;
+        return Task.CompletedTask;
+    }
+}
+
+internal sealed class FakeSecrets : ISecretStore
+{
+    public string? Token { get; set; }
+    public bool Broken { get; set; }
+
+    public string? Read() => Broken ? throw new SecretStoreException("Der Schlüsselbund ist gesperrt.") : Token;
+    public void Write(string token)
+        => Token = Broken ? throw new SecretStoreException("Der Schlüsselbund ist gesperrt.") : token;
+    public void Delete() => Token = null;
+}
+
+internal sealed class FakeHotkeys : IHotkeys
+{
+    public Dictionary<HotkeyAction, Hotkey> Registered { get; } = [];
+    public HashSet<Hotkey> Taken { get; } = [];
+    public bool Supported { get; set; } = true;
+    public event Action<HotkeyAction>? Pressed;
+
+    event Action<HotkeyAction> IHotkeys.Pressed { add => Pressed += value; remove => Pressed -= value; }
+
+    public bool TryRegister(HotkeyAction action, Hotkey key, out string? error)
+    {
+        error = Taken.Contains(key) ? "Eine andere App benutzt es schon." : null;
+        return error is null && Registered.TryAdd(action, key);
+    }
+
+    public void Clear() => Registered.Clear();
+    public void Press(HotkeyAction action) => Pressed?.Invoke(action);
+    public void Dispose() { }
+}
+
+internal sealed class FakeAutostart : IAutostart
+{
+    public bool Supported { get; set; } = true;
+    public bool Enabled { get; set; }
+}
+
+/// <summary>Die Toolbox, soweit die App sie benutzt. Antwortet wie SnippetEndpoints.</summary>
+internal sealed class FakeToolbox : HttpMessageHandler
+{
+    public const string Token = "tbx_test-token";
+    public static readonly Uri Address = new("https://toolbox.test");
+
+    /// <summary>Neueste zuerst.</summary>
+    public List<Snippet> Snippets { get; } = [];
+    public List<string> Requests { get; } = [];
+
+    /// <summary>Antwortet statt der Toolbox.</summary>
+    public Func<HttpResponseMessage>? Answer { get; set; }
+    public Task Delay { get; set; } = Task.CompletedTask;
+    public DateTimeOffset Now { get; set; } = UiTest.Now;
+
+    public Snippet Add(string content, string? title = null, TimeSpan age = default)
+    {
+        var snippet = new Snippet(Guid.NewGuid(), title, content, Now - age, Now.AddDays(7), false);
+        Snippets.Add(snippet);
+        return snippet;
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var path = request.RequestUri!.PathAndQuery;
+        Requests.Add($"{request.Method} {request.RequestUri}");
+        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+        await Delay.WaitAsync(ct);
+        if (Answer is not null)
+            return Answer();
+        if (request.Headers.Authorization is not { Scheme: "Bearer", Parameter: Token })
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        if (request.Method == HttpMethod.Post)
+        {
+            var created = Add(body);
+            Snippets.Remove(created);
+            Snippets.Insert(0, created);
+            return Json(created, HttpStatusCode.Created);
+        }
+
+        if (path.StartsWith("/api/snippets?", StringComparison.Ordinal))
+        {
+            var size = int.Parse(path.Split("pageSize=")[1]);
+            return Json(new SnippetPage(
+                [.. Snippets.Take(size).Select(s => new SnippetListItem(
+                    s.Id, s.Title, s.Content[..Math.Min(200, s.Content.Length)], s.CreatedAt, s.ExpiresAt, s.Pinned))],
+                1, size, Snippets.Count));
+        }
+
+        var id = path.Split('/')[3];
+        var content = (id == "latest" ? Snippets.FirstOrDefault() : Snippets.Find(s => s.Id.ToString() == id))?.Content;
+        return content is null
+            ? Problem(HttpStatusCode.NotFound)
+            : new HttpResponseMessage { Content = new StringContent(content, Encoding.UTF8, "text/plain") };
+    }
+
+    public static HttpResponseMessage Json<T>(T value, HttpStatusCode status = HttpStatusCode.OK)
+        => new(status) { Content = JsonContent.Create(value, options: JsonSerializerOptions.Web) };
+
+    public static HttpResponseMessage Problem(HttpStatusCode status, string? detail = null) => new(status)
+    {
+        Content = new StringContent(
+            JsonSerializer.Serialize(new { title = "Error", detail }), Encoding.UTF8, "application/problem+json"),
+    };
+
+    public static HttpResponseMessage Html()
+        => new() { Content = new StringContent("<html>Anmelden</html>", Encoding.UTF8, "text/html") };
+
+    public static HttpResponseMessage Redirect() => new(HttpStatusCode.Found)
+    {
+        Headers = { Location = new Uri("https://anderswo.test/login") },
+    };
+}
+
+/// <summary>Ein eigener Ordner je Test. Kurz, weil Sockets nur kurze Pfade erlauben.</summary>
+internal sealed class TempDirectory : IDisposable
+{
+    public string Path { get; } = Directory.CreateTempSubdirectory("tbx-").FullName;
+    public void Dispose() => Directory.Delete(Path, recursive: true);
+}

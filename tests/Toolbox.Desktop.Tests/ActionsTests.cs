@@ -1,0 +1,217 @@
+using System.Net;
+using Toolbox.Client;
+using Toolbox.Desktop.Services;
+
+namespace Toolbox.Desktop.Tests;
+
+public sealed class ActionsTests
+{
+    private readonly FakeToolbox _api = new();
+    private readonly FakeClipboard _clipboard = new();
+    private readonly Actions _actions;
+    private string? _latestKey = "⌃⌥V";
+
+    public ActionsTests()
+    {
+        var toolbox = new ToolboxClient(Connection.CreateHttpClient(_api, FakeToolbox.Address, FakeToolbox.Token));
+        _actions = new Actions(() => toolbox, _clipboard, () => _latestKey);
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Sends_the_clipboard_as_a_new_snippet()
+    {
+        _clipboard.Text = "ä\r\n😀 ";
+        Assert.Equal(
+            new Notice("An die Toolbox gesendet", "Auf jedem Gerät mit ⌃⌥V abrufbar", false),
+            await _actions.SendAsync(Ct));
+        Assert.Equal("ä\r\n😀 ", Assert.Single(_api.Snippets).Content);
+        Assert.Equal("ä\r\n😀 ", _clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Names_no_hotkey_that_does_not_work()
+    {
+        _latestKey = null;
+        Assert.Equal("Auf jedem Gerät abrufbar", (await _actions.SendAsync(Ct)).Detail);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task Sends_nothing_without_text(string? text)
+    {
+        _clipboard.Text = text;
+        var notice = await _actions.SendAsync(Ct);
+        Assert.Equal(new Notice("Nichts gesendet", "In der Zwischenablage ist kein Text.", true), notice);
+        Assert.Empty(_api.Requests);
+    }
+
+    [Theory]
+    [InlineData(1024 * 1024, false)]
+    [InlineData(1024 * 1024 + 1, true)]
+    public async Task Allows_one_MiB_of_utf8(int bytes, bool error)
+    {
+        _clipboard.Text = new string('ä', bytes / 2) + new string('a', bytes % 2);
+        var notice = await _actions.SendAsync(Ct);
+        Assert.Equal(error, notice.IsError);
+        Assert.Equal(error ? 0 : 1, _api.Requests.Count);
+        if (error)
+            Assert.Equal("Der Text ist größer als 1 MiB.", notice.Detail);
+    }
+
+    [Fact]
+    public async Task Fetches_the_whole_latest_snippet()
+    {
+        var text = "Zeile 1\n\tZeile 2 " + new string('x', 5000);
+        _api.Add(text);
+        _api.Add("älter");
+        Assert.Equal(
+            new Notice("In die Zwischenablage kopiert", "Zeile 1 Zeile 2 xxxxxxxxxxxxxxxxxx…", false),
+            await _actions.FetchLatestAsync(Ct));
+        Assert.Equal(text, _clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Excerpt_never_cuts_an_emoji()
+    {
+        _api.Add(new string('x', 33) + "👩‍👩‍👧 und mehr");
+        Assert.Equal(new string('x', 33) + "👩‍👩‍👧…", (await _actions.FetchLatestAsync(Ct)).Detail);
+    }
+
+    [Fact]
+    public async Task Fetches_one_snippet_by_id()
+    {
+        _api.Add("neu");
+        var old = _api.Add("alt");
+        Assert.Equal("alt", (await _actions.FetchAsync(old.Id, Ct)).Detail);
+        Assert.Equal("alt", _clipboard.Text);
+    }
+
+    [Fact]
+    public async Task No_snippet_yet()
+    {
+        Assert.Equal(new Notice("Nichts geholt", "Es gibt noch kein Snippet.", true), await _actions.FetchLatestAsync(Ct));
+        Assert.Equal("Vorher", _clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Snippet_deleted_elsewhere()
+    {
+        Assert.Equal(
+            new Notice("Nichts geholt", "Das Snippet gibt es nicht mehr.", true),
+            await _actions.FetchAsync(Guid.NewGuid(), Ct));
+        Assert.Equal("Vorher", _clipboard.Text);
+    }
+
+    public static readonly TheoryData<string, string> Failures = new()
+    {
+        { "netz", "Die Toolbox ist nicht erreichbar. Besteht eine Verbindung zum Netz?" },
+        { "name", "Die Adresse der Toolbox ist nicht zu finden. Besteht eine Verbindung zum Netz?" },
+        { "zertifikat", "Die Toolbox hat kein gültiges Zertifikat, deshalb wurde nichts übertragen." },
+        { "zeit", "Die Toolbox antwortet nicht rechtzeitig." },
+        { "proxy", "Die Toolbox ist gerade nicht erreichbar." },
+        { "token", "Das Token ist falsch oder abgelaufen. Trage in den Einstellungen ein neues ein." },
+        { "gesperrt", "Zu viele Versuche. Bitte eine Minute warten." },
+        { "recht", "Das Token gilt nicht für Snippets. Erstelle eines mit dem Modul „snippets“." },
+        { "modul", "Auf der Toolbox läuft das Modul „snippets“ nicht." },
+        { "weiterleitung", "Statt der Toolbox antwortet eine Weiterleitung. Stimmt die Adresse?" },
+        { "html", "Unerwartete Antwort (Status 200). Stimmt die Adresse der Toolbox?" },
+        { "absturz", "Unerwartete Antwort (Status 500). Stimmt die Adresse der Toolbox?" },
+    };
+
+    private static HttpResponseMessage Fail(string failure) => failure switch
+    {
+        "netz" => throw new HttpRequestException("geheim"),
+        "name" => throw new HttpRequestException(HttpRequestError.NameResolutionError, "geheim"),
+        "zertifikat" => throw new HttpRequestException(HttpRequestError.SecureConnectionError, "geheim"),
+        "zeit" => throw new TaskCanceledException("geheim"),
+        "proxy" => new HttpResponseMessage(HttpStatusCode.BadGateway),
+        "token" => new HttpResponseMessage(HttpStatusCode.Unauthorized),
+        "gesperrt" => new HttpResponseMessage(HttpStatusCode.TooManyRequests),
+        "recht" => new HttpResponseMessage(HttpStatusCode.Forbidden),
+        "modul" => FakeToolbox.Problem(HttpStatusCode.NotFound),
+        "weiterleitung" => FakeToolbox.Redirect(),
+        "html" => FakeToolbox.Html(),
+        _ => new HttpResponseMessage(HttpStatusCode.InternalServerError),
+    };
+
+    [Theory]
+    [MemberData(nameof(Failures))]
+    public async Task Failure_names_the_cause_and_keeps_the_clipboard(string failure, string detail)
+    {
+        _api.Answer = () => Fail(failure);
+        Assert.Equal(new Notice("Nichts gesendet", detail, true), await _actions.SendAsync(Ct));
+        Assert.Equal(new Notice("Nichts geholt", detail, true), await _actions.FetchLatestAsync(Ct));
+        if (failure != "modul")
+            Assert.Equal(new Notice("Nichts geholt", detail, true), await _actions.FetchAsync(Guid.NewGuid(), Ct));
+        Assert.Equal("Vorher", _clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Shows_the_reason_the_api_gives()
+    {
+        _api.Answer = () => FakeToolbox.Problem(HttpStatusCode.Conflict, "Bitte zuerst alte Snippets löschen.");
+        Assert.Equal("Bitte zuerst alte Snippets löschen.", (await _actions.SendAsync(Ct)).Detail);
+    }
+
+    [Fact]
+    public async Task Clipboard_in_use_by_another_app()
+    {
+        _api.Add("neu");
+        _clipboard.Broken = true;
+        const string detail = "Die Zwischenablage ist gerade nicht verfügbar.";
+        Assert.Equal(new Notice("Nichts gesendet", detail, true), await _actions.SendAsync(Ct));
+        Assert.Equal(new Notice("Nichts geholt", detail, true), await _actions.FetchLatestAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Not_set_up_yet()
+    {
+        var actions = new Actions(() => null, _clipboard, () => null);
+        const string detail = "Die App ist noch nicht mit der Toolbox verbunden.";
+        Assert.Equal(new Notice("Nichts gesendet", detail, true), await actions.SendAsync(Ct));
+        Assert.Equal(new Notice("Nichts geholt", detail, true), await actions.FetchLatestAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Twice_in_a_row_sends_once_at_a_time()
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        var first = _actions.SendAsync(Ct);
+        var second = _actions.SendAsync(Ct);
+        answer.SetResult();
+        Assert.Equal(await first, await second);
+        Assert.Single(_api.Snippets);
+
+        await _actions.SendAsync(Ct);
+        Assert.Equal(2, _api.Snippets.Count);
+    }
+
+    [Fact]
+    public async Task Fetching_waits_for_a_running_send()
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        _clipboard.Text = "gerade gesendet";
+        _api.Add("älter");
+        var send = _actions.SendAsync(Ct);
+        var fetch = _actions.FetchLatestAsync(Ct);
+        Assert.Single(_api.Requests);
+        answer.SetResult();
+        await send;
+        Assert.Equal("gerade gesendet", (await fetch).Detail);
+    }
+
+    [Fact]
+    public async Task Cancelling_is_not_an_error()
+    {
+        _api.Delay = new TaskCompletionSource().Task;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var send = _actions.SendAsync(cancel.Token);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send);
+    }
+}

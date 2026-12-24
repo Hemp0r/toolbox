@@ -1,0 +1,75 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Toolbox.Desktop.ViewModels"
+        x:Class="Toolbox.Desktop.Views.PanelWindow"
+        x:DataType="vm:PanelViewModel"
+        Title="Toolbox"
+        SizeToContent="WidthAndHeight"
+        CanResize="False"
+        ShowInTaskbar="False"
+        Topmost="True"
+        WindowDecorations="None"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent">
+  <!-- Der durchsichtige Rand ist Platz für den Schatten. -->
+  <Border Name="Card" Width="372" Margin="28,16,28,44" CornerRadius="12" Background="White"
+          BoxShadow="0 12 32 0 #3815211F">
+    <Border BorderBrush="#7F948E" BorderThickness="1" CornerRadius="12" ClipToBounds="True">
+      <StackPanel>
+        <StackPanel Margin="14" Spacing="8">
+          <Button Name="Send" Classes="primary" MinHeight="52" Click="OnSend">
+            <DockPanel>
+              <TextBlock Classes="key" DockPanel.Dock="Right" Text="{Binding SendKey}" />
+              <TextBlock VerticalAlignment="Center" Text="Zwischenablage senden" />
+            </DockPanel>
+          </Button>
+          <Button Name="Latest" Classes="outline" MinHeight="52" Click="OnLatest">
+            <DockPanel>
+              <TextBlock Classes="key" DockPanel.Dock="Right" Text="{Binding LatestKey}" />
+              <TextBlock VerticalAlignment="Center" Text="Neuestes Snippet holen" />
+            </DockPanel>
+          </Button>
+        </StackPanel>
+        <TextBlock Margin="14,8,14,6" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource Muted}"
+                   AutomationProperties.HeadingLevel="2" Text="Zuletzt, Klick kopiert" />
+        <TextBlock Name="Status" Margin="14,8,14,16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="21"
+                   AutomationProperties.LiveSetting="Polite"
+                   Text="{Binding Status}" IsVisible="{Binding Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <ItemsControl Name="Items" ItemsSource="{Binding Items}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SnippetItem">
+              <Button Classes="item" Classes.copied="{Binding IsCopied}" Click="OnItem"
+                      AutomationProperties.Name="{Binding Text}" AutomationProperties.HelpText="{Binding When}">
+                <StackPanel Spacing="2">
+                  <TextBlock FontFamily="{StaticResource Mono}" FontSize="13" LineHeight="18" MaxLines="1"
+                             TextTrimming="CharacterEllipsis" Text="{Binding Text}" />
+                  <TextBlock FontSize="13" LineHeight="18" Foreground="{StaticResource Muted}" MaxLines="1"
+                             TextTrimming="CharacterEllipsis" Text="{Binding When}" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Padding="6,4" Background="{StaticResource Ground}" BorderBrush="#B9C6C2" BorderThickness="0,1,0,0"
+                CornerRadius="0,0,11,11">
+          <DockPanel LastChildFill="False">
+            <Button Name="Website" Classes="link" Click="OnWebsite">
+              <TextBlock Text="Webseite öffnen" FontWeight="SemiBold" Foreground="{StaticResource Accent}" />
+            </Button>
+            <Button Name="OpenSettings" Classes="link" DockPanel.Dock="Right" Click="OnSettings">
+              <TextBlock Text="Einstellungen" />
+            </Button>
+          </DockPanel>
+        </Border>
+      </StackPanel>
+    </Border>
+  </Border>
+  <Window.Styles>
+    <Style Selector="TextBlock.key">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="LetterSpacing" Value="2" />
+    </Style>
+  </Window.Styles>
+</Window>

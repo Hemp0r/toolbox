@@ -1,0 +1,246 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Eigene Vorlagen für alles, was die App zeigt; ein fertiges Thema gibt es nicht. -->
+  <SolidColorBrush x:Key="Ground" Color="#EDF1EF" />
+  <SolidColorBrush x:Key="Ink" Color="#15211F" />
+  <SolidColorBrush x:Key="Muted" Color="#4A5B57" />
+  <SolidColorBrush x:Key="Accent" Color="#0B5D52" />
+  <SolidColorBrush x:Key="AccentHover" Color="#084A41" />
+  <SolidColorBrush x:Key="Selected" Color="#E0EEEA" />
+  <SolidColorBrush x:Key="Danger" Color="#A3261B" />
+  <SolidColorBrush x:Key="Line" Color="#DCE4E1" />
+  <SolidColorBrush x:Key="FieldLine" Color="#8A9B96" />
+  <!-- Von jedem System eine mitgelieferte Schrift. San Francisco geht nicht: Avalonia kennt davon keine Fettung. -->
+  <FontFamily x:Key="System">Helvetica Neue, Segoe UI, Cantarell, Noto Sans, sans-serif</FontFamily>
+  <FontFamily x:Key="Mono">Menlo, Consolas, DejaVu Sans Mono, monospace</FontFamily>
+
+  <FocusAdornerTemplate x:Key="OuterFocus">
+    <Border Margin="-3" AdornerLayer.IsClipEnabled="False" BorderBrush="{StaticResource Ink}" BorderThickness="2" CornerRadius="10" />
+  </FocusAdornerTemplate>
+  <FocusAdornerTemplate x:Key="InnerFocus">
+    <Border Margin="2" BorderBrush="{StaticResource Ink}" BorderThickness="2" CornerRadius="6" />
+  </FocusAdornerTemplate>
+
+  <ControlTheme x:Key="{x:Type Window}" TargetType="Window">
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Foreground" Value="{StaticResource Ink}" />
+    <Setter Property="FontFamily" Value="{StaticResource System}" />
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="PART_TransparencyFallback" IsHitTestVisible="False" />
+          <Border Background="{TemplateBinding Background}" IsHitTestVisible="False" />
+          <VisualLayerManager Name="PART_VisualLayerManager">
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Margin="{TemplateBinding Padding}"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}" />
+          </VisualLayerManager>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FocusAdorner" Value="{StaticResource OuterFocus}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter"
+                          Padding="{TemplateBinding Padding}"
+                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                          Background="{TemplateBinding Background}"
+                          BorderBrush="{TemplateBinding BorderBrush}"
+                          BorderThickness="{TemplateBinding BorderThickness}"
+                          CornerRadius="{TemplateBinding CornerRadius}"
+                          Content="{TemplateBinding Content}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}" />
+      </ControlTemplate>
+    </Setter>
+
+    <Style Selector="^.primary, ^.outline">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="14,0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="^.primary">
+      <Setter Property="Background" Value="{StaticResource Accent}" />
+      <Setter Property="Foreground" Value="White" />
+      <Style Selector="^:pointerover, ^:disabled">
+        <Setter Property="Background" Value="{StaticResource AccentHover}" />
+      </Style>
+    </Style>
+    <Style Selector="^.outline">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Foreground" Value="{StaticResource Accent}" />
+      <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{StaticResource Selected}" />
+      </Style>
+    </Style>
+
+    <Style Selector="^.item">
+      <Setter Property="MinHeight" Value="58" />
+      <Setter Property="Padding" Value="14,8" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="White" />
+      <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+      <Setter Property="FocusAdorner" Value="{StaticResource InnerFocus}" />
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{StaticResource Ground}" />
+      </Style>
+      <Style Selector="^.copied">
+        <Setter Property="Background" Value="{StaticResource Selected}" />
+      </Style>
+    </Style>
+
+    <Style Selector="^.link">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="FocusAdorner" Value="{StaticResource InnerFocus}" />
+      <Style Selector="^:pointerover TextBlock">
+        <Setter Property="TextDecorations" Value="Underline" />
+      </Style>
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type ItemsControl}" TargetType="ItemsControl">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type ScrollViewer}" TargetType="ScrollViewer">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ScrollContentPresenter Name="PART_ContentPresenter" Background="{TemplateBinding Background}" />
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type TextBox}" TargetType="TextBox">
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="Cursor" Value="Ibeam" />
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Foreground" Value="{StaticResource Ink}" />
+    <Setter Property="CaretBrush" Value="{StaticResource Ink}" />
+    <Setter Property="PlaceholderForeground" Value="{StaticResource Muted}" />
+    <Setter Property="SelectionBrush" Value="{StaticResource Accent}" />
+    <Setter Property="SelectionForegroundBrush" Value="White" />
+    <Setter Property="BorderBrush" Value="{StaticResource FieldLine}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Hidden" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel>
+          <Border Name="PART_Border"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}" />
+          <ScrollViewer Name="PART_ScrollViewer"
+                        Margin="{TemplateBinding Padding}"
+                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                        HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                        VerticalScrollBarVisibility="Disabled">
+            <Panel>
+              <TextBlock Text="{TemplateBinding PlaceholderText}"
+                         Foreground="{TemplateBinding PlaceholderForeground}"
+                         IsVisible="{TemplateBinding Text, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+              <TextPresenter Name="PART_TextPresenter"
+                             CaretBrush="{TemplateBinding CaretBrush}"
+                             CaretIndex="{TemplateBinding CaretIndex}"
+                             LetterSpacing="{TemplateBinding LetterSpacing}"
+                             PasswordChar="{TemplateBinding PasswordChar}"
+                             SelectionStart="{TemplateBinding SelectionStart}"
+                             SelectionEnd="{TemplateBinding SelectionEnd}"
+                             SelectionBrush="{TemplateBinding SelectionBrush}"
+                             SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                             Text="{TemplateBinding Text, Mode=TwoWay}"
+                             TextAlignment="{TemplateBinding TextAlignment}" />
+            </Panel>
+          </ScrollViewer>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:focus">
+      <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type CheckBox}" TargetType="CheckBox">
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="FocusAdorner" Value="{StaticResource OuterFocus}" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Orientation="Horizontal" Spacing="10" Background="Transparent">
+          <Border Name="Box" Width="20" Height="20" VerticalAlignment="Center" CornerRadius="4"
+                  Background="White" BorderBrush="{StaticResource FieldLine}" BorderThickness="1">
+            <Path Name="Mark" Width="12" Height="10" Stretch="Uniform" IsVisible="False"
+                  Data="M 0,5 L 4,9 L 12,0" Stroke="White" StrokeThickness="2" />
+          </Border>
+          <ContentPresenter Name="PART_ContentPresenter" VerticalAlignment="Center"
+                            Content="{TemplateBinding Content}" />
+        </StackPanel>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:checked">
+      <Style Selector="^ /template/ Border#Box">
+        <Setter Property="Background" Value="{StaticResource Accent}" />
+        <Setter Property="BorderBrush" Value="{StaticResource Accent}" />
+      </Style>
+      <Style Selector="^ /template/ Path#Mark">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+    </Style>
+  </ControlTheme>
+
+  <!-- Nur für das Menü am Symbol unter Windows: das zeichnet Avalonia selbst. -->
+  <ControlTheme x:Key="{x:Type MenuFlyoutPresenter}" TargetType="MenuFlyoutPresenter">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Padding="4" Background="White" BorderBrush="{StaticResource FieldLine}" BorderThickness="1">
+          <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+  <ControlTheme x:Key="{x:Type MenuItem}" TargetType="MenuItem">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="Root" MinHeight="32" Padding="12,0" Background="Transparent">
+          <ContentPresenter Name="PART_HeaderPresenter" VerticalAlignment="Center"
+                            Content="{TemplateBinding Header}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+    <Style Selector="^:separator">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Height="1" Margin="12,4" Background="{StaticResource Line}" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="^:selected /template/ Border#Root">
+      <Setter Property="Background" Value="{StaticResource Selected}" />
+    </Style>
+  </ControlTheme>
+</ResourceDictionary>

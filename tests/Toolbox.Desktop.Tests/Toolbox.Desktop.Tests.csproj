@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Nicht Avalonia.Headless.XUnit: das läuft nur mit xunit.v3 vor 4.0. Was davon nötig ist, macht UiTest. -->
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="..\..\src\Toolbox.Desktop\Toolbox.Desktop.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

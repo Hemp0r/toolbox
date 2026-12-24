@@ -1,0 +1,187 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Toolbox.Desktop.Platform;
+using Toolbox.Desktop.Services;
+using Toolbox.Desktop.ViewModels;
+using Toolbox.Desktop.Views;
+
+namespace Toolbox.Desktop;
+
+/// <summary>Verbindet Fenster, Tastenkürzel und Aufträge. Alles hier läuft auf dem UI-Thread.</summary>
+public sealed class Shell : IDisposable
+{
+    // Ein Klick auf das Symbol nimmt dem offenen Fenster zuerst den Fokus und schließt es damit.
+    private static readonly TimeSpan SameClick = TimeSpan.FromMilliseconds(300);
+
+    private readonly Connection _connection;
+    private readonly PlatformServices _platform;
+    private readonly TimeProvider _time;
+    private readonly Func<Uri, Task> _openWebsite;
+    private readonly Shortcuts _shortcuts;
+    private readonly Actions _actions;
+    private readonly CancellationTokenSource _stopping = new();
+    private long? _panelClosed;
+
+    public Shell(
+        Connection connection, IClipboard clipboard, PlatformServices platform, TimeProvider time,
+        Func<Uri, Task> openWebsite)
+    {
+        (_connection, _platform, _time, _openWebsite) = (connection, platform, time, openWebsite);
+        _shortcuts = new Shortcuts(platform.Hotkeys);
+        _actions = new Actions(() => connection.Toolbox, clipboard, () => _shortcuts.Latest);
+        platform.Hotkeys.Pressed += action => Dispatcher.UIThread.Post(
+            () => _ = ExecuteAsync(action == HotkeyAction.Send ? AppCommand.Send : AppCommand.Latest));
+    }
+
+    public PanelWindow? Panel { get; private set; }
+    public SetupWindow? Setup { get; private set; }
+    public NoticeWindow? Notice { get; private set; }
+
+    /// <summary>Ohne Auftrag erscheint kein Fenster, denn so startet die App auch beim Anmelden am Rechner.</summary>
+    public async Task StartAsync(AppCommand command)
+    {
+        var error = await _connection.LoadAsync();
+        if (_connection.Toolbox is null)
+            ShowSetup(error);
+        else
+            RegisterShortcuts();
+        if (command != AppCommand.Show)
+            await ExecuteAsync(command);
+    }
+
+    public async Task ExecuteAsync(AppCommand command)
+    {
+        if (command == AppCommand.Show)
+        {
+            ShowPanel();
+            return;
+        }
+
+        try
+        {
+            var notice = await (command == AppCommand.Send
+                ? _actions.SendAsync(_stopping.Token)
+                : _actions.FetchLatestAsync(_stopping.Token));
+            ShowNotice(notice);
+            if (_connection.Toolbox is null)
+                ShowSetup();
+            else if (!notice.IsError && Panel?.DataContext is PanelViewModel panel)
+                await panel.LoadAsync(latestCopied: true);
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        {
+            // Die App wird gerade beendet.
+        }
+    }
+
+    /// <summary>Der Klick auf das Symbol.</summary>
+    public void TogglePanel()
+    {
+        if (Panel is not null)
+            Panel.Close();
+        else if (_panelClosed is not { } closed || _time.GetElapsedTime(closed) > SameClick)
+            ShowPanel();
+    }
+
+    /// <summary>Solange die App nicht eingerichtet ist, erscheint stattdessen die Einrichtung.</summary>
+    public void ShowPanel()
+    {
+        if (_connection.Toolbox is null)
+        {
+            ShowSetup();
+            return;
+        }
+        if (Panel is not null)
+        {
+            Panel.Activate();
+            return;
+        }
+
+        var model = new PanelViewModel(_connection, _actions, _shortcuts, _time, ShowNotice, _stopping.Token);
+        Panel = new PanelWindow { DataContext = model };
+        Panel.WebsiteRequested += () => _ = _openWebsite(_connection.Settings!.Address);
+        Panel.SettingsRequested += () => ShowSetup();
+        Panel.Closed += (_, _) =>
+        {
+            Panel = null;
+            _panelClosed = _time.GetTimestamp();
+        };
+        Placement.KeepAtTray(Panel);
+        Panel.Show();
+        Panel.Activate();
+        _ = model.LoadAsync();
+    }
+
+    public void ShowSetup(string? error = null)
+    {
+        if (Setup is not null)
+        {
+            Setup.Activate();
+            return;
+        }
+
+        // Sonst löst das Drücken einer schon benutzten Kombination sie aus, statt sie einzutragen.
+        _shortcuts.Clear();
+        var model = new SetupViewModel(_connection, _platform, error);
+        var connected = false;
+        Setup = new SetupWindow(_stopping.Token) { DataContext = model };
+        Setup.Connected += () =>
+        {
+            connected = true;
+            Setup?.Close();
+        };
+        Setup.Closed += (_, _) =>
+        {
+            Setup = null;
+            if (_stopping.IsCancellationRequested || _connection.Toolbox is null)
+                return;
+            RegisterShortcuts();
+            if (!connected)
+                return;
+            SetAutostart(model.StartAtLogin);
+            ShowPanel();
+        };
+        Setup.Show();
+        Setup.Activate();
+    }
+
+    public void ShowNotice(Notice notice)
+    {
+        Notice?.Close();
+        var window = new NoticeWindow { DataContext = notice };
+        Notice = window;
+        window.Closed += (_, _) =>
+        {
+            if (Notice == window)
+                Notice = null;
+        };
+        Placement.KeepBeside(window, Panel);
+        window.Show();
+    }
+
+    public void Dispose()
+    {
+        _stopping.Cancel();
+        _platform.Hotkeys.Dispose();
+    }
+
+    private void RegisterShortcuts()
+    {
+        if (_shortcuts.Register(_connection.Settings!) is { } error)
+            ShowNotice(new Notice("Tastenkombination nicht verfügbar", error, IsError: true));
+    }
+
+    private void SetAutostart(bool enabled)
+    {
+        try
+        {
+            if (_platform.Autostart.Supported && _platform.Autostart.Enabled != enabled)
+                _platform.Autostart.Enabled = enabled;
+        }
+        catch (IOException ex)
+        {
+            ShowNotice(new Notice("Start beim Anmelden nicht geändert", ex.Message, IsError: true));
+        }
+    }
+}
