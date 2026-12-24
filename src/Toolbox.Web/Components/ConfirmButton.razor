@@ -3,13 +3,13 @@
 {
     <div class="rueckfrage" role="group" aria-label="@Question">
         <span>@Question</span>
-        <button type="button" class="knopf-rand gefahr" @onclick="ConfirmAsync">@Label</button>
-        <button type="button" class="knopf-rand" @ref="_cancel" @onclick="() => Ask(false)">Abbrechen</button>
+        <button type="button" class="knopf-rand gefahr" aria-describedby="@DescribedBy" @onclick="ConfirmAsync">@Label</button>
+        <button type="button" class="knopf-rand" @ref="_cancel" aria-describedby="@DescribedBy" @onclick="() => Ask(false)">Abbrechen</button>
     </div>
 }
 else
 {
-    <button type="button" class="knopf-rand gefahr" @ref="_button" @onclick="() => Ask(true)">@Label</button>
+    <button type="button" class="knopf-rand gefahr" @ref="_button" aria-describedby="@DescribedBy" @onclick="() => Ask(true)">@Label</button>
 }
 
 @code {
@@ -23,6 +23,10 @@ else
 
     [Parameter, EditorRequired]
     public required string Question { get; set; }
+
+    /// <summary>Die id des Textes, der sagt, worum es geht.</summary>
+    [Parameter]
+    public string? DescribedBy { get; set; }
 
     [Parameter]
     public EventCallback OnConfirm { get; set; }

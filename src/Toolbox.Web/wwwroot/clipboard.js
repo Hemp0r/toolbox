@@ -16,4 +16,4 @@ async function copy(source) {
     await navigator.clipboard.writeText(await text);
 }
 
-window.toolbox = { copy };
+window.toolbox = { ...window.toolbox, copy };

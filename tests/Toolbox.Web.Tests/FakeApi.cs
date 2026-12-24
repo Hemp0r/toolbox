@@ -27,12 +27,19 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     /// <summary>Damit antwortet jede schreibende Anfrage.</summary>
     public (HttpStatusCode Status, string Detail)? WriteError { get; set; }
 
-    /// <summary>Solange das offen ist, warten schreibende Anfragen.</summary>
-    public Task Gate { get; set; } = Task.CompletedTask;
+    /// <summary>Was die Antwort auf eine Anfrage ("PATCH /api/…") noch aufhält. Ausgeführt ist sie da schon.</summary>
+    public Func<string, Task> Delay { get; set; } = _ => Task.CompletedTask;
+
+    /// <summary>So viel geht die Uhr des Servers gegenüber der des Browsers vor.</summary>
+    public TimeSpan ClockOffset { get; set; }
+
+    public Me User { get; set; } = new(Guid.NewGuid(), "anna");
+
+    private DateTimeOffset Now => time.GetUtcNow() + ClockOffset;
 
     public Snippet Add(string content, string? title = null, TimeSpan age = default, bool pinned = false)
     {
-        var created = time.GetUtcNow() - age;
+        var created = Now - age;
         var snippet = new Snippet(
             Guid.NewGuid(), title, content, created, pinned ? null : created.AddDays(7), pinned);
         Snippets.Add(snippet);
@@ -42,7 +49,7 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     public TokenInfo AddToken(string name, TimeSpan left)
     {
         var token = new TokenInfo(
-            Guid.NewGuid(), name, ["snippets"], time.GetUtcNow().AddDays(-1), time.GetUtcNow() + left);
+            Guid.NewGuid(), name, ["snippets"], Now.AddDays(-1), Now + left);
         Tokens.Add(token);
         return token;
     }
@@ -50,24 +57,28 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
-        Requests.Add($"{request.Method} {request.RequestUri!.PathAndQuery} {body}".TrimEnd());
+        var line = $"{request.Method} {request.RequestUri!.PathAndQuery} {body}".TrimEnd();
+        Requests.Add(line);
+        var response = Answer(request, body);
+        await Delay(line);
+        return response;
+    }
 
+    private HttpResponseMessage Answer(HttpRequestMessage request, string body)
+    {
         if (SessionEnded)
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
-        if (request.Method != HttpMethod.Get)
-        {
-            await Gate;
-            if (WriteError is { } error)
-                return Problem(error.Status, error.Detail);
-        }
+        if (request.Method != HttpMethod.Get && WriteError is { } error)
+            return Problem(error.Status, error.Detail);
 
-        var parts = request.RequestUri.AbsolutePath.Trim('/').Split('/');
+        var parts = request.RequestUri!.AbsolutePath.Trim('/').Split('/');
         if (parts is ["api", "snippets", ..] && !Module.Active)
             return Problem(HttpStatusCode.NotFound);
         var id = parts.Length > 2 ? Guid.Parse(parts[2]) : Guid.Empty;
         return (request.Method.Method, parts) switch
         {
             ("POST", ["logout"]) => new HttpResponseMessage(HttpStatusCode.NoContent),
+            ("GET", ["api", "me"]) => Json(User),
             ("GET", ["api", "modules"]) => Json(new[] { Module }),
             ("GET", ["api", "snippets"]) => List(HttpUtility.ParseQueryString(request.RequestUri.Query)),
             ("POST", ["api", "snippets"]) => Create(body),
@@ -110,7 +121,7 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
         if (change.GetProperty("pinned") is { ValueKind: not JsonValueKind.Null } pinned)
             snippet = pinned.GetBoolean()
                 ? snippet with { Pinned = true, ExpiresAt = null }
-                : snippet with { Pinned = false, ExpiresAt = time.GetUtcNow().AddDays(7) };
+                : snippet with { Pinned = false, ExpiresAt = Now.AddDays(7) };
         Snippets[index] = snippet;
         return Json(snippet);
     }

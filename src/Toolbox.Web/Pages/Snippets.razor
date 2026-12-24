@@ -1,4 +1,6 @@
 @page "/"
+@implements IAsyncDisposable
+@inject BrowserPage Browser
 @inject Session Session
 @inject ToolboxClient Toolbox
 
@@ -37,7 +39,7 @@ else
         else
         {
             <ul>
-                @foreach (var item in _items.OrderByDescending(s => s.Pinned).Take(_shown))
+                @foreach (var item in Sorted(_items).Take(_shown))
                 {
                     <SnippetRow @key="item.Id" Item="item" Open="_open == item.Id"
                                 OnToggle="() => _open = _open == item.Id ? null : item.Id"
@@ -46,7 +48,7 @@ else
             </ul>
             @if (_items.Count > _shown)
             {
-                <div class="weitere"><button type="button" class="knopf-rand" @onclick="() => _shown += Step">Mehr laden</button></div>
+                <div class="weitere"><button type="button" class="knopf-rand" @onclick="ShowMore">Mehr laden</button></div>
             }
         }
     </section>
@@ -59,7 +61,13 @@ else
     // So viele gibt die API höchstens auf einmal her.
     private const int PageSize = 200;
 
+    private DotNetObjectReference<Snippets>? _self;
     private List<SnippetListItem>? _items;
+
+    // Welches Laden das neueste ist, und wie oft sich die Liste hier geändert hat. Beides kann eine Antwort
+    // überholen, die noch unterwegs ist.
+    private int _load;
+    private int _changes;
     private int _shown = Step;
     private Guid? _open;
     private string? _loadError;
@@ -69,38 +77,127 @@ else
     private ModuleInfo? _module;
     private ElementReference _list;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => Task.WhenAll(Session.RestoreDraftAsync(), LoadAsync());
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await Session.RestoreDraftAsync();
-        await LoadAsync();
+        if (!firstRender)
+            return;
+        _self = DotNetObjectReference.Create(this);
+        await Browser.WatchAsync(_self);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Browser.UnwatchAsync();
+        _self?.Dispose();
+    }
+
+    /// <summary>
+    /// Holt still nach, was andere Rechner inzwischen geschickt haben. Fehler meldet erst die nächste Aktion
+    /// des Nutzers; bis dahin bleibt die Liste, wie sie ist.
+    /// </summary>
+    [JSInvokable]
+    public Task ReloadAsync() => InvokeAsync(async () =>
+    {
+        // Das erste Laden läuft noch.
+        if (_items is null && _loadError is null && !_inactive)
+            return;
+        try
+        {
+            await ReadAsync();
+        }
+        catch (ToolboxException)
+        {
+            return;
+        }
+        StateHasChanged();
+        await Browser.RestoreAsync();
+    });
+
+    private async Task LoadAsync()
+    {
+        var error = await Session.TryAsync(async () =>
+        {
+            try
+            {
+                await ReadAsync();
+            }
+            catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
+            {
+                _module = await ModuleHint.LoadAsync(Toolbox);
+                if (_module is { Active: true })
+                    throw;
+                _inactive = true;
+            }
+        });
+        if (error is not null)
+            _loadError = error;
+    }
+
+    private async Task ReadAsync()
+    {
+        var load = ++_load;
+        List<SnippetListItem> items;
+        string? focused;
+        int changes;
+        do
+        {
+            changes = _changes;
+            try
+            {
+                items = await ReadAllAsync();
+            }
+            catch (ToolboxException) when (load != _load)
+            {
+                return;
+            }
+            focused = await Browser.HoldAsync();
+            if (load != _load)
+                return;
+        }
+        // Hier wurde inzwischen gespeichert, geändert oder gelöscht: die Antwort weiß davon vielleicht nichts.
+        while (changes != _changes);
+
+        // Die offene Zeile und die mit dem Fokus bleiben, auch wenn es sie anderswo nicht mehr gibt.
+        var inUse = (_items ?? []).Where(s => s.Id == _open || SnippetRow.RowId(s.Id) == focused).ToList();
+        foreach (var item in inUse.Where(used => items.All(s => s.Id != used.Id)))
+        {
+            var older = items.FindIndex(s => s.CreatedAt < item.CreatedAt);
+            items.Insert(older < 0 ? items.Count : older, item);
+        }
+        _items = items;
+        foreach (var item in inUse)
+            _shown = Math.Max(_shown, Sorted(items).ToList().FindIndex(s => s.Id == item.Id) + 1);
+        _loadError = null;
+        _inactive = false;
     }
 
     // Immer alle, höchstens 1000 Vorschauen: die API sortiert nur nach Alter, und Angepinnte sind meist die
     // ältesten. "Mehr laden" zeigt nur mehr davon.
-    private async Task LoadAsync() => _loadError = await Session.TryAsync(async () =>
+    private async Task<List<SnippetListItem>> ReadAllAsync()
     {
-        try
+        var items = new List<SnippetListItem>();
+        SnippetPage page;
+        var number = 0;
+        do
         {
-            var items = new List<SnippetListItem>();
-            SnippetPage page;
-            var number = 0;
-            do
-            {
-                page = await Toolbox.ListSnippetsAsync(++number, PageSize, CancellationToken.None);
-                items.AddRange(page.Items);
-            }
-            while (number * PageSize < page.Total);
-            // Kommt dazwischen ein neues dazu, rutscht eines auf die nächste Seite und käme doppelt.
-            _items = [.. items.DistinctBy(s => s.Id)];
+            page = await Toolbox.ListSnippetsAsync(++number, PageSize, CancellationToken.None);
+            items.AddRange(page.Items);
         }
-        catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
-        {
-            _module = await ModuleHint.LoadAsync(Toolbox);
-            if (_module is { Active: true })
-                throw;
-            _inactive = true;
-        }
-    });
+        while (number * PageSize < page.Total);
+        // Kommt dazwischen ein neues dazu, rutscht eines auf die nächste Seite und käme doppelt.
+        return [.. items.DistinctBy(s => s.Id)];
+    }
+
+    private static IEnumerable<SnippetListItem> Sorted(List<SnippetListItem> items)
+        => items.OrderByDescending(s => s.Pinned);
+
+    private void ShowMore()
+    {
+        _shown += Step;
+        Session.Announce($"{Math.Min(_shown, _items!.Count)} von {_items.Count} Snippets sichtbar");
+    }
 
     private async Task SaveAsync()
     {
@@ -115,22 +212,39 @@ else
             // Was inzwischen getippt wurde, bleibt.
             if (Session.Draft == text)
                 Session.Draft = "";
+            _changes++;
+            Session.Announce("Gespeichert");
             if (_items is null)
+            {
                 await LoadAsync();
-            else
-                _items.Insert(0, new SnippetListItem(
-                    saved.Id, saved.Title, Preview(saved.Content), saved.CreatedAt, saved.ExpiresAt, saved.Pinned));
+                return;
+            }
+            // Ein Laden zwischendurch kann es schon mitgebracht haben.
+            _items.RemoveAll(s => s.Id == saved.Id);
+            _items.Insert(0, new SnippetListItem(
+                saved.Id, saved.Title, Preview(saved.Content), saved.CreatedAt, saved.ExpiresAt, saved.Pinned));
         });
         _saving = false;
     }
 
-    private void Replace(SnippetListItem changed) => _items![_items.FindIndex(s => s.Id == changed.Id)] = changed;
+    private void Replace(SnippetListItem changed)
+    {
+        _changes++;
+        // Ist die Zeile inzwischen weg, gibt es nichts mehr zu ändern.
+        if (_items!.FindIndex(s => s.Id == changed.Id) is >= 0 and var index)
+            _items[index] = changed;
+    }
 
     private async Task RemoveAsync(Guid id)
     {
+        var focused = await Browser.HoldAsync();
+        _changes++;
         _items!.RemoveAll(s => s.Id == id);
-        // Der Knopf mit dem Fokus ist weg; sonst finge die Tastatur wieder ganz oben an.
-        await _list.FocusAsync(preventScroll: true);
+        Session.Announce("Gelöscht");
+        // Der Knopf mit dem Fokus ist weg; sonst finge die Tastatur wieder ganz oben an. Wer inzwischen
+        // woanders ist, bleibt dort.
+        if (focused == SnippetRow.RowId(id))
+            await _list.FocusAsync(preventScroll: true);
     }
 
     private static string Preview(string content) => content.Length <= PreviewLength

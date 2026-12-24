@@ -143,8 +143,8 @@ public sealed class SnippetsPageTests : WebTest
     public void Saving_twice_at_once_saves_once_and_keeps_what_was_typed_meanwhile()
     {
         var gate = new TaskCompletionSource();
-        Api.Gate = gate.Task;
         var page = Open();
+        Api.Delay = _ => gate.Task;
 
         Type(page, "eins");
         Button(page, "Speichern").Click();
@@ -210,8 +210,8 @@ public sealed class SnippetsPageTests : WebTest
     {
         Api.Add("text");
         var gate = new TaskCompletionSource();
-        Api.Gate = gate.Task;
         var page = Open();
+        Api.Delay = _ => gate.Task;
         Expand(page);
 
         // So klickt man aus dem Titelfeld heraus: erst "change", dann sofort der Knopf.
@@ -316,7 +316,7 @@ public sealed class SnippetsPageTests : WebTest
         Api.Add("fest", age: TimeSpan.FromDays(99), pinned: true);
 
         Assert.Equal("fest", Previews(Open())[0]);
-        Assert.Equal(3, Api.Requests.Count);
+        Assert.Equal(3, Api.Requests.Count(r => r.StartsWith("GET /api/snippets?", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -394,7 +394,7 @@ public sealed class SnippetsPageTests : WebTest
         Button(page, "Speichern").Click();
 
         page.WaitForAssertion(() => Assert.Equal("http://localhost/login?returnUrl=%2F", Address));
-        Assert.Equal([DraftKey, "halb getippt"], JSInterop.Invocations["sessionStorage.setItem"].Single().Arguments);
+        Assert.Equal([DraftKey, $"{Api.User.Id}\nhalb getippt"], JSInterop.Invocations["sessionStorage.setItem"].Single().Arguments);
     }
 
     [Fact]
@@ -415,11 +415,11 @@ public sealed class SnippetsPageTests : WebTest
     [Fact]
     public void Draft_returns_after_login_and_is_removed_from_the_browser()
     {
-        JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult("halb getippt");
+        JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult($"{Api.User.Id}\nhalb\ngetippt");
 
         var page = Open();
 
-        Assert.Equal("halb getippt", Draft(page));
+        page.WaitForAssertion(() => Assert.Equal("halb\ngetippt", Draft(page)));
         Assert.Equal(1, Calls("sessionStorage.removeItem"));
     }
 
@@ -431,5 +431,390 @@ public sealed class SnippetsPageTests : WebTest
         await DisposeComponentsAsync();
 
         Assert.Equal("halb getippt", Draft(Open()));
+    }
+
+    [Fact]
+    public void Draft_of_someone_else_is_deleted()
+    {
+        JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult($"{Guid.NewGuid()}\ngeheim");
+
+        var page = Open();
+
+        page.WaitForAssertion(() => Assert.Equal(1, Calls("sessionStorage.removeItem")));
+        Assert.DoesNotContain("geheim", Draft(page) ?? "");
+    }
+
+    [Fact]
+    public void Text_typed_before_the_draft_is_back_is_kept_too()
+    {
+        JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult($"{Api.User.Id}\nalt");
+        var gate = new TaskCompletionSource();
+        Api.Delay = request => request == "GET /api/me" ? gate.Task : Task.CompletedTask;
+        var page = Open();
+
+        Type(page, "neu");
+        gate.SetResult();
+
+        page.WaitForAssertion(() => Assert.Equal("alt\n\nneu", Draft(page)));
+    }
+
+    [Fact]
+    public void Draft_waits_while_nobody_is_signed_in()
+    {
+        JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult($"{Api.User.Id}\nalt");
+        Api.SessionEnded = true;
+
+        var page = Render<Snippets>();
+
+        page.WaitForAssertion(() => Assert.EndsWith("/login?returnUrl=%2F", Address, StringComparison.Ordinal));
+        Assert.Equal(0, Calls("sessionStorage.removeItem"));
+        Assert.Equal(0, Calls("sessionStorage.setItem"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(120)]
+    [InlineData(-1)]
+    [InlineData(-50)]
+    public void Clocks_may_differ(int serverAheadSeconds)
+    {
+        Api.ClockOffset = TimeSpan.FromSeconds(serverAheadSeconds);
+        var snippet = Api.Add("fest", age: TimeSpan.FromSeconds(1), pinned: true);
+        var page = Open();
+        Type(page, "neu");
+        Button(page, "Speichern").Click();
+        page.WaitForAssertion(() => Assert.Equal(2, Rows(page).Count));
+        Expand(page);
+        Button(page, "Lösen").Click();
+
+        page.WaitForAssertion(() => Assert.Equal(
+            ["gerade eben, noch 7 Tage", "gerade eben, noch 7 Tage"], page.FindAll(".wann").Select(w => w.TextContent)));
+        Assert.False(Api.Snippets.Single(s => s.Id == snippet.Id).Pinned);
+    }
+
+    [Theory]
+    [InlineData("6.00:00:30", "vor 6 Tagen, noch 24 Std.")]
+    [InlineData("5.23:59:30", "vor 6 Tagen, noch 24 Std.")]
+    [InlineData("6.23:00:30", "vor 7 Tagen, noch 60 Min.")]
+    [InlineData("6.22:59:30", "vor 7 Tagen, noch 61 Min.")]
+    public void Tolerance_gives_no_odd_words(string age, string expected)
+    {
+        Api.Add("text", age: TimeSpan.Parse(age));
+
+        Assert.Equal(expected, Open().Find(".wann").TextContent);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Deleting_waits_for_a_running_change(bool rename)
+    {
+        Api.Add("eins");
+        var page = Open();
+        Expand(page);
+        var gate = new TaskCompletionSource();
+        Api.Delay = request => request.StartsWith("PATCH", StringComparison.Ordinal) ? gate.Task : Task.CompletedTask;
+
+        if (rename)
+            page.Find(".zeile input").Change("Titel");
+        else
+            Button(page, "Anpinnen").Click();
+        Button(page, "Löschen").Click();
+        Button(page, "Löschen").Click();
+        Assert.DoesNotContain(Api.Requests, r => r.StartsWith("DELETE", StringComparison.Ordinal));
+        gate.SetResult();
+
+        page.WaitForAssertion(() => Assert.Contains("Noch keine Snippets.", page.Markup));
+        Assert.Empty(Api.Snippets);
+    }
+
+    [Fact]
+    public async Task Answer_for_a_row_that_is_gone_is_ignored()
+    {
+        Api.Add("eins");
+        Api.Add("zwei");
+        var page = Open();
+        Expand(page);
+        var gate = new TaskCompletionSource();
+        Api.Delay = request => request.StartsWith("PATCH", StringComparison.Ordinal) ? gate.Task : Task.CompletedTask;
+        page.Find(".zeile input").Change("Titel");
+        Expand(page);
+        Api.Snippets.RemoveAt(0);
+        await Return(page);
+        Assert.Equal(["zwei"], Previews(page));
+
+        gate.SetResult();
+
+        await Return(page);
+        Assert.Equal(["zwei"], Previews(page));
+    }
+
+    [Theory]
+    [InlineData("Anpinnen")]
+    [InlineData("Kopieren")]
+    public void Rejected_title_keeps_its_reason_until_it_is_saved(string next)
+    {
+        const string reason = "Erlaubt sind höchstens 200 Zeichen.";
+        Api.Add("text", "Alt");
+        JSInterop.SetupVoid("toolbox.copy", _ => true).SetVoidResult();
+        var page = Open();
+        Expand(page);
+        Api.WriteError = (HttpStatusCode.BadRequest, reason);
+        page.Find(".zeile input").Change("zu lang");
+        page.WaitForAssertion(() => Assert.Equal(reason, page.Find(".bearbeiten [role=alert]").TextContent));
+        Api.WriteError = null;
+
+        Button(page, next).Click();
+        page.WaitForAssertion(() => Assert.True(HasButton(page, next == "Anpinnen" ? "Lösen" : "Kopiert")));
+
+        Assert.Equal(reason, page.Find(".bearbeiten [role=alert]").TextContent);
+        // Auch zu- und wieder aufgeklappt gehören Meldung und Text zusammen.
+        Expand(page);
+        Expand(page);
+        Assert.Equal(reason, page.Find(".bearbeiten [role=alert]").TextContent);
+        Assert.Equal("zu lang", page.Find(".zeile input").GetAttribute("value"));
+
+        page.Find(".zeile input").Change("kurz");
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll("[role=alert]")));
+        Assert.Equal("kurz", page.Find(".zeile strong").TextContent);
+    }
+
+    /// <summary>Der Tab wird wieder sichtbar.</summary>
+    private Task Return(IRenderedComponent<Snippets> page)
+    {
+        var watcher = (DotNetObjectReference<Snippets>)JSInterop.Invocations["toolbox.watch"].Single().Arguments[0]!;
+        return page.InvokeAsync(watcher.Value.ReloadAsync);
+    }
+
+    [Fact]
+    public async Task Coming_back_shows_what_others_sent()
+    {
+        Api.Add("alt");
+        var page = Open();
+        Api.Snippets.Insert(0, Api.Add("vom anderen Rechner"));
+        Api.Snippets.RemoveAt(2);
+
+        await Return(page);
+
+        Assert.Equal(["vom anderen Rechner", "alt"], Previews(page));
+        Assert.Equal(1, Calls("toolbox.restore"));
+    }
+
+    [Fact]
+    public async Task Coming_back_disturbs_nothing()
+    {
+        for (var i = 0; i < 120; i++)
+            Api.Add($"Text {i}", age: TimeSpan.FromMinutes(i + 1));
+        var page = Open();
+        Button(page, "Mehr laden").Click();
+        Type(page, "Entwurf");
+        Expand(page, 1);
+        page.Find(".zeile input").Input("halber Tit");
+        var gate = new TaskCompletionSource();
+        Api.Delay = _ => gate.Task;
+        // Der andere Rechner hat inzwischen auch diesen Titel geändert.
+        Api.Snippets[1] = Api.Snippets[1] with { Title = "Von dort" };
+        Api.Snippets.Insert(0, Api.Add("neu"));
+        Api.Snippets.RemoveAt(121);
+
+        var reload = Return(page);
+        Assert.Empty(page.FindAll(".laden"));
+        Assert.Equal(100, Rows(page).Count);
+        gate.SetResult();
+        await reload;
+
+        Assert.Equal(100, Rows(page).Count);
+        Assert.Equal("Entwurf", Draft(page));
+        Assert.Equal("true", Button(Rows(page)[2], "Mehr").GetAttribute("aria-expanded"));
+        Assert.Equal("halber Tit", page.Find(".zeile input").GetAttribute("value"));
+        Assert.Equal("Von dort", page.Find(".zeile strong").TextContent);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Row_in_use_never_disappears_when_coming_back(bool open)
+    {
+        for (var i = 0; i < 50; i++)
+            Api.Add($"Text {i}", age: TimeSpan.FromMinutes(i + 1));
+        var page = Open();
+        if (open)
+            Expand(page, 49);
+        else
+            FocusedRow(Api.Snippets[49].Id);
+        // Erst rutscht sie aus dem gezeigten Teil, dann löscht sie jemand.
+        Api.Snippets.Insert(0, Api.Add("neu"));
+        Api.Snippets.RemoveAt(51);
+
+        await Return(page);
+        Assert.Equal("Text 49", Previews(page)[^1]);
+        Api.Snippets.RemoveAt(50);
+        await Return(page);
+        Assert.Equal("Text 49", Previews(page)[^1]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Failed_reload_stays_quiet(bool sessionEnded)
+    {
+        Api.Add("alt");
+        var page = Open();
+        Type(page, "Entwurf");
+        Api.SessionEnded = sessionEnded;
+        if (!sessionEnded)
+            Api.Module = new ModuleInfo("snippets", false);
+
+        await Return(page);
+
+        Assert.Equal(["alt"], Previews(page));
+        Assert.Empty(page.FindAll("[role=alert], .hinweis"));
+        Assert.Equal("http://localhost/", Address);
+        Assert.Equal(0, Calls("sessionStorage.setItem"));
+    }
+
+    [Fact]
+    public async Task Coming_back_repairs_a_failed_first_load()
+    {
+        Api.Add("alt");
+        Api.Delay = _ => throw new HttpRequestException();
+        var page = Open();
+        Assert.Single(page.FindAll(".kasten [role=alert]"));
+        Api.Delay = _ => Task.CompletedTask;
+
+        await Return(page);
+
+        Assert.Equal(["alt"], Previews(page));
+        Assert.Empty(page.FindAll("[role=alert]"));
+    }
+
+    [Fact]
+    public async Task Older_answer_never_replaces_a_newer_one()
+    {
+        Api.Add("alt");
+        var page = Open();
+        var slow = new TaskCompletionSource();
+        Api.Delay = _ => slow.Task;
+        var first = Return(page);
+        Api.Snippets.Insert(0, Api.Add("neu"));
+        Api.Snippets.RemoveAt(2);
+        Api.Delay = _ => Task.CompletedTask;
+
+        await Return(page);
+        slow.SetResult();
+        await first;
+
+        Assert.Equal(["neu", "alt"], Previews(page));
+    }
+
+    [Fact]
+    public async Task Reload_overtaken_by_saving_does_not_hide_the_new_snippet()
+    {
+        Api.Add("alt");
+        var page = Open();
+        var slow = new TaskCompletionSource();
+        Api.Delay = _ => slow.Task;
+        var reload = Return(page);
+        Api.Delay = _ => Task.CompletedTask;
+        Type(page, "neu");
+        Button(page, "Speichern").Click();
+        page.WaitForAssertion(() => Assert.Equal(["neu", "alt"], Previews(page)));
+
+        slow.SetResult();
+        await reload;
+
+        Assert.Equal(["neu", "alt"], Previews(page));
+    }
+
+    [Fact]
+    public async Task Saved_snippet_already_in_the_reloaded_list_is_not_doubled()
+    {
+        var page = Open();
+        var slow = new TaskCompletionSource();
+        Api.Delay = request => request.StartsWith("POST", StringComparison.Ordinal) ? slow.Task : Task.CompletedTask;
+        Type(page, "neu");
+        Button(page, "Speichern").Click();
+        await Return(page);
+        Assert.Equal(["neu"], Previews(page));
+
+        slow.SetResult();
+
+        page.WaitForAssertion(() => Assert.Equal("", Draft(page)));
+        Assert.Equal(["neu"], Previews(page));
+    }
+
+    [Fact]
+    public async Task Listener_is_removed_with_the_page()
+    {
+        Open();
+
+        await DisposeComponentsAsync();
+
+        Assert.Equal(1, Calls("toolbox.unwatch"));
+    }
+
+    [Fact]
+    public void Results_are_announced()
+    {
+        for (var i = 0; i < 60; i++)
+            Api.Add($"Text {i}");
+        JSInterop.SetupVoid("toolbox.copy", _ => true).SetVoidResult();
+        var said = Announcements();
+        var page = Open();
+
+        Button(Rows(page)[0], "Kopieren").Click();
+        page.WaitForAssertion(() => Assert.Equal(["Kopiert"], said));
+        Type(page, "neu");
+        Button(page, "Speichern").Click();
+        page.WaitForAssertion(() => Assert.Equal("Gespeichert", said[^1]));
+        Button(page, "Mehr laden").Click();
+        Assert.Equal("61 von 61 Snippets sichtbar", said[^1]);
+        Expand(page);
+        Button(page, "Löschen").Click();
+        Button(page, "Löschen").Click();
+        page.WaitForAssertion(() => Assert.Equal("Gelöscht", said[^1]));
+        Assert.Equal(4, said.Count);
+    }
+
+    [Fact]
+    public void Buttons_say_which_snippet_they_belong_to()
+    {
+        Api.Add("ohne Titel");
+        Api.Add("mit Titel", "WLAN");
+        var page = Open();
+
+        foreach (var (row, expected) in new[] { (0, "ohne Titel"), (1, "WLAN") })
+        {
+            Expand(page, row);
+            Button(page, "Löschen").Click();
+            var buttons = Rows(page)[row].QuerySelectorAll("button");
+            Assert.Equal(5, buttons.Length);
+            Assert.All(buttons, b => Assert.Equal(
+                expected, page.Find("#" + b.GetAttribute("aria-describedby")).TextContent));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Focus_moves_after_deleting_only_from_the_deleted_row(bool stillThere)
+    {
+        var snippet = Api.Add("eins");
+        Api.Add("zwei");
+        var page = Open();
+        Expand(page);
+        Button(page, "Löschen").Click();
+        FocusedRow(stillThere ? snippet.Id : Api.Snippets[1].Id);
+        var gate = new TaskCompletionSource();
+        Api.Delay = _ => gate.Task;
+        Button(page, "Löschen").Click();
+        // Erst auf "Abbrechen", dann zurück auf "Löschen".
+        page.WaitForAssertion(() => Assert.Equal(2, Calls("Blazor._internal.domWrapper.focus")));
+
+        gate.SetResult();
+
+        page.WaitForAssertion(() => Assert.Equal(["zwei"], Previews(page)));
+        page.WaitForAssertion(() => Assert.Equal(
+            stillThere ? 3 : 2, Calls("Blazor._internal.domWrapper.focus")));
     }
 }

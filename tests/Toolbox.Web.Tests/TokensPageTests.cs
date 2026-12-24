@@ -53,7 +53,7 @@ public sealed class TokensPageTests : WebTest
         page.Find("select").Change("30");
         Create(page, "Laptop");
 
-        page.WaitForAssertion(() => Assert.Equal(FakeApi.Secret, page.Find("[role=status] code").TextContent));
+        page.WaitForAssertion(() => Assert.Equal(FakeApi.Secret, page.Find(".neues-token code").TextContent));
         Assert.Contains("Jetzt kopieren, das Token wird nur einmal angezeigt.", page.Markup);
         Assert.Contains(
             """POST /api/tokens {"name":"Laptop","modules":["snippets"],"expiresInDays":30}""", Api.Requests);
@@ -152,8 +152,9 @@ public sealed class TokensPageTests : WebTest
     }
 
     [Fact]
-    public void Ended_session_leads_back_here_and_keeps_the_draft()
+    public async Task Ended_session_leads_back_here_and_keeps_the_draft()
     {
+        await Services.GetRequiredService<Session>().RestoreDraftAsync();
         Services.GetRequiredService<Session>().Draft = "halb getippt";
         Services.GetRequiredService<NavigationManager>().NavigateTo("tokens");
         Api.SessionEnded = true;
@@ -162,5 +163,60 @@ public sealed class TokensPageTests : WebTest
 
         page.WaitForAssertion(() => Assert.Equal("http://localhost/login?returnUrl=%2Ftokens", Address));
         Assert.Equal(1, Calls("sessionStorage.setItem"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void Clocks_may_differ(int serverAheadSeconds)
+    {
+        Api.ClockOffset = TimeSpan.FromSeconds(serverAheadSeconds);
+        Api.AddToken("MacBook", TimeSpan.FromDays(90));
+
+        Assert.Equal("Snippets, läuft in 90 Tagen ab", Open().Find(".zeile .nebentext").TextContent);
+    }
+
+    [Fact]
+    public void Older_answer_never_replaces_a_newer_one()
+    {
+        var slow = new TaskCompletionSource();
+        Api.Delay = request => request == "GET /api/tokens" ? slow.Task : Task.CompletedTask;
+        var page = Render<Tokens>();
+        page.WaitForAssertion(() => Assert.Contains("GET /api/tokens", Api.Requests));
+        Api.Delay = _ => Task.CompletedTask;
+        Create(page, "Laptop");
+        page.WaitForAssertion(() => Assert.Single(page.FindAll(".zeile")));
+
+        slow.SetResult();
+
+        page.WaitForState(() => true);
+        Assert.Single(page.FindAll(".zeile"));
+    }
+
+    [Fact]
+    public void Results_are_announced_without_the_token()
+    {
+        var said = Announcements();
+        var page = Open();
+
+        Create(page, "Laptop");
+        page.WaitForAssertion(() => Assert.Equal(
+            ["Token erstellt. Jetzt kopieren, es wird nur einmal angezeigt."], said));
+        Button(page, "Widerrufen").Click();
+        Button(page, "Widerrufen").Click();
+        page.WaitForAssertion(() => Assert.Equal("Token widerrufen", said[^1]));
+    }
+
+    [Fact]
+    public void Buttons_say_which_token_they_belong_to()
+    {
+        Api.AddToken("MacBook", TimeSpan.FromDays(88));
+        var page = Open();
+        Button(page, "Widerrufen").Click();
+
+        var buttons = page.FindAll(".zeile button");
+        Assert.Equal(2, buttons.Count);
+        Assert.All(buttons, b => Assert.Equal(
+            "MacBook", page.Find("#" + b.GetAttribute("aria-describedby")).TextContent));
     }
 }

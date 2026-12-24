@@ -101,6 +101,17 @@ main { max-width: 920px; margin: 0 auto; padding: 28px 20px 56px; }
 
 .nebentext { color: var(--nebentext); font-size: 14px; }
 
+/* Unsichtbar, aber anders als mit "display: none" für Vorleser da. */
+.nur-vorleser {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 .fehler { margin: 0; color: var(--gefahr); }
 main > .fehler { margin-bottom: 20px; }
 .kasten > .fehler { padding: 28px 16px; }
@@ -143,7 +154,8 @@ textarea { padding: 14px; font: 15px/1.5 ui-monospace, monospace; resize: vertic
 .neues-token strong { font-weight: 600; }
 code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 
-.kasten { background: #FFFFFF; border: 1px solid #CDD7D3; border-radius: 10px; }
+/* Beim stillen Nachladen hält page.js die Stelle, in allen Browsern gleich. */
+.kasten { overflow-anchor: none; background: #FFFFFF; border: 1px solid #CDD7D3; border-radius: 10px; }
 /* Nach dem Löschen landet der Fokus hier, damit die Tastatur an dieser Stelle weitermacht. */
 .kasten:focus { outline: none; }
 .kasten ul { margin: 0; padding: 0; list-style: none; }
@@ -160,6 +172,7 @@ code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 .vorschau { overflow: hidden; font: 14px/1.45 ui-monospace, monospace; text-overflow: ellipsis; white-space: nowrap; }
 
 .bearbeiten { margin-top: 14px; padding-top: 14px; border-top: 1px dashed #B9C6C2; }
+.bearbeiten .fehler { flex-basis: 100%; }
 .rueckfrage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 @media (max-width: 600px) {
     /* Sonst rutscht nur "Abbrechen" in die nächste Zeile. */

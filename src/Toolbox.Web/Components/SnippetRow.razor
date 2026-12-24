@@ -2,7 +2,7 @@
 @inject TimeProvider Time
 @inject ToolboxClient Toolbox
 
-<li class="zeile">
+<li class="zeile" id="@RowId(Item.Id)">
     <div class="zeile-kopf">
         <div class="zeile-text">
             <div class="zeile-info">
@@ -12,15 +12,15 @@
                 }
                 @if (Item.Title is not null)
                 {
-                    <strong>@Item.Title</strong>
+                    <strong id="@($"titel-{Item.Id}")">@Item.Title</strong>
                 }
                 <span class="wann">@When()</span>
             </div>
-            <div class="vorschau">@Item.Preview</div>
+            <div class="vorschau" id="@($"text-{Item.Id}")">@Item.Preview</div>
         </div>
         <div class="zeile-knoepfe">
-            <CopyButton Read="() => Toolbox.GetContentAsync(Item.Id, CancellationToken.None)" OnResult="error => _error = error" />
-            <button type="button" class="knopf-rand mehr" aria-label="Mehr" aria-expanded="@(Open ? "true" : "false")" @onclick="OnToggle">
+            <CopyButton Read="() => Toolbox.GetContentAsync(Item.Id, CancellationToken.None)" DescribedBy="@Name" OnResult="error => _error = error" />
+            <button type="button" class="knopf-rand mehr" aria-label="Mehr" aria-describedby="@Name" aria-expanded="@(Open ? "true" : "false")" @onclick="OnToggle">
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
             </button>
         </div>
@@ -28,9 +28,14 @@
     @if (Open)
     {
         <div class="bearbeiten">
-            <label class="feld">Titel<input type="text" value="@Item.Title" placeholder="Ohne Titel" autocomplete="off" @onchange="RenameAsync" /></label>
-            <button type="button" class="knopf-rand" @onclick="PinAsync">@(Item.Pinned ? "Lösen" : "Anpinnen")</button>
-            <ConfirmButton Label="Löschen" Question="Wirklich löschen?" OnConfirm="DeleteAsync" />
+            <label class="feld">Titel<input type="text" placeholder="Ohne Titel" autocomplete="off" aria-invalid="@(_titleError is null ? null : "true")"
+                @bind:get="_typed ?? Item.Title" @bind:set="value => _typed = value" @bind:event="oninput" @onchange="RenameAsync" @onblur="ForgetUnchanged" /></label>
+            @if (_titleError is not null)
+            {
+                <p class="fehler" role="alert">@_titleError</p>
+            }
+            <button type="button" class="knopf-rand" aria-describedby="@Name" @onclick="PinAsync">@(Item.Pinned ? "Lösen" : "Anpinnen")</button>
+            <ConfirmButton Label="Löschen" Question="Wirklich löschen?" DescribedBy="@Name" OnConfirm="DeleteAsync" />
         </div>
     }
     @if (_error is not null)
@@ -43,6 +48,11 @@
     // Änderungen nacheinander: sonst überschreibt eine ältere Antwort den Stand einer neueren.
     private readonly SemaphoreSlim _changing = new(1);
     private string? _error;
+
+    // Der Titel ist erst gespeichert, wenn beides wieder null ist. Bis dahin bleiben Text und Grund stehen,
+    // auch wenn inzwischen etwas anderes klappt oder die Liste neu geladen wird.
+    private string? _typed;
+    private string? _titleError;
 
     [Parameter, EditorRequired]
     public required SnippetListItem Item { get; set; }
@@ -60,6 +70,10 @@
     [Parameter]
     public EventCallback OnDeleted { get; set; }
 
+    public static string RowId(Guid id) => $"zeile-{id}";
+
+    private string Name => Item.Title is null ? $"text-{Item.Id}" : $"titel-{Item.Id}";
+
     private string When()
     {
         if (Item.ExpiresAt is not { } expiresAt)
@@ -69,41 +83,55 @@
         return $"{RelativeTime.Ago(Item.CreatedAt, now)}, {(left is null ? "abgelaufen" : $"noch {left}")}";
     }
 
-    private Task RenameAsync(ChangeEventArgs args) => ChangeAsync(((string?)args.Value ?? "").Trim(), null);
+    private async Task RenameAsync(ChangeEventArgs args)
+    {
+        var typed = (string?)args.Value ?? "";
+        _typed = typed;
+        _titleError = await ChangeAsync(typed.Trim(), null);
+        // Was inzwischen getippt wurde, bleibt.
+        if (_titleError is null && _typed == typed)
+            _typed = null;
+    }
 
-    private Task PinAsync() => ChangeAsync(null, !Item.Pinned);
+    // Wer seine Eingabe selbst zurücknimmt, löst kein "change" aus.
+    private void ForgetUnchanged()
+    {
+        if (_titleError is null && _typed == (Item.Title ?? ""))
+            _typed = null;
+    }
 
-    private async Task ChangeAsync(string? title, bool? pinned)
+    private async Task PinAsync() => _error = await ChangeAsync(null, !Item.Pinned);
+
+    private Task<string?> ChangeAsync(string? title, bool? pinned) => OneByOneAsync(async () =>
+    {
+        var changed = await Toolbox.UpdateSnippetAsync(Item.Id, title, pinned, CancellationToken.None);
+        await OnChanged.InvokeAsync(
+            Item with { Title = changed.Title, ExpiresAt = changed.ExpiresAt, Pinned = changed.Pinned });
+    });
+
+    private async Task DeleteAsync() => _error = await OneByOneAsync(async () =>
+    {
+        try
+        {
+            await Toolbox.DeleteSnippetAsync(Item.Id, CancellationToken.None);
+        }
+        catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
+        {
+            // Abgelaufen oder anderswo gelöscht: weg ist weg.
+        }
+        await OnDeleted.InvokeAsync();
+    });
+
+    private async Task<string?> OneByOneAsync(Func<Task> action)
     {
         await _changing.WaitAsync();
         try
         {
-            _error = await Session.TryAsync(async () =>
-            {
-                var changed = await Toolbox.UpdateSnippetAsync(Item.Id, title, pinned, CancellationToken.None);
-                await OnChanged.InvokeAsync(
-                    Item with { Title = changed.Title, ExpiresAt = changed.ExpiresAt, Pinned = changed.Pinned });
-            });
+            return await Session.TryAsync(action);
         }
         finally
         {
             _changing.Release();
         }
-    }
-
-    private async Task DeleteAsync()
-    {
-        _error = await Session.TryAsync(async () =>
-        {
-            try
-            {
-                await Toolbox.DeleteSnippetAsync(Item.Id, CancellationToken.None);
-            }
-            catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
-            {
-                // Abgelaufen oder anderswo gelöscht: weg ist weg.
-            }
-            await OnDeleted.InvokeAsync();
-        });
     }
 }

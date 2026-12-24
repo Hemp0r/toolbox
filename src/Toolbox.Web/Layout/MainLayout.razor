@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @inject Session Session
 @inject ToolboxClient Toolbox
 
@@ -18,6 +19,8 @@
         }
     </div>
 </header>
+@* Immer da, sonst überhören Vorleser die erste Meldung. Der Schlüssel macht auch eine wiederholte neu. *@
+<p class="nur-vorleser" role="status"><span @key="_announcements">@_announcement</span></p>
 <main>
     @if (_error is not null)
     {
@@ -39,6 +42,19 @@
     private bool _busy;
     private bool _signedOut;
     private string? _error;
+    private string? _announcement;
+    private int _announcements;
+
+    protected override void OnInitialized() => Session.Announced += Announce;
+
+    public void Dispose() => Session.Announced -= Announce;
+
+    private void Announce(string message)
+    {
+        _announcement = message;
+        _announcements++;
+        _ = InvokeAsync(StateHasChanged);
+    }
 
     private async Task LogoutAsync()
     {

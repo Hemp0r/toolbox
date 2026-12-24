@@ -38,4 +38,21 @@ public sealed class MainLayoutTests : WebTest
         layout.WaitForAssertion(() => Assert.Equal("Gerade nicht.", layout.Find("[role=alert]").TextContent));
         Assert.Equal("halb getippt", session.Draft);
     }
+
+    [Fact]
+    public void One_hidden_element_announces_results_even_repeated_ones()
+    {
+        var session = Services.GetRequiredService<Session>();
+        var layout = Render<MainLayout>();
+        Assert.Equal("", layout.Find("[role=status]").TextContent);
+
+        session.Announce("Kopiert");
+        layout.WaitForAssertion(() => Assert.Equal("Kopiert", layout.Find("[role=status]").TextContent));
+        var renders = layout.RenderCount;
+        session.Announce("Kopiert");
+
+        // Vorleser melden nur Änderungen, deshalb muss auch dieselbe Meldung ein neues Element sein.
+        layout.WaitForAssertion(() => Assert.True(layout.RenderCount > renders));
+        Assert.Equal("Kopiert", layout.Find("[role=status]").TextContent);
+    }
 }

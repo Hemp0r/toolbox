@@ -20,15 +20,31 @@ public abstract class WebTest : BunitContext
         Services.AddSingleton<TimeProvider>(Clock);
         Services.AddSingleton(new ToolboxClient(new HttpClient(Api) { BaseAddress = new Uri("http://localhost") }));
         Services.AddScoped<Session>();
+        Services.AddScoped<BrowserPage>();
         JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult(null);
         JSInterop.SetupVoid("sessionStorage.setItem", _ => true).SetVoidResult();
         JSInterop.SetupVoid("sessionStorage.removeItem", DraftKey).SetVoidResult();
+        JSInterop.SetupVoid("toolbox.watch", _ => true).SetVoidResult();
+        JSInterop.SetupVoid("toolbox.unwatch").SetVoidResult();
+        JSInterop.SetupVoid("toolbox.restore").SetVoidResult();
+        FocusedRow(null);
     }
 
     private protected FakeApi Api { get; }
 
     protected FakeTimeProvider Clock { get; } =
         new(DateTimeOffset.Parse("2026-12-24T12:00:00Z", CultureInfo.InvariantCulture));
+
+    /// <summary>In welcher Zeile der Fokus steht, denn das weiß nur der Browser.</summary>
+    protected void FocusedRow(Guid? id)
+        => JSInterop.Setup<string?>("toolbox.hold").SetResult(id is null ? null : $"zeile-{id}");
+
+    protected List<string> Announcements()
+    {
+        var said = new List<string>();
+        Services.GetRequiredService<Session>().Announced += said.Add;
+        return said;
+    }
 
     protected string Address => Services.GetRequiredService<NavigationManager>().Uri;
 

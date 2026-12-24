@@ -5,13 +5,20 @@ using Toolbox.Client;
 namespace Toolbox.Web;
 
 /// <summary>Führt Aktionen aus, schickt nach dem Ende der Sitzung zum Login und behält dabei den Entwurf.</summary>
-public sealed class Session(IJSRuntime js, NavigationManager navigation)
+public sealed class Session(IJSRuntime js, NavigationManager navigation, ToolboxClient toolbox)
 {
     // Nur für diesen Tab und nur, bis er geschlossen wird.
     private const string DraftKey = "toolbox-entwurf";
 
+    private Guid? _user;
+
+    /// <summary>Eine Meldung für Vorleser; ausgeben muss sie das Layout.</summary>
+    public event Action<string>? Announced;
+
     /// <summary>Der noch nicht gespeicherte Text. Hier statt auf der Seite, damit er einen Seitenwechsel übersteht.</summary>
     public string Draft { get; set; } = "";
+
+    public void Announce(string message) => Announced?.Invoke(message);
 
     /// <returns>Die Meldung zum Anzeigen; null, wenn es geklappt hat.</returns>
     public async Task<string?> TryAsync(Func<Task> action)
@@ -23,8 +30,8 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation)
         }
         catch (ToolboxException ex) when (ex.Error == ToolboxError.NotSignedIn)
         {
-            return await SignInAsync() ? ex.Message : "Die Anmeldung ist abgelaufen, und der Text ist zu groß, "
-                + "um ihn dabei zu behalten. Melde dich in einem neuen Tab an und speichere dann hier.";
+            return await SignInAsync() ? ex.Message : "Die Anmeldung ist abgelaufen, und der Text lässt sich "
+                + "beim Neuanmelden hier nicht behalten. Melde dich in einem neuen Tab an und speichere dann hier.";
         }
         catch (ToolboxException ex)
         {
@@ -36,16 +43,26 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation)
         }
     }
 
-    /// <summary>Holt den Entwurf nach dem Login zurück.</summary>
+    /// <summary>
+    /// Holt den Entwurf nach dem Login zurück, aber nur für den, der ihn getippt hat. Merkt sich dafür auch
+    /// den Nutzer: ist die Sitzung erst zu Ende, sagt die Toolbox ihn nicht mehr.
+    /// </summary>
     public async Task RestoreDraftAsync()
     {
         try
         {
-            if (await js.InvokeAsync<string?>("sessionStorage.getItem", DraftKey) is not { } draft)
+            _user ??= (await toolbox.GetMeAsync(CancellationToken.None)).Id;
+            if (await js.InvokeAsync<string?>("sessionStorage.getItem", DraftKey) is not { } stored)
                 return;
-            if (Draft.Length == 0)
-                Draft = draft;
+            var owner = $"{_user}\n";
+            if (stored.StartsWith(owner, StringComparison.Ordinal))
+                // Wer inzwischen schon tippt, verliert keins von beiden.
+                Draft = stored[owner.Length..] + (Draft.Length == 0 ? "" : $"\n\n{Draft}");
             await js.InvokeVoidAsync("sessionStorage.removeItem", DraftKey);
+        }
+        catch (ToolboxException)
+        {
+            // Der Entwurf bleibt gespeichert. Was nicht stimmt, meldet schon das Laden der Liste.
         }
         catch (JSException)
         {
@@ -72,7 +89,11 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation)
         try
         {
             if (Draft.Length > 0)
-                await js.InvokeVoidAsync("sessionStorage.setItem", DraftKey, Draft);
+            {
+                if (_user is null)
+                    return false;
+                await js.InvokeVoidAsync("sessionStorage.setItem", DraftKey, $"{_user}\n{Draft}");
+            }
         }
         catch (JSException)
         {

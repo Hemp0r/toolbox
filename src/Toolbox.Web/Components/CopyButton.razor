@@ -3,7 +3,7 @@
 @inject Session Session
 @inject TimeProvider Time
 
-<button type="button" class="knopf-rand kopieren @(_copied ? "kopiert" : null)" @onclick="CopyAsync">
+<button type="button" class="knopf-rand kopieren @(_copied ? "kopiert" : null)" aria-describedby="@DescribedBy" @onclick="CopyAsync">
     @(_copied ? "Kopiert" : "Kopieren")
 </button>
 
@@ -17,6 +17,10 @@
     /// <summary>Holt den Text erst beim Kopieren.</summary>
     [Parameter, EditorRequired]
     public required Func<Task<string>> Read { get; set; }
+
+    /// <summary>Die id des Textes, der sagt, was kopiert wird.</summary>
+    [Parameter]
+    public string? DescribedBy { get; set; }
 
     /// <summary>Die Meldung; null, wenn es geklappt hat.</summary>
     [Parameter]
@@ -46,6 +50,7 @@
         if (!_copied)
             return;
 
+        Session.Announce("Kopiert");
         StateHasChanged();
         try
         {
