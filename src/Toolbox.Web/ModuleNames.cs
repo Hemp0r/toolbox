@@ -7,6 +7,7 @@ public static class ModuleNames
     {
         "snippets" => "Snippets",
         "bilder" => "Bilder",
+        "dateien" => "Dateien",
         _ => id,
     };
 }

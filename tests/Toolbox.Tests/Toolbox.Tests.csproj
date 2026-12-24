@@ -21,6 +21,7 @@
     <ModuleProject Include="..\Toolbox.TestModule\Toolbox.TestModule.csproj" />
     <ModuleProject Include="..\..\src\Modules\Toolbox.Snippets\Toolbox.Snippets.csproj" />
     <ModuleProject Include="..\..\src\Modules\Toolbox.Bilder\Toolbox.Bilder.csproj" />
+    <ModuleProject Include="..\..\src\Modules\Toolbox.Dateien\Toolbox.Dateien.csproj" />
     <ProjectReference Include="@(ModuleProject)" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

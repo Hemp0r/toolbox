@@ -37,6 +37,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/bilder")]
+    [InlineData("/dateien")]
     [InlineData("/tokens")]
     [InlineData("/connect")]
     public async Task Page_with_session_is_html(string path)
@@ -63,6 +64,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/bilder")]
+    [InlineData("/dateien")]
     [InlineData("/tokens")]
     [InlineData("/connect")]
     [InlineData("/index.html")]
@@ -116,6 +118,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/bilder")]
+    [InlineData("/dateien")]
     [InlineData("/tokens")]
     [InlineData("/connect")]
     public async Task Page_with_token_is_forbidden(string path)
@@ -218,6 +221,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/bilder")]
+    [InlineData("/dateien")]
     [InlineData("/tokens")]
     [InlineData("/connect")]
     public async Task Pages_answer_head_requests(string path)
@@ -247,6 +251,7 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/bilder")]
+    [InlineData("/dateien")]
     [InlineData("/tokens")]
     [InlineData("/connect")]
     [InlineData("/index.html")]

@@ -5,6 +5,8 @@ namespace Toolbox.Client;
 
 internal sealed record UpdateSnippetRequest(string? Title, bool? Pinned);
 
+internal sealed record CreateFileRequest(string Name, long Size);
+
 internal sealed record CreateTokenRequest(string Name, string[] Modules, int ExpiresInDays, TokenAccess Access);
 
 internal sealed record ConnectRequest(string Challenge, string Name);
@@ -22,6 +24,9 @@ internal sealed record Problem(string? Detail = null, Dictionary<string, string[
 [JsonSerializable(typeof(IReadOnlyList<ModuleInfo>))]
 [JsonSerializable(typeof(Snippet))]
 [JsonSerializable(typeof(SnippetPage))]
+[JsonSerializable(typeof(StoredFile))]
+[JsonSerializable(typeof(StoredFiles))]
+[JsonSerializable(typeof(CreateFileRequest))]
 [JsonSerializable(typeof(IReadOnlyList<TokenInfo>))]
 [JsonSerializable(typeof(CreatedToken))]
 [JsonSerializable(typeof(McpInfo))]

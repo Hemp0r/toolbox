@@ -20,6 +20,16 @@ public sealed record SnippetListItem(
 /// <param name="Total">Alle Snippets, nicht nur die dieser Seite.</param>
 public sealed record SnippetPage(IReadOnlyList<SnippetListItem> Items, int Page, int PageSize, int Total);
 
+/// <param name="Received">So viele Bytes sind auf dem Server; fertig ist die Datei bei <paramref name="Size"/>.</param>
+public sealed record StoredFile(
+    Guid Id, string Name, long Size, long Received, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
+
+/// <param name="Items">Nur fertige Dateien, neueste zuerst.</param>
+/// <param name="UsedBytes">Zählt auch angefangene Uploads mit.</param>
+/// <param name="Days">So lange bleibt eine Datei liegen.</param>
+public sealed record StoredFiles(
+    IReadOnlyList<StoredFile> Items, long UsedBytes, long MaxUserBytes, long MaxFileBytes, int Days);
+
 /// <summary>Wofür ein Token gilt: für Skripte und die Desktop-App oder für KI-Agenten, nie für beides.</summary>
 [JsonConverter(typeof(TokenAccessConverter))]
 public enum TokenAccess

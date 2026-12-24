@@ -66,7 +66,8 @@ nennt. Ein Token je Agent mit nur den nötigen Modulen hält seine Werkzeugliste
 Das Token gilt nur am MCP-Port, an der normalen API kommt 401. Umgekehrt genauso.
 
 Das Modul Bilder nennt Agenten nur Formate und Grenzen (`bilder_formats`). Konvertieren können sie nicht, sonst
-ginge jedes Foto durch das Modell an den KI-Anbieter.
+ginge jedes Foto durch das Modell an den KI-Anbieter. Aus demselben Grund können Agenten abgelegte Dateien nur
+auflisten und löschen (`dateien_list`, `dateien_delete`), nicht lesen.
 
 ## Was zu bedenken ist
 

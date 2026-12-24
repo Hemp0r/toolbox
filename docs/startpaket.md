@@ -44,7 +44,7 @@ Toolbox zugreifen darf.
 | Pfad | Inhalt |
 |---|---|
 | `.env` | die Domain |
-| `daten/toolbox` | Datenbank und Sicherungen der Toolbox |
+| `daten/toolbox` | Datenbank, Sicherungen und abgelegte Dateien der Toolbox |
 | `daten/authelia` | Konfiguration, Nutzer und Datenbank von Authelia |
 | `daten/caddy` | Zertifikate |
 | `daten/toolbox_client_secret` | Secret, mit dem sich die Toolbox bei Authelia ausweist |

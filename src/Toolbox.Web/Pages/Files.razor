@@ -1,0 +1,242 @@
+@page "/dateien"
+@implements IAsyncDisposable
+@inject BrowserPage Browser
+@inject Session Session
+@inject TimeProvider Time
+@inject ToolboxClient Toolbox
+@inject UploadQueue Uploads
+
+<PageTitle>Dateien – Toolbox</PageTitle>
+@if (_inactive)
+{
+    <ModuleHint Id="dateien" Module="_module" />
+}
+else
+{
+    <section class="neu">
+        <h1>Dateien ablegen</h1>
+        <div class="ablage" @ref="_zone">
+            <button type="button" class="knopf" aria-describedby="erlaubt" @ref="_pick">Dateien auswählen</button>
+            <input type="file" multiple hidden @ref="_input" />
+            <span class="nebentext" id="erlaubt">oder hierher ziehen.@(Limits())</span>
+        </div>
+        @if (_attachError is not null)
+        {
+            <p class="fehler" role="alert">@_attachError</p>
+        }
+    </section>
+    @if (Uploads.Items.Count > 0)
+    {
+        <section class="kasten" aria-label="Uploads">
+            <ul>
+                @foreach (var item in Uploads.Items)
+                {
+                    <li class="zeile" @key="item.Id">
+                        <div class="zeile-kopf">
+                            <div class="zeile-text">
+                                <strong id="@($"upload-{item.Id}")"><bdi>@item.Name</bdi></strong>
+                                <div class="@(item.State == UploadState.Failed ? "fehler" : "nebentext")">@Describe(item)</div>
+                                @if (item.State == UploadState.Uploading)
+                                {
+                                    <progress max="100" value="@Percent(item)" aria-labelledby="@($"upload-{item.Id}")"></progress>
+                                }
+                            </div>
+                            <div class="zeile-knoepfe">
+                                @if (item.State == UploadState.Failed)
+                                {
+                                    <button type="button" class="knopf-rand" aria-describedby="@($"upload-{item.Id}")" @onclick="() => Uploads.RetryAsync(item)">Erneut versuchen</button>
+                                }
+                                <button type="button" class="knopf-rand" aria-describedby="@($"upload-{item.Id}")" @onclick="() => CancelAsync(item)">@(item.State == UploadState.Failed ? "Entfernen" : "Abbrechen")</button>
+                            </div>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+    <section class="kasten" aria-label="Abgelegte Dateien" tabindex="-1" @ref="_list">
+        @if (_error is not null)
+        {
+            <p class="fehler" role="alert">@_error</p>
+        }
+        @if (_files is null)
+        {
+            if (_error is null)
+            {
+                <p class="laden">Wird geladen …</p>
+            }
+        }
+        else if (_files.Items.Count == 0)
+        {
+            <p class="leer">Noch keine Dateien.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var file in _files.Items)
+                {
+                    <li class="zeile" id="@RowId(file.Id)" @key="file.Id">
+                        <div class="zeile-kopf">
+                            <div class="zeile-text">
+                                <strong id="@($"datei-{file.Id}")"><bdi>@file.Name</bdi></strong>
+                                <div class="nebentext">@Describe(file)</div>
+                            </div>
+                            <div class="zeile-knoepfe">
+                                @* Mit "download" überlässt der Router den Link dem Browser. *@
+                                <a class="knopf-rand" href="@($"api/dateien/{file.Id}/content")" download="@file.Name" aria-describedby="@($"datei-{file.Id}")">Herunterladen</a>
+                                <ConfirmButton Label="Löschen" Question="Wirklich löschen?" DescribedBy="@($"datei-{file.Id}")" OnConfirm="() => DeleteAsync(file.Id)" />
+                            </div>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}
+
+@code {
+    private DotNetObjectReference<Files>? _self;
+    private ElementReference _zone;
+    private ElementReference _input;
+    private ElementReference _pick;
+    private ElementReference _list;
+    private StoredFiles? _files;
+    private ModuleInfo? _module;
+    private bool _inactive;
+    private string? _error;
+    private string? _attachError;
+
+    // Welches Laden das neueste ist: eine ältere Antwort weiß vielleicht noch nichts vom Löschen.
+    private int _load;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Uploads.Changed += Refresh;
+        Uploads.Completed += OnCompleted;
+        _error = await Session.TryAsync(async () =>
+        {
+            try
+            {
+                await LoadAsync();
+            }
+            catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
+            {
+                _module = await ModuleHint.LoadAsync(Toolbox, "dateien");
+                if (_module is { Active: true })
+                    throw;
+                _inactive = true;
+            }
+        });
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        _self = DotNetObjectReference.Create(this);
+        await Browser.WatchAsync(_self);
+        if (!await Uploads.AttachAsync(_zone, _input, _pick))
+        {
+            _attachError = "Der Browser hat das nicht erlaubt.";
+            StateHasChanged();
+        }
+    }
+
+    // Die Uploads laufen weiter, nur diese Seite ist weg.
+    public async ValueTask DisposeAsync()
+    {
+        Uploads.Changed -= Refresh;
+        Uploads.Completed -= OnCompleted;
+        await Uploads.DetachAsync();
+        await Browser.UnwatchAsync();
+        _self?.Dispose();
+    }
+
+    /// <summary>Holt still nach, was sich inzwischen geändert hat, auch auf anderen Rechnern.</summary>
+    [JSInvokable]
+    public Task ReloadAsync() => InvokeAsync(async () =>
+    {
+        // Ohne Session.TryAsync: das ginge zum Login und bräche laufende Uploads ab.
+        try
+        {
+            await LoadAsync();
+        }
+        catch (ToolboxException)
+        {
+            return;
+        }
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        var load = ++_load;
+        var files = await Toolbox.ListFilesAsync(CancellationToken.None);
+        if (load != _load)
+            return;
+        _files = files;
+        _error = null;
+        _inactive = false;
+    }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnCompleted(UploadItem item)
+    {
+        Session.Announce($"{item.Name} hochgeladen");
+        _ = ReloadAsync();
+    }
+
+    private async Task CancelAsync(UploadItem item)
+    {
+        await Uploads.RemoveAsync(item);
+        // Der Knopf mit dem Fokus ist weg; sonst finge die Tastatur wieder ganz oben an.
+        await _pick.FocusAsync();
+    }
+
+    private async Task DeleteAsync(Guid id)
+    {
+        _error = await Session.TryAsync(async () =>
+        {
+            try
+            {
+                await Toolbox.DeleteFileAsync(id, CancellationToken.None);
+            }
+            catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
+            {
+                // Abgelaufen oder anderswo gelöscht: weg ist weg.
+            }
+            await LoadAsync();
+            Session.Announce("Gelöscht");
+            await _list.FocusAsync(preventScroll: true);
+        });
+    }
+
+    private static string RowId(Guid id) => $"zeile-{id}";
+
+    private string Limits() => _files is null
+        ? ""
+        : $" Bis {Limit(_files.MaxFileBytes)} je Datei, nach {(_files.Days == 1 ? "einem Tag" : $"{_files.Days} Tagen")} gelöscht. "
+            + $"Belegt: {FileSize.Text(_files.UsedBytes)} von {Limit(_files.MaxUserBytes)}.";
+
+    // Die Grenzen zählen in 1024er-Schritten; "1,1 GB" sähe aus wie ein Fehler.
+    private static string Limit(long bytes)
+        => bytes % (1L << 30) == 0 ? $"{bytes >> 30} GB" : $"{bytes >> 20} MB";
+
+    private string Describe(StoredFile file)
+    {
+        var now = Time.GetLocalNow();
+        var left = RelativeTime.Left(file.ExpiresAt, now, "Tage");
+        return $"{FileSize.Text(file.Size)}, {RelativeTime.Ago(file.CreatedAt, now)}, "
+            + (left is null ? "abgelaufen" : $"noch {left}");
+    }
+
+    private static string Describe(UploadItem item) => item.State switch
+    {
+        UploadState.Waiting => $"{FileSize.Text(item.Size)}, wartet",
+        UploadState.Failed => item.Error!,
+        _ => $"{FileSize.Text(item.Sent)} von {FileSize.Text(item.Size)}, {Percent(item)} %",
+    };
+
+    private static long Percent(UploadItem item) => item.Size == 0 ? 100 : item.Sent * 100 / item.Size;
+}
