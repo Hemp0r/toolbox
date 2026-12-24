@@ -2,6 +2,8 @@
 
 Geprüft mit Authelia 4.39.28.
 
+Noch kein Authelia und kein Reverse Proxy vorhanden? Dann das [Startpaket](startpaket.md) nehmen.
+
 ## Voraussetzungen
 
 - Authelia ist per **https** erreichbar. Mit http startet die Toolbox nicht.

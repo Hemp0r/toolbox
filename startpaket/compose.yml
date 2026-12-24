@@ -1,0 +1,312 @@
+# Startpaket: Toolbox, Authelia und Caddy für einen Server ohne vorhandenen Reverse Proxy.
+# Anleitung: https://github.com/Hemp0r/toolbox/blob/main/docs/startpaket.md
+#
+#   docker compose run --rm einrichten   fragt Domain, Benutzername und Passwort ab (einmalig)
+#   docker compose up -d                 startet alles
+#
+# Hier muss nichts geändert werden. Geheimnisse entstehen erst bei der Einrichtung, im Ordner "daten".
+name: toolbox
+
+x-dienst: &dienst
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+  # Ohne Einrichtung startet nichts.
+  depends_on:
+    einrichten:
+      condition: service_completed_successfully
+
+services:
+  toolbox:
+    <<: *dienst
+    image: ghcr.io/hemp0r/toolbox:latest
+    container_name: toolbox
+    # Kein Port nach außen, nur Caddy erreicht die Toolbox. 8081 (KI-Agenten) nie in Caddy eintragen.
+    networks: [intern]
+    user: "1654:1654"
+    read_only: true
+    tmpfs:
+      - "/tmp:size=64m"
+    mem_limit: 768m
+    pids_limit: 256
+    environment:
+      Auth__Authority: "https://auth.${TOOLBOX_DOMAIN:-nicht-eingerichtet.invalid}"
+      Auth__ClientId: "toolbox"
+      Auth__ClientSecretFile: "/run/secrets/toolbox_client_secret"
+      Proxy__KnownNetworks__0: "${TOOLBOX_SUBNETZ:-172.30.93.0/24}"
+    volumes:
+      - "./daten/toolbox:/data"
+      - "./daten/toolbox_client_secret:/run/secrets/toolbox_client_secret:ro"
+
+  authelia:
+    <<: *dienst
+    image: &authelia authelia/authelia:4.39
+    networks: [intern]
+    user: "1654:1654"
+    environment:
+      X_AUTHELIA_CONFIG: "/daten/configuration.yml"
+    volumes:
+      - "./daten/authelia:/daten"
+
+  caddy:
+    <<: *dienst
+    image: caddy:2.11
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    networks:
+      intern:
+        # Die Toolbox erreicht Authelia so unter derselben Adresse wie der Browser.
+        aliases: ["auth.${TOOLBOX_DOMAIN:-nicht-eingerichtet.invalid}"]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs:
+      - "/config"
+    environment:
+      CADDYFILE: |
+        toolbox.${TOOLBOX_DOMAIN:-nicht-eingerichtet.invalid} {
+          request_body {
+            max_size 32MiB
+          }
+          reverse_proxy toolbox:8080
+        }
+        auth.${TOOLBOX_DOMAIN:-nicht-eingerichtet.invalid} {
+          reverse_proxy authelia:9091
+        }
+    command:
+      - sh
+      - -c
+      - |
+        exec caddy run --config - --adapter caddyfile <<ENDE
+        $$CADDYFILE
+        ENDE
+    volumes:
+      # Zertifikate und Konto bei Let's Encrypt.
+      - "./daten/caddy:/data"
+
+  # Legt alles Nötige an, ohne etwas zu überschreiben. Bei "up" prüft der Dienst nur, ob das schon geschehen ist.
+  einrichten:
+    image: *authelia
+    network_mode: none
+    cap_drop: [ALL]
+    # Die Dateien gehören danach den Benutzern der Container, nicht root.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ".:/start"
+    entrypoint: ["sh", "-euc"]
+    command:
+      # "$$" steht für ein "$", weil Compose "$" sonst selbst ersetzt.
+      - |
+        umask 077
+        start=/start
+        daten=$$start/daten
+        qr=$$start/zweiter-faktor.png
+
+        abbruch() { echo "$$*" >&2; exit 1; }
+        domain_in_env() { [ -f "$$start/.env" ] && grep -q '^TOOLBOX_DOMAIN=' "$$start/.env"; }
+        domain_eintragen() {
+          # Eine vorhandene .env behält ihren Inhalt, auch wenn ihr der letzte Zeilenumbruch fehlt.
+          if [ -s "$$start/.env" ] && [ -n "$$(tail -c 1 "$$start/.env")" ]; then echo >> "$$start/.env"; fi
+          fehlte=; [ -e "$$start/.env" ] || fehlte=1
+          echo "TOOLBOX_DOMAIN=$$1" >> "$$start/.env"
+          if [ -n "$$fehlte" ]; then chown "$$(stat -c %u:%g "$$start")" "$$start/.env"; fi
+        }
+
+        if [ -f "$$daten/domain" ]; then
+          domain=$$(cat "$$daten/domain")
+          if ! domain_in_env; then
+            [ -t 0 ] || abbruch "In .env fehlt die Domain. Bitte ausführen: docker compose run --rm einrichten"
+            domain_eintragen "$$domain"
+            echo "Die Domain fehlte in .env und steht jetzt wieder dort."
+          elif [ "$$(sed -n 's/^TOOLBOX_DOMAIN=//p' "$$start/.env" | tail -n 1)" != "$$domain" ]; then
+            abbruch "In .env steht eine andere Domain als bei der Einrichtung ($$domain)."
+          fi
+          echo "Schon eingerichtet für https://toolbox.$$domain, nichts überschrieben."
+          exit 0
+        fi
+
+        [ -t 0 ] || abbruch "Noch nicht eingerichtet. Bitte zuerst ausführen: docker compose run --rm einrichten"
+        if domain_in_env; then
+          abbruch "In .env steht schon eine Domain, aber der Ordner \"daten\" fehlt oder ist unvollständig.
+        Gab es schon eine Einrichtung, den Ordner aus der Sicherung zurückholen. Sonst die Zeile TOOLBOX_DOMAIN löschen."
+        fi
+        [ ! -e "$$qr" ] || abbruch "Die Datei zweiter-faktor.png gibt es schon. Bitte zuerst löschen oder verschieben."
+        if [ -e "$$daten" ]; then
+          # Ein "up" vor der Einrichtung lässt Docker leere Ordner anlegen. Alles andere bleibt unangetastet.
+          [ -z "$$(find "$$daten" ! -type d | head -n 1)" ] \
+            || abbruch "Im Ordner \"daten\" liegen schon Dateien, aber keine fertige Einrichtung. Nichts geändert."
+        fi
+
+        echo "Toolbox einrichten"
+        echo
+        while :; do
+          printf 'Domain, zum Beispiel example.com: '
+          read -r domain || exit 1
+          domain=$$(printf '%s' "$$domain" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          if ! printf '%s\n' "$$domain" | grep -Eq '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$$'; then
+            echo "Bitte nur den Namen eingeben, ohne https:// und ohne Pfad. Eine IP-Adresse geht nicht."
+            continue
+          fi
+          case $$domain in
+            *.lan|*.local|*.localhost|*.internal|*.intern|*.home.arpa|home.arpa)
+              echo "Für diese Endung gibt es kein Zertifikat von Let's Encrypt. Nötig ist eine öffentliche Domain."
+              continue ;;
+          esac
+          echo "  Toolbox:   https://toolbox.$$domain"
+          echo "  Anmeldung: https://auth.$$domain"
+          printf 'Stimmt das? [J/n] '
+          read -r antwort || exit 1
+          case $$antwort in ''|[JjYy]*) break ;; esac
+        done
+
+        while :; do
+          printf 'Benutzername: '
+          read -r name || exit 1
+          if printf '%s\n' "$$name" | grep -Eq '^[a-z0-9][a-z0-9._-]{0,63}$$'; then break; fi
+          echo "Erlaubt sind kleine Buchstaben, Ziffern, Punkt, Unterstrich und Bindestrich."
+        done
+
+        while :; do
+          printf 'Passwort, mindestens 10 Zeichen (bleibt unsichtbar): '
+          IFS= read -rs passwort || exit 1
+          echo
+          if [ "$${#passwort}" -lt 10 ]; then echo "Das Passwort ist zu kurz."; continue; fi
+          printf 'Passwort wiederholen: '
+          IFS= read -rs nochmal || exit 1
+          echo
+          if [ "$$passwort" = "$$nochmal" ]; then break; fi
+          echo "Die Eingaben sind verschieden."
+        done
+        # printf ist Teil der Shell: Das Passwort steht in keiner Befehlszeile und in keiner Datei.
+        passwort_hash=$$(printf '%s\n' "$$passwort" | mkpasswd -P 0 -m yescrypt)
+        unset passwort nochmal
+        case $$passwort_hash in '$$y$$'*) ;; *) abbruch "Das Passwort ließ sich nicht hashen." ;; esac
+
+        echo
+        echo "Schlüssel werden erzeugt ..."
+        # Alles entsteht in einem eigenen Ordner und rückt erst am Ende an seinen Platz.
+        neu=$$(mktemp -d "$$start/.einrichten.XXXXXX")
+        trap 'rm -rf "$$neu"' EXIT
+        trap 'exit 130' INT TERM HUP
+        mkdir -p "$$neu/daten/authelia" "$$neu/daten/toolbox" "$$neu/daten/caddy" "$$neu/schluessel"
+        # So gelten die Pfade der Konfiguration schon jetzt.
+        ln -s "$$neu/daten/authelia" /daten
+
+        zufall() { authelia crypto rand --length 64 --charset alphanumeric | sed -n 's/^Random Value: //p'; }
+        # Fehler innerhalb der Ersetzungen unten hielten das Skript nicht an, deshalb vorher einzeln.
+        hmac=$$(zufall); reset=$$(zufall); sitzung=$$(zufall); speicher=$$(zufall)
+        for wert in "$$hmac" "$$reset" "$$sitzung" "$$speicher"; do
+          [ "$${#wert}" -eq 64 ] || abbruch "Ein Schlüssel ließ sich nicht erzeugen."
+        done
+        client=$$(authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 \
+          --random.charset rfc3986)
+        client_secret=$$(printf '%s\n' "$$client" | sed -n 's/^Random Password: //p')
+        client_hash=$$(printf '%s\n' "$$client" | sed -n 's/^Digest: //p')
+        [ "$${#client_secret}" -eq 72 ] && [ -n "$$client_hash" ] \
+          || abbruch "Das Client-Secret ließ sich nicht erzeugen."
+        authelia crypto pair rsa generate --directory "$$neu/schluessel" > /dev/null
+        signierschluessel=$$(sed 's/^/          /' "$$neu/schluessel/private.pem")
+
+        printf '%s' "$$client_secret" > "$$neu/daten/toolbox_client_secret"
+        printf '%s\n' "$$domain" > "$$neu/daten/domain"
+
+        cat > /daten/users.yml <<ENDE
+        # Nutzer der Anmeldung. Einen weiteren anlegen: docs/startpaket.md
+        users:
+          '$$name':
+            displayname: '$$name'
+            password: '$$passwort_hash'
+            email: '$$name@$$domain'
+        ENDE
+
+        cat > /daten/configuration.yml <<ENDE
+        # Von "docker compose run --rm einrichten" erzeugt. Enthält Geheimnisse, nicht weitergeben.
+        theme: 'auto'
+        authentication_backend:
+          # Ohne Mailserver käme die Nachricht zum Zurücksetzen nirgends an.
+          password_reset:
+            disable: true
+          file:
+            path: '/daten/users.yml'
+            watch: true
+        identity_validation:
+          reset_password:
+            jwt_secret: '$$reset'
+          elevated_session:
+            # Wer mit zweitem Faktor angemeldet ist, braucht für weitere Geräte keinen Code per Mail.
+            skip_second_factor: true
+        totp:
+          issuer: '$$domain'
+        access_control:
+          default_policy: 'two_factor'
+        session:
+          secret: '$$sitzung'
+          cookies:
+            - domain: '$$domain'
+              authelia_url: 'https://auth.$$domain'
+              default_redirection_url: 'https://toolbox.$$domain'
+        storage:
+          encryption_key: '$$speicher'
+          local:
+            path: '/daten/db.sqlite3'
+        # Authelia verlangt ein Ziel für Nachrichten. Mit eigenem Mailserver durch "smtp" ersetzen.
+        notifier:
+          filesystem:
+            filename: '/daten/nachrichten.txt'
+        identity_providers:
+          oidc:
+            hmac_secret: '$$hmac'
+            jwks:
+              - key: |
+        $$signierschluessel
+            clients:
+              - client_id: 'toolbox'
+                client_name: 'Toolbox'
+                client_secret: '$$client_hash'
+                redirect_uris:
+                  - 'https://toolbox.$$domain/signin-oidc'
+                authorization_policy: 'two_factor'
+                require_pkce: true
+                pkce_challenge_method: 'S256'
+                token_endpoint_auth_method: 'client_secret_post'
+        ENDE
+
+        still() { "$$@" > "$$neu/ausgabe" 2>&1 || { cat "$$neu/ausgabe" >&2; abbruch "Einrichtung abgebrochen, nichts geändert."; }; }
+        still authelia config validate --config /daten/configuration.yml
+        still authelia storage migrate up --config /daten/configuration.yml
+        still authelia storage user totp generate "$$name" --config /daten/configuration.yml --path "$$neu/qr.png"
+        faktor=$$(sed -n 's/.*[?&]secret=\([A-Z2-7]*\).*/\1/p' "$$neu/ausgabe")
+        [ -n "$$faktor" ] || abbruch "Der zweite Faktor ließ sich nicht anlegen."
+
+        chown -R 1654:1654 "$$neu/daten/authelia" "$$neu/daten/toolbox" "$$neu/daten/toolbox_client_secret"
+        chmod 400 "$$neu/daten/toolbox_client_secret"
+        chmod 755 "$$neu/daten"
+        chown "$$(stat -c %u:%g "$$start")" "$$neu/qr.png"
+
+        if [ -e "$$daten" ]; then find "$$daten" -depth -type d -exec rmdir {} +; fi
+        mv "$$neu/daten" "$$daten"
+        mv "$$neu/qr.png" "$$qr"
+        domain_eintragen "$$domain"
+
+        echo
+        echo "Fertig. Jetzt den zweiten Faktor in einer Authenticator-App eintragen:"
+        echo "  Konto:     $$name"
+        echo "  Schlüssel: $$faktor"
+        echo "Oder den QR-Code in zweiter-faktor.png scannen. Die Datei danach löschen."
+        echo
+        echo "Dann starten: docker compose up -d"
+        echo "und öffnen:   https://toolbox.$$domain"
+
+networks:
+  intern:
+    ipam:
+      config:
+        # Belegt das Netz schon jemand, in .env ein anderes eintragen: TOOLBOX_SUBNETZ=172.30.94.0/24
+        - subnet: "${TOOLBOX_SUBNETZ:-172.30.93.0/24}"

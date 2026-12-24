@@ -78,6 +78,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
       - name: Image starten
         run: bash .github/image-testen.sh toolbox:test
+      - name: Startpaket durchspielen
+        run: python3 .github/startpaket-testen.py toolbox:test
       # Erst jetzt, und genau das Image, das eben lief.
       - name: In ghcr.io ablegen
         if: env.PUBLISH == 'true'
