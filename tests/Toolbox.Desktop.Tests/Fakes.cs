@@ -62,20 +62,35 @@ internal sealed class FakeSecrets : ISecretStore
     /// <summary>Hält die Prüfung auf, als fragte der Schlüsselbund erst den Nutzer.</summary>
     public ManualResetEventSlim MayCheck { get; } = new(initialState: true);
 
+    public int Checks { get; private set; }
+    public int Writes { get; private set; }
+
+    /// <summary>Den vorhandenen Eintrag gibt der Schlüsselbund nicht frei; einen neuen schon.</summary>
+    public bool Refused { get; set; }
+
+    /// <summary>Nimmt an, behält aber nichts.</summary>
+    public bool Forgets { get; set; }
+
     public void Check()
     {
+        Checks++;
         Assert.True(MayCheck.Wait(TimeSpan.FromSeconds(15)));
         if (Broken)
             throw new SecretStoreException("Der Schlüsselbund ist gesperrt.");
     }
 
-    public string? Read() => Broken ? throw new SecretStoreException("Der Schlüsselbund ist gesperrt.") : Token;
+    public string? Read() => Broken || Refused ? throw new SecretStoreException("Der Schlüsselbund ist gesperrt.") : Token;
 
     public void Write(string token)
     {
         Writing = true;
         Assert.True(MayWrite.Wait(TimeSpan.FromSeconds(15)));
-        Token = Broken ? throw new SecretStoreException("Der Schlüsselbund ist gesperrt.") : token;
+        Writes++;
+        if (Broken)
+            throw new SecretStoreException("Der Schlüsselbund ist gesperrt.");
+        Refused = false;
+        if (!Forgets)
+            Token = token;
     }
 
     public void Delete() => Token = null;

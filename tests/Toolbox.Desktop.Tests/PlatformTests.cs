@@ -156,12 +156,24 @@ public sealed class PlatformTests : IDisposable
     [Theory]
     [InlineData("lookup) echo gesperrt >&2; exit 1;; store) cat >/dev/null;;")]
     [InlineData("lookup) exit 1;; store) echo voll >&2; exit 1;;")]
-    // Nur der vorhandene Eintrag ist nicht freigegeben.
-    [InlineData("lookup) [ $3 = toolbox-desktop ] && echo nein >&2 && exit 1; cat probe;; store) cat > probe;;")]
     // Nimmt an, behält aber nichts.
     [InlineData("lookup) exit 1;; store) cat >/dev/null;;")]
     public void Check_notices_a_store_that_cannot_be_used(string cases)
         => Assert.Throws<SecretStoreException>(Tool($"case $1 in {cases} esac").Check);
+
+    [Fact]
+    public void Check_does_not_need_the_existing_entry()
+        => Tool("""
+            case $1 in
+              lookup) [ $3 = toolbox-desktop ] && echo nein >&2 && exit 1; cat probe;;
+              store) cat > probe;;
+            esac
+            """).Check();
+
+    [Fact]
+    public void Check_tells_what_went_wrong_first()
+        => Assert.Equal("Die Anmeldung lässt sich auf diesem Rechner nicht aufbewahren.", Assert.Throws<SecretStoreException>(
+            Tool("case $1 in store) cat >/dev/null;; lookup) echo anderes;; clear) echo nein >&2; exit 1;; esac").Check).Message);
 
     [Fact]
     public void Secret_tool_that_fails_is_explained()

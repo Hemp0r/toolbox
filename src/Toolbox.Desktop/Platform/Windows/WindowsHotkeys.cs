@@ -82,11 +82,11 @@ public sealed class WindowsHotkeys : IHotkeys
         _work.Enqueue(() =>
         {
             if (!result.Task.IsCompleted)
-                result.SetResult(work());
+                result.TrySetResult(work());
         });
         if (!PostThreadMessage(thread, WorkMessage, 0, 0))
             // Der Thread erfährt nichts davon, also nicht warten. Holt er den Auftrag später doch, ist er hinfällig.
-            result.SetResult(Marshal.GetLastPInvokeError() is var error and not 0 ? error : UnknownError);
+            result.TrySetResult(Marshal.GetLastPInvokeError() is var error and not 0 ? error : UnknownError);
         return result.Task.GetAwaiter().GetResult();
     }
 

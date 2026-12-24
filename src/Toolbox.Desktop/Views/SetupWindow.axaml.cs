@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Toolbox.Desktop.ViewModels;
 
@@ -33,11 +34,22 @@ public sealed partial class SetupWindow : Window
     /// <summary>Das Verbinden ging nach dem Schließen weiter und scheiterte; mit der Meldung zum Anzeigen.</summary>
     public event Action<string>? FailedAfterClosing;
 
+    /// <summary>Schließt mit Escape zuerst einen Hinweis; false, wenn keiner darauf wartet.</summary>
+    public Func<bool> DismissNotice { get; set; } = () => false;
+
     private SetupViewModel Model => (SetupViewModel)DataContext!;
 
     /// <summary>Höchstens so hoch; was nicht hineinpasst, lässt sich scrollen, der Knopf bleibt sichtbar.</summary>
     public void FitTo(double availableHeight)
         => (Page.MinHeight, Page.MaxHeight) = (Math.Min(PreferredHeight, availableHeight), availableHeight);
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        // Solange die App wartet, bricht Escape das ab.
+        if (e is { Handled: false, Key: Key.Escape } && !Model.IsWaiting)
+            e.Handled = DismissNotice();
+    }
 
     private void OnConnect(object? sender, RoutedEventArgs e) => _ = RunAsync(Model.ConnectAsync);
 

@@ -81,7 +81,9 @@ Token „Desktop-App (<Name>)“ auf der Webseite widerrufen.
 - Nach einem Wechsel der Tastaturbelegung am Mac die App neu starten. Bis dahin liegen Buchstaben wie Y
   und Z für sie wohl noch auf den alten Tasten (nicht ausprobiert).
 - Windows: Wer den Autostart im Task-Manager abschaltet, sieht das in der App nicht; der Haken bleibt.
-- Die App liest die Zwischenablage nur beim Senden und verschickt nur Text, höchstens 1 MiB.
+- Die App verschickt nur Text, höchstens 1 MiB, und nur beim Senden. Unter Linux liest sie die
+  Zwischenablage auch beim Holen, damit sie nichts überschreibt, was inzwischen hineinkam.
+- Hinweise zur Anmeldung bleiben stehen: „Schließen“ anklicken oder im Fenster der App Escape drücken.
 
 **Linux:** Die App kann hier keine Tastenkombinationen anlegen. In den Tastatureinstellungen des
 Systems zwei eigene anlegen, die diese Befehle aufrufen:
@@ -100,7 +102,7 @@ App beenden, neu bauen und die alte ersetzen. Adresse und Anmeldung bleiben.
 
 **Am Mac** hält macOS die neu gebaute App für eine fremde und fragt beim ersten Start, ob sie auf den
 Schlüsselbund zugreifen darf: Anmeldepasswort des Macs eingeben und **„Immer erlauben“** wählen. Mit
-„Erlauben“ fragt es bei jedem Start wieder.
+„Erlauben“ fragt es bei jedem Start wieder. Wer ablehnt, meldet sich in der App einfach neu an.
 
 Wurde die App verschoben, unter „Einstellungen“ den Haken „Beim Anmelden am Rechner starten“ neu
 setzen.
@@ -109,8 +111,9 @@ setzen.
 
 Den Haken „Beim Anmelden am Rechner starten“ wegnehmen und speichern, die App beenden und löschen.
 Dann das Token auf der Webseite widerrufen. Übrig bleiben die Anmeldung und ein Ordner mit den
-Einstellungen. Die Anmeldung heißt im Schlüsselbund „Toolbox“, in der Anmeldeinformationsverwaltung
-von Windows `toolbox-desktop`.
+Einstellungen. Die Anmeldung heißt in der Schlüsselbundverwaltung des Macs „Toolbox“; nach neu gebauten
+Versionen können es mehrere Einträge sein, und alle dürfen weg. In der
+Anmeldeinformationsverwaltung von Windows heißt sie `toolbox-desktop`.
 
 | System | Ordner |
 |---|---|

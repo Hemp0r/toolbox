@@ -150,7 +150,7 @@ public sealed class SingleInstanceTests : IDisposable
         using var instance = SingleInstance.TryClaim(_directory.Path)!;
         var active = false;
         var pauses = 0;
-        var wait = Task.Run(() => DisplayWait.UntilActive(instance, () => Volatile.Read(ref active), () =>
+        var wait = Task.Run(() => DisplayWait.UntilActive(instance, AppCommand.Send, () => Volatile.Read(ref active), () =>
         {
             Interlocked.Increment(ref pauses);
             Thread.Sleep(1);
@@ -161,7 +161,8 @@ public sealed class SingleInstanceTests : IDisposable
         Assert.False(wait.IsCompleted);
         Assert.NotEqual(0, pauses);
         Volatile.Write(ref active, true);
-        await wait.WaitAsync(Timeout, Ct);
+        // Was inzwischen in der Zwischenablage liegt, war mit „send“ nicht gemeint.
+        Assert.Equal(AppCommand.Show, await wait.WaitAsync(Timeout, Ct));
 
         // Danach nimmt die App selbst an.
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -175,5 +176,5 @@ public sealed class SingleInstanceTests : IDisposable
 
     [Fact]
     public void Active_display_needs_no_wait()
-        => DisplayWait.UntilActive(null, () => true, () => Assert.Fail("Gewartet."));
+        => Assert.Equal(AppCommand.Send, DisplayWait.UntilActive(null, AppCommand.Send, () => true, () => Assert.Fail("Gewartet.")));
 }

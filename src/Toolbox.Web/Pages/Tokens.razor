@@ -124,7 +124,11 @@
             if (_tokens is null)
                 await LoadAsync();
             else
+            {
+                // Ein Laden zwischendurch kann es schon mitgebracht haben.
+                _tokens.RemoveAll(t => t.Id == _created.Id);
                 _tokens.Insert(0, new TokenInfo(_created.Id, name, modules, Time.GetUtcNow(), _created.ExpiresAt));
+            }
         });
         _creating = false;
     }

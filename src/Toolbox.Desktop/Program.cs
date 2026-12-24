@@ -28,13 +28,13 @@ internal static class Program
         catch (IOException ex)
         {
             Console.Error.WriteLine($"Der Ordner der App ist nicht benutzbar: {ex.Message}");
-            return Run(null, () => new App { Failure = $"Der Ordner „{directory}“ ist nicht benutzbar." });
+            return Run(null, command, _ => new App { Failure = $"Der Ordner „{directory}“ ist nicht benutzbar." });
         }
 
         using (instance)
         {
             if (instance is not null)
-                return Run(instance, () => new App { Start = new AppStart(instance, directory, command) });
+                return Run(instance, command, first => new App { Start = new AppStart(instance, directory, first) });
         }
 
         var answer = SingleInstance.TrySendAsync(directory, command, HandOverTimeout).GetAwaiter().GetResult();
@@ -46,10 +46,13 @@ internal static class Program
         return 1;
     }
 
-    private static int Run(SingleInstance? instance, Func<App> app)
+    private static int Run(SingleInstance? instance, AppCommand command, Func<AppCommand, App> app)
     {
-        DisplayWait.UntilActive(instance, PlatformServices.HasDisplay, PlatformServices.WaitForDisplay);
-        return AppBuilder.Configure(app)
+        var first = DisplayWait.UntilActive(
+            instance, command, PlatformServices.HasDisplay, PlatformServices.WaitForDisplay);
+        if (first != command)
+            Console.Error.WriteLine("Der Bildschirm war aus. Die Toolbox-App ist jetzt gestartet; rufe den Befehl noch einmal auf.");
+        return AppBuilder.Configure(() => app(first))
             .UsePlatformDetect()
             // Nur in der Menüleiste, nicht im Dock.
             .With(new MacOSPlatformOptions { ShowInDock = false })

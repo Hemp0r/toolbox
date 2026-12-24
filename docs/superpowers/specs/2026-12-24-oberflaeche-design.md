@@ -39,6 +39,8 @@ automatische Updates der App, signierte Installationspakete.
   Unter Linux gibt es keinen einheitlichen Weg; dort ruft man `toolbox-desktop send` oder
   `toolbox-desktop latest` über die Tastenkürzel des Systems auf.
 - Jede Aktion meldet Erfolg oder Fehler in einem kleinen Hinweis, der von selbst verschwindet.
+  Nur das Ergebnis einer Anmeldung und der Hinweis auf ein Token, das zu widerrufen ist, bleiben stehen,
+  bis man sie schließt.
 - Sie lädt nie von selbst etwas hoch. Nur Text, sonst ein Hinweis.
 - Einrichtung über den Browser: Adresse eintragen, „Im Browser anmelden“, dort „Verbinden“ bestätigen.
   Ein Token von Hand einzutragen bleibt als zweiter Weg.

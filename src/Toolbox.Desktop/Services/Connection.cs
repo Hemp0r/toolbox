@@ -9,11 +9,19 @@ namespace Toolbox.Desktop.Services;
 /// <summary>Die eingerichtete Toolbox: Einstellungen, Token und der passende Client.</summary>
 public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<Uri, HttpMessageHandler> handler)
 {
+    /// <summary>Damit beginnt der Satz, wenn eine Meldung von einem übrigen Token handelt.</summary>
+    public const string RevokeHint = "Widerrufe auf der Webseite";
+
     private const int MaxComputerName = 80;
 
     private static readonly TimeSpan ConfirmTimeout = TimeSpan.FromMinutes(5);
 
     private string? _token;
+
+    /// <summary>Was im Schlüsselbund steht; null, wenn nichts, oder wenn die App es nicht weiß.</summary>
+    private string? _secret;
+
+    private Task? _check;
 
     public Settings? Settings { get; private set; }
 
@@ -61,7 +69,8 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         try
         {
             // Der Schlüsselbund kann nachfragen und dabei lange warten.
-            if (TokenFor(Settings.Address, await Task.Run(secrets.Read)) is { } token)
+            _secret = await Task.Run(secrets.Read);
+            if (TokenFor(Settings.Address, _secret) is { } token)
                 Use(Settings, token);
             return null;
         }
@@ -94,10 +103,11 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
     /// Holt das Token über den Browser: dort bestätigt man das Verbinden, und die App bekommt dafür einen
     /// Einmalcode, den nur sie eintauschen kann.
     /// </summary>
+    /// <param name="opening">Der Schlüsselbund ist geprüft, jetzt kommt der Browser.</param>
     /// <param name="confirmed">Der Code ist da. Ab jetzt bricht <paramref name="ct"/> nichts mehr ab.</param>
     /// <returns>Die Meldung zum Anzeigen; null, wenn es geklappt hat.</returns>
     public async Task<string?> SignInAsync(
-        string address, Hotkey send, Hotkey latest, IBrowser browser, TimeProvider time, Action confirmed,
+        string address, Hotkey send, Hotkey latest, IBrowser browser, TimeProvider time, Action opening, Action confirmed,
         CancellationToken ct)
     {
         // Vor dem Browser: danach gäbe es schon ein Token, das niemand benutzt.
@@ -105,14 +115,18 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
             return problem;
         try
         {
-            // Der Schlüsselbund kann nachfragen und dabei lange warten.
-            await Task.Run(secrets.Check, ct).WaitAsync(ct);
+            // Der Schlüsselbund kann nachfragen und dabei lange warten. Wer abbricht und es noch einmal versucht,
+            // soll nicht noch eine zweite Frage bekommen.
+            if (_check is null or { IsCompleted: true })
+                _check = Task.Run(secrets.Check, CancellationToken.None);
+            await _check.WaitAsync(ct);
         }
         catch (SecretStoreException ex)
         {
             return ex.Message;
         }
 
+        opening();
         var name = ComputerName(Environment.MachineName);
         using var timeout = new CancellationTokenSource(ConfirmTimeout, time);
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
@@ -157,7 +171,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
             error = ex.Error == ToolboxError.Unreachable ? Explanation.Of(ex) : ex.Message;
         }
         // Selbst widerrufen kann die App nicht, das geht nur mit Browser-Sitzung.
-        return error is null ? null : $"{error} Widerrufe auf der Webseite unter „Tokens“ den neuesten Eintrag "
+        return error is null ? null : $"{error} {RevokeHint} unter „Tokens“ den neuesten Eintrag "
             + $"„Desktop-App ({name})“, falls er dort steht.";
     }
 
@@ -229,20 +243,40 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
 
     private void Save(Settings settings, string token)
     {
-        var previous = secrets.Read();
-        secrets.Write(Secret(settings.Address, token));
+        var secret = Secret(settings.Address, token);
+        // Ohne vorher zu lesen: das kann eine Nachfrage auslösen, und einen gesperrten Eintrag soll ja gerade ein
+        // neuer ersetzen.
+        var changed = secret != _secret;
+        if (changed)
+            secrets.Write(secret);
         try
         {
+            if (changed && secrets.Read() != secret)
+                throw new SecretStoreException(SecretStoreCheck.NotKept);
             store.Save(settings);
         }
-        catch (IOException)
+        catch (Exception ex) when (changed && ex is IOException or SecretStoreException)
         {
-            // In der Datei steht noch die alte Adresse, und die soll weiter funktionieren.
-            if (previous is null)
+            Restore();
+            throw;
+        }
+        _secret = secret;
+    }
+
+    // In der Datei steht noch die alte Adresse, und die soll weiter funktionieren.
+    private void Restore()
+    {
+        try
+        {
+            if (_secret is null)
                 secrets.Delete();
             else
-                secrets.Write(previous);
-            throw;
+                secrets.Write(_secret);
+        }
+        catch (SecretStoreException)
+        {
+            // Was vorher schiefging, ist wichtiger.
+            _secret = null;
         }
     }
 

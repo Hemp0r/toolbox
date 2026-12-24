@@ -22,6 +22,12 @@ public sealed partial class PanelWindow : Window
     public event Action? SettingsRequested;
     public event Action? ReconnectRequested;
 
+    /// <summary>
+    /// Schließt mit Escape zuerst einen Hinweis; false, wenn keiner darauf wartet. Der Hinweis selbst bekommt keine
+    /// Tasten, denn er nimmt niemandem den Fokus weg.
+    /// </summary>
+    public Func<bool> DismissNotice { get; set; } = () => false;
+
     /// <summary>Ohne den durchsichtigen Rand.</summary>
     public Rect VisibleBounds => Card.Bounds;
 
@@ -30,7 +36,7 @@ public sealed partial class PanelWindow : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e is { Handled: false, Key: Key.Escape })
+        if (e is { Handled: false, Key: Key.Escape } && !DismissNotice())
             CloseOnce();
     }
 

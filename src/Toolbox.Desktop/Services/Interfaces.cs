@@ -7,7 +7,7 @@ public interface ISecretStore
     string? Read();
 
     /// <summary>
-    /// Stellt fest, ob Lesen und Schreiben gehen, ohne den Eintrag anzufassen. Kann den Nutzer fragen und lange dauern.
+    /// Stellt fest, ob sich etwas aufbewahren lässt, ohne den vorhandenen Eintrag anzufassen. Kann den Nutzer fragen und lange dauern.
     /// </summary>
     void Check();
 
@@ -60,4 +60,8 @@ public enum HotkeyAction { Send, Latest }
 /// <param name="IsError">Die Aktion hat nicht getan, was sie sollte.</param>
 /// <param name="NeedsSignIn">Die Toolbox nimmt das Token nicht mehr an; es hilft nur, neu zu verbinden.</param>
 /// <param name="Stays">Bleibt stehen, bis der Nutzer ihn schließt.</param>
-public sealed record Notice(string Title, string? Detail, bool IsError, bool NeedsSignIn = false, bool Stays = false);
+/// <param name="IsSignIn">Das Ergebnis einer Anmeldung. Das nächste ersetzt es.</param>
+/// <param name="Remains">Was der Nutzer auch dann noch wissen muss, wenn das nächste Ergebnis dieses ersetzt.</param>
+public sealed record Notice(
+    string Title, string? Detail, bool IsError, bool NeedsSignIn = false, bool Stays = false, bool IsSignIn = false,
+    Notice? Remains = null);

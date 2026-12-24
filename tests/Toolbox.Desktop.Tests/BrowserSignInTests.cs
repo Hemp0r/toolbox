@@ -36,7 +36,7 @@ public sealed class BrowserSignInTests : IDisposable
 
     private Task<string?> SignIn(string address = "https://toolbox.test", CancellationToken? ct = null)
         => _connection.SignInAsync(
-            address, Hotkey.DefaultSend, Hotkey.DefaultLatest, _browser, _clock, () => _confirmed = true, ct ?? Ct);
+            address, Hotkey.DefaultSend, Hotkey.DefaultLatest, _browser, _clock, () => { }, () => _confirmed = true, ct ?? Ct);
 
     /// <summary>Kommt zurück, sobald der Browser offen ist und die App auf ihn wartet.</summary>
     private async Task<Task<string?>> SignInOpened(CancellationToken? ct = null)
@@ -193,8 +193,19 @@ public sealed class BrowserSignInTests : IDisposable
         var signIn = SignIn(ct: cancel.Token);
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => signIn.WaitAsync(TimeSpan.FromSeconds(10), Ct));
-        _secrets.MayCheck.Set();
         Assert.Empty(_browser.Opened);
+
+        // Die erste Frage ist noch offen; eine zweite daneben hülfe niemandem.
+        signIn = SignIn();
+        await Task.Delay(50, Ct);
+        Assert.Equal(1, _secrets.Checks);
+        Assert.False(signIn.IsCompleted);
+        _secrets.MayCheck.Set();
+        while (_browser.Opened.Count == 0)
+            await Task.Delay(1, Ct);
+        await _browser.AnswerAsync();
+        Assert.Null(await signIn);
+        Assert.Equal(1, _secrets.Checks);
     }
 
     [Theory]

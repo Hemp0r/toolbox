@@ -107,7 +107,7 @@ public sealed class Shell : IDisposable
         }
 
         var model = new PanelViewModel(_connection, _actions, _shortcuts, _time, ShowNotice, _stopping.Token);
-        Panel = new PanelWindow { DataContext = model };
+        Panel = new PanelWindow { DataContext = model, DismissNotice = DismissNotice };
         Panel.WebsiteRequested += () => _ = _browser.OpenAsync(_connection.Settings!.Address);
         Panel.ReconnectRequested += () => ShowSetup(model.Status);
         Panel.SettingsRequested += () => ShowSetup();
@@ -133,7 +133,7 @@ public sealed class Shell : IDisposable
         // Sonst löst das Drücken einer schon benutzten Kombination sie aus, statt sie einzutragen.
         _shortcuts.Clear();
         var model = new SetupViewModel(_connection, _platform, _browser, _time, error);
-        var window = new SetupWindow(_stopping.Token) { DataContext = model };
+        var window = new SetupWindow(_stopping.Token) { DataContext = model, DismissNotice = DismissNotice };
         var connected = false;
         window.Connected += () =>
         {
@@ -147,13 +147,20 @@ public sealed class Shell : IDisposable
                 RegisterShortcuts();
             SetAutostart(model.StartAtLogin);
             if (model.SignedIn is { } signedIn)
-                ShowNotice(signedIn);
+                ShowSignIn(signedIn);
+            else if (model.Token.Length > 0)
+                // Vielleicht ein anderes Konto als das im Hinweis.
+                DropSignIns();
         };
         window.FailedAfterClosing += message =>
         {
             if (!_stopping.IsCancellationRequested)
                 // Bleibt, denn es kann nötig sein, ein übriges Token zu widerrufen.
-                ShowNotice(new Notice("Nicht verbunden", message, IsError: true, Stays: true));
+                ShowSignIn(new Notice(
+                    "Nicht verbunden", message, IsError: true, Stays: true, IsSignIn: true,
+                    Remains: message.Contains(Connection.RevokeHint) && Settings.ParseAddress(model.Address) is { } address
+                        ? OldToken(address)
+                        : null));
         };
         window.Closed += (_, _) =>
         {
@@ -179,6 +186,44 @@ public sealed class Shell : IDisposable
                 return;
         }
         OpenNotice(notice);
+    }
+
+    /// <summary>Bleibt übrig, wenn eine neuere Anmeldung den Hinweis ersetzt, der von diesem Token sprach.</summary>
+    public static Notice OldToken(Uri address) => new(
+        "Altes Token widerrufen",
+        $"Auf {address.GetLeftPart(UriPartial.Authority)} gilt möglicherweise noch ein altes Token dieses Rechners. Widerrufe "
+            + "es dort unter „Tokens“. Lass das stehen, mit dem du dich zuletzt verbunden hast.",
+        IsError: false, Stays: true);
+
+    /// <summary>Nur das neueste Ergebnis stimmt, und es kommt vor allem anderen, was noch wartet.</summary>
+    private void ShowSignIn(Notice notice)
+    {
+        DropSignIns();
+        _staying.Insert(0, notice);
+        // Einer, der von selbst verschwindet, wäre sonst weg, bevor ihn jemand liest.
+        if (Notice is null or { DataContext: Notice { Stays: true } })
+            OpenNotice(notice);
+    }
+
+    private void DropSignIns()
+    {
+        foreach (var old in _staying.Where(n => n.IsSignIn).ToList())
+        {
+            _staying.Remove(old);
+            if (old.Remains is { } remains && !_staying.Contains(remains))
+                _staying.Add(remains);
+        }
+        if (Notice is { DataContext: Notice { IsSignIn: true } } shown)
+            shown.Close();
+    }
+
+    /// <returns>false, wenn keiner auf den Nutzer wartet.</returns>
+    private bool DismissNotice()
+    {
+        if (Notice is not { DataContext: Notice { Stays: true } } shown)
+            return false;
+        shown.Close();
+        return true;
     }
 
     private void OpenNotice(Notice notice)

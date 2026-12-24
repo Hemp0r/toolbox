@@ -128,17 +128,21 @@ internal static class CoreFoundation
         return bytes;
     }
 
+    public static string? Text(IntPtr text)
+    {
+        if (text == 0)
+            return null;
+        var buffer = new byte[1024];
+        return CFStringGetCString(text, buffer, buffer.Length, Utf8)
+            ? Encoding.UTF8.GetString(buffer, 0, Array.IndexOf(buffer, (byte)0))
+            : null;
+    }
+
     /// <summary>Die Kennung aus der Info.plist; null, wenn die App nicht als Paket läuft.</summary>
     public static string? BundleIdentifier()
     {
         var bundle = CFBundleGetMainBundle();
-        var identifier = bundle == 0 ? 0 : CFBundleGetIdentifier(bundle);
-        if (identifier == 0)
-            return null;
-        var buffer = new byte[1024];
-        return CFStringGetCString(identifier, buffer, buffer.Length, Utf8)
-            ? Encoding.UTF8.GetString(buffer, 0, Array.IndexOf(buffer, (byte)0))
-            : null;
+        return bundle == 0 ? null : Text(CFBundleGetIdentifier(bundle));
     }
 
     [DllImport(Library)]
@@ -151,6 +155,12 @@ internal static class CoreFoundation
     [DllImport(Library)]
     public static extern IntPtr CFStringCreateWithCharacters(
         IntPtr allocator, [MarshalAs(UnmanagedType.LPWStr)] string text, nint length);
+    [DllImport(Library)]
+    public static extern nint CFArrayGetCount(IntPtr array);
+    [DllImport(Library)]
+    public static extern IntPtr CFArrayGetValueAtIndex(IntPtr array, nint index);
+    [DllImport(Library)]
+    public static extern IntPtr CFDictionaryGetValue(IntPtr dictionary, IntPtr key);
     [DllImport(Library)]
     private static extern nint CFDataGetLength(IntPtr data);
     [DllImport(Library)]

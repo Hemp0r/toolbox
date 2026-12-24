@@ -22,7 +22,7 @@
                 Click="OnSignIn">
           <Panel>
             <TextBlock Text="Im Browser anmelden" IsVisible="{Binding !IsWaiting}" />
-            <TextBlock Text="Bestätige im Browser …" IsVisible="{Binding IsWaiting}" />
+            <TextBlock Text="{Binding WaitingText}" IsVisible="{Binding IsWaiting}" />
           </Panel>
         </Button>
         <Button Name="Connect" Classes.primary="{Binding TokenFirst}" Classes.outline="{Binding !TokenFirst}" MinHeight="48"

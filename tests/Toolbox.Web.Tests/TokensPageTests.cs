@@ -77,6 +77,24 @@ public sealed class TokensPageTests : WebTest
         Assert.DoesNotContain(FakeApi.Secret, Open().Markup);
     }
 
+    /// <summary>Sonst gäbe es zwei Zeilen mit derselben Kennung, und das Token erschiene nie.</summary>
+    [Fact]
+    public void New_token_is_shown_even_if_the_list_already_has_it()
+    {
+        var (load, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        Api.Delay = line => line.StartsWith("GET /api/modules", StringComparison.Ordinal) ? load.Task
+            : line.StartsWith("POST", StringComparison.Ordinal) ? answer.Task : Task.CompletedTask;
+        var page = Render<Tokens>();
+        Create(page, "Laptop");
+        page.WaitForAssertion(() => Assert.Single(Api.Tokens));
+        load.SetResult();
+        page.WaitForAssertion(() => Assert.Single(page.FindAll(".zeile")));
+        answer.SetResult();
+
+        page.WaitForAssertion(() => Assert.Equal(FakeApi.Secret, page.Find(".neues-token code").TextContent));
+        Assert.Single(page.FindAll(".zeile"));
+    }
+
     [Fact]
     public async Task New_token_can_be_copied()
     {

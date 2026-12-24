@@ -1,7 +1,9 @@
+using System.Net;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Toolbox.Desktop.Services;
 using Toolbox.Desktop.ViewModels;
@@ -132,6 +134,8 @@ public sealed class SetupTests : UiTest
             shell.ShowSetup();
             var model = (SetupViewModel)shell.Setup!.DataContext!;
             model.Send = key;
+            // Nur was sich ändert, kommt in den Schlüsselbund.
+            (model.Address, model.Token) = ("https://neu.test", FakeToolbox.Token);
             Click(Find<Button>(shell.Setup!, "Connect"));
             await UntilAsync(() => Secrets.Writing);
             shell.Setup!.Close();
@@ -448,4 +452,141 @@ public sealed class SetupTests : UiTest
             c => Assert.True(c.Bounds.Height >= 44, c.Name));
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public Task Checking_the_secret_store_does_not_point_to_the_browser() => RunAsync(async shell =>
+    {
+        Secrets.MayCheck.Reset();
+        var setup = shell.Setup!;
+        Type(Find<TextBox>(setup, "Address"), "https://toolbox.test");
+        Click(Find<Button>(setup, "SignIn"));
+        await UntilAsync(() => Find<Button>(setup, "Cancel").IsVisible);
+        Assert.Equal("Schlüsselbund wird geprüft …", Text());
+        Secrets.MayCheck.Set();
+        await WaitingAsync(setup);
+        Assert.Equal("Bestätige im Browser …", Text());
+        await Browser.AnswerAsync();
+        await UntilAsync(() => shell.Panel is not null);
+
+        string? Text() => Find<Button>(setup, "SignIn").GetVisualDescendants().OfType<TextBlock>().Single(t => t.IsVisible).Text;
+    });
+
+    /// <summary>Sonst stünde da ein Konto, das die App nicht mehr benutzt.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task New_sign_in_replaces_the_earlier_result_but_not_the_token_to_revoke(bool otherNoticeShown)
+    {
+        SetUp();
+        await RunAsync(async shell =>
+        {
+            await SignInAgain(shell, "Anna");
+            await UntilAsync(() => shell.Notice is not null);
+            Assert.Equal("Verbunden als Anna", Heading(shell));
+            if (otherNoticeShown)
+                shell.ShowNotice(new Notice("Kurz", null, false));
+
+            await SignInAgain(shell, "Berta");
+            await UntilAsync(() => shell.Notice is not null && Heading(shell) == "Verbunden als Berta");
+            await SignInAgain(shell, "Clara");
+            await UntilAsync(() => shell.Notice is not null && Heading(shell) == "Verbunden als Clara");
+
+            // Von den ersten beiden bleibt nur, dass es noch alte Tokens geben kann, und das einmal.
+            Click(Find<Button>(shell.Notice!, "Dismiss"));
+            await UntilAsync(() => shell.Notice is not null);
+            Assert.Equal("Altes Token widerrufen", Heading(shell));
+            Assert.Contains("https://toolbox.test", Find<TextBlock>(shell.Notice!, "Detail").Text);
+            Click(Find<Button>(shell.Notice!, "Dismiss"));
+            await UntilAsync(() => shell.Notice is null);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(shell.Notice);
+        });
+    }
+
+    [Fact]
+    public async Task Connecting_with_a_token_also_replaces_the_earlier_result()
+    {
+        await RunAsync(async shell =>
+        {
+            await SignInAgain(shell, "Anna");
+            await UntilAsync(() => shell.Notice is not null);
+            shell.ShowSetup();
+            Type(Find<TextBox>(shell.Setup!, "Token"), FakeToolbox.Token);
+            Click(Find<Button>(shell.Setup!, "Connect"));
+            await UntilAsync(() => shell.Setup is null);
+            await UntilAsync(() => shell.Notice is null);
+        });
+    }
+
+    [Fact]
+    public async Task Failed_sign_in_leaves_its_token_to_revoke_behind()
+    {
+        await RunAsync(async shell =>
+        {
+            var answer = new TaskCompletionSource();
+            Api.Delay = answer.Task;
+            Api.MeAnswer = () => new HttpResponseMessage(HttpStatusCode.BadGateway);
+            var setup = shell.Setup!;
+            Type(Find<TextBox>(setup, "Address"), "https://toolbox.test");
+            Click(Find<Button>(setup, "SignIn"));
+            await WaitingAsync(setup);
+            var page = Browser.AnswerAsync();
+            await UntilAsync(() => Api.Requests.Count > 0);
+            setup.Close();
+            answer.SetResult();
+            await page;
+            await UntilAsync(() => shell.Notice is not null);
+            Assert.Equal("Nicht verbunden", Heading(shell));
+
+            Api.MeAnswer = null;
+            await SignInAgain(shell, "Anna");
+            await UntilAsync(() => Heading(shell) == "Verbunden als Anna");
+            Click(Find<Button>(shell.Notice!, "Dismiss"));
+            await UntilAsync(() => shell.Notice is not null);
+            Assert.Equal("Altes Token widerrufen", Heading(shell));
+            // Der neueste Eintrag ist jetzt der, den die App benutzt.
+            Assert.DoesNotContain("neuesten", Find<TextBlock>(shell.Notice!, "Detail").Text);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Escape_closes_a_staying_notice_before_the_window(bool inSetup)
+    {
+        SetUp();
+        await RunAsync(async shell =>
+        {
+            if (inSetup)
+                shell.ShowSetup();
+            else
+                shell.ShowPanel();
+            var window = (Window?)shell.Setup ?? shell.Panel!;
+            shell.ShowNotice(new Notice("Wichtig", null, false, Stays: true));
+            Press(window, Key.Escape);
+            await UntilAsync(() => shell.Notice is null);
+            Assert.True(window.IsVisible);
+
+            // Einer, der von selbst verschwindet, stört nicht.
+            shell.ShowNotice(new Notice("Kurz", null, false));
+            Press(window, Key.Escape);
+            Assert.NotNull(shell.Notice);
+            Assert.Equal(inSetup, window.IsVisible);
+        });
+    }
+
+    private async Task SignInAgain(Shell shell, string account)
+    {
+        Api.Account = account;
+        shell.ShowSetup();
+        var opened = Browser.Opened.Count;
+        Type(Find<TextBox>(shell.Setup!, "Address"), "https://toolbox.test");
+        Click(Find<Button>(shell.Setup!, "SignIn"));
+        await UntilAsync(() => Browser.Opened.Count > opened);
+        await Browser.AnswerAsync();
+        await UntilAsync(() => shell.Setup is null);
+    }
+
+    private static string? Heading(Shell shell) => shell.Notice is { } notice ? Find<TextBlock>(notice, "Heading").Text : null;
 }

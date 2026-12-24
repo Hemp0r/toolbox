@@ -71,8 +71,11 @@ public sealed class SetupViewModel : ViewModel
     public string? Error { get; private set => Set(ref field, value); }
     public bool IsBusy { get; private set => Set(ref field, value); }
 
-    /// <summary>Die App wartet auf die Bestätigung im Browser.</summary>
+    /// <summary>Die App prüft den Schlüsselbund oder wartet auf die Bestätigung im Browser. Das lässt sich abbrechen.</summary>
     public bool IsWaiting { get; private set => Set(ref field, value); }
+
+    /// <summary>Worauf sie dabei wartet.</summary>
+    public string? WaitingText { get; private set => Set(ref field, value); }
 
     /// <summary>Erklärt, warum die gedrückte Kombination nicht geht, oder räumt die Erklärung wieder weg.</summary>
     public void CheckHotkey(Hotkey pressed) => Error = pressed.IsUsable
@@ -109,11 +112,12 @@ public sealed class SetupViewModel : ViewModel
         _waiting = waiting;
         var previous = _isConnected ? _connection.Settings?.Address : null;
         Error = null;
+        WaitingText = "Schlüsselbund wird geprüft …";
         IsBusy = IsWaiting = true;
         try
         {
             Error = await _connection.SignInAsync(
-                Address, Send, Latest, _browser, _time, () => IsWaiting = false, waiting.Token);
+                Address, Send, Latest, _browser, _time, () => WaitingText = "Bestätige im Browser …", () => IsWaiting = false, waiting.Token);
             if (Error is null)
                 SignedIn = DescribeSignIn(_connection.Settings!, previous);
             return Error is null;
@@ -141,6 +145,7 @@ public sealed class SetupViewModel : ViewModel
         else if (previous is not null)
             detail += $" Das bisherige Token gilt auf {previous.GetLeftPart(UriPartial.Authority)} möglicherweise noch. "
                 + "Dort kannst du es unter „Tokens“ widerrufen.";
-        return new Notice($"Verbunden als {settings.Account}", detail, IsError: false, Stays: true);
+        return new Notice($"Verbunden als {settings.Account}", detail, IsError: false, Stays: true, IsSignIn: true,
+            Remains: previous is null ? null : Shell.OldToken(previous));
     }
 }

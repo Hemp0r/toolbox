@@ -161,10 +161,13 @@ public sealed class ConnectionTests : IDisposable
         Assert.Equal("Die Einstellungen ließen sich nicht speichern.", await Connect());
         Assert.Null(_secrets.Token);
 
-        _secrets.Token = "tbx_alt";
-        await Connect();
-        Assert.Equal("tbx_alt", _secrets.Token);
-        Assert.Null(_connection.Toolbox);
+        Directory.Delete(_store.Path);
+        Assert.Null(await Connect());
+        File.Delete(_store.Path);
+        Directory.CreateDirectory(_store.Path);
+        Assert.Equal("Die Einstellungen ließen sich nicht speichern.", await Connect("https://neu.test"));
+        Assert.Equal(FakeToolbox.Secret, _secrets.Token);
+        Assert.Equal(Address, _connection.Settings!.Address.OriginalString.TrimEnd('/'));
     }
 
     [Fact]
@@ -290,5 +293,44 @@ public sealed class ConnectionTests : IDisposable
         }
 
         public void Dispose() => _listener.Stop();
+    }
+
+    /// <summary>Am Mac legt jedes Schreiben einen neuen Eintrag an.</summary>
+    [Fact]
+    public async Task Changing_a_setting_leaves_the_secret_alone()
+    {
+        await Connect();
+        var restarted = new Connection(_store, _secrets, _ => _api);
+        await restarted.LoadAsync();
+        foreach (var key in new[] { Key.X, Key.Y })
+            Assert.Null(await restarted.ConnectAsync(
+                Address, "", new Hotkey(KeyModifiers.Control | KeyModifiers.Shift, key), Hotkey.DefaultLatest, Ct));
+        Assert.Equal(1, _secrets.Writes);
+        Assert.Equal(Key.Y, _store.Load()!.Send.Key);
+
+        Assert.Null(await restarted.ConnectAsync(
+            "https://neu.test", FakeToolbox.Token, Hotkey.DefaultSend, Hotkey.DefaultLatest, Ct));
+        Assert.Equal($"https://neu.test/ {FakeToolbox.Token}", _secrets.Token);
+    }
+
+    [Fact]
+    public async Task Refused_secret_does_not_prevent_connecting_again()
+    {
+        await Connect();
+        _secrets.Refused = true;
+        var restarted = new Connection(_store, _secrets, _ => _api);
+        Assert.NotNull(await restarted.LoadAsync());
+        Assert.Null(await restarted.ConnectAsync(
+            Address, FakeToolbox.Token, Hotkey.DefaultSend, Hotkey.DefaultLatest, Ct));
+        Assert.NotNull(restarted.Toolbox);
+        Assert.Equal(FakeToolbox.Secret, _secrets.Read());
+    }
+
+    [Fact]
+    public async Task Secret_that_is_not_kept_is_noticed()
+    {
+        _secrets.Forgets = true;
+        Assert.Equal("Die Anmeldung lässt sich auf diesem Rechner nicht aufbewahren.", await Connect());
+        AssertNothingSaved();
     }
 }
