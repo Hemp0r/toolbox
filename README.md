@@ -36,7 +36,22 @@ New tools are added as modules, so the toolbox can grow without touching its cor
 
 ## Getting started
 
-You need Docker on `linux/amd64`, a reverse proxy with HTTPS, and Authelia.
+You need Docker on `linux/amd64`.
+
+### Starter kit
+
+If you have neither Authelia nor a reverse proxy yet, the starter kit brings both. You need a public domain, with
+`toolbox.<domain>` and `auth.<domain>` pointing to your server, and ports 80 and 443 open. In an empty folder:
+
+```bash
+curl -fLO https://raw.githubusercontent.com/Hemp0r/toolbox/main/startpaket/compose.yml
+docker compose run --rm einrichten   # asks for domain, user name and password
+docker compose up -d
+```
+
+Then open `https://toolbox.<domain>`. Details are in the [starter kit guide](docs/startpaket.md).
+
+### With your own Authelia and reverse proxy
 
 1. Copy [`compose.example.yml`](compose.example.yml) to `compose.yml` and replace everything in `<...>`.
 2. Follow the [setup guide](docs/authelia.md) for Authelia, the data folder and the reverse proxy.
@@ -50,6 +65,7 @@ The website, the app and the guides are currently in German.
 
 | Guide | Content |
 |---|---|
+| [Starter kit](docs/startpaket.md) | Toolbox, Authelia and Caddy on a new server |
 | [Setup](docs/authelia.md) | Authelia, reverse proxy, Unraid |
 | [Website and desktop app](docs/oberflaeche.md) | using both, building the app |
 | [AI agents](docs/mcp.md) | enabling MCP and connecting an agent |
