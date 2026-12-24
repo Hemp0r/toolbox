@@ -408,7 +408,7 @@ static class Templates
 
         namespace Toolbox.__Module__;
 
-        /// <summary>Die Werkzeuge für KI-Agenten unter /api/__id__/mcp.</summary>
+        /// <summary>Was KI-Agenten damit tun können. Den MCP-Server stellt der Kern.</summary>
         internal static class __Entity__Tools
         {
             private const string IdText = "ID aus __id___list";

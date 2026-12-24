@@ -83,12 +83,12 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     }
 
     /// <summary>Ein Client am MCP-Port, von einer erlaubten Adresse, mit einem neuen Token für Agenten.</summary>
-    public async Task<HttpClient> CreateAgentClient(string name, string module, bool write)
+    public async Task<HttpClient> CreateAgentClient(string name, string module, bool write, params string[] more)
     {
         var session = await CreateSessionClient(name);
         var response = await session.PostAsJsonAsync(
             "/api/tokens",
-            new CreateTokenRequest("agent", [module], null, write ? TokenAccess.AgentWrite : TokenAccess.AgentRead),
+            new CreateTokenRequest("agent", [module, .. more], null, write ? TokenAccess.AgentWrite : TokenAccess.AgentRead),
             TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         var created = await response.Content.ReadFromJsonAsync<CreatedToken>(TestContext.Current.CancellationToken);
@@ -98,16 +98,16 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         return client;
     }
 
-    /// <summary>Ein KI-Agent am Endpunkt dieses Moduls.</summary>
-    public async Task<McpClient> CreateMcpClient(string name, string module, bool write)
+    /// <summary>Ein KI-Agent, dessen Token diese Module nennt.</summary>
+    public async Task<McpClient> CreateMcpClient(string name, string module, bool write, params string[] more)
         => await McpClient.CreateAsync(
             new HttpClientTransport(
                 new HttpClientTransportOptions
                 {
-                    Endpoint = new Uri(ClientOptions.BaseAddress, $"/api/{module}/mcp"),
+                    Endpoint = new Uri(ClientOptions.BaseAddress, "/mcp"),
                     TransportMode = HttpTransportMode.StreamableHttp,
                 },
-                await CreateAgentClient(name, module, write)),
+                await CreateAgentClient(name, module, write, more)),
             cancellationToken: TestContext.Current.CancellationToken);
 
     /// <summary>Ein Client am MCP-Port ohne Anmeldung.</summary>

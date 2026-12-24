@@ -10,7 +10,7 @@ namespace Toolbox.Tests;
 /// <summary>Wer den MCP-Port überhaupt benutzen darf.</summary>
 public sealed class McpGateTests : IDisposable
 {
-    private const string Url = "/api/good/mcp";
+    private const string Url = "/mcp";
     private const string Stranger = "203.0.113.7";
 
     private readonly ToolboxFactory _factory = new(["good", "snippets"]);
@@ -110,13 +110,32 @@ public sealed class McpGateTests : IDisposable
     [InlineData("/api/tokens")]
     [InlineData("/docs")]
     [InlineData("/api/good/ping")]
-    [InlineData("/api/good/mcp/x")]
+    [InlineData("/api/good/mcp")]
+    [InlineData("/api/mcp")]
+    [InlineData("/mcp/x")]
+    [InlineData("/mcpx")]
     public async Task Only_mcp_paths_exist_on_the_mcp_port(string path)
     {
         var agent = await _factory.CreateAgentClient("anna", "good", write: true);
 
         Assert.Equal(HttpStatusCode.NotFound, (await agent.GetAsync(path, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await _factory.CreateMcpPortClient().GetAsync(path, Ct)).StatusCode);
+    }
+
+    /// <summary>Das Routing nimmt alle Schreibweisen an, also muss die Sperre sie auch kennen.</summary>
+    [Theory]
+    [InlineData("/mcp")]
+    [InlineData("/MCP")]
+    [InlineData("/mcp/")]
+    [InlineData("/%6dcp")]
+    public async Task Every_spelling_of_the_path_is_treated_alike(string path)
+    {
+        var body = new { jsonrpc = "2.0", id = 1, method = "tools/list" };
+        var session = await _factory.CreateSessionClient("anna");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await session.PostAsJsonAsync(path, body, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await _factory.CreateMcpPortClient().PostAsJsonAsync(path, body, Ct)).StatusCode);
     }
 
     [Fact]

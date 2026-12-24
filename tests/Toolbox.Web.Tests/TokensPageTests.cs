@@ -120,7 +120,7 @@ public sealed class TokensPageTests : WebTest
     }
 
     [Theory]
-    [InlineData(true, "http://<Adresse der Toolbox im Heimnetz>:9000/api/snippets/mcp")]
+    [InlineData(true, "http://<Adresse der Toolbox im Heimnetz>:9000/mcp")]
     [InlineData(false, "MCP ist ausgeschaltet. Erlaubte Adressen stehen in Mcp__AllowedNetworks.")]
     public void Agent_token_shows_where_to_connect(bool enabled, string expected)
     {

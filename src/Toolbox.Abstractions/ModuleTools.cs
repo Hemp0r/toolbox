@@ -8,7 +8,8 @@ namespace Toolbox.Abstractions;
 public sealed record ModuleTool(string Name, string Description, Delegate Handler, bool Writes, bool Destructive);
 
 /// <summary>
-/// Die Werkzeuge eines Moduls für KI-Agenten unter /api/&lt;id&gt;/mcp. Namen beginnen mit der Modul-ID, z. B.
+/// Sammelt die Werkzeuge, die ein Modul in den MCP-Server des Kerns einhängt. Um Adresse, Zugang, Rechte und
+/// Fehlertexte kümmert sich der Kern. Namen beginnen mit der Modul-ID, z. B.
 /// "snippets_list". Parameter beschreibt <see cref="System.ComponentModel.DescriptionAttribute"/>, Fehler für den
 /// Agenten sind eine <see cref="RejectedException"/>.
 /// </summary>

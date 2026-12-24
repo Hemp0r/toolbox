@@ -1,8 +1,8 @@
+using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ModelContextProtocol;
-using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Toolbox.Abstractions;
@@ -11,13 +11,15 @@ using Toolbox.Host.Auth;
 namespace Toolbox.Host.Mcp;
 
 /// <summary>
-/// Stellt die Werkzeuge eines Moduls unter /api/&lt;id&gt;/mcp bereit. Welche ein Agent sieht, entscheidet jede
-/// Anfrage neu nach dem Recht seines Tokens.
+/// Der MCP-Server der Toolbox: eine Adresse für alle Module. Zugang, Rechte und Fehler regelt der Kern, Module
+/// hängen nur ihre Werkzeuge ein. Welche ein Agent sieht, entscheidet jede Anfrage neu nach Modulen und Recht
+/// seines Tokens.
 /// </summary>
-public static partial class McpTools
+public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools> logger)
 {
-    /// <summary>Alle Werkzeuge eines Moduls, am Endpunkt hinterlegt.</summary>
-    private sealed record Toolset(IReadOnlyList<(McpServerTool Tool, bool Writes)> Tools);
+    public const string Path = "/mcp";
+
+    private readonly List<(string ModuleId, McpServerTool Tool, bool Writes)> _all = [];
 
     // Umlaute bleiben lesbar. Das Ergebnis landet nie in HTML, sondern als JSON beim Agenten.
     private static readonly JsonSerializerOptions Json = new(McpJsonUtilities.DefaultOptions)
@@ -25,47 +27,17 @@ public static partial class McpTools
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static IServiceCollection AddToolboxMcp(this IServiceCollection services)
-    {
-        services.AddMcpServer(options => options.ServerInfo = new Implementation { Name = "Toolbox", Version = "1" })
-            .WithHttpTransport(options =>
-            {
-                options.SessionMode = HttpServerSessionMode.Stateless;
-                options.ConfigureSessionOptions = (context, server, _) =>
-                {
-                    var write = context.User.HasClaim(claim => claim.Type == ToolboxClaims.Write);
-                    server.ToolCollection = [];
-                    foreach (var (tool, writes) in context.GetEndpoint()!.Metadata.GetRequiredMetadata<Toolset>().Tools)
-                        if (write || !writes)
-                            server.ToolCollection.Add(tool);
-                    return Task.CompletedTask;
-                };
-            });
-        return services;
-    }
+    /// <summary>Übernimmt die geprüften Werkzeuge eines Moduls, alle oder keines. Nur vor dem Start.</summary>
+    public void Add(string moduleId, ModuleTools tools)
+        => _all.AddRange([.. tools.All.Select(tool => (moduleId, Create(tool), tool.Writes))]);
 
-    /// <summary>Hängt den Endpunkt ein. Nur Agenten-Tokens für dieses Modul kommen durch.</summary>
-    public static void MapModuleTools(this IEndpointRouteBuilder routes, string moduleId, ModuleTools tools)
-    {
-        var services = routes.ServiceProvider;
-        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(McpTools));
-        var toolset = new Toolset([.. tools.All.Select(tool => (Create(tool, services, logger), tool.Writes))]);
-
-        var group = routes.MapGroup(PathOf(moduleId));
-        group.RequireAuthorization(policy => policy
-            .RequireAuthenticatedUser()
-            .RequireClaim(ToolboxClaims.Kind, ToolboxClaims.Agent)
-            .RequireClaim(ToolboxClaims.Module, moduleId));
-        group.WithMetadata(toolset).ExcludeFromDescription();
-        group.MapMcp();
-    }
-
-    /// <returns>Warum das Modul so nicht geht; null, wenn alles stimmt.</returns>
-    public static string? FindError(string moduleId, ModuleTools tools, IEnumerable<Endpoint> endpoints)
+    /// <returns>Warum die Werkzeuge so nicht gehen; null, wenn alles stimmt.</returns>
+    public static string? FindError(string moduleId, ModuleTools tools)
     {
         if (tools.All.Count == 0)
             return "Das Modul meldet keine MCP-Werkzeuge an (MapTools).";
 
+        // Der Anfang mit der ID hält die Namen auch über alle Module eindeutig.
         var names = new HashSet<string>();
         foreach (var name in tools.All.Select(tool => tool.Name))
         {
@@ -75,17 +47,21 @@ public static partial class McpTools
             if (!names.Add(name))
                 return $"Der Werkzeugname \"{name}\" ist doppelt.";
         }
-
-        var reserved = PathOf(moduleId);
-        return endpoints.OfType<RouteEndpoint>().Any(e =>
-            $"/{e.RoutePattern.RawText?.Trim('/')}/".StartsWith($"{reserved}/", StringComparison.OrdinalIgnoreCase))
-            ? $"Die Route {reserved} gehört dem Kern."
-            : null;
+        return null;
     }
 
-    private static string PathOf(string moduleId) => $"/api/{moduleId}/mcp";
+    /// <summary>Was dieser Agent sieht und benutzen darf.</summary>
+    public McpServerPrimitiveCollection<McpServerTool> For(ClaimsPrincipal agent)
+    {
+        var write = agent.HasClaim(claim => claim.Type == ToolboxClaims.Write);
+        var visible = new McpServerPrimitiveCollection<McpServerTool>();
+        foreach (var (moduleId, tool, writes) in _all)
+            if ((write || !writes) && agent.HasClaim(ToolboxClaims.Module, moduleId))
+                visible.Add(tool);
+        return visible;
+    }
 
-    private static McpServerTool Create(ModuleTool tool, IServiceProvider services, ILogger logger)
+    private McpServerTool Create(ModuleTool tool)
         => new SafeTool(
             McpServerTool.Create(tool.Handler, new McpServerToolCreateOptions
             {
