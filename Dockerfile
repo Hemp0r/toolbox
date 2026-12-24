@@ -19,5 +19,6 @@ ENV Modules__Paths__0=/app/modules \
     Modules__Paths__1=/modules \
     SQLITE_TMPDIR=/data
 USER app
-EXPOSE 8080
+# 8081 ist für KI-Agenten und nur offen, wenn Mcp__AllowedNetworks gesetzt ist.
+EXPOSE 8080 8081
 ENTRYPOINT ["/usr/local/bin/toolbox"]

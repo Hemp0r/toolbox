@@ -59,7 +59,7 @@ von `toolbox-desktop` das Fenster.
 Steht die Toolbox im eigenen Netz, fragt macOS womöglich, ob die App auf Geräte im lokalen Netzwerk
 zugreifen darf. Ohne Erlaubnis erreicht sie die Toolbox nicht.
 
-**Ohne Browser:** auf der Webseite unter „Tokens“ ein Token mit dem Modul `snippets` anlegen, unter
+**Ohne Browser:** auf der Webseite unter „Tokens“ ein Token für „Skript oder App“ mit dem Modul Snippets anlegen, unter
 „Token von Hand eintragen“ einfügen und „Mit Token verbinden“ drücken.
 
 Die Verbindung gilt 90 Tage, danach bietet die App „Neu verbinden“ an. Geht ein Rechner verloren, das

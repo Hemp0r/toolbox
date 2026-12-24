@@ -1,6 +1,6 @@
 # Toolbox: MCP je Modul, nur im eigenen Netz
 
-Stand: 2026-12-24 · Status: freigegeben, in Umsetzung
+Stand: 2026-12-24 · Status: umgesetzt
 
 Mit **[Vorschlag]** markierte Punkte kamen als Vorschlag und sind mit freigegeben.
 

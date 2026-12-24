@@ -93,7 +93,9 @@ void Create(string root, string module, string? entity, bool image)
     {
         files[$"{project}/{entity}.cs"] = Fill(Templates.Entity);
         files[$"{project}/{module}DbContext.cs"] = Fill(Templates.DbContext);
+        files[$"{project}/{entity}Service.cs"] = Fill(Templates.Service);
         files[$"{project}/{entity}Endpoints.cs"] = Fill(Templates.Endpoints);
+        files[$"{project}/{entity}Tools.cs"] = Fill(Templates.Tools);
     }
     if (image)
         files["Dockerfile"] = InsertAfterLast("Dockerfile", "dotnet publish src/Modules/",
@@ -225,6 +227,9 @@ static class Templates
 
             public void MapEndpoints(RouteGroupBuilder group)
                 => group.MapGet("/", (ICurrentUser user) => $"Hallo {user.Name}");
+
+            public void MapTools(ModuleTools tools)
+                => tools.Read("__id___gruss", "Begrüßt den Nutzer.", (ICurrentUser user) => $"Hallo {user.Name}");
         }
         """;
 
@@ -241,9 +246,14 @@ static class Templates
             public string Id => "__id__";
 
             public void ConfigureServices(IServiceCollection services, IConfiguration config)
-                => services.AddModuleDbContext<__Module__DbContext>(Id);
+            {
+                services.AddModuleDbContext<__Module__DbContext>(Id);
+                services.AddScoped<__Entity__Service>();
+            }
 
             public void MapEndpoints(RouteGroupBuilder group) => group.Map__Entity__Endpoints();
+
+            public void MapTools(ModuleTools tools) => tools.Map__Entity__Tools();
         }
         """;
 
@@ -298,37 +308,28 @@ static class Templates
         }
         """;
 
-    public const string Endpoints = """
-        using Microsoft.AspNetCore.Builder;
-        using Microsoft.AspNetCore.Http;
-        using Microsoft.AspNetCore.Routing;
+    public const string Service = """
         using Microsoft.EntityFrameworkCore;
         using Toolbox.Abstractions;
 
         namespace Toolbox.__Module__;
 
-        /// <summary>Die Routen unter /api/__id__.</summary>
-        internal static class __Entity__Endpoints
+        /// <summary>
+        /// Alles, was man mit den eigenen Einträgen tun kann, für Routen und MCP-Werkzeuge gleich.
+        /// Lehnt mit <see cref="RejectedException"/> ab.
+        /// </summary>
+        internal sealed class __Entity__Service(__Module__DbContext db, ICurrentUser user, TimeProvider time)
         {
             private const int MaxTitleLength = 200;
             private const int MaxPerUser = 1000;
 
-            public static void Map__Entity__Endpoints(this RouteGroupBuilder group)
-            {
-                group.MapPost("/", CreateAsync);
-                group.MapGet("/", ListAsync);
-                group.MapGet("/{id:guid}", GetAsync);
-                group.MapDelete("/{id:guid}", DeleteAsync);
-            }
-
-            private static async Task<IResult> CreateAsync(
-                Create__Entity__ request, __Module__DbContext db, ICurrentUser user, TimeProvider time, CancellationToken ct)
+            public async Task<__Entity__Dto> CreateAsync(Create__Entity__ request, CancellationToken ct)
             {
                 // Aus JSON kann trotz des Typs auch null ankommen.
                 if (string.IsNullOrWhiteSpace(request.Title))
-                    return Invalid("title", "Ein Titel ist erforderlich.");
+                    throw new RejectedException("Ein Titel ist erforderlich.", field: "title");
                 if (request.Title.Length > MaxTitleLength)
-                    return Invalid("title", $"Erlaubt sind höchstens {MaxTitleLength} Zeichen.");
+                    throw new RejectedException($"Erlaubt sind höchstens {MaxTitleLength} Zeichen.", field: "title");
 
                 var entry = new __Entity__
                 {
@@ -340,49 +341,104 @@ static class Templates
 
                 // Sperrt SQLite von Anfang an zum Schreiben: gleichzeitige Anfragen prüfen nacheinander.
                 await using var transaction = await db.Database.BeginTransactionAsync(ct);
-                if (await Own(db, user).CountAsync(ct) >= MaxPerUser)
-                    return Results.Problem(
-                        detail: $"Je Nutzer sind höchstens {MaxPerUser} Einträge möglich. Bitte zuerst alte löschen.",
-                        statusCode: StatusCodes.Status409Conflict);
+                if (await Own().CountAsync(ct) >= MaxPerUser)
+                    throw new RejectedException(
+                        $"Je Nutzer sind höchstens {MaxPerUser} Einträge möglich. Bitte zuerst alte löschen.", 409);
                 db.__Module__.Add(entry);
                 await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
-                return Results.Created($"/api/__id__/{entry.Id}", ToDto(entry));
+                return ToDto(entry);
             }
 
-            private static async Task<IResult> ListAsync(__Module__DbContext db, ICurrentUser user, CancellationToken ct)
+            public async Task<__Entity__Dto[]> ListAsync(CancellationToken ct)
             {
-                var entries = await Own(db, user)
+                var entries = await Own()
                     .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.Id)
                     .ToListAsync(ct);
-                return Results.Ok(entries.Select(ToDto));
+                return [.. entries.Select(ToDto)];
             }
 
-            private static async Task<IResult> GetAsync(
-                Guid id, __Module__DbContext db, ICurrentUser user, CancellationToken ct)
-                => await Own(db, user).SingleOrDefaultAsync(e => e.Id == id, ct) is { } entry
-                    ? Results.Ok(ToDto(entry))
-                    : Results.NotFound();
+            public async Task<__Entity__Dto> GetAsync(Guid id, CancellationToken ct)
+                => ToDto(await Own().SingleOrDefaultAsync(e => e.Id == id, ct) ?? throw RejectedException.NotFound());
 
-            private static async Task<IResult> DeleteAsync(
-                Guid id, __Module__DbContext db, ICurrentUser user, CancellationToken ct)
-                => await Own(db, user).Where(e => e.Id == id).ExecuteDeleteAsync(ct) > 0
-                    ? Results.NoContent()
-                    : Results.NotFound();
+            public async Task DeleteAsync(Guid id, CancellationToken ct)
+            {
+                if (await Own().Where(e => e.Id == id).ExecuteDeleteAsync(ct) == 0)
+                    throw RejectedException.NotFound();
+            }
 
             /// <summary>Jede Abfrage geht hierüber, damit niemand fremde Einträge sieht.</summary>
-            private static IQueryable<__Entity__> Own(__Module__DbContext db, ICurrentUser user)
-                => db.__Module__.Where(e => e.UserId == user.Id);
+            private IQueryable<__Entity__> Own() => db.__Module__.Where(e => e.UserId == user.Id);
 
             private static __Entity__Dto ToDto(__Entity__ e) => new(e.Id, e.Title, e.CreatedAt);
+        }
+        """;
 
-            private static IResult Invalid(string field, string message)
-                => Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
+    public const string Endpoints = """
+        using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.Http;
+        using Microsoft.AspNetCore.Routing;
+
+        namespace Toolbox.__Module__;
+
+        /// <summary>Die Routen unter /api/__id__.</summary>
+        internal static class __Entity__Endpoints
+        {
+            public static void Map__Entity__Endpoints(this RouteGroupBuilder group)
+            {
+                group.MapPost("/", async (Create__Entity__ request, __Entity__Service entries, CancellationToken ct) =>
+                {
+                    var created = await entries.CreateAsync(request, ct);
+                    return Results.Created($"/api/__id__/{created.Id}", created);
+                });
+                group.MapGet("/", (__Entity__Service entries, CancellationToken ct) => entries.ListAsync(ct));
+                group.MapGet("/{id:guid}", (Guid id, __Entity__Service entries, CancellationToken ct) => entries.GetAsync(id, ct));
+                group.MapDelete("/{id:guid}", async (Guid id, __Entity__Service entries, CancellationToken ct) =>
+                {
+                    await entries.DeleteAsync(id, ct);
+                    return Results.NoContent();
+                });
+            }
+        }
+        """;
+
+    public const string Tools = """
+        using System.ComponentModel;
+        using Toolbox.Abstractions;
+
+        namespace Toolbox.__Module__;
+
+        /// <summary>Die Werkzeuge für KI-Agenten unter /api/__id__/mcp.</summary>
+        internal static class __Entity__Tools
+        {
+            private const string IdText = "ID aus __id___list";
+
+            public static void Map__Entity__Tools(this ModuleTools tools)
+            {
+                tools.Read("__id___list", "Listet die Einträge des Nutzers, neueste zuerst.",
+                    (__Entity__Service entries, CancellationToken ct) => entries.ListAsync(ct));
+
+                tools.Read("__id___get", "Liefert einen Eintrag.",
+                    ([Description(IdText)] Guid id, __Entity__Service entries, CancellationToken ct) => entries.GetAsync(id, ct));
+
+                tools.Write("__id___create", "Legt einen Eintrag an.",
+                    ([Description("Titel, höchstens 200 Zeichen")] string title, __Entity__Service entries, CancellationToken ct)
+                        => entries.CreateAsync(new Create__Entity__(title), ct));
+
+                tools.Write("__id___delete", "Löscht einen Eintrag endgültig.",
+                    async ([Description(IdText)] Guid id, __Entity__Service entries, CancellationToken ct) =>
+                    {
+                        await entries.DeleteAsync(id, ct);
+                        return "Gelöscht.";
+                    },
+                    destructive: true);
+            }
         }
         """;
 
     public const string Tests = """
         using System.Net;
+        using ModelContextProtocol.Protocol;
 
         namespace Toolbox.Tests;
 
@@ -405,6 +461,16 @@ static class Templates
             }
 
             [Fact]
+            public async Task Agent_can_greet()
+            {
+                await using var agent = await _factory.CreateMcpClient("anna", "__id__", write: false);
+
+                var result = await agent.CallToolAsync("__id___gruss", cancellationToken: Ct);
+
+                Assert.Equal("Hallo anna", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+            }
+
+            [Fact]
             public async Task Requires_a_token_for_this_module()
             {
                 var other = await _factory.CreateTokenClient("anna", "good");
@@ -418,6 +484,10 @@ static class Templates
     public const string DbTests = """
         using System.Net;
         using System.Net.Http.Json;
+        using System.Text.Json;
+        using ModelContextProtocol;
+        using ModelContextProtocol.Client;
+        using ModelContextProtocol.Protocol;
 
         namespace Toolbox.Tests;
 
@@ -494,6 +564,40 @@ static class Templates
             }
 
             [Fact]
+            public async Task Agent_works_with_own_entries_only()
+            {
+                await using var anna = await _factory.CreateMcpClient("anna", "__id__", write: true);
+                await using var ben = await _factory.CreateMcpClient("ben", "__id__", write: true);
+                var client = await Client();
+
+                await Call(anna, "__id___create", new() { ["title"] = "eins" });
+                var entry = Assert.Single(await List(client));
+                var id = new Dictionary<string, object?> { ["id"] = entry.Id };
+
+                Assert.Equal([entry], Read<__Entity__Dto[]>(await Call(anna, "__id___list")));
+                Assert.Equal(entry, Read<__Entity__Dto>(await Call(anna, "__id___get", id)));
+                Assert.Empty(Read<__Entity__Dto[]>(await Call(ben, "__id___list")));
+                Assert.True((await Call(ben, "__id___get", id)).IsError);
+                Assert.True((await Call(ben, "__id___delete", id)).IsError);
+                Assert.True((await Call(anna, "__id___create", new() { ["title"] = "" })).IsError);
+                Assert.Equal([entry], await List(client));
+                await Call(anna, "__id___delete", id);
+                Assert.Empty(await List(client));
+            }
+
+            [Fact]
+            public async Task Read_only_agent_cannot_change_anything()
+            {
+                await using var agent = await _factory.CreateMcpClient("anna", "__id__", write: false);
+
+                Assert.Equal(["__id___get", "__id___list"],
+                    (await agent.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).Order());
+                await Assert.ThrowsAnyAsync<McpException>(
+                    () => Call(agent, "__id___create", new() { ["title"] = "eins" }));
+                Assert.Empty(await List(await Client()));
+            }
+
+            [Fact]
             public async Task Requires_a_token_for_this_module()
             {
                 var other = await _factory.CreateTokenClient("anna", "good");
@@ -503,6 +607,14 @@ static class Templates
             }
 
             private Task<HttpClient> Client(string name = "anna") => _factory.CreateTokenClient(name, "__id__");
+
+            private static async Task<CallToolResult> Call(
+                McpClient agent, string tool, Dictionary<string, object?>? arguments = null)
+                => await agent.CallToolAsync(tool, arguments, cancellationToken: Ct);
+
+            private static T Read<T>(CallToolResult result)
+                => JsonSerializer.Deserialize<T>(
+                    Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text, JsonSerializerOptions.Web)!;
 
             private static async Task<__Entity__Dto> Create(HttpClient client, Create__Entity__ request)
             {
