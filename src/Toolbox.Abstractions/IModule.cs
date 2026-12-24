@@ -13,4 +13,7 @@ public interface IModule
     void ConfigureServices(IServiceCollection services, IConfiguration config);
 
     void MapEndpoints(RouteGroupBuilder group);
+
+    /// <summary>Meldet die Werkzeuge für KI-Agenten an, mindestens eines.</summary>
+    void MapTools(ModuleTools tools);
 }

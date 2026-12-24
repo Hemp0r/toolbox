@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
 
 namespace Toolbox.Tests;
@@ -30,6 +31,21 @@ public sealed class ModuleRoutingTests : IDisposable
         Assert.Equal("pong", await response.Content.ReadAsStringAsync(Ct));
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         Assert.Equal(["nosniff"], response.Headers.GetValues("X-Content-Type-Options"));
+    }
+
+    [Fact]
+    public async Task Rejection_becomes_problem_details()
+    {
+        var client = await _factory.CreateSessionClient("anna");
+
+        var plain = await client.GetAsync("/api/good/reject", Ct);
+        var field = await client.GetAsync("/api/good/rejectfield", Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, plain.StatusCode);
+        Assert.Equal("application/problem+json", plain.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("Testablehnung", (await Json(plain)).GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, field.StatusCode);
+        Assert.Equal("Testfeld", (await Json(field)).GetProperty("errors").GetProperty("title")[0].GetString());
     }
 
     [Theory]
@@ -132,6 +148,7 @@ public sealed class ModuleRoutingTests : IDisposable
                 [ModuleFolders.CreateRoot(temp, "namea")], [], NullLogger.Instance);
             var builder = WebApplication.CreateBuilder();
             builder.Services.AddAuthorization();
+            builder.Services.AddToolboxMcp();
             using var app = builder.Build();
             app.MapGet("/core", () => "core").WithName("Ping");
 
@@ -188,6 +205,9 @@ public sealed class ModuleRoutingTests : IDisposable
 
         Assert.Equal(["/api/connect/token", "/health", "/login"], anonymous);
     }
+
+    private static Task<JsonElement> Json(HttpResponseMessage response)
+        => response.Content.ReadFromJsonAsync<JsonElement>(Ct);
 
     private static async Task<ModuleInfo[]> Modules(HttpClient client)
         => (await client.GetFromJsonAsync<ModuleInfo[]>("/api/modules", Ct))!;

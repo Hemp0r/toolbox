@@ -3,6 +3,7 @@ using Toolbox.Host.Auth;
 using Toolbox.Host.Cli;
 using Toolbox.Host.Data;
 using Toolbox.Host.Endpoints;
+using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
 
 // Verwaltung im Container: liest nur die Einstellungen und startet nichts.
@@ -18,15 +19,23 @@ builder.Logging.ClearProviders().AddJsonConsole();
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
 
+// Auf "Trace" schriebe das Paket ganze Nachrichten ins Log.
+builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
+
 using var startupLogging = LoggerFactory.Create(logging => logging.AddJsonConsole());
 var catalog = ModuleCatalog.Load(
     config.GetSection("Modules:Paths").Get<string[]>() ?? [],
     config.GetSection("Modules:Enabled").Get<string[]>() ?? [],
     startupLogging.CreateLogger<ModuleCatalog>());
 
+var mcp = McpSettings.Read(config);
+mcp.OpenPort(builder.WebHost, config);
+
 builder.Services.AddSingleton(catalog);
+builder.Services.AddSingleton(mcp);
 builder.Services.AddToolboxDatabase(config);
 builder.Services.AddToolboxAuth(config);
+builder.Services.AddToolboxMcp();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck("modules", () => catalog.Entries.All(e => e.IsActive)
@@ -39,7 +48,9 @@ var app = builder.Build();
 
 await app.Services.GetRequiredService<DatabaseMigrator>().MigrateAsync(app.Lifetime.ApplicationStopping);
 
-// Zuerst, denn alles danach sieht Schema und Absenderadresse.
+// Noch vor den Kopfzeilen der Proxys: hier zählt nur die Verbindung selbst.
+app.UseMcpGate(mcp);
+// Vor dem Rest, denn alles danach sieht Schema und Absenderadresse.
 app.UseTrustedProxyHeaders(config);
 app.Use((context, next) =>
 {

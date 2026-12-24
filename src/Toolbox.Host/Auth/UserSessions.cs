@@ -15,14 +15,18 @@ public static class ToolboxClaims
     /// <summary>Zeitpunkt des Logins in Unix-Sekunden. Verlängert sich das Cookie, bleibt er gleich.</summary>
     public const string Login = "login";
 
-    /// <summary><see cref="Session"/> oder <see cref="Token"/>.</summary>
+    /// <summary><see cref="Session"/>, <see cref="Token"/> oder <see cref="Agent"/>.</summary>
     public const string Kind = "kind";
 
     /// <summary>Ein Modul, das ein Token benutzen darf.</summary>
     public const string Module = "module";
 
+    /// <summary>Gesetzt, wenn ein KI-Agent auch schreiben darf.</summary>
+    public const string Write = "write";
+
     public const string Session = "session";
     public const string Token = "token";
+    public const string Agent = "agent";
 }
 
 /// <summary>Macht aus einer Anmeldung bei Authelia eine eigene Sitzung und prüft sie bei jeder Anfrage.</summary>

@@ -23,6 +23,9 @@ Von Hand gehört außer den Schritten unten noch dazu: das Projekt in `Toolbox.s
 - Reserviert sind `me`, `modules`, `tokens`, `connect` und `core`.
 - Je Modul genau eine **öffentliche** Klasse mit `IModule` und **parameterlosem Konstruktor**.
 - Kein `AllowAnonymous`, sonst wird das Modul nicht eingehängt.
+- Der Pfad `mcp` gehört dem Kern: keine eigene Route unter `/api/<id>/mcp`.
+- Mindestens ein MCP-Werkzeug, siehe [MCP-Werkzeuge](#mcp-werkzeuge). **Ältere eigene Module** brauchen dafür
+  `MapTools` und einen neuen Build, sonst werden sie übersprungen.
 - Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein, am besten mit der
   Modul-ID beginnen: `hallo-gruss`. Bei einem doppelten Namen oder einem unbekannten
   Routen-Constraint wird das Modul nicht eingehängt.
@@ -86,6 +89,9 @@ public sealed class HalloModule : IModule
 
     public void MapEndpoints(RouteGroupBuilder group)
         => group.MapGet("/", (ICurrentUser user) => $"Hallo {user.Name}");
+
+    public void MapTools(ModuleTools tools)
+        => tools.Read("hallo_gruss", "Begrüßt den Nutzer.", (ICurrentUser user) => $"Hallo {user.Name}");
 }
 ```
 
@@ -112,6 +118,27 @@ ergänzen (und an die Zeile davor ` \` anhängen):
 ```dockerfile
  && dotnet publish src/Modules/Toolbox.Hallo -c Release -o /out/app/modules/hallo
 ```
+
+## MCP-Werkzeuge
+
+KI-Agenten benutzen das Modul unter `/api/<id>/mcp` ([Einrichtung](mcp.md)). In `MapTools` meldet das Modul an, was
+sie tun können:
+
+```csharp
+tools.Read("hallo_list", "Listet die Grüße des Nutzers.",
+    (GrussService gruesse, CancellationToken ct) => gruesse.ListAsync(ct));
+tools.Write("hallo_delete", "Löscht einen Gruß endgültig.",
+    ([Description("ID aus hallo_list")] Guid id, GrussService gruesse, CancellationToken ct) => gruesse.DeleteAsync(id, ct),
+    destructive: true);
+```
+
+- Namen: `a-z`, `0-9` und `_`, höchstens 64 Zeichen, beginnend mit `<id>_`.
+- `Read` ändert nichts. Alles andere ist `Write`; Agenten mit Leserecht sehen es nicht.
+- Dienste und `CancellationToken` kommen vom Kern, alle übrigen Parameter vom Agenten. Was ein Parameter
+  bedeutet, sagt `[Description]`.
+- Mit einer `RejectedException` ablehnen: Der Agent bekommt den Text, eine Route Problem Details mit dem
+  passenden Status. Bei jeder anderen Ausnahme erfährt er nur, dass etwas schiefging.
+- Regeln in einen Dienst legen, den Routen und Werkzeuge benutzen, wie `SnippetService`.
 
 ## Datenbank
 

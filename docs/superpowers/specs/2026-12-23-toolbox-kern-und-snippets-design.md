@@ -58,6 +58,7 @@ public interface IModule
     string Id { get; }   // "snippets" → /api/snippets
     void ConfigureServices(IServiceCollection services, IConfiguration config);
     void MapEndpoints(RouteGroupBuilder group);
+    void MapTools(ModuleTools tools);   // seit „MCP je Modul“
 }
 ```
 

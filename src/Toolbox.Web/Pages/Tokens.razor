@@ -7,13 +7,13 @@
 <PageTitle>Tokens – Toolbox</PageTitle>
 <section class="neu">
     <h1>Neues Token</h1>
-    @if (_inactive)
+    @if (_modules is { Count: 0 })
     {
-        <ModuleHint Module="_module" />
+        <div class="hinweis"><strong>Kein Modul ist aktiv.</strong></div>
     }
-    else
+    else if (_modules is not null)
     {
-        <p class="nebentext einleitung">Mit einem Token melden sich die Desktop-App und Skripte an. Es gilt nur für Snippets.</p>
+        <p class="nebentext einleitung">Mit einem Token melden sich Skripte, die Desktop-App und KI-Agenten an.</p>
         <form class="felder" @onsubmit="CreateAsync">
             <label class="feld">Name<input type="text" placeholder="z. B. Laptop" autocomplete="off" @bind="_name" @bind:event="oninput" /></label>
             <label class="feld schmal">Gültig<select @bind="_days">
@@ -21,6 +21,30 @@
                 <option value="30">30 Tage</option>
                 <option value="365">365 Tage</option>
             </select></label>
+            <fieldset class="auswahl">
+                <legend>Für</legend>
+                <label><input type="radio" name="fuer" checked="@(!_agent)" @onchange="() => _agent = false" />Skript oder App</label>
+                <label><input type="radio" name="fuer" checked="@_agent" @onchange="() => _agent = true" />KI-Agent</label>
+            </fieldset>
+            @if (_agent)
+            {
+                <fieldset class="auswahl">
+                    <legend>Recht</legend>
+                    <label><input type="radio" name="recht" checked="@(!_write)" @onchange="() => _write = false" />Nur lesen</label>
+                    <label><input type="radio" name="recht" checked="@_write" @onchange="() => _write = true" />Lesen und schreiben</label>
+                </fieldset>
+            }
+            <fieldset class="auswahl">
+                <legend>Module</legend>
+                @foreach (var module in _modules)
+                {
+                    <label @key="module"><input type="checkbox" checked="@_chosen.Contains(module)" @onchange="e => Choose(module, e.Value is true)" />@Title(module)</label>
+                }
+            </fieldset>
+            @if (_agent)
+            {
+                <p class="nebentext">Was ein Agent liest, geht an seinen KI-Anbieter.</p>
+            }
             <button type="submit" class="knopf">Token erstellen</button>
         </form>
     }
@@ -34,6 +58,21 @@
             <strong>Jetzt kopieren, das Token wird nur einmal angezeigt.</strong>
             <code>@_created.Token</code>
             <CopyButton @key="_created.Id" Read="() => Task.FromResult(_created.Token)" OnResult="error => _createError = error" />
+            @if (_createdFor is { Access: not TokenAccess.Api })
+            {
+                @if (_mcp is { Enabled: true })
+                {
+                    <span>Hierhin verbindet sich der Agent:</span>
+                    @foreach (var module in _createdFor.Modules)
+                    {
+                        <code>@($"http://<Adresse der Toolbox im Heimnetz>:{_mcp.Port}/api/{module}/mcp")</code>
+                    }
+                }
+                else
+                {
+                    <span>MCP ist ausgeschaltet. Erlaubte Adressen stehen in <code>Mcp__AllowedNetworks</code>.</span>
+                }
+            }
         </div>
     }
 </section>
@@ -77,8 +116,14 @@
     private int _days = 90;
     private CreatedToken? _created;
     private bool _creating;
-    private bool _inactive;
-    private ModuleInfo? _module;
+    private TokenInfo? _createdFor;
+    private bool _agent;
+    private bool _write;
+    private McpInfo? _mcp;
+
+    /// <summary>Alle aktiven Module; null, solange sie unbekannt sind.</summary>
+    private List<string>? _modules;
+    private readonly HashSet<string> _chosen = [];
     private string? _loadError;
     private string? _createError;
     private (Guid Id, string Message)? _revokeError;
@@ -89,11 +134,11 @@
     private async Task LoadAsync()
     {
         var load = ++_load;
-        ModuleInfo? module = null;
         IReadOnlyList<TokenInfo> tokens = [];
         var error = await Session.TryAsync(async () =>
         {
-            module = await ModuleHint.LoadAsync(Toolbox);
+            if (_modules is null)
+                await LoadChoicesAsync();
             tokens = await Toolbox.ListTokensAsync(CancellationToken.None);
         });
         // Ein späteres Laden weiß es besser.
@@ -103,9 +148,26 @@
         _loadError = error;
         if (error is not null)
             return;
-        _module = module;
-        _inactive = module is not { Active: true };
         _tokens = [.. tokens];
+    }
+
+    private async Task LoadChoicesAsync()
+    {
+        _mcp = await Toolbox.GetMcpInfoAsync(CancellationToken.None);
+        var modules = await Toolbox.GetModulesAsync(CancellationToken.None);
+        _modules = [.. modules.Where(m => m.Active).Select(m => m.Id)];
+        if (_modules is [var only])
+            _chosen.Add(only);
+        // Das Formular muss nicht auf die Liste warten.
+        StateHasChanged();
+    }
+
+    private void Choose(string module, bool chosen)
+    {
+        if (chosen)
+            _chosen.Add(module);
+        else
+            _chosen.Remove(module);
     }
 
     private async Task CreateAsync()
@@ -113,12 +175,21 @@
         if (_creating)
             return;
 
-        _creating = true;
         var name = _name;
+        var access = !_agent ? TokenAccess.Api : _write ? TokenAccess.AgentWrite : TokenAccess.AgentRead;
+        string[] modules = [.. _modules!.Where(_chosen.Contains)];
+        if (modules.Length == 0)
+        {
+            _createError = "Bitte mindestens ein Modul wählen.";
+            return;
+        }
+
+        _creating = true;
         _createError = await Session.TryAsync(async () =>
         {
-            string[] modules = ["snippets"];
-            _created = await Toolbox.CreateTokenAsync(name, modules, _days, CancellationToken.None);
+            var created = await Toolbox.CreateTokenAsync(name, modules, _days, access, CancellationToken.None);
+            _created = created;
+            _createdFor = new TokenInfo(created.Id, name, modules, Time.GetUtcNow(), created.ExpiresAt, access);
             _name = "";
             Session.Announce("Token erstellt. Jetzt kopieren, es wird nur einmal angezeigt.");
             if (_tokens is null)
@@ -126,8 +197,8 @@
             else
             {
                 // Ein Laden zwischendurch kann es schon mitgebracht haben.
-                _tokens.RemoveAll(t => t.Id == _created.Id);
-                _tokens.Insert(0, new TokenInfo(_created.Id, name, modules, Time.GetUtcNow(), _created.ExpiresAt));
+                _tokens.RemoveAll(t => t.Id == created.Id);
+                _tokens.Insert(0, _createdFor);
             }
         });
         _creating = false;
@@ -156,11 +227,19 @@
         _revokeError = error is null ? null : (id, error);
     }
 
+    private static string Title(string module) => module == "snippets" ? "Snippets" : module;
+
     private string Info(TokenInfo token)
     {
         var now = Time.GetLocalNow();
-        var modules = string.Join(", ", token.Modules.Select(m => m == "snippets" ? "Snippets" : m));
-        return $"{modules}, " + (now - token.CreatedAt < TimeSpan.FromMinutes(1)
+        var modules = string.Join(", ", token.Modules.Select(Title));
+        var access = token.Access switch
+        {
+            TokenAccess.AgentRead => "KI-Agent, nur lesen, ",
+            TokenAccess.AgentWrite => "KI-Agent, lesen und schreiben, ",
+            _ => "",
+        };
+        return $"{access}{modules}, " + (now - token.CreatedAt < TimeSpan.FromMinutes(1)
             ? "gerade erstellt"
             : RelativeTime.Left(token.ExpiresAt, now, "Tagen") is { } left ? $"läuft in {left} ab" : "abgelaufen");
     }

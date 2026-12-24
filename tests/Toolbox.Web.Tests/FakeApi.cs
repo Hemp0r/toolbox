@@ -24,6 +24,10 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 
     public ModuleInfo Module { get; set; } = new("snippets", true);
 
+    public List<ModuleInfo> OtherModules { get; } = [];
+
+    public McpInfo Mcp { get; set; } = new(true, 8081);
+
     /// <summary>Damit antwortet jede schreibende Anfrage.</summary>
     public (HttpStatusCode Status, string Detail)? WriteError { get; set; }
 
@@ -46,10 +50,10 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
         return snippet;
     }
 
-    public TokenInfo AddToken(string name, TimeSpan left)
+    public TokenInfo AddToken(string name, TimeSpan left, TokenAccess access = TokenAccess.Api)
     {
         var token = new TokenInfo(
-            Guid.NewGuid(), name, ["snippets"], Now.AddDays(-1), Now + left);
+            Guid.NewGuid(), name, ["snippets"], Now.AddDays(-1), Now + left, access);
         Tokens.Add(token);
         return token;
     }
@@ -74,12 +78,12 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
         var parts = request.RequestUri!.AbsolutePath.Trim('/').Split('/');
         if (parts is ["api", "snippets", ..] && !Module.Active)
             return Problem(HttpStatusCode.NotFound);
-        var id = parts is ["api", _, _, ..] ? Guid.Parse(parts[2]) : Guid.Empty;
+        var id = parts is ["api", _, _, ..] && Guid.TryParse(parts[2], out var parsed) ? parsed : Guid.Empty;
         return (request.Method.Method, parts) switch
         {
             ("POST", ["logout"]) => new HttpResponseMessage(HttpStatusCode.NoContent),
             ("GET", ["api", "me"]) => Json(User),
-            ("GET", ["api", "modules"]) => Json(new[] { Module }),
+            ("GET", ["api", "modules"]) => Json(OtherModules.Prepend(Module)),
             ("GET", ["api", "snippets"]) => List(HttpUtility.ParseQueryString(request.RequestUri.Query)),
             ("POST", ["api", "snippets"]) => Create(body),
             ("GET", ["api", "snippets", _, "raw"]) => Snippets.Find(s => s.Id == id) is { } snippet
@@ -88,6 +92,7 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("PATCH", ["api", "snippets", _]) => Update(id, JsonDocument.Parse(body).RootElement),
             ("DELETE", ["api", "snippets", _]) => Deleted(Snippets.RemoveAll(s => s.Id == id)),
             ("POST", ["api", "connect"]) => Json(new { code = "einmal-code" }),
+            ("GET", ["api", "tokens", "agents"]) => Json(Mcp),
             ("GET", ["api", "tokens"]) => Json(Tokens),
             ("POST", ["api", "tokens"]) => CreateToken(JsonDocument.Parse(body).RootElement),
             ("DELETE", ["api", "tokens", _]) => Deleted(Tokens.RemoveAll(t => t.Id == id)),

@@ -22,6 +22,7 @@ public sealed class CoreDbContext(DbContextOptions<CoreDbContext> options) : DbC
         {
             token.ToTable("core_tokens");
             token.HasIndex(t => t.Hash).IsUnique();
+            token.Property(t => t.Access).HasConversion<string>();
         });
     }
 

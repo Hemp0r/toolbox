@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Toolbox.Client;
 
 public sealed record Me(Guid Id, string Name);
@@ -17,8 +20,24 @@ public sealed record SnippetListItem(
 /// <param name="Total">Alle Snippets, nicht nur die dieser Seite.</param>
 public sealed record SnippetPage(IReadOnlyList<SnippetListItem> Items, int Page, int PageSize, int Total);
 
+/// <summary>Wofür ein Token gilt: für Skripte und die Desktop-App oder für KI-Agenten, nie für beides.</summary>
+[JsonConverter(typeof(TokenAccessConverter))]
+public enum TokenAccess
+{
+    Api,
+    AgentRead,
+    AgentWrite,
+}
+
+internal sealed class TokenAccessConverter()
+    : JsonStringEnumConverter<TokenAccess>(JsonNamingPolicy.CamelCase, allowIntegerValues: false);
+
 public sealed record TokenInfo(
-    Guid Id, string Name, IReadOnlyList<string> Modules, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
+    Guid Id, string Name, IReadOnlyList<string> Modules, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt,
+    TokenAccess Access);
+
+/// <param name="Port">Der eigene Port für KI-Agenten, nur im Heimnetz erreichbar.</param>
+public sealed record McpInfo(bool Enabled, int Port);
 
 /// <summary>Enthält das Token zum einzigen Mal im Klartext.</summary>
 public sealed record CreatedToken(Guid Id, string Token, DateTimeOffset ExpiresAt)

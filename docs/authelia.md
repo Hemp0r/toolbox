@@ -233,6 +233,8 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Auth__ClientSecretFile` | Datei mit dem Secret; alternativ `Auth__ClientSecret` |
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
 | `Modules__Enabled__0`, `__1`, … | nur diese Module laden; ohne Eintrag alle |
+| `Mcp__AllowedNetworks__0`, `__1`, … | Rechner, von denen KI-Agenten zugreifen dürfen; ohne Eintrag aus, siehe [mcp.md](mcp.md) |
+| `Mcp__Port` | Port für KI-Agenten, Vorgabe 8081; **nie** in den Reverse Proxy eintragen |
 
 Der Container muss Authelia unter derselben öffentlichen https-Adresse erreichen wie der
 Browser. Ein Name, der nur von außen auflöst, reicht nicht.

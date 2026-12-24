@@ -14,6 +14,8 @@ public sealed class TestModule : IModule
     internal static string FolderName { get; } =
         Path.GetFileName(Path.GetDirectoryName(typeof(TestModule).Assembly.Location))!;
 
+    private int _changes;
+
     public string Id => FolderName == "mismatch" ? "other" : FolderName;
 
     public void ConfigureServices(IServiceCollection services, IConfiguration config)
@@ -46,6 +48,8 @@ public sealed class TestModule : IModule
     public void MapEndpoints(RouteGroupBuilder group)
     {
         var ping = group.MapGet("/ping", () => "pong");
+        group.MapGet("/reject", string () => throw new RejectedException("Testablehnung", 409));
+        group.MapGet("/rejectfield", string () => throw new RejectedException("Testfeld", 400, "title"));
 
         // "namea" und "nameb" vergeben denselben Endpunktnamen.
         if (Id is "namea" or "nameb")
@@ -60,8 +64,33 @@ public sealed class TestModule : IModule
 
         if (Id == "anonymous")
             ping.AllowAnonymous();
+        if (Id == "mcproute")
+            group.MapGet("/MCP", () => "eigene Route");
+        // Passt auch auf /api/<id>/mcp.
+        group.MapDelete("/{name}", (string name) => $"{name} gelöscht {++_changes}");
+        group.MapGet("/changes", () => $"{_changes}");
         if (Id == "mapthrows")
             throw new InvalidOperationException("Testfehler in MapEndpoints");
+    }
+
+    public void MapTools(ModuleTools tools)
+    {
+        if (Id == "notools")
+            return;
+        if (Id == "toolthrows")
+            throw new InvalidOperationException("Testfehler in MapTools");
+
+        tools.Read($"{Id}_ping", "Antwortet mit pong.", (ICurrentUser user) => $"pong {user.Name}");
+        tools.Read($"{Id}_crash", "Stürzt ab.", string () => throw new InvalidOperationException("geheim"));
+        tools.Write($"{Id}_change", "Zählt hoch.", () => { _changes++; });
+
+        if (Id == "badtool")
+            tools.Read("falsch", "Name ohne Modul-ID.", () => "");
+        if (Id == "doubletool")
+        {
+            tools.Read("doubletool_a", "Eins.", () => "");
+            tools.Read("doubletool_a", "Zwei.", () => "");
+        }
     }
 
     private sealed class CrashingService : BackgroundService

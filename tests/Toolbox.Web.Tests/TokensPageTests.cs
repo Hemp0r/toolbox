@@ -39,6 +39,110 @@ public sealed class TokensPageTests : WebTest
     }
 
     [Fact]
+    public void List_shows_what_a_token_is_for()
+    {
+        Api.AddToken("Lesend", TimeSpan.FromDays(88), TokenAccess.AgentRead);
+        Api.AddToken("Schreibend", TimeSpan.FromDays(88), TokenAccess.AgentWrite);
+        Api.AddToken("Skript", TimeSpan.FromDays(88));
+
+        Assert.Equal(
+            [
+                "KI-Agent, nur lesen, Snippets, läuft in 88 Tagen ab",
+                "KI-Agent, lesen und schreiben, Snippets, läuft in 88 Tagen ab",
+                "Snippets, läuft in 88 Tagen ab",
+            ],
+            Open().FindAll(".zeile .nebentext").Select(n => n.TextContent));
+    }
+
+    [Fact]
+    public void Script_or_app_is_the_default()
+    {
+        var page = Open();
+
+        Assert.False(HasChoice(page, "Nur lesen"));
+        Create(page, "Laptop");
+
+        page.WaitForAssertion(() => Assert.Contains(
+            """POST /api/tokens {"name":"Laptop","modules":["snippets"],"expiresInDays":90,"access":"api"}""", Api.Requests));
+        Assert.DoesNotContain("8081", page.Find(".neues-token").TextContent);
+    }
+
+    [Theory]
+    [InlineData(false, "agentRead")]
+    [InlineData(true, "agentWrite")]
+    public void Agent_token_is_read_only_by_default(bool write, string access)
+    {
+        var page = Open();
+
+        Choice(page, "KI-Agent").Change("on");
+        Assert.Contains("Was ein Agent liest, geht an seinen KI-Anbieter.", page.Markup);
+        if (write)
+            Choice(page, "Lesen und schreiben").Change("on");
+        Create(page, "Claude Code");
+
+        page.WaitForAssertion(() => Assert.Contains(
+            $$"""POST /api/tokens {"name":"Claude Code","modules":["snippets"],"expiresInDays":90,"access":"{{access}}"}""",
+            Api.Requests));
+        Assert.StartsWith("KI-Agent, ", page.Find(".zeile .nebentext").TextContent);
+    }
+
+    [Fact]
+    public void All_active_modules_can_be_chosen()
+    {
+        Api.OtherModules.Add(new ModuleInfo("links", true));
+        Api.OtherModules.Add(new ModuleInfo("kaputt", false));
+        var page = Open();
+        Assert.False(HasChoice(page, "kaputt"));
+
+        Choice(page, "Snippets").Change(false);
+        Create(page, "x");
+        Assert.Equal("Bitte mindestens ein Modul wählen.", page.Find("[role=alert]").TextContent);
+        Assert.DoesNotContain(Api.Requests, r => r.StartsWith("POST", StringComparison.Ordinal));
+
+        Choice(page, "links").Change(true);
+        Choice(page, "Snippets").Change(true);
+        page.Find("form").Submit();
+
+        page.WaitForAssertion(() => Assert.Contains(Api.Requests, r => r.Contains(""" "modules":["snippets","links"]""".Trim())));
+        Assert.Empty(page.FindAll("[role=alert]"));
+    }
+
+    [Fact]
+    public void Only_active_module_is_chosen_already()
+    {
+        Api.Module = new ModuleInfo("snippets", false);
+        Api.OtherModules.Add(new ModuleInfo("links", true));
+        var page = Open();
+
+        Create(page, "x");
+
+        page.WaitForAssertion(() => Assert.Contains(Api.Requests, r => r.Contains(""" "modules":["links"]""".Trim())));
+    }
+
+    [Theory]
+    [InlineData(true, "http://<Adresse der Toolbox im Heimnetz>:9000/api/snippets/mcp")]
+    [InlineData(false, "MCP ist ausgeschaltet. Erlaubte Adressen stehen in Mcp__AllowedNetworks.")]
+    public void Agent_token_shows_where_to_connect(bool enabled, string expected)
+    {
+        Api.Mcp = new McpInfo(enabled, 9000);
+        var page = Open();
+
+        Choice(page, "KI-Agent").Change("on");
+        Create(page, "Claude Code");
+
+        page.WaitForAssertion(() => Assert.Contains(expected, page.Find(".neues-token").TextContent));
+        // Eine spätere Auswahl gilt erst für das nächste Token.
+        Choice(page, "Skript oder App").Change("on");
+        Assert.Contains(expected, page.Find(".neues-token").TextContent);
+    }
+
+    private static IElement Choice(IRenderedComponent<Tokens> page, string label)
+        => page.FindAll("label").Single(l => l.TextContent.Trim() == label).QuerySelector("input")!;
+
+    private static bool HasChoice(IRenderedComponent<Tokens> page, string label)
+        => page.FindAll("label").Any(l => l.TextContent.Trim() == label);
+
+    [Fact]
     public void Name_does_not_reorder_the_text_around_it()
     {
         const string name = "Mac\u202E<b>kooB</b>";
@@ -68,7 +172,7 @@ public sealed class TokensPageTests : WebTest
         page.WaitForAssertion(() => Assert.Equal(FakeApi.Secret, page.Find(".neues-token code").TextContent));
         Assert.Contains("Jetzt kopieren, das Token wird nur einmal angezeigt.", page.Markup);
         Assert.Contains(
-            """POST /api/tokens {"name":"Laptop","modules":["snippets"],"expiresInDays":30}""", Api.Requests);
+            """POST /api/tokens {"name":"Laptop","modules":["snippets"],"expiresInDays":30,"access":"api"}""", Api.Requests);
         Assert.Equal(["Laptop", "Alt"], page.FindAll(".zeile strong").Select(n => n.TextContent));
         Assert.Equal("Snippets, gerade erstellt", page.Find(".zeile .nebentext").TextContent);
         Assert.Equal("", page.Find("input").GetAttribute("value"));
@@ -82,9 +186,10 @@ public sealed class TokensPageTests : WebTest
     public void New_token_is_shown_even_if_the_list_already_has_it()
     {
         var (load, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
-        Api.Delay = line => line.StartsWith("GET /api/modules", StringComparison.Ordinal) ? load.Task
+        Api.Delay = line => line == "GET /api/tokens" ? load.Task
             : line.StartsWith("POST", StringComparison.Ordinal) ? answer.Task : Task.CompletedTask;
         var page = Render<Tokens>();
+        page.WaitForAssertion(() => Assert.Single(page.FindAll("form")));
         Create(page, "Laptop");
         page.WaitForAssertion(() => Assert.Single(Api.Tokens));
         load.SetResult();
@@ -176,7 +281,7 @@ public sealed class TokensPageTests : WebTest
 
         var page = Open();
 
-        Assert.Contains("Das Modul „snippets“ ist nicht aktiv.", page.Find(".hinweis").TextContent);
+        Assert.Contains("Kein Modul ist aktiv.", page.Find(".hinweis").TextContent);
         Assert.Empty(page.FindAll("form, [role=alert]"));
         Assert.True(HasButton(page, "Widerrufen"));
     }

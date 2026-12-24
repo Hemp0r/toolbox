@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Data;
 using Toolbox.Host.Modules;
 
 namespace Toolbox.Host.Endpoints;
@@ -77,6 +78,7 @@ public static class ConnectEndpoints
             $"Desktop-App ({pending.Name})",
             [Module],
             TimeSpan.FromDays(TokenEndpoints.DefaultDays),
+            TokenAccess.Api,
             ct));
     }
 

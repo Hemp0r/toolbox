@@ -43,6 +43,18 @@ public sealed class UserCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Disable_locks_out_agents_at_once()
+    {
+        var annasAgent = await _factory.CreateAgentClient("anna", "good", write: true);
+        var bertsAgent = await _factory.CreateAgentClient("bert", "good", write: true);
+
+        await Run("disable", "anna");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await annasAgent.PostAsync("/api/good/mcp", null, Ct)).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Unauthorized, (await bertsAgent.PostAsync("/api/good/mcp", null, Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Enable_allows_new_login_but_not_old_cookie()
     {
         var old = await _factory.CreateSessionClient("anna");

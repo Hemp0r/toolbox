@@ -29,8 +29,11 @@ dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link --image
 
 1. **Gerüst** anlegen wie oben; ohne `Link` entsteht ein Modul ohne Datenbank. Das Skript trägt es auch in
    `Toolbox.slnx`, `Toolbox.Tests.csproj` und `ModuleFolders.cs` ein, mit `--image` auch ins `Dockerfile`.
-2. **Fachliches** ausfüllen. `Title` ist nur ein Beispielfeld: in `Link.cs`, `LinkEndpoints.cs` und
-   `LinksTests.cs` durch die echten Felder ersetzen. Für jede eigene Regel ein Test.
+2. **Fachliches** ausfüllen. `Title` ist nur ein Beispielfeld: in `Link.cs`, `LinkService.cs`,
+   `LinkTools.cs` und `LinksTests.cs` durch die echten Felder ersetzen. Für jede eigene Regel ein Test.
+   Regeln gehören in `LinkService`, dann gelten sie für Routen und Agenten gleich; ablehnen mit `RejectedException`.
+   Jedes Modul braucht mindestens ein **MCP-Werkzeug** (`MapTools`). Was etwas ändert, mit `tools.Write` anmelden,
+   Endgültiges mit `destructive: true`. Beschreibungen so, dass ein Agent ohne weitere Anleitung zurechtkommt.
 3. **Migration**, erst wenn die Felder stehen. Vorher lädt der Kern das Modul nicht.
    Ohne Datenbank entfällt sie.
    ```bash
@@ -69,7 +72,7 @@ internal sealed class ReadLinksCleanup(LinksDbContext db, TimeProvider time) : I
 
 In `ConfigureServices`: `services.AddScoped<ICleanupTask, ReadLinksCleanup>();`. Der Kern räumt nur stündlich auf.
 Abgelaufenes deshalb auch in `Own(...)` ausfiltern, dann ist es sofort unsichtbar. Dafür bekommt `Own` die
-aktuelle Zeit als Parameter und jeder Handler einen `TimeProvider time`.
+aktuelle Zeit aus dem `TimeProvider` des Dienstes.
 
 **Aufräumen testen:** `_factory.Clock.Advance` ab einer Stunde startet das Aufräumen auch im Hintergrund.
 
@@ -132,6 +135,7 @@ die Testuhr.
 | Route antwortet 404 | Modul nicht aktiv. Grund steht im Log und unter `/api/modules` (Browser-Sitzung, im Test `CreateSessionClient`). Bei „konnte nicht migriert werden“ fehlt die Migration oder passt nicht mehr zu den Feldern. |
 | Test bekommt `pong` oder 404 trotz aktivem Modul | Eintrag in `ModuleFolders.cs` fehlt, es läuft das Testmodul. |
 | 403 mit Token | Token nennt das Modul nicht. |
+| Modul inaktiv: „meldet keine MCP-Werkzeuge an“ oder „Werkzeugname … ungültig“ | `MapTools` fehlt oder ein Name beginnt nicht mit `<id>_`. |
 | `CreateTokenClient("anna")` scheitert mit 400 | Ein Token braucht ein aktives Modul; für „falsches Modul“ gibt es `good`. |
 | `Dns.…` oder ein anderer .NET-Typ wird nicht gefunden | Das Modul heißt genauso, gemeint ist sein Namensraum. Voll ausschreiben: `System.Net.Dns`. |
 | Endpunktname schon vergeben | `WithName` gilt über alle Module: `links-liste`. |
@@ -142,7 +146,6 @@ die Testuhr.
 
 Webseite, `Toolbox.Client` und Desktop-App kennen nur Snippets; nur auf Wunsch erweitern. Zum Schluss sagen:
 
-- Die Token-Seite erstellt nur Tokens für `snippets`. Für ein anderes Modul: `/docs`, `POST /api/tokens`
-  mit `"modules": ["links"]`.
+- KI-Agenten erreichen das Modul unter `/api/links/mcp`, Einrichtung in `docs/mcp.md`.
 - Ist `Modules__Enabled` gesetzt, muss die neue ID dort dazu.
 - Welche Grenzen und Regeln du selbst festgelegt hast.

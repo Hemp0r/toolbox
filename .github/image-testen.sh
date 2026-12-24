@@ -10,7 +10,7 @@ trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 docker run -d --name "$name" \
   --user 99:100 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
   --tmpfs /tmp:size=64m --tmpfs /data:uid=99,gid=100 --memory 768m --pids-limit 256 \
-  -p 127.0.0.1::8080 \
+  -p 127.0.0.1::8080 -p 127.0.0.1::8081 \
   -e Auth__Authority=https://auth.example.com -e Auth__ClientId=toolbox -e Auth__ClientSecret=test \
   "$1" >/dev/null
 url="http://$(docker port "$name" 8080/tcp | head -n 1)"
@@ -31,6 +31,11 @@ fi
 status=$(curl -s -o /dev/null -w '%{http_code}' "$url/api/snippets")
 if [ "$status" != 401 ]; then
   echo "/api/snippets antwortet ohne Anmeldung mit $status statt 401." >&2
+  exit 1
+fi
+# Ohne Mcp__AllowedNetworks darf an 8081 nichts antworten. Den Port selbst nimmt Docker trotzdem an.
+if curl -s -o /dev/null --max-time 2 "http://$(docker port "$name" 8081/tcp | head -n 1)/"; then
+  echo "Port 8081 ist offen, obwohl Mcp__AllowedNetworks fehlt." >&2
   exit 1
 fi
 echo "Läuft: Kern und Module sind bereit, ohne Anmeldung kommt 401."

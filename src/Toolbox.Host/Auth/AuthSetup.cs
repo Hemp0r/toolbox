@@ -9,10 +9,11 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Toolbox.Abstractions;
 using Toolbox.Host.Data;
 using Toolbox.Host.Endpoints;
+using Toolbox.Host.Mcp;
 
 namespace Toolbox.Host.Auth;
 
-/// <summary>Zugriff auf ein Modul: mit Sitzung immer, mit Token nur, wenn es das Modul nennt.</summary>
+/// <summary>Zugriff auf ein Modul: mit Sitzung immer, mit Token nur, wenn es das Modul nennt. Agenten nie.</summary>
 public sealed record ModuleAccessRequirement(string ModuleId) : IAuthorizationRequirement;
 
 internal sealed class ModuleAccessHandler : AuthorizationHandler<ModuleAccessRequirement>
@@ -21,7 +22,9 @@ internal sealed class ModuleAccessHandler : AuthorizationHandler<ModuleAccessReq
         AuthorizationHandlerContext context, ModuleAccessRequirement requirement)
     {
         if (context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
-            || context.User.HasClaim(ToolboxClaims.Module, requirement.ModuleId))
+            // Ein Agent darf nur an den MCP-Endpunkt. Dorthin kann auch eine Modulroute wie "/{name}" passen.
+            || (!context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Agent)
+                && context.User.HasClaim(ToolboxClaims.Module, requirement.ModuleId)))
             context.Succeed(requirement);
         return Task.CompletedTask;
     }
@@ -32,7 +35,7 @@ public static class AuthSetup
 {
     public const string SessionPolicy = "session";
 
-    // Wählt je Anfrage zwischen Token und Sitzungs-Cookie, nie beides.
+    // Wählt je Anfrage zwischen Token und Sitzungs-Cookie, nie beides. Am MCP-Port gilt das Cookie nie.
     private const string SelectorScheme = "toolbox";
 
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromHours(8);
@@ -64,7 +67,7 @@ public static class AuthSetup
 
         services.AddAuthentication(SelectorScheme)
             .AddPolicyScheme(SelectorScheme, displayName: null, options => options.ForwardDefaultSelector =
-                context => TokenAuthenticationHandler.IsBearerRequest(context.Request)
+                context => McpGate.IsMcpRequest(context) || TokenAuthenticationHandler.IsBearerRequest(context.Request)
                     ? TokenAuthenticationHandler.SchemeName
                     : CookieAuthenticationDefaults.AuthenticationScheme)
             .AddScheme<AuthenticationSchemeOptions, TokenAuthenticationHandler>(
