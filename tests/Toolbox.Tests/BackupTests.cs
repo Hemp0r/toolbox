@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Toolbox.Abstractions;
@@ -106,6 +107,8 @@ public sealed class BackupTests : IDisposable
         var provider = _toolbox.Start(configure: services =>
         {
             services.AddLogging(logging => logging.AddProvider(logs));
+            // Ohne das Backup davor beginnt das Zeitlimit, bevor RunOnceAsync zurückkehrt und die Uhr vorgeht.
+            services.RemoveAll<ICleanupTask>();
             services.AddSingleton(hanging);
             services.AddScoped<ScopeMarker>();
             services.AddScoped<ICleanupTask, HangingTask>();
