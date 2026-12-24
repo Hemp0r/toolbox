@@ -57,7 +57,7 @@
             {
                 <li class="zeile" id="@SnippetRow.RowId(token.Id)" @key="token.Id">
                     <div class="zeile-kopf">
-                        <div class="zeile-text"><strong id="@($"name-{token.Id}")">@token.Name</strong><div class="nebentext">@Info(token)</div></div>
+                        <div class="zeile-text"><strong id="@($"name-{token.Id}")"><bdi>@token.Name</bdi></strong><div class="nebentext">@Info(token)</div></div>
                         <ConfirmButton Label="Widerrufen" Question="Wirklich widerrufen?" DescribedBy="@($"name-{token.Id}")" OnConfirm="() => RevokeAsync(token.Id)" />
                     </div>
                     @if (_revokeError is { } error && error.Id == token.Id)

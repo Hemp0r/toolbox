@@ -50,6 +50,9 @@ von `toolbox-desktop` das Fenster.
 
 1. Beim ersten Start erscheint „Mit der Toolbox verbinden“. Adresse eintragen.
 2. „Im Browser anmelden“ drücken und dort „Verbinden“ bestätigen.
+3. Die App zeigt „Verbunden als <Name>“. **Prüfen, ob das der eigene Name ist**, denn an dieses Konto
+   geht die Zwischenablage. Wenn nicht, unter „Einstellungen“ noch einmal „Im Browser anmelden“
+   drücken. Der Name steht auch später in den Einstellungen.
 
 Steht die Toolbox im eigenen Netz, fragt macOS womöglich, ob die App auf Geräte im lokalen Netzwerk
 zugreifen darf. Ohne Erlaubnis erreicht sie die Toolbox nicht.

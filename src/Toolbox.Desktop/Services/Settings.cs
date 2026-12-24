@@ -5,7 +5,8 @@ namespace Toolbox.Desktop.Services;
 
 /// <summary>Alles außer dem Token, denn das gehört in den Schlüsselbund.</summary>
 /// <param name="Address">Nur Schema, Host und Port.</param>
-public sealed record Settings(Uri Address, Hotkey Send, Hotkey Latest)
+/// <param name="Account">Der Name des Nutzers, dem das Token gehört, wie er beim Verbinden hieß.</param>
+public sealed record Settings(Uri Address, Hotkey Send, Hotkey Latest, string? Account = null)
 {
     /// <returns>null, wenn dorthin kein Token gehen darf: erlaubt sind https und http://localhost.</returns>
     public static Uri? ParseAddress(string? text)
@@ -31,7 +32,8 @@ public sealed class SettingsStore(string directory)
                 return null;
             var latest = Hotkey.Parse(file.Latest);
             var send = Hotkey.Parse(file.Send) ?? Unused(Hotkey.DefaultSend, Hotkey.DefaultLatest, latest);
-            return new Settings(address, send, latest ?? Unused(Hotkey.DefaultLatest, Hotkey.DefaultSend, send));
+            return new Settings(
+                address, send, latest ?? Unused(Hotkey.DefaultLatest, Hotkey.DefaultSend, send), file.Account);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -51,7 +53,8 @@ public sealed class SettingsStore(string directory)
         {
             Directory.CreateDirectory(directory);
             File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(
-                new SettingsFile(settings.Address.AbsoluteUri, settings.Send.ToString(), settings.Latest.ToString()),
+                new SettingsFile(
+                    settings.Address.AbsoluteUri, settings.Send.ToString(), settings.Latest.ToString(), settings.Account),
                 SettingsJson.Default.SettingsFile));
             // Erst fertig schreiben, dann ersetzen: ein Absturz hinterlässt keine halbe Datei.
             File.Move(temporary, Path, overwrite: true);
@@ -63,7 +66,7 @@ public sealed class SettingsStore(string directory)
     }
 }
 
-internal sealed record SettingsFile(string? Address, string? Send, string? Latest);
+internal sealed record SettingsFile(string? Address, string? Send, string? Latest, string? Account);
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, WriteIndented = true)]
 [JsonSerializable(typeof(SettingsFile))]

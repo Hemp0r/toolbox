@@ -152,6 +152,12 @@ internal sealed class FakeToolbox : HttpMessageHandler
     /// <summary>Antwortet beim Abholen des Tokens statt der Toolbox.</summary>
     public Func<HttpResponseMessage>? RedeemAnswer { get; set; }
 
+    /// <summary>Der Name des Nutzers, dem das Token gehört.</summary>
+    public string Account { get; set; } = "Anna";
+
+    /// <summary>Antwortet auf die Frage nach dem Nutzer statt der Toolbox.</summary>
+    public Func<HttpResponseMessage>? MeAnswer { get; set; }
+
     /// <summary>Antwortet statt der Toolbox.</summary>
     public Func<HttpResponseMessage>? Answer { get; set; }
     public Task Delay { get; set; } = Task.CompletedTask;
@@ -184,6 +190,8 @@ internal sealed class FakeToolbox : HttpMessageHandler
             return Answer();
         if (request.Headers.Authorization is not { Scheme: "Bearer", Parameter: Token })
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        if (path == "/api/me")
+            return MeAnswer?.Invoke() ?? Json(new Me(Guid.NewGuid(), Account));
         if (request.Method == HttpMethod.Post)
         {
             var created = Add(body);

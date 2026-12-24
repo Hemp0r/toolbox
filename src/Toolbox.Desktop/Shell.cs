@@ -23,6 +23,9 @@ public sealed class Shell : IDisposable
     private readonly CancellationTokenSource _stopping = new();
     private long? _panelClosed;
 
+    // Was der Nutzer selbst schließen muss, der Reihe nach.
+    private readonly List<Notice> _staying = [];
+
     public Shell(
         Connection connection, IClipboard clipboard, PlatformServices platform, TimeProvider time,
         IBrowser browser)
@@ -143,14 +146,14 @@ public sealed class Shell : IDisposable
                 // Schon geschlossen, aber da lief das Speichern bereits.
                 RegisterShortcuts();
             SetAutostart(model.StartAtLogin);
-            if (model.ReplacedToken)
-                ShowNotice(new Notice("Neu verbunden",
-                    "Das bisherige Token gilt noch. Auf der Webseite unter „Tokens“ kannst du es widerrufen.", IsError: false));
+            if (model.SignedIn is { } signedIn)
+                ShowNotice(signedIn);
         };
         window.FailedAfterClosing += message =>
         {
             if (!_stopping.IsCancellationRequested)
-                ShowNotice(new Notice("Nicht verbunden", message, IsError: true));
+                // Bleibt, denn es kann nötig sein, ein übriges Token zu widerrufen.
+                ShowNotice(new Notice("Nicht verbunden", message, IsError: true, Stays: true));
         };
         window.Closed += (_, _) =>
         {
@@ -166,9 +169,21 @@ public sealed class Shell : IDisposable
         Setup.Activate();
     }
 
+    /// <summary>Ersetzt den vorigen Hinweis. Einer, der bleiben soll, wartet und kommt danach wieder.</summary>
     public void ShowNotice(Notice notice)
     {
-        Notice?.Close();
+        if (notice.Stays)
+        {
+            _staying.Add(notice);
+            if (Notice is not null)
+                return;
+        }
+        OpenNotice(notice);
+    }
+
+    private void OpenNotice(Notice notice)
+    {
+        var previous = Notice;
         var window = new NoticeWindow { DataContext = notice };
         Notice = window;
         window.ReconnectRequested += () =>
@@ -178,9 +193,18 @@ public sealed class Shell : IDisposable
         };
         window.Closed += (_, _) =>
         {
-            if (Notice == window)
-                Notice = null;
+            if (Notice != window)
+                return;
+            Notice = null;
+            _staying.Remove(notice);
+            // Erst danach: beim Beenden schließen sich alle Fenster, und dann soll keines mehr aufgehen.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (Notice is null && _staying.Count > 0 && !_stopping.IsCancellationRequested)
+                    OpenNotice(_staying[0]);
+            });
         };
+        previous?.Close();
         Placement.KeepBeside(window, Panel, TrayArea);
         window.Show();
     }

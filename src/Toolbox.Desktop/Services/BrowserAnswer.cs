@@ -19,7 +19,7 @@ public sealed class BrowserAnswer : IDisposable
     private const int MaxRequestBytes = 64 * 1024;
 
     private const string Style = "body{margin:0;padding:48px 24px;background:#EDF1EF;color:#15211F;"
-        + "font:16px/1.45 system-ui,sans-serif}main{max-width:480px;margin:auto}h1{font-size:24px}";
+        + "font:16px/1.45 system-ui,sans-serif}main{max-width:480px;margin:auto;overflow-wrap:anywhere}h1{font-size:24px}";
 
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan ShowTimeout = TimeSpan.FromSeconds(3);
@@ -32,7 +32,7 @@ public sealed class BrowserAnswer : IDisposable
     private readonly CancellationTokenSource _stopped = new();
     private readonly string _state = Secret();
     private readonly TaskCompletionSource<string> _code = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<string?> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<string> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <exception cref="SocketException">Das System gibt keinen Port her.</exception>
@@ -57,9 +57,14 @@ public sealed class BrowserAnswer : IDisposable
 
     /// <summary>Zeigt das Ergebnis im Browser. Wartet nur kurz, falls der gar nicht danach fragt.</summary>
     /// <param name="error">Warum es nicht geklappt hat; null, wenn die App verbunden ist.</param>
-    public async Task ShowAsync(string? error)
+    /// <param name="account">Mit wessen Konto die App dann verbunden ist.</param>
+    public async Task ShowAsync(string? error, string? account)
     {
-        _result.SetResult(error);
+        _result.SetResult(error is null
+            ? Page("Verbunden, du kannst das Fenster schließen",
+                $"Verbunden als <bdi>{WebUtility.HtmlEncode(account)}</bdi>. Ist das nicht dein Konto, melde dich in der "
+                    + "Desktop-App unter „Einstellungen“ neu an.")
+            : Page("Nicht verbunden", WebUtility.HtmlEncode(error)));
         await Task.WhenAny(_shown.Task, Task.Delay(ShowTimeout));
     }
 
@@ -146,10 +151,7 @@ public sealed class BrowserAnswer : IDisposable
         }
         else if (target.AbsolutePath == ResultPath && _code.Task.IsCompletedSuccessfully)
         {
-            var error = await _result.Task.WaitAsync(_stopped.Token).ConfigureAwait(false);
-            return (error is null
-                ? Page("Verbunden, du kannst das Fenster schließen", "Weiter geht es in der Desktop-App.")
-                : Page("Nicht verbunden", error), true);
+            return (await _result.Task.WaitAsync(_stopped.Token).ConfigureAwait(false), true);
         }
         return (Http("404 Not Found", "", ""), false);
     }
@@ -157,10 +159,11 @@ public sealed class BrowserAnswer : IDisposable
     private bool IsState(string? state) => CryptographicOperations.FixedTimeEquals(
         Encoding.UTF8.GetBytes(state ?? ""), Encoding.UTF8.GetBytes(_state));
 
-    private static string Page(string title, string text) => Http("200 OK", PageHeaders,
+    /// <param name="html">Fremder Text darin muss schon kodiert sein.</param>
+    private static string Page(string title, string html) => Http("200 OK", PageHeaders,
         $"<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>{title} – Toolbox</title>"
         + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        + $"<style>{Style}</style></head><body><main><h1>{title}</h1><p>{WebUtility.HtmlEncode(text)}</p></main></body></html>");
+        + $"<style>{Style}</style></head><body><main><h1>{title}</h1><p>{html}</p></main></body></html>");
 
     private static string Http(string status, string headers, string body)
         => $"HTTP/1.1 {status}\r\n{headers}Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"

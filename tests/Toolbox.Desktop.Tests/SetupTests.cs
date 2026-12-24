@@ -231,7 +231,11 @@ public sealed class SetupTests : UiTest
             await Browser.AnswerAsync();
             await UntilAsync(() => shell.Panel is { IsVisible: true });
             Assert.Null(shell.Setup);
-            Assert.Null(shell.Notice);
+            // Sonst fiele nicht auf, wenn jemand anders mit seinem Konto bestätigt hat.
+            await UntilAsync(() => shell.Notice is not null);
+            Assert.Equal("Verbunden als Anna", Find<TextBlock>(shell.Notice!, "Heading").Text);
+            Assert.DoesNotContain("bisherige", Find<TextBlock>(shell.Notice!, "Detail").Text);
+            Assert.True(Find<Button>(shell.Notice!, "Dismiss").IsVisible);
         });
         Assert.Equal(FakeToolbox.Address, SavedSettings!.Address);
         Assert.Equal(FakeToolbox.Secret, Secrets.Token);
@@ -308,9 +312,10 @@ public sealed class SetupTests : UiTest
             }
             else
             {
-                await UntilAsync(() => Hotkeys.Registered.Count == 2);
-                Assert.Null(shell.Notice);
+                await UntilAsync(() => Hotkeys.Registered.Count == 2 && shell.Notice is not null);
+                Assert.Equal("Verbunden als Anna", Find<TextBlock>(shell.Notice!, "Heading").Text);
             }
+            Assert.True(Find<Button>(shell.Notice!, "Dismiss").IsVisible);
             Assert.Null(shell.Panel);
         });
         Assert.Equal(fails ? null : FakeToolbox.Secret, Secrets.Token);
@@ -347,19 +352,47 @@ public sealed class SetupTests : UiTest
         Assert.Empty(Browser.Opened);
     }
 
-    [Fact]
-    public async Task Replacing_a_working_token_says_that_the_old_one_stays_valid()
+    [Theory]
+    [InlineData("https://toolbox.test", "Das bisherige Token gilt möglicherweise noch.")]
+    [InlineData("https://neu.test", "Das bisherige Token gilt auf https://toolbox.test möglicherweise noch.")]
+    public async Task Replacing_a_working_token_says_that_the_old_one_may_stay_valid(string address, string hint)
     {
         SetUp();
         await RunAsync(async shell =>
         {
             shell.ShowSetup();
+            Type(Find<TextBox>(shell.Setup!, "Address"), address);
             Click(Find<Button>(shell.Setup!, "SignIn"));
             await WaitingAsync(shell.Setup!);
             await Browser.AnswerAsync();
             await UntilAsync(() => shell.Notice is not null);
-            Assert.StartsWith("Das bisherige Token gilt noch.", Find<TextBlock>(shell.Notice!, "Detail").Text);
+            Assert.Equal("Verbunden als Anna", Find<TextBlock>(shell.Notice!, "Heading").Text);
+            Assert.Contains(hint, Find<TextBlock>(shell.Notice!, "Detail").Text);
+            Assert.True(Find<Button>(shell.Notice!, "Dismiss").IsVisible);
             Assert.NotNull(shell.Panel);
+        });
+    }
+
+    [Fact]
+    public async Task Settings_show_the_account()
+    {
+        await RunAsync(async shell =>
+        {
+            Assert.False(Find<TextBlock>(shell.Setup!, "Account").IsVisible);
+            Fill(shell.Setup!);
+            Click(Find<Button>(shell.Setup!, "Connect"));
+            await UntilAsync(() => shell.Setup is null);
+        });
+        await RunAsync(shell =>
+        {
+            shell.ShowSetup();
+            var account = Find<TextBlock>(shell.Setup!, "Account");
+            Assert.True(account.IsVisible);
+            Assert.Equal("Verbunden als Anna", account.Text);
+            shell.Setup!.Close();
+            shell.ShowSetup("Das Token ist abgelaufen oder widerrufen.");
+            Assert.False(Find<TextBlock>(shell.Setup!, "Account").IsVisible);
+            return Task.CompletedTask;
         });
     }
 

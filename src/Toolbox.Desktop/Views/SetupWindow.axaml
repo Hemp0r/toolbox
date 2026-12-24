@@ -43,6 +43,8 @@
           <TextBlock FontSize="24" FontWeight="SemiBold" Text="Mit der Toolbox verbinden"
                      AutomationProperties.HeadingLevel="1" />
           <TextBlock Foreground="{StaticResource Muted}" Text="Das machst du auf jedem Rechner einmal." />
+          <TextBlock Name="Account" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Account}"
+                     IsVisible="{Binding Account, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </StackPanel>
         <StackPanel Spacing="4">
           <TextBlock Name="AddressLabel" Classes="label" Text="Adresse" />

@@ -39,6 +39,18 @@ public sealed class TokensPageTests : WebTest
     }
 
     [Fact]
+    public void Name_does_not_reorder_the_text_around_it()
+    {
+        const string name = "Mac\u202E<b>kooB</b>";
+        Api.AddToken(name, TimeSpan.FromDays(88));
+
+        var page = Open();
+
+        Assert.Equal(name, page.Find(".zeile strong > bdi").TextContent);
+        Assert.Empty(page.FindAll(".zeile b"));
+    }
+
+    [Fact]
     public void No_tokens_yet()
     {
         Assert.Contains("Noch keine Tokens.", Open().Markup);

@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
+using System.Text;
 using Toolbox.Client;
 
 namespace Toolbox.Desktop.Services;
@@ -7,6 +9,8 @@ namespace Toolbox.Desktop.Services;
 /// <summary>Die eingerichtete Toolbox: Einstellungen, Token und der passende Client.</summary>
 public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<Uri, HttpMessageHandler> handler)
 {
+    private const int MaxComputerName = 80;
+
     private static readonly TimeSpan ConfirmTimeout = TimeSpan.FromMinutes(5);
 
     private string? _token;
@@ -36,6 +40,17 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         Timeout = TimeSpan.FromSeconds(10),
         DefaultRequestHeaders = { Authorization = token is null ? null : new AuthenticationHeaderValue("Bearer", token) },
     };
+
+    /// <summary>Der Name, wie ihn die Toolbox annimmt: ohne unsichtbare Zeichen und nicht zu lang.</summary>
+    public static string ComputerName(string name)
+    {
+        var clean = new StringBuilder();
+        foreach (var rune in name.EnumerateRunes())
+            if (Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format)
+                && clean.Length + rune.Utf16SequenceLength <= MaxComputerName)
+                clean.Append(rune.ToString());
+        return clean.ToString().Trim() is { Length: > 0 } text ? text : "Unbekannter Rechner";
+    }
 
     /// <returns>Die Meldung zum Anzeigen; null, wenn nichts schiefging.</returns>
     public async Task<string?> LoadAsync()
@@ -89,7 +104,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         if (Check(address, send, latest, out var settings) is { } problem)
             return problem;
 
-        var name = Environment.MachineName;
+        var name = ComputerName(Environment.MachineName);
         using var timeout = new CancellationTokenSource(ConfirmTimeout, time);
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
         try
@@ -100,7 +115,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
             var code = await answer.CodeAsync(waiting.Token);
             confirmed();
             var error = await RedeemAsync(settings, code, answer.Verifier, name);
-            await answer.ShowAsync(error);
+            await answer.ShowAsync(error, Settings?.Account);
             return error;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -160,7 +175,13 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         try
         {
             using var http = CreateHttpClient(handler(settings.Address), settings.Address, token);
-            await new ToolboxClient(http).ListSnippetsAsync(1, 1, ct);
+            var toolbox = new ToolboxClient(http);
+            await toolbox.ListSnippetsAsync(1, 1, ct);
+            // Auf dem Weg über den Browser kann auch jemand anders mit seinem Konto bestätigt haben.
+            var account = (await toolbox.GetMeAsync(ct)).Name;
+            if (string.IsNullOrWhiteSpace(account))
+                return "Die Toolbox sagt nicht, zu welchem Konto das Token gehört.";
+            settings = settings with { Account = account };
             await Task.Run(() => Save(settings, token), ct);
             Use(settings, token);
             return null;

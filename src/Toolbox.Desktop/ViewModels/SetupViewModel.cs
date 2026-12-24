@@ -33,7 +33,11 @@ public sealed class SetupViewModel : ViewModel
         StartAtLogin = connection.Settings is null || platform.Autostart.Enabled;
         Error = error;
         TokenFirst = _isConnected;
+        Account = _isConnected && connection.Settings?.Account is { } account ? $"Verbunden als {account}" : null;
     }
+
+    /// <summary>Mit wessen Konto die App verbunden ist; null, wenn sie es nicht ist.</summary>
+    public string? Account { get; }
 
     public string Address { get; set => Set(ref field, value); }
 
@@ -93,8 +97,8 @@ public sealed class SetupViewModel : ViewModel
         }
     }
 
-    /// <summary>Die Anmeldung im Browser hat ein Token ersetzt, das vermutlich noch gilt.</summary>
-    public bool ReplacedToken { get; private set; }
+    /// <summary>Was nach der Anmeldung im Browser zu wissen ist; null, solange sie nicht geklappt hat.</summary>
+    public Notice? SignedIn { get; private set; }
 
     /// <returns>true, wenn die App danach verbunden und alles gespeichert ist.</returns>
     public async Task<bool> SignInAsync(CancellationToken ct)
@@ -103,13 +107,15 @@ public sealed class SetupViewModel : ViewModel
             return false;
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _waiting = waiting;
+        var previous = _isConnected ? _connection.Settings?.Address : null;
         Error = null;
         IsBusy = IsWaiting = true;
         try
         {
             Error = await _connection.SignInAsync(
                 Address, Send, Latest, _browser, _time, () => IsWaiting = false, waiting.Token);
-            ReplacedToken = _isConnected && Error is null;
+            if (Error is null)
+                SignedIn = DescribeSignIn(_connection.Settings!, previous);
             return Error is null;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -124,4 +130,17 @@ public sealed class SetupViewModel : ViewModel
     }
 
     public void CancelSignIn() => _waiting?.Cancel();
+
+    /// <param name="previous">Die Adresse, zu der das ersetzte Token gehört; null, wenn es keines gab.</param>
+    private static Notice DescribeSignIn(Settings settings, Uri? previous)
+    {
+        var detail = "Ist das nicht dein Konto, melde dich unter „Einstellungen“ neu an.";
+        // Ob es noch gilt, weiß die App nicht, und widerrufen kann sie es nicht.
+        if (previous == settings.Address)
+            detail += " Das bisherige Token gilt möglicherweise noch. Auf der Webseite unter „Tokens“ kannst du es widerrufen.";
+        else if (previous is not null)
+            detail += $" Das bisherige Token gilt auf {previous.GetLeftPart(UriPartial.Authority)} möglicherweise noch. "
+                + "Dort kannst du es unter „Tokens“ widerrufen.";
+        return new Notice($"Verbunden als {settings.Account}", detail, IsError: false, Stays: true);
+    }
 }

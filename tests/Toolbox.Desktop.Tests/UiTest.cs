@@ -61,6 +61,7 @@ public abstract class UiTest : IDisposable
             using var shell = new Shell(
                 new Connection(new SettingsStore(_directory.Path), Secrets, _ => Api), Clipboard,
                 new PlatformServices(Secrets, Hotkeys, Autostart), Clock, Browser);
+            Listening = false;
             var started = shell.StartAsync(command, () => Listening = true);
             await UntilAsync(() => Listening);
             await test(shell);

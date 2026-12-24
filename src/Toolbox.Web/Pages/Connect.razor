@@ -14,7 +14,7 @@
     }
     else
     {
-        <h1 class="umbrechen">Desktop-App auf <bdi>@Name</bdi> verbinden?</h1>
+        <h1 class="umbrechen">Desktop-App auf <bdi>@_name</bdi> verbinden?</h1>
         @if (_sent)
         {
             <p class="nebentext einleitung" role="status">Weiter in der Desktop-App …</p>
@@ -37,29 +37,39 @@
 
 @code {
     private int? _port;
+    private string _state = "";
+    private string _challenge = "";
+    private string _name = "";
     private bool _busy;
     private bool _sent;
     private string? _error;
 
     [SupplyParameterFromQuery]
-    private string? Port { get; set; }
+    private string[]? Port { get; set; }
 
     [SupplyParameterFromQuery]
-    private string? State { get; set; }
+    private string[]? State { get; set; }
 
     [SupplyParameterFromQuery]
-    private string? Challenge { get; set; }
+    private string[]? Challenge { get; set; }
 
     [SupplyParameterFromQuery]
-    private string? Name { get; set; }
+    private string[]? Name { get; set; }
 
     // Alles davon kann sich jemand ausgedacht haben, der nur einen Link verschickt.
-    protected override void OnParametersSet() => _port =
-        int.TryParse(Port, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is >= 1024 and <= 65535
-        && Secret.IsMatch(State ?? "") && Secret.IsMatch(Challenge ?? "")
-        && !string.IsNullOrWhiteSpace(Name) && Name.Length <= 80
-            ? port
-            : null;
+    protected override void OnParametersSet()
+    {
+        _port = null;
+        // Jede Angabe genau einmal.
+        if (Port is not [var portText] || State is not [var state] || Challenge is not [var challenge] || Name is not [var name]
+            || !int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+            || port is < 1024 or > 65535
+            || !Secret.IsMatch(state) || !Secret.IsMatch(challenge)
+            || string.IsNullOrWhiteSpace(name) || name.Length > 80)
+            return;
+
+        (_port, _state, _challenge, _name) = (port, state, challenge, name);
+    }
 
     /// <summary>Holt den Einmalcode und bringt ihn zur App. Das Ziel ist immer dieser Rechner.</summary>
     public async Task ConnectAsync()
@@ -70,11 +80,11 @@
         _busy = true;
         _error = await Session.TryAsync(async () =>
         {
-            var code = await Toolbox.CreateConnectCodeAsync(Challenge!, Name!, CancellationToken.None);
+            var code = await Toolbox.CreateConnectCodeAsync(_challenge, _name, CancellationToken.None);
             _sent = true;
             // Ersetzt diese Seite im Verlauf. "Zurück" soll nicht noch einmal fragen.
             Navigation.NavigateTo(
-                $"http://127.0.0.1:{_port}/?code={Uri.EscapeDataString(code.Code)}&state={State}",
+                $"http://127.0.0.1:{_port}/?code={Uri.EscapeDataString(code.Code)}&state={_state}",
                 new NavigationOptions { ForceLoad = true, ReplaceHistoryEntry = true });
         });
         _busy = false;

@@ -1,5 +1,7 @@
 using System.Buffers.Text;
+using System.Globalization;
 using System.Security.Claims;
+using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Modules;
@@ -41,8 +43,10 @@ public static class ConnectEndpoints
         if (!catalog.Entries.Any(e => e.Id == Module && e.IsActive))
             return Refused($"Das Modul „{Module}“ ist nicht aktiv.");
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > MaxNameLength
-            || request.Name.Any(char.IsControl))
-            return Refused($"Der Name des Rechners fehlt, ist länger als {MaxNameLength} Zeichen oder enthält Steuerzeichen.");
+            // Unsichtbare Zeichen könnten den Namen anders aussehen lassen, als er ist.
+            || request.Name.EnumerateRunes().Any(
+                r => Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format))
+            return Refused($"Der Name des Rechners fehlt, ist länger als {MaxNameLength} Zeichen oder enthält unsichtbare Zeichen.");
         // Die Länge schließt aus, was der Decoder sonst duldet: Leerraum und Füllzeichen.
         if (request.Challenge is not { Length: ChallengeLength } || !Base64Url.IsValid(request.Challenge, out var bytes)
             || bytes != 32)
@@ -69,7 +73,7 @@ public static class ConnectEndpoints
         }
 
         return Results.Ok(await tokens.CreateAsync(
-            Guid.Parse(pending.Session.FindFirstValue(ToolboxClaims.UserId)!),
+            Guid.Parse(pending.UserId),
             $"Desktop-App ({pending.Name})",
             [Module],
             TimeSpan.FromDays(TokenEndpoints.DefaultDays),

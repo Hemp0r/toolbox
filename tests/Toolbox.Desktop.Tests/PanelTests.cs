@@ -310,6 +310,40 @@ public sealed class PanelTests : UiTest
         shell.ShowNotice(new Notice("Zwei", null, false));
         Assert.False(first.IsVisible);
         Assert.False(Find<TextBlock>(shell.Notice!, "Detail").IsVisible);
+        Assert.False(Find<Button>(shell.Notice!, "Dismiss").IsVisible);
         await UntilAsync(() => shell.Notice is null);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Important_notice_stays_until_dismissed(bool byKey) => RunAsync(async shell =>
+    {
+        shell.ShowNotice(new Notice("Wichtig", null, false, Stays: true));
+        shell.ShowNotice(new Notice("Auch wichtig", null, true, Stays: true));
+        // Ein anderer Hinweis verdrängt sie nur für kurze Zeit.
+        shell.ShowNotice(new Notice("Kurz", null, false));
+        Assert.Equal("Kurz", Heading());
+        await UntilAsync(() => shell.Notice is not null && Heading() == "Wichtig");
+        // Länger, als jeder andere Hinweis bleibt.
+        var shown = shell.Notice!;
+        await Task.Delay(TimeSpan.FromSeconds(9), TestContext.Current.CancellationToken);
+        Assert.Same(shown, shell.Notice);
+        Assert.True(Find<Button>(shown, "Dismiss").Bounds.Height >= 44);
+
+        Dismiss();
+        await UntilAsync(() => shell.Notice is not null && Heading() == "Auch wichtig");
+        Dismiss();
+        await UntilAsync(() => shell.Notice is null);
+
+        string? Heading() => Find<TextBlock>(shell.Notice!, "Heading").Text;
+
+        void Dismiss()
+        {
+            if (byKey)
+                Press(shell.Notice!, Key.Escape);
+            else
+                Click(Find<Button>(shell.Notice!, "Dismiss"));
+        }
     });
 }

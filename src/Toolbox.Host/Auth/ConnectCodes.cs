@@ -8,12 +8,17 @@ namespace Toolbox.Host.Auth;
 /// <summary>Eine im Browser bestätigte Verbindung, die die Desktop-App noch abholen muss.</summary>
 /// <param name="Session">Wer bestätigt hat. Beim Abholen muss diese Sitzung noch gelten.</param>
 /// <param name="Challenge">Der SHA-256 des Verifiers in Base64Url (PKCE, S256).</param>
-public sealed record PendingConnect(ClaimsPrincipal Session, string Challenge, string Name, DateTimeOffset ExpiresAt);
+public sealed record PendingConnect(ClaimsPrincipal Session, string Challenge, string Name, DateTimeOffset ExpiresAt)
+{
+    public string UserId => Session.FindFirstValue(ToolboxClaims.UserId)!;
+}
 
 /// <summary>Einmalcodes für die Desktop-App, nur im Arbeitsspeicher und nur als Hash.</summary>
 public sealed class ConnectCodes(TimeProvider time)
 {
-    // Ist die Grenze erreicht, weicht der älteste Code.
+    // Ist die Grenze erreicht, weicht der älteste Code, zuerst der eigene. So verdrängt niemand allein die
+    // Codes der anderen.
+    private const int MaxCodesPerUser = 5;
     private const int MaxCodes = 100;
 
     private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(60);
@@ -29,9 +34,16 @@ public sealed class ConnectCodes(TimeProvider time)
         lock (_lock)
         {
             var now = time.GetUtcNow();
-            while (_pending.Count > 0 && (_pending.Count >= MaxCodes || _pending.GetAt(0).Value.ExpiresAt <= now))
+            while (_pending.Count > 0 && _pending.GetAt(0).Value.ExpiresAt <= now)
                 _pending.RemoveAt(0);
-            _pending.Add(TokenService.Hash(code), new PendingConnect(session, challenge, name, now + Lifetime));
+
+            var pending = new PendingConnect(session, challenge, name, now + Lifetime);
+            var own = _pending.Where(p => p.Value.UserId == pending.UserId).Select(p => p.Key).ToList();
+            if (own.Count >= MaxCodesPerUser)
+                _pending.Remove(own[0]);
+            else if (_pending.Count >= MaxCodes)
+                _pending.RemoveAt(0);
+            _pending.Add(TokenService.Hash(code), pending);
         }
         return code;
     }

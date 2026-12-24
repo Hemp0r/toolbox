@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +11,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Client;
 using Toolbox.Host.Data;
+using ConnectCodes = Toolbox.Host.Auth.ConnectCodes;
+using ToolboxClaims = Toolbox.Host.Auth.ToolboxClaims;
 
 namespace Toolbox.Tests;
 
@@ -180,6 +183,9 @@ public sealed class ConnectTests : IDisposable
     [InlineData("  ", HttpStatusCode.BadRequest)]
     [InlineData(null, HttpStatusCode.BadRequest)]
     [InlineData("Mac\nBook", HttpStatusCode.BadRequest)]
+    [InlineData("Mac\u202EkooB", HttpStatusCode.BadRequest)]
+    [InlineData("Mac\u200BBook", HttpStatusCode.BadRequest)]
+    [InlineData("Mac\U000E0041", HttpStatusCode.BadRequest)]
     public async Task Name_is_plain_text(string? name, HttpStatusCode expected)
     {
         var session = await _factory.CreateSessionClient("anna");
@@ -251,16 +257,59 @@ public sealed class ConnectTests : IDisposable
     }
 
     [Fact]
-    public async Task Only_the_newest_codes_are_kept()
+    public async Task Only_the_five_newest_codes_of_a_user_are_kept()
     {
         var session = await _factory.CreateSessionClient("anna");
         var codes = new List<string>();
-        for (var i = 0; i < 101; i++)
+        for (var i = 0; i < 6; i++)
             codes.Add(await CodeAsync(session));
 
         await AssertRefused(await RedeemAsync(codes[0]));
         Assert.Equal(HttpStatusCode.OK, (await RedeemAsync(codes[1])).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await RedeemAsync(codes[^1])).StatusCode);
+    }
+
+    [Fact]
+    public async Task Nobody_pushes_out_the_codes_of_others()
+    {
+        var code = await CodeAsync(await _factory.CreateSessionClient("anna"));
+        var other = await _factory.CreateSessionClient("ben");
+        for (var i = 0; i < 101; i++)
+            await CodeAsync(other);
+
+        Assert.Equal(HttpStatusCode.OK, (await RedeemAsync(code)).StatusCode);
+    }
+
+    [Fact]
+    public void All_users_together_have_at_most_100_codes()
+    {
+        var codes = new ConnectCodes(_factory.Clock);
+        var created = new List<string>();
+        for (var user = 0; user < 21; user++)
+        {
+            var session = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ToolboxClaims.UserId, $"{user}")]));
+            for (var i = 0; i < 5; i++)
+                created.Add(codes.Create(session, Challenge, Name));
+        }
+
+        Assert.Equal(created[5..], created.Where(code => codes.Redeem(code, Verifier) is not null));
+    }
+
+    /// <summary>Mit einem echten Server, denn der aus den anderen Tests kennt diese Grenze nicht.</summary>
+    [Theory]
+    [InlineData(4096, HttpStatusCode.BadRequest)]
+    [InlineData(4097, HttpStatusCode.RequestEntityTooLarge)]
+    public async Task Exchange_reads_at_most_4_KiB(int length, HttpStatusCode expected)
+    {
+        using var factory = new ToolboxFactory(["snippets"]);
+        factory.UseKestrel(0);
+        factory.StartServer();
+        var body = """{"code":"erfunden","verifier":"erfunden"}""".PadRight(length);
+
+        var response = await factory.CreateAnonymousClient().PostAsync(
+            "/api/connect/token", new StringContent(body, Encoding.UTF8, "application/json"), Ct);
+
+        Assert.Equal(expected, response.StatusCode);
     }
 
     [Fact]

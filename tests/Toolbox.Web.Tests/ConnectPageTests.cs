@@ -97,12 +97,20 @@ public sealed class ConnectPageTests : WebTest
         Query(port: ""),
         Query(state: ""),
         Query(state: "a%26code%3Dfremd"),
+        Query(state: new string('s', 44)),
         Query(state: new string('s', 129)),
         Query(challenge: ""),
         Query(challenge: "zu-kurz"),
+        Query(challenge: new string('c', 44)),
         Query(name: ""),
         Query(name: " "),
         Query(name: new string('n', 81)),
+        // Doppelt: Seite und App könnten sonst verschiedene Werte nehmen.
+        Query() + "&port=54322",
+        Query() + $"&state={State}",
+        Query() + $"&challenge={Challenge}",
+        Query() + "&name=Anderer",
+        Query() + "&Port=54322",
     ];
 
     [Theory]

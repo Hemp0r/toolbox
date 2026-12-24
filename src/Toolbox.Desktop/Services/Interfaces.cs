@@ -53,4 +53,5 @@ public enum HotkeyAction { Send, Latest }
 
 /// <param name="IsError">Die Aktion hat nicht getan, was sie sollte.</param>
 /// <param name="NeedsSignIn">Die Toolbox nimmt das Token nicht mehr an; es hilft nur, neu zu verbinden.</param>
-public sealed record Notice(string Title, string? Detail, bool IsError, bool NeedsSignIn = false);
+/// <param name="Stays">Bleibt stehen, bis der Nutzer ihn schließt.</param>
+public sealed record Notice(string Title, string? Detail, bool IsError, bool NeedsSignIn = false, bool Stays = false);

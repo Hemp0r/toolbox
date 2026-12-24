@@ -40,10 +40,12 @@ public sealed class ConnectionTests : IDisposable
     public async Task Checks_then_saves_and_the_token_only_in_the_secret_store()
     {
         Assert.Null(await Connect(token: $" {FakeToolbox.Token}\n"));
-        Assert.Equal(["GET https://toolbox.test/api/snippets?page=1&pageSize=1"], _api.Requests);
+        Assert.Equal(
+            ["GET https://toolbox.test/api/snippets?page=1&pageSize=1", "GET https://toolbox.test/api/me"], _api.Requests);
         Assert.Equal(FakeToolbox.Secret, _secrets.Token);
         Assert.DoesNotContain("tbx_", File.ReadAllText(_store.Path));
         Assert.NotNull(_connection.Toolbox);
+        Assert.Equal("Anna", _connection.Settings!.Account);
 
         var restarted = new Connection(_store, _secrets, _ => _api);
         Assert.Null(await restarted.LoadAsync());
@@ -67,6 +69,35 @@ public sealed class ConnectionTests : IDisposable
         _api.Answer = () => FakeToolbox.Problem(status);
         Assert.StartsWith(message, await Connect());
         AssertNothingSaved();
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway, "Die Toolbox ist gerade nicht erreichbar.")]
+    [InlineData(HttpStatusCode.OK, "Die Toolbox sagt nicht, zu welchem Konto das Token gehört.")]
+    public async Task Token_of_an_unknown_account_is_not_saved(HttpStatusCode status, string message)
+    {
+        _api.MeAnswer = () => status == HttpStatusCode.OK
+            ? FakeToolbox.Json(new { id = Guid.NewGuid(), name = " " })
+            : FakeToolbox.Problem(status);
+        Assert.Equal(message, await Connect());
+        AssertNothingSaved();
+    }
+
+    [Theory]
+    [InlineData("MacBook", "MacBook")]
+    [InlineData("Küche 👋", "Küche 👋")]
+    [InlineData(" Mac\u202E\u200B\nBook\U000E0041 ", "MacBook")]
+    [InlineData("\u200B", "Unbekannter Rechner")]
+    [InlineData("", "Unbekannter Rechner")]
+    public void Computer_name_is_one_the_toolbox_accepts(string name, string expected)
+        => Assert.Equal(expected, Connection.ComputerName(name));
+
+    [Fact]
+    public void Computer_name_has_at_most_80_characters()
+    {
+        Assert.Equal(new string('n', 80), Connection.ComputerName(new string('n', 81)));
+        // Kein halbes Emoji am Ende.
+        Assert.Equal(new string('n', 79), Connection.ComputerName(new string('n', 79) + "👋"));
     }
 
     [Theory]

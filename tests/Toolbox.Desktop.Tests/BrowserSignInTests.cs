@@ -41,13 +41,14 @@ public sealed class BrowserSignInTests : IDisposable
     [Fact]
     public async Task Whole_way()
     {
+        _api.Account = "<b>Anna</b>";
         var signIn = SignIn();
 
         var address = Assert.Single(_browser.Opened);
         Assert.Equal("https://toolbox.test/connect", address.GetLeftPart(UriPartial.Path));
         Assert.InRange(int.Parse(_browser.Value("port")), 1024, 65535);
         Assert.Matches("^[A-Za-z0-9_-]{43}$", _browser.Value("state"));
-        Assert.Equal(Environment.MachineName, _browser.Value("name"));
+        Assert.Equal(Connection.ComputerName(Environment.MachineName), _browser.Value("name"));
         Assert.False(_confirmed);
 
         var page = await _browser.AnswerAsync();
@@ -65,7 +66,10 @@ public sealed class BrowserSignInTests : IDisposable
         Assert.Equal(FakeToolbox.Address, _store.Load()!.Address);
         Assert.NotNull(_connection.Toolbox);
 
-        Assert.Contains("Verbunden, du kannst das Fenster schließen", await page.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("<b>Anna</b>", _store.Load()!.Account);
+        var html = await page.Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Verbunden, du kannst das Fenster schließen", html);
+        Assert.Contains("Verbunden als <bdi>&lt;b&gt;Anna&lt;/b&gt;</bdi>.", html);
         // Der Code steht nicht mehr in der Adresse und nicht im Cache.
         Assert.Equal("", page.RequestMessage!.RequestUri!.Query);
         Assert.True(page.Headers.CacheControl!.NoStore);
@@ -135,7 +139,7 @@ public sealed class BrowserSignInTests : IDisposable
         Assert.False(signIn.IsCompleted);
 
         _clock.Advance(TimeSpan.FromSeconds(1));
-        Assert.StartsWith("Im Browser kam fünf Minuten lang keine Bestätigung.", await signIn);
+        Assert.StartsWith("Im Browser kam fünf Minuten lang keine Bestätigung.", await signIn.WaitAsync(TimeSpan.FromSeconds(10), Ct));
         Assert.False(_browser.CanConnect());
         AssertNothingSaved();
     }
@@ -188,6 +192,7 @@ public sealed class BrowserSignInTests : IDisposable
     [Theory]
     [InlineData("Antwort verloren", "Die Toolbox ist gerade nicht erreichbar.")]
     [InlineData("Prüfung", "Die Toolbox ist gerade nicht erreichbar.")]
+    [InlineData("Konto", "Die Toolbox ist gerade nicht erreichbar.")]
     [InlineData("Schlüsselbund", "Der Schlüsselbund ist gesperrt.")]
     [InlineData("Einstellungen", "Die Einstellungen ließen sich nicht speichern.")]
     public async Task Token_that_may_be_left_over_is_mentioned(string broken, string reason)
@@ -196,6 +201,8 @@ public sealed class BrowserSignInTests : IDisposable
             _api.RedeemAnswer = () => new HttpResponseMessage(HttpStatusCode.BadGateway);
         else if (broken == "Prüfung")
             _api.Answer = () => new HttpResponseMessage(HttpStatusCode.BadGateway);
+        else if (broken == "Konto")
+            _api.MeAnswer = () => new HttpResponseMessage(HttpStatusCode.BadGateway);
         else if (broken == "Schlüsselbund")
             _secrets.Broken = true;
         else
@@ -205,7 +212,7 @@ public sealed class BrowserSignInTests : IDisposable
 
         var error = (await signIn)!;
         Assert.StartsWith(reason, error);
-        Assert.Contains($"{Revoke}{Environment.MachineName})“", error);
+        Assert.Contains($"{Revoke}{Connection.ComputerName(Environment.MachineName)})“", error);
         Assert.DoesNotContain("tbx_", error);
         Assert.Contains("Widerrufe auf der Webseite", await page.Content.ReadAsStringAsync(Ct));
         Assert.Null(_connection.Toolbox);
