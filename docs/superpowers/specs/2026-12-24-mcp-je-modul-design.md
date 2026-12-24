@@ -1,6 +1,10 @@
-# Toolbox: MCP je Modul, nur im eigenen Netz
+# Toolbox: MCP für alle Module, nur im eigenen Netz
 
 Stand: 2026-12-24 · Status: umgesetzt
+
+**Geändert am 2026-12-24:** Zuerst hatte jedes Modul eine eigene Adresse (`/api/<id>/mcp`). Jetzt ist der Kern ein
+gemeinsamer MCP-Server unter `/mcp`, und Module hängen nur Werkzeuge ein. So trägt man einen Agenten einmal ein, und
+neue Module kommen ohne neue Adresse dazu. Der Plan daneben beschreibt noch den ersten Stand.
 
 Mit **[Vorschlag]** markierte Punkte kamen als Vorschlag und sind mit freigegeben.
 
@@ -47,10 +51,10 @@ Alles auf dem MCP-Port wird in dieser Reihenfolge geprüft:
    `CF-*`), kommt 403, auch von erlaubten Adressen.
 2. **Whitelist:** Steht die Adresse der Verbindung nicht darin, kommt 403. Adressen aus Kopfzeilen zählen nie.
 3. **Token:** Ohne gültiges Agenten-Token kommt 401. Sperre des Nutzers, Ablauf und Limit für Fehlversuche gelten wie
-   bei der API. Nennt das Token das Modul nicht, kommt 403.
+   bei der API. Von Modulen, die das Token nicht nennt, sieht der Agent keine Werkzeuge.
 
-Ablehnungen aus 1 und 2 stehen mit Adresse und Grund im Log. Der MCP-Port kennt nur `/api/<id>/mcp`, alles andere ist
-dort 404. Umgekehrt gibt es diese Adressen auf dem normalen Port nicht. Eine Browser-Sitzung gilt auf dem MCP-Port nicht.
+Ablehnungen aus 1 und 2 stehen mit Adresse und Grund im Log. Der MCP-Port kennt nur `/mcp`, alles andere ist
+dort 404. Umgekehrt gibt es diese Adresse auf dem normalen Port nicht. Eine Browser-Sitzung gilt auf dem MCP-Port nicht.
 
 ## Einstellungen
 
@@ -84,7 +88,7 @@ Ein Token ist entweder für die API oder für Agenten, nie für beides. **[Vorsc
 
 - Beim Erstellen wählt man, wofür das Token ist: „Skript oder App“ (Vorgabe) oder „KI-Agent“. Bei „KI-Agent“ kommt das
   Recht dazu. Zur Wahl stehen alle aktiven Module.
-- Nach dem Erstellen eines Agenten-Tokens stehen Port und Pfad je Modul darunter. Die Adresse des Servers im Heimnetz
+- Nach dem Erstellen eines Agenten-Tokens stehen Port und Pfad darunter. Die Adresse des Servers im Heimnetz
   kennt die Seite nicht. Ist MCP aus, sagt sie das.
 - Die Liste zeigt je Token Module, bei Agenten auch „KI-Agent“ und das Recht.
 
@@ -107,9 +111,10 @@ Module  [x] Snippets
 
 ## MCP-Endpunkt
 
-- Jedes aktive Modul hat `/api/<id>/mcp` (Streamable HTTP, ohne Sitzungszustand).
+- Eine Adresse für alle Module: `/mcp` (Streamable HTTP, ohne Sitzungszustand). Der Agent sieht die Werkzeuge der
+  aktiven Module, die sein Token nennt.
 - Mit Leserecht fehlen die Schreibwerkzeuge in der Liste, und ein Aufruf trotzdem scheitert.
-- Der Kern hängt die Route ein. Der Pfad `mcp` ist für Module reserviert.
+- Der Server gehört dem Kern. Module bringen nur Werkzeuge mit.
 
 ## Modulvertrag
 
@@ -118,7 +123,7 @@ Schreiben, jeweils mit Name, Beschreibung und Handler. Dienste kommen in den Han
 
 - Pflicht: mindestens ein Werkzeug. Sonst wird das Modul mit Fehlermeldung übersprungen. Schon gebaute fremde Module
   müssen angepasst und neu gebaut werden.
-- Werkzeugnamen beginnen mit der Modul-ID, z. B. `snippets_list`, und sind im Modul eindeutig.
+- Werkzeugnamen beginnen mit der Modul-ID, z. B. `snippets_list`, und sind damit über alle Module eindeutig.
 - Module sehen das MCP-Paket nicht, nur den Vertrag.
 - Fehler gehen als lesbarer Text an den Agenten. Unerwartete Fehler nennen keine Details.
 - Inhalte stehen nie im Log.
@@ -151,7 +156,7 @@ Anleitung, Skill und Skript `neues-modul` erzeugen MCP-Werkzeuge samt Tests mit.
 5. Ein Agent nur die Snippets seines Nutzers sieht und ein gesperrter Nutzer sofort ausgesperrt ist.
 6. Bestehende Tokens und die Desktop-App unverändert funktionieren.
 7. Ein Modul ohne Werkzeuge übersprungen wird und die übrigen laufen.
-8. Ein mit dem Skript erzeugtes Modul sofort einen funktionierenden MCP-Endpunkt hat.
+8. Ein mit dem Skript erzeugtes Modul sofort funktionierende Werkzeuge am gemeinsamen MCP-Server hat.
 
 2 bis 8 decken automatisierte Tests ab, 1 wird zusätzlich von Hand geprüft.
 

@@ -7,8 +7,9 @@ using Toolbox.Host.Mcp;
 namespace Toolbox.Host.Modules;
 
 /// <summary>
-/// Hängt die Routen der Module unter /api/&lt;id&gt; ein, immer mit Anmeldepflicht, und ihre MCP-Werkzeuge.
-/// Ein Modul, das sich nicht fehlerfrei und geschützt einhängen lässt, bekommt gar keine Route.
+/// Hängt die Routen der Module unter /api/&lt;id&gt; ein, immer mit Anmeldepflicht, und ihre Werkzeuge in
+/// den MCP-Server des Kerns.
+/// Ein Modul, das sich nicht fehlerfrei und geschützt einhängen lässt, bekommt weder Routen noch Werkzeuge.
 /// </summary>
 public static class ModuleMapper
 {
@@ -17,6 +18,7 @@ public static class ModuleMapper
         var sources = ((IEndpointRouteBuilder)app).DataSources;
         // Was schon eingehängt ist, also die Routen des Kerns; jedes übernommene Modul kommt dazu.
         var names = sources.SelectMany(source => source.Endpoints).Select(NameOf).OfType<string>().ToHashSet();
+        var mcp = app.Services.GetRequiredService<McpTools>();
         var policies = app.Services.GetRequiredService<ParameterPolicyFactory>();
 
         foreach (var entry in catalog.Entries.Where(e => e.IsActive))
@@ -26,7 +28,7 @@ public static class ModuleMapper
                 var endpoints = BuildEndpoints(app, entry);
                 var tools = new ModuleTools();
                 entry.Module!.MapTools(tools);
-                var error = FindError(endpoints, names, policies) ?? McpTools.FindError(entry.Id, tools, endpoints);
+                var error = FindError(endpoints, names, policies) ?? McpTools.FindError(entry.Id, tools);
                 if (error is not null)
                 {
                     app.Logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
@@ -34,10 +36,7 @@ public static class ModuleMapper
                     continue;
                 }
 
-                var mcp = new ModuleRoutes(app);
-                mcp.MapModuleTools(entry.Id, tools);
-                endpoints.AddRange(mcp.DataSources.SelectMany(source => source.Endpoints));
-
+                mcp.Add(entry.Id, tools);
                 // Genau die geprüften Endpunkte: die Quellen des Moduls würden sie sonst neu erzeugen.
                 sources.Add(new DefaultEndpointDataSource(endpoints));
                 names.UnionWith(endpoints.Select(NameOf).OfType<string>());

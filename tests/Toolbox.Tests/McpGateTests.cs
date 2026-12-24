@@ -10,7 +10,7 @@ namespace Toolbox.Tests;
 /// <summary>Wer den MCP-Port überhaupt benutzen darf.</summary>
 public sealed class McpGateTests : IDisposable
 {
-    private const string Url = "/api/good/mcp";
+    private const string Url = "/mcp";
     private const string Stranger = "203.0.113.7";
 
     private readonly ToolboxFactory _factory = new(["good", "snippets"]);
@@ -110,7 +110,10 @@ public sealed class McpGateTests : IDisposable
     [InlineData("/api/tokens")]
     [InlineData("/docs")]
     [InlineData("/api/good/ping")]
-    [InlineData("/api/good/mcp/x")]
+    [InlineData("/api/good/mcp")]
+    [InlineData("/api/mcp")]
+    [InlineData("/mcp/x")]
+    [InlineData("/mcpx")]
     public async Task Only_mcp_paths_exist_on_the_mcp_port(string path)
     {
         var agent = await _factory.CreateAgentClient("anna", "good", write: true);

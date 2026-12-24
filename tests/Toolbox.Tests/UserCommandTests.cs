@@ -50,8 +50,8 @@ public sealed class UserCommandTests : IDisposable
 
         await Run("disable", "anna");
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await annasAgent.PostAsync("/api/good/mcp", null, Ct)).StatusCode);
-        Assert.NotEqual(HttpStatusCode.Unauthorized, (await bertsAgent.PostAsync("/api/good/mcp", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await annasAgent.PostAsync("/mcp", null, Ct)).StatusCode);
+        Assert.NotEqual(HttpStatusCode.Unauthorized, (await bertsAgent.PostAsync("/mcp", null, Ct)).StatusCode);
     }
 
     [Fact]

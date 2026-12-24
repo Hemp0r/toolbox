@@ -8,7 +8,7 @@ using Toolbox.Host.Auth;
 
 namespace Toolbox.Tests;
 
-/// <summary>Der MCP-Endpunkt, den der Kern jedem Modul gibt, mit dem echten MCP-Client.</summary>
+/// <summary>Der MCP-Server des Kerns und die Werkzeuge der Module darin, mit dem echten MCP-Client.</summary>
 public sealed class McpTests : IDisposable
 {
     private readonly ToolboxFactory _factory = new(["good", "other"]);
@@ -54,28 +54,41 @@ public sealed class McpTests : IDisposable
         var token = await _factory.CreateTokenClient("anna", "good");
 
         foreach (var client in new[] { session, token })
-            Assert.Equal(HttpStatusCode.NotFound, await List(client, "good"));
+            Assert.Equal(HttpStatusCode.NotFound, await List(client));
     }
 
     [Fact]
-    public async Task Agent_token_for_other_module_returns_403()
+    public async Task One_address_offers_the_tools_of_all_modules_in_the_token()
     {
-        var agent = await _factory.CreateAgentClient("anna", "other", write: true);
+        await using var agent = await _factory.CreateMcpClient("anna", "good", write: false, "other");
 
-        Assert.Equal(HttpStatusCode.OK, await List(agent, "other"));
-        Assert.Equal(HttpStatusCode.Forbidden, await List(agent, "good"));
+        Assert.Equal(["good_crash", "good_ping", "other_crash", "other_ping"],
+            (await agent.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).Order());
+        Assert.Equal("pong anna", Text(await Call(agent, "good_ping")));
+        Assert.Equal("pong anna", Text(await Call(agent, "other_ping")));
     }
 
-    /// <summary>Sonst änderte ein Agent mit Leserecht etwas, sobald ein Eintrag "mcp" heißen kann.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Agent_never_reaches_a_normal_route(bool write)
+    [Fact]
+    public async Task Tools_of_other_modules_stay_out_of_reach()
     {
-        var agent = await _factory.CreateAgentClient("anna", "good", write);
+        await using var agent = await _factory.CreateMcpClient("anna", "other", write: true);
         var session = await _factory.CreateSessionClient("anna");
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await agent.DeleteAsync("/api/good/mcp", Ct)).StatusCode);
+        Assert.All(await agent.ListToolsAsync(cancellationToken: Ct), t => Assert.StartsWith("other_", t.Name));
+        await Assert.ThrowsAnyAsync<McpException>(() => Call(agent, "good_change"));
+        Assert.Equal("0", await session.GetStringAsync("/api/good/changes", Ct));
+    }
+
+    /// <summary>Am MCP-Port gibt es nur /mcp, also auch keine Modulroute wie "/{name}".</summary>
+    [Theory]
+    [InlineData("/api/good/mcp")]
+    [InlineData("/api/good/x")]
+    public async Task Agent_never_reaches_a_normal_route(string path)
+    {
+        var agent = await _factory.CreateAgentClient("anna", "good", write: true);
+        var session = await _factory.CreateSessionClient("anna");
+
+        Assert.Equal(HttpStatusCode.NotFound, (await agent.DeleteAsync(path, Ct)).StatusCode);
         Assert.Equal("0", await session.GetStringAsync("/api/good/changes", Ct));
         await session.DeleteAsync("/api/good/x", Ct);
         Assert.Equal("1", await session.GetStringAsync("/api/good/changes", Ct));
@@ -86,19 +99,18 @@ public sealed class McpTests : IDisposable
     {
         var agent = await _factory.CreateAgentClient("anna", "good", write: true);
         var session = await _factory.CreateSessionClient("anna");
-        Assert.Equal(HttpStatusCode.OK, await List(agent, "good"));
+        Assert.Equal(HttpStatusCode.OK, await List(agent));
 
         var token = Assert.Single((await session.GetFromJsonAsync<TokenInfo[]>("/api/tokens", Ct))!);
         await session.DeleteAsync($"/api/tokens/{token.Id}", Ct);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, await List(agent, "good"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await List(agent));
     }
 
     [Theory]
     [InlineData("notools", "keine MCP-Werkzeuge")]
     [InlineData("badtool", "falsch")]
     [InlineData("doubletool", "doubletool_a")]
-    [InlineData("mcproute", "/api/mcproute/mcp")]
     [InlineData("toolthrows", "Testfehler in MapTools")]
     public async Task Module_without_valid_tools_is_skipped(string id, string error)
     {
@@ -113,6 +125,7 @@ public sealed class McpTests : IDisposable
         Assert.Equal(HttpStatusCode.NotFound, (await session.GetAsync($"/api/{id}/ping", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await session.GetAsync("/api/good/ping", Ct)).StatusCode);
         await using var agent = await factory.CreateMcpClient("anna", "good", write: false);
+        Assert.Equal(["good_crash", "good_ping"], (await agent.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).Order());
         Assert.Equal("pong anna", Text(await Call(agent, "good_ping")));
     }
 
@@ -142,9 +155,9 @@ public sealed class McpTests : IDisposable
 
     private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
 
-    private static async Task<HttpStatusCode> List(HttpClient client, string module)
+    private static async Task<HttpStatusCode> List(HttpClient client)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/{module}/mcp")
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
             Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "tools/list" }),
         };

@@ -23,7 +23,6 @@ Von Hand gehört außer den Schritten unten noch dazu: das Projekt in `Toolbox.s
 - Reserviert sind `me`, `modules`, `tokens`, `connect` und `core`.
 - Je Modul genau eine **öffentliche** Klasse mit `IModule` und **parameterlosem Konstruktor**.
 - Kein `AllowAnonymous`, sonst wird das Modul nicht eingehängt.
-- Der Pfad `mcp` gehört dem Kern: keine eigene Route unter `/api/<id>/mcp`.
 - Mindestens ein MCP-Werkzeug, siehe [MCP-Werkzeuge](#mcp-werkzeuge). **Ältere eigene Module** brauchen dafür
   `MapTools` und einen neuen Build, sonst werden sie übersprungen.
 - Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein, am besten mit der
@@ -121,8 +120,9 @@ ergänzen (und an die Zeile davor ` \` anhängen):
 
 ## MCP-Werkzeuge
 
-KI-Agenten benutzen das Modul unter `/api/<id>/mcp` ([Einrichtung](mcp.md)). In `MapTools` meldet das Modul an, was
-sie tun können:
+Den MCP-Server stellt der Kern, mit einer Adresse für alle Module ([Einrichtung](mcp.md)). Er kümmert sich um Port,
+erlaubte Adressen, Tokens, Rechte und Fehlertexte. Ein Modul hängt in `MapTools` nur seine Werkzeuge ein und bringt
+selbst kein MCP-Paket mit:
 
 ```csharp
 tools.Read("hallo_list", "Listet die Grüße des Nutzers.",

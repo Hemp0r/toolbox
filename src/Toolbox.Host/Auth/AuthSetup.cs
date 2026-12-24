@@ -22,7 +22,7 @@ internal sealed class ModuleAccessHandler : AuthorizationHandler<ModuleAccessReq
         AuthorizationHandlerContext context, ModuleAccessRequirement requirement)
     {
         if (context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
-            // Ein Agent darf nur an den MCP-Endpunkt. Dorthin kann auch eine Modulroute wie "/{name}" passen.
+            // Agenten kommen schon nicht bis hierher, am MCP-Port gibt es nur /mcp. Falls doch, endet es hier.
             || (!context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Agent)
                 && context.User.HasClaim(ToolboxClaims.Module, requirement.ModuleId)))
             context.Succeed(requirement);

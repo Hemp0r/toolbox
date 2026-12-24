@@ -3,7 +3,7 @@ using Toolbox.Abstractions;
 
 namespace Toolbox.Snippets;
 
-/// <summary>Die Werkzeuge unter /api/snippets/mcp.</summary>
+/// <summary>Was KI-Agenten mit Snippets tun können.</summary>
 internal static class SnippetTools
 {
     private const string IdText = "ID des Snippets aus snippets_list";

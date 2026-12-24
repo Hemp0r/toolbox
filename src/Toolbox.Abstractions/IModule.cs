@@ -14,6 +14,6 @@ public interface IModule
 
     void MapEndpoints(RouteGroupBuilder group);
 
-    /// <summary>Meldet die Werkzeuge für KI-Agenten an, mindestens eines.</summary>
+    /// <summary>Hängt Werkzeuge für KI-Agenten in den MCP-Server des Kerns ein, mindestens eines.</summary>
     void MapTools(ModuleTools tools);
 }

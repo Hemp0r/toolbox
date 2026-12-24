@@ -1,11 +1,13 @@
 # KI-Agenten anbinden
 
-Jedes Modul hat einen MCP-Endpunkt: `/api/<id>/mcp`. Darüber lesen und schreiben lokale Agenten wie Claude Code.
+Die Toolbox ist ein MCP-Server mit einer Adresse für alle Module: `/mcp`. Darüber lesen und schreiben lokale Agenten
+wie Claude Code. Welche Module ein Agent sieht, steht in seinem Token.
+
 Dafür müssen **drei Dinge zugleich** stimmen:
 
 1. Die Anfrage kommt direkt am MCP-Port an (8081), nicht über einen Proxy.
 2. Der Rechner steht in `Mcp__AllowedNetworks`.
-3. Der Agent hat ein Token für KI-Agenten, das dieses Modul nennt.
+3. Der Agent hat ein Token für KI-Agenten.
 
 ## 1. Port einschalten
 
@@ -33,7 +35,7 @@ Je nach Docker-Netz kommt statt der Adresse des Rechners die des **Docker-Gatewa
 mit dem Agenten aus:
 
 ```bash
-curl -i -X POST http://<lan-ip-des-servers>:8081/api/snippets/mcp
+curl -i -X POST http://<lan-ip-des-servers>:8081/mcp
 ```
 
 - **401:** Die Adresse ist erlaubt, es fehlt nur das Token. Weiter mit Schritt 3.
@@ -49,14 +51,17 @@ Zur Gegenprobe denselben Befehl von einem Rechner ausführen, der nicht in der L
 Auf der Webseite unter „Tokens“ **KI-Agent** wählen, dazu „Nur lesen“ oder „Lesen und schreiben“ und die Module. Mit
 „Nur lesen“ sieht der Agent die ändernden Werkzeuge nicht.
 
-Für Claude Code je Modul einmal, mit dem Token in `TBX_TOKEN`:
+Claude Code einmal verbinden, mit dem Token in `TBX_TOKEN`:
 
 ```bash
-claude mcp add --transport http toolbox-snippets http://<lan-ip-des-servers>:8081/api/snippets/mcp --header "Authorization: Bearer $TBX_TOKEN"
+claude mcp add --transport http toolbox http://<lan-ip-des-servers>:8081/mcp --header "Authorization: Bearer $TBX_TOKEN"
 ```
 
 `claude mcp list` zeigt danach `Connected`. Andere Agenten brauchen dieselbe Adresse, den Transport „Streamable HTTP“
 und dieselbe Kopfzeile.
+
+Kommt später ein Modul dazu, bleibt die Adresse gleich. Der Agent braucht nur ein neues Token, das auch dieses Modul
+nennt. Ein Token je Agent mit nur den nötigen Modulen hält seine Werkzeugliste kurz.
 
 Das Token gilt nur am MCP-Port, an der normalen API kommt 401. Umgekehrt genauso.
 
@@ -74,7 +79,7 @@ Das Token gilt nur am MCP-Port, an der normalen API kommt 401. Umgekehrt genauso
 | 401 | Token fehlt, ist abgelaufen, widerrufen oder für „Skript oder App“ |
 | 403, Log: `Adresse steht nicht in Mcp:AllowedNetworks` | siehe Schritt 2 |
 | 403, Log: `über einen Proxy weitergeleitet` | der Agent geht über einen Proxy statt direkt an den Port |
-| 403 ohne Logzeile | das Token nennt dieses Modul nicht |
-| 404 | Adresse falsch, Modul nicht aktiv oder der normale Port statt 8081 |
+| 404 | Adresse falsch oder der normale Port statt 8081 |
+| verbunden, aber Werkzeuge fehlen | das Token nennt das Modul nicht, hat nur Leserecht, oder das Modul ist nicht aktiv |
 | 429 | zu viele falsche Tokens von dieser Adresse, kurz warten |
 | Container startet nicht, Log nennt `Mcp:…` | ungültige Adresse, `/0` oder ein schon benutzter Port |

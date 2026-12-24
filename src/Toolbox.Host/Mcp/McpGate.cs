@@ -53,11 +53,9 @@ public static class McpGate
             : "Adresse steht nicht in Mcp:AllowedNetworks";
     }
 
-    /// <summary>Genau /api/&lt;id&gt;/mcp, wie das Routing ohne Groß- und Kleinschreibung und auch mit "/" am Ende.</summary>
+    /// <summary>Genau /mcp, wie das Routing ohne Groß- und Kleinschreibung und auch mit "/" am Ende.</summary>
     private static bool IsMcpPath(PathString path)
-        => path.Value?.TrimEnd('/').Split('/') is ["", var api, { Length: > 0 }, var mcp]
-            && api.Equals("api", StringComparison.OrdinalIgnoreCase)
-            && mcp.Equals("mcp", StringComparison.OrdinalIgnoreCase);
+        => path.StartsWithSegments(McpTools.Path, out var rest) && rest.Value?.Trim('/') is null or "";
 
     private static Task Refuse(HttpContext context, int status)
     {

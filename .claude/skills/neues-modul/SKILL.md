@@ -1,6 +1,6 @@
 ---
 name: neues-modul
-description: Verwenden, wenn in der Toolbox (Toolbox.slnx, src/Modules) ein neues Modul, ein neuer Dienst oder ein neues Werkzeug unter /api/<id> entstehen soll, z. B. Dateiablage, Secrets, Konverter, Ping oder DNS, oder wenn ein Modul eine EF-Migration braucht, nicht geladen wird oder in Tests mit 404 antwortet.
+description: Verwenden, wenn in der Toolbox (Toolbox.slnx, src/Modules) ein neues Modul, ein neuer Dienst oder ein neues Werkzeug unter /api/<id> entstehen soll, wenn ein Modul neue Routen, Funktionen oder MCP-Werkzeuge für KI-Agenten bekommt, z. B. Dateiablage, Secrets, Konverter, Ping oder DNS, oder wenn ein Modul eine EF-Migration braucht, nicht geladen wird oder in Tests mit 404 antwortet.
 ---
 
 # Neues Modul
@@ -17,7 +17,32 @@ Antwort das Modul grundlegend ändert.
 - **Name:** Die ID ist der Modulname in Kleinbuchstaben (`Links` → `links`).
 - **Speichert es etwas?** Dann hat es einen Eintrag (Einzahl, `Link`), sonst keine Datenbank.
 - **Läuft etwas ab?** Dann Aufräumaufgabe, siehe unten.
+- **Was sollen KI-Agenten damit tun?** Gehört bei jedem Modul und jeder neuen Funktion dazu, siehe unten.
 - **Fest ins Image** (`--image`) oder nur über den eingebundenen Ordner `/modules`?
+
+## MCP immer mitdenken
+
+Der **Kern** ist der MCP-Server: eine Adresse (`/mcp`), dazu Port, erlaubte Adressen, Tokens, Rechte, Fehlertexte und
+Protokoll. Ein Modul **hängt nur Werkzeuge ein**, in `MapTools`. Fehlt am MCP-Verhalten etwas Allgemeines, gehört es
+in `src/Toolbox.Host/Mcp`, damit es für alle Module gilt.
+
+Im Modul deshalb **nie**: das Paket `ModelContextProtocol`, ein eigener MCP-Server oder Endpunkt, Prüfungen von Token,
+Adresse oder Leserecht.
+
+Für jede Funktion, auch wenn sie später zu einem bestehenden Modul dazukommt, entscheiden:
+
+| Frage | Folge |
+|---|---|
+| Nützt sie einem Agenten? | Ja: Werkzeug und Test dazu. Nein: weglassen und am Ende mit Grund nennen. Mindestens ein Werkzeug braucht jedes Modul. |
+| Ändert sie etwas, auch außerhalb der Toolbox? | `tools.Write`, sonst `tools.Read`. Agenten mit Leserecht sehen nur `Read`. |
+| Geht dabei etwas verloren? | `destructive: true`, dann fragen viele Agenten erst nach. |
+| Darf ein KI-Anbieter das Ergebnis sehen? | Was ein Werkzeug liefert, geht dorthin. Geheimnisse wie Passwörter nicht zurückgeben. |
+| Kann das Ergebnis groß werden? | Listen kürzen oder seitenweise liefern, das Ganze über ein eigenes `_get`. |
+
+- Name: `<id>_<tätigkeit>`, z. B. `links_list`. Alle Module teilen sich eine Werkzeugliste, deshalb wenige, klare
+  Werkzeuge statt eines je Route.
+- Die Beschreibung ist alles, was der Agent weiß: was es tut, Grenzen, und woher eine ID kommt.
+- Regeln gehören in den Dienst (`LinkService`), dann gelten sie für Routen und Agenten gleich.
 
 ## Ablauf
 
@@ -31,9 +56,7 @@ dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link --image
    `Toolbox.slnx`, `Toolbox.Tests.csproj` und `ModuleFolders.cs` ein, mit `--image` auch ins `Dockerfile`.
 2. **Fachliches** ausfüllen. `Title` ist nur ein Beispielfeld: in `Link.cs`, `LinkService.cs`,
    `LinkTools.cs` und `LinksTests.cs` durch die echten Felder ersetzen. Für jede eigene Regel ein Test.
-   Regeln gehören in `LinkService`, dann gelten sie für Routen und Agenten gleich; ablehnen mit `RejectedException`.
-   Jedes Modul braucht mindestens ein **MCP-Werkzeug** (`MapTools`). Was etwas ändert, mit `tools.Write` anmelden,
-   Endgültiges mit `destructive: true`. Beschreibungen so, dass ein Agent ohne weitere Anleitung zurechtkommt.
+   Ablehnen mit `RejectedException`. Kommt eine Route dazu, gleich über ihr Werkzeug entscheiden.
 3. **Migration**, erst wenn die Felder stehen. Vorher lädt der Kern das Modul nicht.
    Ohne Datenbank entfällt sie.
    ```bash
@@ -146,6 +169,7 @@ die Testuhr.
 
 Webseite, `Toolbox.Client` und Desktop-App kennen nur Snippets; nur auf Wunsch erweitern. Zum Schluss sagen:
 
-- KI-Agenten erreichen das Modul unter `/api/links/mcp`, Einrichtung in `docs/mcp.md`.
+- Welche Werkzeuge KI-Agenten bekommen und welche Funktionen bewusst keines haben.
+- Agenten brauchen ein neues Token, das `links` nennt. Die Adresse bleibt dieselbe (`docs/mcp.md`).
 - Ist `Modules__Enabled` gesetzt, muss die neue ID dort dazu.
 - Welche Grenzen und Regeln du selbst festgelegt hast.

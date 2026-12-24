@@ -63,10 +63,7 @@
                 @if (_mcp is { Enabled: true })
                 {
                     <span>Hierhin verbindet sich der Agent:</span>
-                    @foreach (var module in _createdFor.Modules)
-                    {
-                        <code>@($"http://<Adresse der Toolbox im Heimnetz>:{_mcp.Port}/api/{module}/mcp")</code>
-                    }
+                    <code>@($"http://<Adresse der Toolbox im Heimnetz>:{_mcp.Port}/mcp")</code>
                 }
                 else
                 {
