@@ -32,6 +32,21 @@ public sealed class ModuleRoutingTests : IDisposable
         Assert.Equal(["nosniff"], response.Headers.GetValues("X-Content-Type-Options"));
     }
 
+    [Fact]
+    public async Task Rejection_becomes_problem_details()
+    {
+        var client = await _factory.CreateSessionClient("anna");
+
+        var plain = await client.GetAsync("/api/good/reject", Ct);
+        var field = await client.GetAsync("/api/good/rejectfield", Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, plain.StatusCode);
+        Assert.Equal("application/problem+json", plain.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("Testablehnung", (await Json(plain)).GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, field.StatusCode);
+        Assert.Equal("Testfeld", (await Json(field)).GetProperty("errors").GetProperty("title")[0].GetString());
+    }
+
     [Theory]
     [InlineData("anonymous", "AllowAnonymous")]
     [InlineData("mapthrows", "Testfehler in MapEndpoints")]
@@ -188,6 +203,9 @@ public sealed class ModuleRoutingTests : IDisposable
 
         Assert.Equal(["/api/connect/token", "/health", "/login"], anonymous);
     }
+
+    private static Task<JsonElement> Json(HttpResponseMessage response)
+        => response.Content.ReadFromJsonAsync<JsonElement>(Ct);
 
     private static async Task<ModuleInfo[]> Modules(HttpClient client)
         => (await client.GetFromJsonAsync<ModuleInfo[]>("/api/modules", Ct))!;

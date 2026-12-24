@@ -46,6 +46,8 @@ public sealed class TestModule : IModule
     public void MapEndpoints(RouteGroupBuilder group)
     {
         var ping = group.MapGet("/ping", () => "pong");
+        group.MapGet("/reject", string () => throw new RejectedException("Testablehnung", 409));
+        group.MapGet("/rejectfield", string () => throw new RejectedException("Testfeld", 400, "title"));
 
         // "namea" und "nameb" vergeben denselben Endpunktnamen.
         if (Id is "namea" or "nameb")

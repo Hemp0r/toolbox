@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 
 namespace Toolbox.Host.Modules;
@@ -82,12 +83,27 @@ public static class ModuleMapper
         group.RequireAuthorization(policy => policy
             .RequireAuthenticatedUser()
             .AddRequirements(new ModuleAccessRequirement(entry.Id)));
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            try
+            {
+                return await next(context);
+            }
+            catch (RejectedException ex)
+            {
+                return ToProblem(ex);
+            }
+        });
 
         entry.Module!.MapEndpoints(group);
 
         // Erst hier entstehen die Endpunkte, deshalb gehören auch ihre Fehler zum Modul.
         return [.. routes.DataSources.SelectMany(source => source.Endpoints)];
     }
+
+    private static IResult ToProblem(RejectedException ex) => ex.Field is { } field
+        ? Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [ex.Message] }, statusCode: ex.Status)
+        : Results.Problem(detail: ex.Message, statusCode: ex.Status);
 
     /// <summary>Sammelt die Routen eines Moduls, ohne sie schon in die Anwendung zu hängen.</summary>
     private sealed class ModuleRoutes(IEndpointRouteBuilder app) : IEndpointRouteBuilder
