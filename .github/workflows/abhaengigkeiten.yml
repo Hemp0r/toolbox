@@ -1,0 +1,41 @@
+# Meldet GitHub die tatsächlich verwendeten NuGet-Pakete, auch die indirekten. Danach bewertet Dependabot
+# sie laufend und meldet Sicherheitslücken unter "Security". Von selbst sieht GitHub die Versionen nicht,
+# weil sie zentral in Directory.Packages.props stehen.
+#
+# Bewusst ohne dependabot.yml: die steuert nur Pull Requests mit Updates, und die sind nicht gewünscht.
+name: Abhängigkeiten
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/*.csproj"
+      - Directory.Packages.props
+      - Directory.Build.props
+      - global.json
+      - .github/workflows/abhaengigkeiten.yml
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  melden:
+    name: Pakete melden
+    # Dependabot bewertet nur den Standardbranch.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # verlangt GitHub zum Übermitteln der Paketliste
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore
+      - uses: advanced-security/component-detection-dependency-submission-action@9887d3a4295305f4e7b03a1cfdb2099d44cadf52 # v0.2.1
+        with:
+          detectorsCategories: NuGet
+          fail-on-empty: "true"
