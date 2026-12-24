@@ -35,6 +35,9 @@ public interface IAutostart
 
 public interface IClipboard
 {
+    /// <summary>Steigt mit jeder Änderung, auch durch andere Apps; null, wenn das System nicht mitzählt.</summary>
+    long? ChangeCount { get; }
+
     /// <returns>null, wenn etwas anderes als Text darin liegt oder gar nichts.</returns>
     Task<string?> GetTextAsync();
     Task SetTextAsync(string text);

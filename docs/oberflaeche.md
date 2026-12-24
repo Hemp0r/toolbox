@@ -1,0 +1,121 @@
+# Webseite und Desktop-App benutzen
+
+Die **Webseite** ist die Adresse der Toolbox, zum Beispiel `https://toolbox.example.com`. Dort
+liegen Snippets und Tokens, und es ist nichts einzurichten. Die **Desktop-App** sitzt in der
+Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
+
+## 1. App bauen
+
+Nötig ist das [.NET-11-SDK](https://dotnet.microsoft.com/download). Im Ordner der Toolbox:
+
+```bash
+packaging/desktop.sh osx-arm64   # Mac mit Apple-Chip
+packaging/desktop.sh osx-x64     # Mac mit Intel-Chip
+packaging/desktop.sh win-x64
+packaging/desktop.sh linux-x64
+```
+
+Das Ergebnis liegt in `dist/<system>/`. Auf dem Zielrechner muss .NET nicht installiert sein. Die
+Mac-App lässt sich nur auf einem Mac bauen. Unter Windows braucht das Skript die Git Bash.
+
+Wer ohne das Skript baut: Avalonia, die Grundlage der App, schickt beim Bauen anonyme
+Nutzungsdaten an den Hersteller. `AVALONIA_TELEMETRY_OPTOUT=1` schaltet das ab, das Skript setzt es
+selbst. Die fertige App schickt nichts.
+
+## 2. App starten
+
+**Mac** (ab macOS 14): `Toolbox.app` zuerst nach „Programme“ ziehen, dann öffnen. Auf dem Mac, auf dem
+sie gebaut wurde, geht das ohne Nachfrage.
+
+Kam sie per AirDrop oder Download, blockiert macOS sie, denn sie hat kein Entwicklerzertifikat.
+Dann einmal öffnen, die Meldung schließen und unter Systemeinstellungen > Datenschutz & Sicherheit
+„Dennoch öffnen“ wählen.
+
+**Windows:** den ganzen Ordner `win-x64` an einen festen Platz kopieren und `toolbox-desktop.exe`
+starten.
+
+**Linux:** den ganzen Ordner `linux-x64` an einen festen Platz kopieren. Für die Anmeldung braucht
+die App `secret-tool` und einen Schlüsselbund wie GNOME Keyring oder KWallet:
+
+```bash
+sudo apt install libsecret-tools   # Debian, Ubuntu
+```
+
+Startet sie nicht, fehlt meist `libicu` oder `libfontconfig1`.
+
+GNOME zeigt das Symbol nur mit der Erweiterung „AppIndicator“. Ohne Symbol öffnet ein weiterer Start
+von `toolbox-desktop` das Fenster.
+
+## 3. Verbinden
+
+1. Beim ersten Start erscheint „Mit der Toolbox verbinden“. Adresse eintragen.
+2. „Im Browser anmelden“ drücken und dort „Verbinden“ bestätigen.
+
+Steht die Toolbox im eigenen Netz, fragt macOS womöglich, ob die App auf Geräte im lokalen Netzwerk
+zugreifen darf. Ohne Erlaubnis erreicht sie die Toolbox nicht.
+
+**Ohne Browser:** auf der Webseite unter „Tokens“ ein Token mit dem Modul `snippets` anlegen, unter
+„Token von Hand eintragen“ einfügen und „Mit Token verbinden“ drücken.
+
+Die Verbindung gilt 90 Tage, danach bietet die App „Neu verbinden“ an. Geht ein Rechner verloren, das
+Token „Desktop-App (<Name>)“ auf der Webseite widerrufen.
+
+## 4. Benutzen
+
+| | Mac | Windows |
+|---|---|---|
+| Zwischenablage senden | ⌃⌥C | Ctrl+Alt+C |
+| Neuestes Snippet holen | ⌃⌥V | Ctrl+Alt+V |
+| Fenster öffnen | Klick auf das Symbol | Klick auf das Symbol |
+| Menü, auch zum Beenden | Rechtsklick auf das Symbol | Rechtsklick auf das Symbol |
+
+- Die Tastenkombinationen lassen sich unter „Einstellungen“ ändern: Feld anklicken, neue drücken,
+  speichern.
+- Ist eine schon vergeben, sagt die App es und läuft weiter. Am Mac fällt das oft nicht auf; dann
+  reagiert die Toolbox, und die andere App bekommt die Tasten nicht mehr.
+- Die App liest die Zwischenablage nur beim Senden und verschickt nur Text, höchstens 1 MiB.
+
+**Linux:** Die App kann hier keine Tastenkombinationen anlegen. In den Tastatureinstellungen des
+Systems zwei eigene anlegen, die diese Befehle aufrufen:
+
+```
+/pfad/zu/toolbox-desktop send
+/pfad/zu/toolbox-desktop latest
+```
+
+Am Mac und unter Windows gehen dieselben Befehle, am Mac mit
+`/Applications/Toolbox.app/Contents/MacOS/toolbox-desktop`.
+
+## 5. Neue Version
+
+App beenden, neu bauen und die alte ersetzen. Adresse und Anmeldung bleiben.
+
+**Am Mac** hält macOS die neu gebaute App für eine fremde und fragt beim ersten Start, ob sie auf den
+Schlüsselbund zugreifen darf: Anmeldepasswort des Macs eingeben und **„Immer erlauben“** wählen. Mit
+„Erlauben“ fragt es bei jedem Start wieder.
+
+Wurde die App verschoben, unter „Einstellungen“ den Haken „Beim Anmelden am Rechner starten“ neu
+setzen.
+
+## Entfernen
+
+Den Haken „Beim Anmelden am Rechner starten“ wegnehmen und speichern, die App beenden und löschen.
+Dann das Token auf der Webseite widerrufen. Übrig bleiben der Eintrag „Toolbox“ im Schlüsselbund und
+ein Ordner mit den Einstellungen:
+
+| System | Ordner |
+|---|---|
+| Mac | `~/Library/Application Support/Toolbox` |
+| Windows | `%APPDATA%\Toolbox` |
+| Linux | `~/.config/Toolbox` |
+
+## Was nicht ausprobiert ist
+
+- **Windows:** gar nicht. Die App ist nur gebaut.
+- **Linux:** nur, dass sie auf Debian ohne echte Oberfläche startet und dass `secret-tool` die
+  Anmeldung behält. Nicht das Symbol, die Fenster und der Start beim Anmelden.
+- **Mac:** Verbinden, Senden, Holen, Klick und Rechtsklick sind geprüft, aber mit nachgestellten
+  Klicks und Tasten bei gesperrtem Bildschirm. Nicht geprüft sind echte Tasten, der Start beim
+  Anmelden, mehrere Bildschirme und die Nachfragen von macOS.
+- Wird die App am Mac gestartet, während der Bildschirm aus ist, stürzt sie ab. Dann einfach noch
+  einmal starten.

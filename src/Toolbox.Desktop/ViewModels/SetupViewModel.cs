@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Toolbox.Desktop.Platform;
 using Toolbox.Desktop.Services;
 
@@ -6,6 +7,9 @@ namespace Toolbox.Desktop.ViewModels;
 /// <summary>Einrichtung und Einstellungen.</summary>
 public sealed class SetupViewModel : ViewModel
 {
+    // Geht auf jedem System.
+    private static readonly Hotkey Example = new(KeyModifiers.Control | KeyModifiers.Shift, Key.X);
+
     private readonly Connection _connection;
     private readonly IBrowser _browser;
     private readonly TimeProvider _time;
@@ -23,9 +27,6 @@ public sealed class SetupViewModel : ViewModel
         Latest = connection.Settings?.Latest ?? Hotkey.DefaultLatest;
         TokenPlaceholder = connection.Toolbox is null ? "tbx_…" : "unverändert";
         ConnectText = connection.Toolbox is null ? "Mit Token verbinden" : "Speichern";
-        TokenHint = "Nur nötig, wenn du dich nicht im Browser anmeldest. " + (platform.KeepsSecrets
-            ? "Es landet im Schlüsselbund deines Systems."
-            : "Hier gibt es keinen Schlüsselbund, deshalb gilt es nur, bis du die App beendest.");
         HotkeysSupported = platform.Hotkeys.Supported;
         AutostartSupported = platform.Autostart.Supported;
         // Beim ersten Einrichten vorgeschlagen, danach so, wie es ist.
@@ -56,7 +57,8 @@ public sealed class SetupViewModel : ViewModel
     public string ConnectText { get; }
 
     public string TokenPlaceholder { get; }
-    public string TokenHint { get; }
+    public string TokenHint { get; } =
+        "Nur nötig, wenn du dich nicht im Browser anmeldest. Es landet im Schlüsselbund deines Systems.";
     public Hotkey Send { get; set => Set(ref field, value); }
     public Hotkey Latest { get; set => Set(ref field, value); }
     public bool HotkeysSupported { get; }
@@ -71,8 +73,8 @@ public sealed class SetupViewModel : ViewModel
     /// <summary>Erklärt, warum die gedrückte Kombination nicht geht, oder räumt die Erklärung wieder weg.</summary>
     public void CheckHotkey(Hotkey pressed) => Error = pressed.IsUsable
         ? null
-        : $"{Shortcuts.Display(pressed)} benutzen schon das System oder andere Apps. Nimm eine andere mit zwei "
-            + $"Zusatztasten, zum Beispiel {Shortcuts.Display(Hotkey.DefaultSend)}.";
+        : $"{Shortcuts.Display(pressed)} tippt ein Zeichen oder gehört schon dem System oder anderen Apps. Nimm eine "
+            + $"andere mit zwei Zusatztasten, zum Beispiel {Shortcuts.Display(Example)}.";
 
     /// <returns>true, wenn die Toolbox Adresse und Token angenommen hat und beides gespeichert ist.</returns>
     public async Task<bool> ConnectAsync(CancellationToken ct)

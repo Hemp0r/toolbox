@@ -237,10 +237,13 @@ public sealed class ActionsTests
     }
 
     [Theory]
-    [InlineData("gerade kopiert")]
-    [InlineData(null)]
-    public async Task Fetching_never_overwrites_what_was_copied_meanwhile(string? copied)
+    [InlineData("gerade kopiert", false)]
+    [InlineData(null, false)]
+    [InlineData("gerade kopiert", true)]
+    [InlineData(null, true)]
+    public async Task Fetching_never_overwrites_what_was_copied_meanwhile(string? copied, bool counts)
     {
+        _clipboard.Counts = counts;
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
         var id = _api.Add("von der Toolbox").Id;
@@ -258,8 +261,93 @@ public sealed class ActionsTests
     }
 
     [Fact]
-    public async Task Two_fetches_in_a_row_do_not_block_each_other()
+    public async Task Counting_system_notices_an_image_replaced_by_a_file_without_reading()
     {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        _api.Add("von der Toolbox");
+        (_clipboard.Counts, _clipboard.Text) = (true, null);
+        var fetch = _actions.FetchLatestAsync(Ct);
+        _clipboard.Text = null;
+        answer.SetResult();
+        Assert.StartsWith("Die Zwischenablage hat sich inzwischen geändert", (await fetch).Detail);
+
+        Assert.False((await _actions.FetchLatestAsync(Ct)).IsError);
+        Assert.Equal("von der Toolbox", _clipboard.Text);
+        Assert.Equal(0, _clipboard.Reads);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fetching_the_same_again_and_again_asks_once(bool counts)
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        _api.Add("neu");
+        _clipboard.Counts = counts;
+        var running = Enumerable.Range(0, 20).Select(_ => _actions.FetchLatestAsync(Ct)).ToList();
+        answer.SetResult();
+        Assert.All(await Task.WhenAll(running), notice => Assert.False(notice.IsError));
+        Assert.Single(_api.Requests);
+
+        await _actions.FetchLatestAsync(Ct);
+        Assert.Equal(2, _api.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fetching_again_after_copying_something_else_replaces_that(bool counts)
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        _api.Add("neu");
+        _clipboard.Counts = counts;
+        var first = _actions.FetchLatestAsync(Ct);
+        _clipboard.Text = "gerade kopiert";
+        var second = _actions.FetchLatestAsync(Ct);
+        answer.SetResult();
+        Assert.True((await first).IsError);
+        Assert.False((await second).IsError);
+        Assert.Equal("neu", _clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Fetching_after_sending_does_not_join_a_fetch_from_before()
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        _api.Add("älter");
+        _clipboard.Text = "meins";
+        var running = new[] { _actions.FetchLatestAsync(Ct), _actions.SendAsync(Ct), _actions.FetchLatestAsync(Ct) };
+        answer.SetResult();
+        Assert.All(await Task.WhenAll(running), notice => Assert.False(notice.IsError));
+        Assert.Equal("meins", _clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Fetching_the_latest_after_another_snippet_leaves_the_latest()
+    {
+        var answer = new TaskCompletionSource();
+        _api.Delay = answer.Task;
+        _api.Add("neu");
+        var old = _api.Add("alt");
+        var running = new[]
+        {
+            _actions.FetchLatestAsync(Ct), _actions.FetchAsync(old.Id, Ct), _actions.FetchLatestAsync(Ct),
+        };
+        answer.SetResult();
+        await Task.WhenAll(running);
+        Assert.Equal("neu", _clipboard.Text);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_fetches_in_a_row_do_not_block_each_other(bool counts)
+    {
+        _clipboard.Counts = counts;
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
         var (first, second) = (_api.Add("eins"), _api.Add("zwei"));

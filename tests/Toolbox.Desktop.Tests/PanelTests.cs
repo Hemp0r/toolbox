@@ -1,4 +1,5 @@
 using System.Net;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -161,6 +162,17 @@ public sealed class PanelTests : UiTest
         await shell.ExecuteAsync(AppCommand.Latest);
         Assert.True(Find<TextBlock>(shell.Notice!, "Detail").IsVisible);
         Assert.False(Find<Button>(shell.Notice!, "Reconnect").IsVisible);
+    });
+
+    [Fact]
+    public Task Opens_at_the_icon() => RunAsync(shell =>
+    {
+        shell.TrayArea = () => new PixelRect(600, 0, 40, 30);
+        shell.ShowPanel();
+        var panel = shell.Panel!;
+        Assert.Equal(620, panel.Position.X + panel.VisibleBounds.Center.X, tolerance: 1);
+        Assert.Equal(30 + 12, panel.Position.Y + panel.VisibleBounds.Y, tolerance: 1);
+        return Task.CompletedTask;
     });
 
     [Fact]

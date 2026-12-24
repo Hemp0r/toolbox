@@ -34,6 +34,9 @@ public sealed class Shell : IDisposable
             () => _ = ExecuteAsync(action == HotkeyAction.Send ? AppCommand.Send : AppCommand.Latest));
     }
 
+    /// <summary>Wo das Symbol sitzt, sobald es eines gibt; null, wenn das System es nicht sagt.</summary>
+    public Func<PixelRect?> TrayArea { get; set; } = () => null;
+
     public PanelWindow? Panel { get; private set; }
     public SetupWindow? Setup { get; private set; }
     public NoticeWindow? Notice { get; private set; }
@@ -110,7 +113,7 @@ public sealed class Shell : IDisposable
             Panel = null;
             _panelClosed = _time.GetTimestamp();
         };
-        Placement.KeepAtTray(Panel);
+        Placement.KeepAtTray(Panel, TrayArea);
         Panel.Show();
         Panel.Activate();
         _ = model.LoadAsync();
@@ -178,7 +181,7 @@ public sealed class Shell : IDisposable
             if (Notice == window)
                 Notice = null;
         };
-        Placement.KeepBeside(window, Panel);
+        Placement.KeepBeside(window, Panel, TrayArea);
         window.Show();
     }
 
@@ -198,7 +201,7 @@ public sealed class Shell : IDisposable
     {
         try
         {
-            if (_platform.Autostart.Supported && _platform.Autostart.Enabled != enabled)
+            if (_platform.Autostart.Supported)
                 _platform.Autostart.Enabled = enabled;
         }
         catch (IOException ex)

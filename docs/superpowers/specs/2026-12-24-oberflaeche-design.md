@@ -1,6 +1,6 @@
 # Toolbox: Webseite und Desktop-App
 
-Stand: 2026-12-24 · Status: freigegeben · Mockup: https://claude.ai/artifact/JuHJtkFJBDhPRfNnQVeAXk
+Stand: 2026-12-24 · Status: umgesetzt, Windows nur gebaut · Mockup: https://claude.ai/artifact/JuHJtkFJBDhPRfNnQVeAXk
 
 ## Zweck
 

@@ -42,9 +42,20 @@ public sealed record Hotkey(KeyModifiers Modifiers, Key Key)
     /// Buchstaben und Ziffern brauchen zwei Zusatztasten: mit einer sind sie überall vergeben (Cmd+C, Ctrl+V)
     /// oder tippen am Mac ein Sonderzeichen (Alt).
     /// </summary>
-    public bool IsUsable => IsCombination
-        && (IsFunctionKey || ActiveModifiers.Count() >= 2)
+    public bool IsUsable => IsUsableOn(OperatingSystem.IsWindows());
+
+    public bool IsUsableOn(bool windows) => IsCombination
+        && (IsFunctionKey || ActiveModifiers.Count() >= 2 && !TypesCharacter(windows))
         && !Reserved.Contains(this);
+
+    // Alt+Umschalt tippt am Mac ein Sonderzeichen. Unter Windows ist Ctrl+Alt dasselbe wie AltGr; welche Tasten
+    // damit tippen, hängt von der Tastatur ab. Nur die beiden Vorschläge bleiben, auf der deutschen sind sie frei.
+    private bool TypesCharacter(bool windows) => (Modifiers & ~KeyModifiers.Shift) switch
+    {
+        KeyModifiers.Alt => true,
+        KeyModifiers.Control | KeyModifiers.Alt => windows && this != DefaultSend && this != DefaultLatest,
+        _ => false,
+    };
 
     private bool IsCharacter => Key is >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9;
 

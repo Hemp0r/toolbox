@@ -49,13 +49,27 @@ public sealed class SettingsTests : IDisposable
     [InlineData("{}")]
     [InlineData("""{"address":null,"send":"Ctrl+Alt+C","latest":"Ctrl+Alt+V"}""")]
     [InlineData("""{"address":"http://example.com","send":"Ctrl+Alt+C","latest":"Ctrl+Alt+V"}""")]
-    [InlineData("""{"address":"https://example.com","send":"C","latest":"Ctrl+Alt+V"}""")]
-    [InlineData("""{"address":"https://example.com","send":"Ctrl+Alt+C"}""")]
     public void Broken_file_means_setting_up_again(string json)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_store.Path)!);
         File.WriteAllText(_store.Path, json);
         Assert.Null(_store.Load());
+    }
+
+    [Theory]
+    [InlineData("\"C\"", "\"Ctrl+Shift+X\"", "Ctrl+Alt+C", "Ctrl+Shift+X")]
+    [InlineData("\"Ctrl+Shift+X\"", "null", "Ctrl+Shift+X", "Ctrl+Alt+V")]
+    [InlineData("\"Alt+Shift+K\"", "\"Meta+V\"", "Ctrl+Alt+C", "Ctrl+Alt+V")]
+    // Der Vorschlag ist schon für das andere vergeben.
+    [InlineData("null", "\"Ctrl+Alt+C\"", "Ctrl+Alt+V", "Ctrl+Alt+C")]
+    [InlineData("\"Ctrl+Alt+V\"", "null", "Ctrl+Alt+V", "Ctrl+Alt+C")]
+    public void Refused_hotkey_keeps_the_address(string send, string latest, string usedSend, string usedLatest)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_store.Path)!);
+        File.WriteAllText(_store.Path, $$"""{"address":"https://example.com","send":{{send}},"latest":{{latest}}}""");
+        Assert.Equal(
+            new Settings(new Uri("https://example.com"), Hotkey.Parse(usedSend)!, Hotkey.Parse(usedLatest)!),
+            _store.Load());
     }
 
     [Fact]
@@ -95,6 +109,8 @@ public sealed class SettingsTests : IDisposable
     [InlineData(KeyModifiers.Control, Key.C)]
     [InlineData(KeyModifiers.Control, Key.V)]
     [InlineData(KeyModifiers.Alt, Key.L)]
+    [InlineData(KeyModifiers.Alt | KeyModifiers.Shift, Key.K)]
+    [InlineData(KeyModifiers.Alt | KeyModifiers.Shift, Key.D7)]
     [InlineData(KeyModifiers.Alt, Key.F4)]
     [InlineData(KeyModifiers.Control, Key.F4)]
     [InlineData(KeyModifiers.Meta | KeyModifiers.Shift, Key.D4)]
@@ -104,6 +120,22 @@ public sealed class SettingsTests : IDisposable
     [InlineData(KeyModifiers.Control | KeyModifiers.Shift, Key.V)]
     public void Hotkey_must_not_block_typing_or_what_every_app_uses(KeyModifiers modifiers, Key key)
         => Assert.False(new Hotkey(modifiers, key).IsUsable);
+
+    [Theory]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.Q, false)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.D7, false)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Shift, Key.C, false)]
+    // Die Vorschläge bleiben, und wo kein Zeichen entsteht, ist alles erlaubt.
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.C, true)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.V, true)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt, Key.F7, true)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta, Key.Q, true)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Shift, Key.Q, true)]
+    public void On_windows_ctrl_alt_types_characters(KeyModifiers modifiers, Key key, bool usable)
+    {
+        Assert.Equal(usable, new Hotkey(modifiers, key).IsUsableOn(windows: true));
+        Assert.True(new Hotkey(modifiers, key).IsUsableOn(windows: false));
+    }
 
     [Theory]
     [InlineData(null)]

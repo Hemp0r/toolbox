@@ -114,7 +114,7 @@ public sealed class SetupTests : UiTest
         Assert.Equal(Hotkey.DefaultSend, box.Hotkey);
         Assert.StartsWith(Shortcuts.Display(new Hotkey(KeyModifiers.Meta, Key.V)), error.Text);
 
-        Press(setup, Key.X, RawInputModifiers.Control | RawInputModifiers.Alt);
+        Press(setup, Key.X, RawInputModifiers.Control | RawInputModifiers.Shift);
         Assert.False(error.IsVisible);
         return Task.CompletedTask;
     });
@@ -399,15 +399,12 @@ public sealed class SetupTests : UiTest
             Assert.All(setup.GetVisualDescendants().OfType<HotkeyBox>(), box => Assert.False(box.IsEffectivelyVisible));
             Assert.True(Find<TextBlock>(setup, "NoHotkeys").IsVisible);
             Assert.False(Find<CheckBox>(setup, "Autostart").IsVisible);
-            Assert.Contains(
-                setup.GetVisualDescendants().OfType<TextBlock>(),
-                t => t.Text?.Contains("nur, bis du die App beendest") == true);
 
             Fill(setup);
             Click(Find<Button>(setup, "Connect"));
             await UntilAsync(() => shell.Panel is not null);
             Assert.Null(shell.Notice);
-        }, keepsSecrets: false);
+        });
     }
 
     [Fact]

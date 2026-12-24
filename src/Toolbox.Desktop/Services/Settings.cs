@@ -26,18 +26,22 @@ public sealed class SettingsStore(string directory)
         try
         {
             // Auch die Adresse noch einmal prüfen: an sie geht das Token.
-            return JsonSerializer.Deserialize(File.ReadAllBytes(Path), SettingsJson.Default.SettingsFile) is { } file
-                && Settings.ParseAddress(file.Address) is { } address
-                && Hotkey.Parse(file.Send) is { } send
-                && Hotkey.Parse(file.Latest) is { } latest
-                    ? new Settings(address, send, latest)
-                    : null;
+            if (JsonSerializer.Deserialize(File.ReadAllBytes(Path), SettingsJson.Default.SettingsFile) is not { } file
+                || Settings.ParseAddress(file.Address) is not { } address)
+                return null;
+            var latest = Hotkey.Parse(file.Latest);
+            var send = Hotkey.Parse(file.Send) ?? Unused(Hotkey.DefaultSend, Hotkey.DefaultLatest, latest);
+            return new Settings(address, send, latest ?? Unused(Hotkey.DefaultLatest, Hotkey.DefaultSend, send));
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             return null;
         }
     }
+
+    // Anstelle einer Kombination, die nicht (mehr) erlaubt ist.
+    private static Hotkey Unused(Hotkey suggestion, Hotkey alternative, Hotkey? other)
+        => suggestion == other ? alternative : suggestion;
 
     /// <exception cref="IOException">Der Ordner oder die Datei ist nicht beschreibbar.</exception>
     public void Save(Settings settings)

@@ -11,11 +11,30 @@ namespace Toolbox.Desktop.Tests;
 
 internal sealed class FakeClipboard : IClipboard
 {
-    public string? Text { get; set; } = "Vorher";
+    public string? Text
+    {
+        get;
+        set
+        {
+            field = value;
+            _changes++;
+        }
+    } = "Vorher";
+
     public bool Broken { get; set; }
 
+    /// <summary>Ob das System die Änderungen zählt.</summary>
+    public bool Counts { get; set; }
+    public int Reads { get; private set; }
+    public long? ChangeCount => Counts ? _changes : null;
+
+    private long _changes;
+
     public Task<string?> GetTextAsync()
-        => Broken ? throw new InvalidOperationException("belegt") : Task.FromResult(Text);
+    {
+        Reads++;
+        return Broken ? throw new InvalidOperationException("belegt") : Task.FromResult(Text);
+    }
 
     public Task SetTextAsync(string text)
     {

@@ -276,6 +276,9 @@ jedem Absender.
 
 ## 7. Benutzen
 
+`https://toolbox.example.com` öffnen und anmelden. Webseite und Desktop-App beschreibt
+[oberflaeche.md](oberflaeche.md). Der Rest dieses Abschnitts ist für Aufrufe mit `curl`.
+
 `https://toolbox.example.com/docs` öffnen, anmelden, unter `POST /api/tokens` ein Token
 erzeugen. Es wird nur dieses eine Mal angezeigt.
 
