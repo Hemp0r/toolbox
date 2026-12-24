@@ -1,6 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- Modul und zugleich das Programm, das ein einzelnes Bild umwandelt (Worker.cs). -->
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Für LibraryImport in FreeMemory. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <!-- Der Vertrag kommt aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
   <ItemGroup>

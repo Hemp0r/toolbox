@@ -296,6 +296,23 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
     }
 
     [Fact]
+    public async Task Cancelled_upload_leaves_no_files_and_does_not_block_the_next()
+    {
+        static string[] Folders() => Directory.GetDirectories(Path.GetTempPath(), "toolbox-bild-*");
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var upload = (await Client()).PostAsync($"{Url}?to=png", new Endless(), cancel.Token);
+        while (Folders().Length == 0)
+            await Task.Delay(20, Ct);
+
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => upload);
+        using var next = await Send(Heic, "png");
+
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+        Assert.Empty(Folders());
+    }
+
+    [Fact]
     public async Task Agent_learns_formats_and_limits()
     {
         await using var agent = await toolbox.Factory.CreateMcpClient("anna", "bilder", write: false);
@@ -383,6 +400,27 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
         Assert.True(
             Math.Abs(color.R - r) < 12 && Math.Abs(color.G - g) < 12 && Math.Abs(color.B - b) < 12,
             $"Bei {x},{y} ist {color}.");
+    }
+
+    /// <summary>Ein Upload, der nach dem ersten Stück hängen bleibt.</summary>
+    private sealed class Endless : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(
+            Stream stream, TransportContext? context, CancellationToken ct)
+        {
+            await stream.WriteAsync(Heic, ct);
+            await stream.FlushAsync(ct);
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     private sealed class UnknownLength(Stream data) : HttpContent

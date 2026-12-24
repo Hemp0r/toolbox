@@ -248,3 +248,7 @@ Ein Modul darf eigene NuGet-Pakete mitbringen; die Version steht in
 `Directory.Packages.props`. ASP.NET Core, `Microsoft.Extensions.*`, `Microsoft.OpenApi`,
 EF Core und SQLite kommen immer aus dem
 Kern, also keine neuere Version als er verlangen.
+
+Bringt ein Paket Bibliotheken in C mit, im `Dockerfile` nur die des Zielsystems ausliefern:
+`-a $TARGETARCH --no-self-contained`. Stürzt so eine Bibliothek ab oder braucht viel Speicher, reißt sie die ganze
+Toolbox mit; dann gehört sie in einen eigenen Prozess, siehe `src/Modules/Toolbox.Bilder/ImageConverter.cs`.

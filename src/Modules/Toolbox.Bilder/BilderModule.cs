@@ -50,16 +50,9 @@ public sealed class BilderModule : IModule
             () => new FormatInfo(
                 ImageFormats.InputNames, ImageFormats.OutputNames, ImageConverter.MaxBytes, ImageConverter.MaxPixels));
 
-    private static async Task ConvertAsync(
+    private static Task ConvertAsync(
         HttpContext http, ImageConverter converter, CancellationToken ct, string? to = null, bool stripMetadata = false)
-    {
-        using var turn = await converter.EnterAsync(ct);
-        using var image = await converter.ConvertAsync(
-            http.Request.Body, http.Request.ContentLength, to, stripMetadata, ct);
-        http.Response.ContentType = image.MediaType;
-        http.Response.ContentLength = image.Content.Length;
-        await image.Content.CopyToAsync(http.Response.Body, ct);
-    }
+        => converter.ConvertAsync(http, to, stripMetadata, ct);
 
     private sealed record FormatInfo(
         IReadOnlyList<string> Input, IReadOnlyList<string> Output, int MaxBytes, int MaxPixels);

@@ -34,7 +34,7 @@ Gemessen mit Magick.NET-Q8-AnyCPU 15.1.2 auf macOS arm64 und im Container für `
 Ohne Datenbank, fest im Image.
 
 `POST /api/bilder/convert?to=jpeg|png|webp&stripMetadata=false`: ein Bild als Body, die Antwort ist das fertige Bild.
-Je Bild eine Anfrage, so betrifft ein Fehler nur dieses Bild. Es wird nichts gespeichert und kein Dateiname geloggt.
+Je Bild eine Anfrage, so betrifft ein Fehler nur dieses Bild. Es wird nichts dauerhaft gespeichert und kein Dateiname geloggt.
 
 - **Eingabe:** HEIC/HEIF, JPEG, PNG, WebP, AVIF, TIFF, GIF, BMP. Entscheidend ist der Inhalt, nicht die Endung; nur
   diese Formate werden überhaupt an ImageMagick gegeben. Bei mehreren Bildern in einer Datei zählt das erste.
@@ -43,8 +43,10 @@ Je Bild eine Anfrage, so betrifft ein Fehler nur dieses Bild. Es wird nichts ges
   auch das Aufnahmedatum. Das Farbprofil bleibt immer, sonst stimmen die Farben nicht.
 - **Drehung:** wird ins Bild übernommen und in EXIF auf 1 gesetzt.
 - **Grenzen:** 30 MB je Datei, 50 Megapixel, geprüft an den Kopfdaten vor dem Dekodieren.
-- **Speicher:** Es läuft immer nur eine Umwandlung im ganzen Prozess, weitere warten. ImageMagick bekommt feste Grenzen
-  für Speicher und darf nicht auf `/tmp` ausweichen.
+- **Speicher:** Es läuft immer nur eine Umwandlung, weitere warten. ImageMagick bekommt feste Grenzen für Speicher.
+- **Eigener Prozess je Bild:** nach Messungen im Container ergänzt. Im Prozess der Toolbox blieb nach großen Bildern
+  Speicher belegt, und Docker beendete sie beim nächsten. Jetzt trifft das nur das eine Bild. Der Prozess kennt keine
+  Geheimnisse der Toolbox, hat 90 Sekunden und einen eigenen Ordner in `/tmp`, der danach gelöscht wird.
 - **Kaputte Dateien:** Bei HEIC und AVIF prüft das Modul, ob alle Blöcke der Datei vollständig da sind. Meldet
   ImageMagick beschädigte Bilddaten, auch nur als Warnung, wird abgelehnt.
 - Ablehnungen sind `RejectedException` mit deutschem Text: leer, unbekanntes Format, zu groß, zu viele Pixel, beschädigt.

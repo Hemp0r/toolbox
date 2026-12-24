@@ -13,25 +13,25 @@ Texte deutsch, Warnungen sind Fehler, die Content Security Policy bleibt unverä
 
 Dateien: `src/Modules/Toolbox.Bilder/`, `tests/Toolbox.Tests/BilderTests.cs`, Testbilder in `tests/Toolbox.Tests/bilder/`.
 
-- [ ] Tests: HEIC nach JPEG, PNG, WebP; Drehung aus HEIC, JPEG, PNG; Metadaten an und aus; Transparenz; CMYK;
+- [x] Tests: HEIC nach JPEG, PNG, WebP; Drehung aus HEIC, JPEG, PNG; Metadaten an und aus; Transparenz; CMYK;
       jede Ablehnung; ein Fehler hält das nächste Bild nicht auf; gleichzeitige Anfragen; Token; Werkzeug für Agenten.
-- [ ] `ImageFormats.Detect(byte[])` erkennt am Inhalt, `ImageContent.IsComplete(byte[])` prüft HEIC/AVIF auf Vollständigkeit.
-- [ ] `ImageConverter.ConvertAsync(Stream, long?, string?, bool, CancellationToken)` liefert das fertige Bild.
-- [ ] `POST /convert`, Werkzeug `bilder_formats`.
+- [x] `ImageFormats.Detect(byte[])` erkennt am Inhalt, `HeifFile.IsComplete` prüft HEIC/AVIF auf Vollständigkeit.
+- [x] `ImageConverter.ConvertAsync` startet je Bild einen Prozess (`Worker`) und reicht dessen Ausgabe weiter.
+- [x] `POST /convert`, Werkzeug `bilder_formats`.
 
 ## 2. Webseite
 
-Dateien: `src/Toolbox.Web/{Images.cs,ModuleNames.cs}`, `Pages/Images.razor`, `wwwroot/images.js`, dazu Layout, Token-Seite,
+Dateien: `src/Toolbox.Web/{ImageQueue.cs,ModuleNames.cs}`, `Pages/Images.razor`, `wwwroot/images.js`, dazu Layout, Token-Seite,
 `ModuleHint`, `Website.Pages`; Tests in `tests/Toolbox.Web.Tests/ImagesPageTests.cs`.
 
-- [ ] Tests: Auswahl, Start der Reihe nach, Fehler mittendrin, Abbrechen, Format und Checkbox, zu groß, zu viele,
+- [x] Tests: Auswahl, Start der Reihe nach, Fehler mittendrin, Abbrechen, Format und Checkbox, zu groß, zu viele,
       ZIP-Namen, abgelaufene Sitzung, Modul nicht aktiv, Abmelden leert alles.
-- [ ] Seite bauen, im Browser bei 1280 und 390 px prüfen, ZIP mit `unzip -t` prüfen.
+- [x] Seite bauen, im Browser bei 1280 und 390 px prüfen, ZIP mit `unzip -t` prüfen.
 
 ## 3. Betrieb
 
-- [ ] `Dockerfile` (nur die Bibliothek der Zielarchitektur, Lizenztexte), `image-testen.sh`, 48-Megapixel-HEIC bei 768 MB.
-- [ ] `docs/authelia.md`, `docs/oberflaeche.md`, `docs/mcp.md`; ganze Suite.
+- [x] `Dockerfile` (nur die Bibliothek der Zielarchitektur, Lizenztexte), `image-testen.sh`, 48-Megapixel-HEIC bei 768 MB.
+- [x] `docs/authelia.md`, `docs/oberflaeche.md`, `docs/mcp.md`; ganze Suite.
 
 ## Worauf bei der Durchsicht zu achten ist
 
