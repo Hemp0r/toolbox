@@ -5,6 +5,7 @@
     <!-- Nur angehoben: die vom OIDC-Handler mitgebrachte 10.0.2 hat eine bekannte Sicherheitslücke. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <PackageReference Include="Scalar.AspNetCore" />
     <ProjectReference Include="..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" />
     <!-- Nur die fertigen Dateien der Webseite. Ihre Bibliotheken gehören nicht in den Kern, sonst

@@ -14,6 +14,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using ModelContextProtocol.Client;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Data;
 
@@ -96,6 +97,18 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", created!.Token);
         return client;
     }
+
+    /// <summary>Ein KI-Agent am Endpunkt dieses Moduls.</summary>
+    public async Task<McpClient> CreateMcpClient(string name, string module, bool write)
+        => await McpClient.CreateAsync(
+            new HttpClientTransport(
+                new HttpClientTransportOptions
+                {
+                    Endpoint = new Uri(ClientOptions.BaseAddress, $"/api/{module}/mcp"),
+                    TransportMode = HttpTransportMode.StreamableHttp,
+                },
+                await CreateAgentClient(name, module, write)),
+            cancellationToken: TestContext.Current.CancellationToken);
 
     /// <summary>Ein Client am MCP-Port ohne Anmeldung.</summary>
     /// <param name="address">null: die Verbindung nennt keine Adresse.</param>

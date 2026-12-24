@@ -2,11 +2,12 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Mcp;
 
 namespace Toolbox.Host.Modules;
 
 /// <summary>
-/// Hängt die Routen der Module unter /api/&lt;id&gt; ein, immer mit Anmeldepflicht.
+/// Hängt die Routen der Module unter /api/&lt;id&gt; ein, immer mit Anmeldepflicht, und ihre MCP-Werkzeuge.
 /// Ein Modul, das sich nicht fehlerfrei und geschützt einhängen lässt, bekommt gar keine Route.
 /// </summary>
 public static class ModuleMapper
@@ -23,12 +24,19 @@ public static class ModuleMapper
             try
             {
                 var endpoints = BuildEndpoints(app, entry);
-                if (FindError(endpoints, names, policies) is { } error)
+                var tools = new ModuleTools();
+                entry.Module!.MapTools(tools);
+                var error = FindError(endpoints, names, policies) ?? McpTools.FindError(entry.Id, tools, endpoints);
+                if (error is not null)
                 {
                     app.Logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
                     entry.Fail(error);
                     continue;
                 }
+
+                var mcp = new ModuleRoutes(app);
+                mcp.MapModuleTools(entry.Id, tools);
+                endpoints.AddRange(mcp.DataSources.SelectMany(source => source.Endpoints));
 
                 // Genau die geprüften Endpunkte: die Quellen des Moduls würden sie sonst neu erzeugen.
                 sources.Add(new DefaultEndpointDataSource(endpoints));
@@ -37,7 +45,7 @@ public static class ModuleMapper
             catch (Exception ex)
             {
                 app.Logger.LogError(ex, "Modul {ModuleId} konnte nicht eingehängt werden", entry.Id);
-                entry.Fail($"MapEndpoints fehlgeschlagen: {ex.Message}");
+                entry.Fail($"Einhängen fehlgeschlagen: {ex.Message}");
             }
         }
     }

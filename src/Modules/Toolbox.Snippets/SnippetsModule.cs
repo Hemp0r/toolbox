@@ -17,4 +17,6 @@ public sealed class SnippetsModule : IModule
     }
 
     public void MapEndpoints(RouteGroupBuilder group) => group.MapSnippetEndpoints();
+
+    public void MapTools(ModuleTools tools) => tools.MapSnippetTools();
 }

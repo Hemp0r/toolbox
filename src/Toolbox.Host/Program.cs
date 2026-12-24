@@ -19,6 +19,9 @@ builder.Logging.ClearProviders().AddJsonConsole();
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
 
+// Auf "Trace" schriebe das Paket ganze Nachrichten ins Log.
+builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
+
 using var startupLogging = LoggerFactory.Create(logging => logging.AddJsonConsole());
 var catalog = ModuleCatalog.Load(
     config.GetSection("Modules:Paths").Get<string[]>() ?? [],
@@ -32,6 +35,7 @@ builder.Services.AddSingleton(catalog);
 builder.Services.AddSingleton(mcp);
 builder.Services.AddToolboxDatabase(config);
 builder.Services.AddToolboxAuth(config);
+builder.Services.AddToolboxMcp();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck("modules", () => catalog.Entries.All(e => e.IsActive)
