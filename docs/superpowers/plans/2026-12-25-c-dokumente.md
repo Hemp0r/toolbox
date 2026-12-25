@@ -51,9 +51,9 @@ Seiten:** `docs/modul-schreiben.md` · **Mockup:** [Variante A](https://claude.a
 | `POST /pdf/rotate?angle=90\|180\|270&pages=` | PDF, ohne `pages` alle Seiten |
 | `POST /pdf/compress` | PDF |
 
-- [ ] Vorbereiten: `qpdf` lokal (`brew install qpdf`, vom Nutzer freigegeben), in der CI bei den Tests und im Image mit
+- [x] Vorbereiten: `qpdf` lokal (`brew install qpdf`, vom Nutzer freigegeben), in der CI bei den Tests und im Image mit
       `apt-get install --no-install-recommends`. Fehlt es, scheitern die Tests mit „qpdf fehlt. Am Mac: brew install qpdf“.
-- [ ] Tests, Ergebnisse mit `qpdf` nachgezählt:
+- [x] Tests, Ergebnisse mit `qpdf` nachgezählt:
   - Zwei PDFs mit 2 und 3 Seiten ergeben 5 in der richtigen Reihenfolge (Seitengrößen verschieden). `sizes` passt nicht zum Body, eins, 51 oder mehr
     Dateien: 400.
   - `pages=1-3,7` ergibt 4 Seiten, `pages=7,1` in dieser Reihenfolge. `split` ergibt je Seite ein gültiges PDF; über 500 Seiten: „Mehr als 500 Seiten
@@ -64,12 +64,13 @@ Seiten:** `docs/modul-schreiben.md` · **Mockup:** [Variante A](https://claude.a
   - Geschützt, mit und ohne nötiges Passwort: „Das PDF ist geschützt.“, bei `merge` „Das 2. PDF ist geschützt.“
   - Kein PDF (415), leer, unrettbar, über 30 MB (413). Leicht beschädigtes (kaputte Querverweise) gelingt. Formularfelder bleiben beim Zusammenfügen.
   - Ohne Anmeldung 401. `dokumente_formats` nennt Formate und Grenzen.
-- [ ] Umsetzen: Eingaben als Dateien nach `Path.GetTempPath()`, Ergebnis von `qpdf` über die Standardausgabe direkt weiterreichen. Endet es nicht mit 0, eine
+- [x] Umsetzen: Eingaben als Dateien nach `Path.GetTempPath()`, Ergebnis von `qpdf` über die Standardausgabe direkt weiterreichen. Endet es nicht mit 0, eine
       Ausnahme werfen. Alles, was sich vorher prüfen lässt (Schutz, Seitenzahl, Bereich), vor dem ersten Byte prüfen.
-      `--warning-exit-0 --no-warn` für reparierte; Komprimieren mit `--object-streams=generate --recompress-flate --compression-level=9 --optimize-images`.
-- [ ] `split` Seite für Seite, damit `/tmp` reicht. Mit 500 Seiten und 30 MB im Container messen; über 60 Sekunden mehrere Seiten je Aufruf erzeugen.
-- [ ] `image-testen.sh`: `POST /api/dokumente/pdf/merge` ohne Anmeldung 401, und `qpdf --version` läuft im Container.
-- [ ] Commit: `feat: PDFs zusammenfügen, trennen, drehen und komprimieren`.
+      `--warning-exit-0 --no-warn` für reparierte; Komprimieren mit `--object-streams=generate --recompress-flate --compression-level=9`. Ohne
+      `--optimize-images`: Das halbiert die Farbauflösung von Bildern bei jeder Qualität, an dünner farbiger Schrift sieht man es.
+- [x] `split` Seite für Seite, damit `/tmp` reicht. Mit 500 Seiten und 30 MB im Container messen; über 60 Sekunden mehrere Seiten je Aufruf erzeugen.
+- [x] `image-testen.sh`: `POST /api/dokumente/pdf/merge` ohne Anmeldung 401, und `qpdf --version` läuft im Container.
+- [x] Commit: `feat: PDFs zusammenfügen, trennen, drehen und komprimieren`.
 
 ## C1, Aufgabe 2: Seite „PDF“
 
@@ -78,15 +79,15 @@ Seiten:** `docs/modul-schreiben.md` · **Mockup:** [Variante A](https://claude.a
 
 **Benutzt:** `toolbox.pick`. `/dokumente`, `[ToolPage("dokumente", "PDF")]`, Hinweis bei inaktivem Modul wie auf „Bilder“.
 
-- [ ] Tests:
+- [x] Tests:
   - Zusammenfügen ist voreingestellt. Reihenfolge ändern mit „Nach oben“ und „Nach unten“, der Fokus wandert mit, Ansage „rechnung.pdf ist jetzt 2 von 3“.
   - Zu wenige oder zu viele PDFs für die gewählte Aufgabe: Es steht da, was fehlt, gesendet wird nichts. Grenzen von 30 MB und 50 Dateien vor dem Senden.
   - Je Aufgabe genau die Adresse aus Aufgabe 1. Eingaben wie ` 1 - 3 ; 7 ` werden zu `1-3,7`.
   - Namen der Ergebnisse: `zusammengefuegt.pdf`, sonst `<name>-seiten.pdf`, `<name>-seiten.zip`, `<name>-gedreht.pdf`, `<name>-komprimiert.pdf`.
   - Komprimieren: „3,2 MB → 2,1 MB“ und Herunterladen, oder „Das PDF ist schon so klein wie möglich.“ ohne Knopf. Daneben: „Bei Scans spart das kaum etwas.“
   - „Das 2. PDF ist geschützt.“ erscheint mit dem Dateinamen. Fehler lassen die Liste stehen, Abbrechen auch. 401 wie bei „Bilder“.
-- [ ] Ziehen mit der Maus zusätzlich zu den Knöpfen, im Skript. Hinweis zur digitalen Unterschrift aus dem Entwurf.
-- [ ] Commit: `feat: Seite für PDFs`. Dann „Abschluss je PR“.
+- [x] Ziehen mit der Maus zusätzlich zu den Knöpfen, im Skript. Hinweis zur digitalen Unterschrift aus dem Entwurf.
+- [x] Commit: `feat: Seite für PDFs`. Dann „Abschluss je PR“.
 
 ---
 
@@ -132,6 +133,8 @@ internal sealed record Remaining(string Kind, int Count);          // comments, 
 ---
 
 ## Abschluss je PR
+
+C1: am 25.12.2026 alles erledigt. Offen für C2.
 
 - [ ] Ganze Suite grün, die drei Testprojekte nach einem gemeinsamen Build gleichzeitig mit `--no-build`.
 - [ ] Image bauen, `image-testen.sh`, Zuwachs der Größe nennen. Im Container mit 768 MB: 30 MB PDF durch jede Funktion, bei C2 auch die ZIP-Bombe. Die

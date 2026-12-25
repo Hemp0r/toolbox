@@ -14,6 +14,10 @@ RUN for project in src/Modules/*/*.csproj; do \
 
 # Das Standard-Image (Ubuntu) statt Alpine, weil spätere Module native Bibliotheken mitbringen können.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
+# Das Modul "dokumente" bearbeitet damit PDFs.
+RUN apt-get update -q \
+ && apt-get install -yq --no-install-recommends qpdf \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt /var/log/apt /var/log/dpkg.log
 WORKDIR /app
 COPY --from=build /out/app ./
 RUN printf '#!/bin/sh\nexec dotnet /app/Toolbox.Host.dll "$@"\n' > /usr/local/bin/toolbox \

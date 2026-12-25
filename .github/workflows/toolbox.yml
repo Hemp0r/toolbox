@@ -34,8 +34,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      # Die Fenstertests der Desktop-App zeichnen mit Skia.
-      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libfontconfig1
+      # Die Fenstertests der Desktop-App zeichnen mit Skia, das Modul "dokumente" braucht qpdf.
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libfontconfig1 qpdf
       - run: dotnet build -c Release
       # Ohne die JSON-Logzeilen des Kerns, sonst gehen die Fehlermeldungen darin unter.
       # "shell: bash" schaltet pipefail ein: das Ergebnis der Tests zählt, nicht das von grep.
