@@ -18,6 +18,8 @@ New tools are added as modules, so the toolbox can grow without touching its cor
 - **Image converter:** convert up to 50 images in one go and download them one by one or as a ZIP.
   Reads HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF and BMP, writes JPEG, PNG and WebP. Metadata such as the GPS location
   can be removed. Images are not stored.
+- **PDF tools:** merge, split, rotate and compress PDFs. Files are not stored.
+- **Document metadata:** show and remove author, company, dates and custom fields in PDF and DOCX files. Files are not stored.
 - **File drop:** upload files of up to 1 GB on one device and download them on another. Files are deleted after 7 days.
   Uploads are split into parts, so they pass through Cloudflare and nginx.
 
@@ -79,7 +81,7 @@ Toolbox is written in C# on .NET 11, with Blazor WebAssembly for the website and
 
 ```bash
 dotnet build
-dotnet test
+dotnet test   # needs qpdf, on macOS: brew install qpdf
 ```
 
 ## Planned
@@ -89,4 +91,4 @@ dotnet test
 ## License
 
 [MIT](LICENSE). Image conversion uses [Magick.NET](https://github.com/dlemstra/Magick.NET), which comes with its own
-licenses.
+licenses. PDF tools use [qpdf](https://qpdf.org) (Apache License 2.0), installed in the image from Ubuntu.

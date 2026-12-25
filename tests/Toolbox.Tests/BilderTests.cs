@@ -267,6 +267,199 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
         Assert.Equal(HttpStatusCode.OK, jpeg.StatusCode);
     }
 
+    /// <summary>Verkleinert wird das Bild, wie man es sieht, und nie vergrößert.</summary>
+    [Theory]
+    [InlineData(4000, 3000, "width=1920", 1920, 1440)]
+    [InlineData(4000, 3000, "height=1500", 2000, 1500)]
+    [InlineData(4000, 3000, "width=1000&height=1000", 1000, 750)]
+    [InlineData(4000, 3000, "width=1000&height=1000&fit=inside", 1000, 750)]
+    [InlineData(4000, 3000, "width=1000&height=1000&fit=cover", 1000, 1000)]
+    [InlineData(4000, 3000, "width=4000&height=1000&fit=COVER", 4000, 1000)]
+    // Der Ausschnitt geht nicht in ganzen Pixeln auf, das Ergebnis muss trotzdem genau stimmen.
+    [InlineData(4000, 3000, "width=1080&height=1920&fit=cover", 1080, 1920)]
+    [InlineData(3000, 2000, "width=1920&height=1080&fit=cover", 1920, 1080)]
+    [InlineData(3000, 2000, "width=1920&height=200&fit=cover", 1920, 200)]
+    [InlineData(1350, 500, "width=1000&height=10&fit=cover", 1000, 10)]
+    [InlineData(800, 600, "width=1920", 800, 600)]
+    [InlineData(800, 600, "width=1000&height=1000&fit=cover", 600, 600)]
+    [InlineData(5000, 1, "width=100", 100, 1)]
+    public async Task Size_can_be_reduced(int width, int height, string size, int expectedWidth, int expectedHeight)
+    {
+        using var source = new MagickImage(MagickColors.Blue, (uint)width, (uint)height);
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Png), "png", size: size));
+
+        Assert.Equal(((uint)expectedWidth, (uint)expectedHeight), (image.Width, image.Height));
+    }
+
+    [Theory]
+    [InlineData("width=1500", 1500, 2000)]
+    [InlineData("width=1500&height=1500&fit=cover", 1500, 1500)]
+    public async Task Size_counts_for_the_upright_picture(string size, int width, int height)
+    {
+        using var source = new MagickImage(MagickColors.Blue, 4000, 3000) { Orientation = Orientation.RightTop };
+        var exif = new ExifProfile();
+        exif.SetValue(ExifTag.Orientation, (ushort)6);
+        source.SetProfile(exif);
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Jpeg), "jpeg", size: size));
+
+        Assert.Equal(((uint)width, (uint)height), (image.Width, image.Height));
+    }
+
+    /// <summary>Links rot, rechts grün, dazwischen ein Quadrat mit gelben Ecken und blauer Mitte.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cover_keeps_the_middle(bool shifted)
+    {
+        using var source = new MagickImage(MagickColors.Yellow, 800, 400);
+        foreach (var (color, x, y, width, height) in new[]
+        {
+            (MagickColors.Red, 0, 0, 200, 400), (MagickColors.Green, 600, 0, 200, 400),
+            (MagickColors.Blue, 300, 100, 200, 200),
+        })
+        {
+            using var part = new MagickImage(color, (uint)width, (uint)height);
+            source.Composite(part, x, y, CompositeOperator.Over);
+        }
+        // PNG kann eine Lage auf einer größeren Fläche nennen; sie darf den Ausschnitt nicht verschieben.
+        if (shifted)
+            source.Page = new MagickGeometry(150, 50, 1200, 900);
+
+        using var image = await Read(
+            await Send(source.ToByteArray(MagickFormat.Png), "png", size: "width=200&height=200&fit=cover"));
+
+        Assert.Equal((200u, 200u), (image.Width, image.Height));
+        AssertColor(image, 100, 100, 0, 0, 255);
+        foreach (var (x, y) in new[] { (2, 2), (197, 2), (2, 197), (197, 197) })
+            AssertColor(image, x, y, 255, 255, 0);
+    }
+
+    /// <summary>Schwarz-Weiß und Farbpalette kennen keine Zwischentöne, das verkleinerte Bild braucht sie.</summary>
+    [Fact]
+    public async Task Reduced_black_and_white_gets_gray_edges()
+    {
+        using var source = new MagickImage(MagickColors.White, 300, 300);
+        using var bar = new MagickImage(MagickColors.Black, 100, 300);
+        source.Composite(bar, 0, 0, CompositeOperator.Over);
+        source.ColorType = ColorType.Bilevel;
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Png), "png", size: "width=50"));
+
+        using var pixels = image.GetPixels();
+        var values = Enumerable.Range(0, 50).Select(x => (int)pixels.GetPixel(x, 25).ToColor()!.R).ToList();
+        Assert.Contains(values, value => value is > 20 and < 235);
+    }
+
+    /// <summary>Hier passen Bild, Zwischenschritt und Ergebnis nicht zusammen in den erlaubten Speicher.</summary>
+    [Fact]
+    public async Task Huge_transparent_picture_can_be_made_a_little_smaller()
+    {
+        using var source = new MagickImage(new MagickColor(0, 0, 255, 128), 8000, 6000);
+        // Mit bis zu 256 Farben speicherte es ImageMagick als Farbpalette.
+        using var colors = new MagickImage("gradient:red-yellow", 10, 1000);
+        source.Composite(colors, 0, 0, CompositeOperator.Over);
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Png), "png", size: "width=7000"));
+
+        Assert.Equal((7000u, 5250u), (image.Width, image.Height));
+        AssertColor(image, 3500, 2600, 0, 0, 255);
+        using var pixels = image.GetPixels();
+        Assert.InRange(pixels.GetPixel(3500, 2600).ToColor()!.A, 126, 130);
+    }
+
+    [Fact]
+    public async Task Huge_picture_with_a_palette_can_be_made_a_little_smaller()
+    {
+        using var source = new MagickImage(MagickColors.Blue, 8000, 6000);
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Png), "jpeg", size: "width=7500"));
+
+        Assert.Equal((7500u, 5625u), (image.Width, image.Height));
+        AssertColor(image, 3000, 2600, 0, 0, 255);
+    }
+
+    /// <summary>Etwa ein Bildschirmfoto mit wenigen Farben. Auch PNG mit Palette muss wieder PNG werden können.</summary>
+    [Theory]
+    [InlineData(255)]
+    [InlineData(128)]
+    public async Task Huge_picture_with_a_palette_can_stay_png(int alpha)
+    {
+        using var source = new MagickImage(new MagickColor(0, 0, 255, (byte)alpha), 8000, 6000);
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Png), "png"));
+
+        Assert.Equal((8000u, 6000u), (image.Width, image.Height));
+        AssertColor(image, 3000, 2600, 0, 0, 255);
+    }
+
+    [Fact]
+    public async Task Limit_of_the_format_counts_for_the_result()
+    {
+        using var source = new MagickImage(MagickColors.Blue, 20_000, 100);
+        var png = source.ToByteArray(MagickFormat.Png);
+
+        using var image = await Read(await Send(png, "webp", size: "width=1000"));
+        using var tooLong = await Send(png, "webp", size: "width=17000");
+
+        Assert.Equal((1000u, 5u), (image.Width, image.Height));
+        Assert.Equal(
+            "Für dieses Zielformat ist das Bild zu lang (17000 × 85). Erlaubt sind 16383 Pixel je Seite; mit PNG geht es.",
+            await Detail(tooLong));
+    }
+
+    [Fact]
+    public async Task Metadata_that_stays_names_the_new_size()
+    {
+        using var source = new MagickImage(MagickColors.Blue, 400, 300) { Orientation = Orientation.RightTop };
+        var exif = new ExifProfile();
+        exif.SetValue(ExifTag.Orientation, (ushort)6);
+        exif.SetValue(ExifTag.Make, "Apple");
+        exif.SetValue(ExifTag.PixelXDimension, new Number(400u));
+        exif.SetValue(ExifTag.PixelYDimension, new Number(300u));
+        source.SetProfile(exif);
+        source.SetProfile(new XmpProfile(Encoding.UTF8.GetBytes(
+            """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/" tiff:ImageWidth="400" tiff:Make="Apple" exif:PixelXDimension="400"><exif:PixelYDimension>300</exif:PixelYDimension></rdf:Description></rdf:RDF></x:xmpmeta>
+            """)));
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Jpeg), "jpeg", size: "width=150"));
+
+        Assert.Equal((150u, 200u), (image.Width, image.Height));
+        var result = image.GetExifProfile()!;
+        Assert.Equal(150u, (uint)result.GetValue(ExifTag.PixelXDimension)!.Value);
+        Assert.Equal(200u, (uint)result.GetValue(ExifTag.PixelYDimension)!.Value);
+        Assert.Equal("Apple", result.GetValue(ExifTag.Make)!.Value);
+        // Was vorher nicht dastand, kommt nicht dazu.
+        Assert.Null(result.GetValue(ExifTag.ImageWidth));
+        var xmp = Encoding.UTF8.GetString(image.GetXmpProfile()!.ToByteArray()!);
+        Assert.Contains("tiff:ImageWidth=\"150\"", xmp);
+        Assert.Contains("exif:PixelXDimension=\"150\"", xmp);
+        Assert.Contains("<exif:PixelYDimension>200<", xmp);
+    }
+
+    [Theory]
+    [InlineData("width=0", "Breite und Höhe müssen zwischen 1 und 50.000 Pixel liegen.")]
+    [InlineData("height=-1", "Breite und Höhe müssen zwischen 1 und 50.000 Pixel liegen.")]
+    [InlineData("width=100&height=50001", "Breite und Höhe müssen zwischen 1 und 50.000 Pixel liegen.")]
+    [InlineData("width=abc", "Breite und Höhe müssen zwischen 1 und 50.000 Pixel liegen.")]
+    [InlineData("fit=cover", "Zum Zuschneiden braucht es Breite und Höhe.")]
+    [InlineData("width=100&fit=cover", "Zum Zuschneiden braucht es Breite und Höhe.")]
+    [InlineData("width=100&fit=x", "Unbekannt: fit. Möglich sind: inside, cover.")]
+    [InlineData("width=100&fit=1", "Unbekannt: fit. Möglich sind: inside, cover.")]
+    public async Task Bad_size_is_rejected(string size, string message)
+    {
+        using var response = await Send(Heic, "jpeg", size: size);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        // Betrifft es genau eine Angabe, steht die Meldung wie bei "to" unter deren Namen.
+        Assert.Equal(message, problem.TryGetProperty("errors", out var errors)
+            ? Assert.Single(errors.EnumerateObject()).Value[0].GetString()
+            : problem.GetProperty("detail").GetString());
+    }
+
     [Theory]
     [InlineData("?to=svg")]
     [InlineData("")]
@@ -327,6 +520,10 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
         Assert.Equal(["jpeg", "png", "webp"], json.RootElement.GetProperty("output").EnumerateArray().Select(o => o.GetString()));
         Assert.Contains("HEIC/HEIF", json.RootElement.GetProperty("input").EnumerateArray().Select(o => o.GetString()));
         Assert.Equal(30_000_000, json.RootElement.GetProperty("maxBytes").GetInt32());
+        Assert.Equal(["inside", "cover"], json.RootElement.GetProperty("fit").EnumerateArray().Select(o => o.GetString()));
+        Assert.Equal(50_000, json.RootElement.GetProperty("maxSide").GetInt32());
+        Assert.Equal(["black", "pixelate"], json.RootElement.GetProperty("redact").EnumerateArray().Select(o => o.GetString()));
+        Assert.Contains("unkenntlich", Assert.Single(tools).Description);
     }
 
     [Fact]
@@ -344,9 +541,9 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
 
     private Task<HttpClient> Client() => toolbox.Factory.CreateTokenClient("anna", "bilder");
 
-    private async Task<HttpResponseMessage> Send(byte[] file, string to, bool strip = false)
+    private async Task<HttpResponseMessage> Send(byte[] file, string to, bool strip = false, string? size = null)
         => await (await Client()).PostAsync(
-            $"{Url}?to={to}{(strip ? "&stripMetadata=true" : "")}", new ByteArrayContent(file), Ct);
+            $"{Url}?to={to}{(strip ? "&stripMetadata=true" : "")}{(size is null ? "" : $"&{size}")}", new ByteArrayContent(file), Ct);
 
     private async Task Rejects(byte[] file, HttpStatusCode status, string message)
     {

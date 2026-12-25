@@ -1,7 +1,8 @@
 # Webseite und Desktop-App benutzen
 
 Die **Webseite** ist die Adresse der Toolbox, zum Beispiel `https://toolbox.example.com`. Dort
-liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren, und es ist nichts einzurichten.
+liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren, verkleinern, verpixeln und auf Metadaten
+prüfen, PDFs ordnen und Metadaten aus Dokumenten entfernen, und es ist nichts einzurichten.
 Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
@@ -24,6 +25,83 @@ gibt es einzeln oder zusammen als ZIP. Kaputte Dateien nennt die Seite, die übr
 - Meldet die Seite schon bei kleineren Dateien „zu groß“, fehlt `client_max_body_size 32m` im nginx, siehe
   [authelia.md](authelia.md).
 
+## Bilder verkleinern
+
+Unter „Bilder“, Reiter „Größe“. Bedienung, Formate und Grenzen wie beim Konvertieren, aber mit einer eigenen Liste.
+
+- **Einpassen** behält das ganze Bild, eine der beiden Angaben genügt. **Zuschneiden** braucht Breite und Höhe, füllt beides
+  aus und schneidet von der Mitte aus ab.
+- Vergrößert wird nie. Beim Zuschneiden stimmt trotzdem das Seitenverhältnis, nur mit weniger Pixeln.
+- **Zielformat:** „Wie bisher“ lässt JPEG, PNG und WebP, wie sie sind, alles andere wird JPEG.
+- Die Grenze von WebP gilt für das verkleinerte Bild.
+- Für Skripte: `POST /api/bilder/convert?to=jpeg&width=1920&height=1080&fit=inside`, das Bild als Body. `fit=cover`
+  schneidet zu.
+
+## Stellen in Bildern unkenntlich machen
+
+Unter „Bilder“, Reiter „Verpixeln“: ein Bild auswählen, mit Maus oder Finger Rechtecke über die Stellen ziehen, dann
+„Herunterladen“. Höchstens 100 Stellen. Formate und Grenzen wie beim Konvertieren.
+
+- **Schwärzen** ist voreingestellt und für Text und Nummern die richtige Wahl. **Verpixelt** lassen sie sich manchmal
+  erraten. Stellen, die sich fast oder ganz berühren, werden zusammen verpixelt, damit die Blöcke grob bleiben.
+- Gerechnet wird am Original in voller Größe. Unter den Stellen bleibt nichts davon übrig, und Metadaten samt
+  Vorschaubildern sind in der neuen Datei immer weg. Das Original auf dem Gerät ändert sich nicht.
+- **Tastatur:** „Stelle hinzufügen“ setzt ein Rechteck in die Mitte. Pfeile verschieben es, mit Umschalttaste ändern sie
+  die Größe, Entf löscht.
+- JPEG, PNG und WebP bleiben, alles andere wird JPEG. Von Animationen bleibt nur das erste Bild.
+- Für Skripte: `POST /api/bilder/redact?to=jpeg&mode=black&areas=x-y-w-h_x-y-w-h`, das Bild als Body, `mode=pixelate`
+  verpixelt. Die Zahlen sind Hunderttausendstel von Breite und Höhe des aufrechten Bildes.
+
+## Metadaten von Bildern
+
+Unter „Bilder“, Reiter „Metadaten“: ein Bild auswählen oder hineinziehen. Die Seite zeigt GPS-Ort, Aufnahmedatum, Kamera,
+Objektiv, Belichtung, Software, Urheber und Beschreibung, darunter aufklappbar alles Übrige mit technischem Namen.
+
+- Gelesen werden EXIF, XMP, IPTC, Kommentare und Text in PNG. Formate und Grenzen wie beim Konvertieren. Was hinter dem
+  Bild hängt, etwa das Video eines Bewegtfotos, nennt die Seite nur mit Größe, weitere Seiten eines TIFF und Vorschau-
+  oder Zusatzbilder in HEIC (`HEIC:thmb`, `HEIC:auxl`) nur mit Anzahl.
+- Den GPS-Ort gibt es nur zum Kopieren. Ein Link zu einer Karte verriete ihn dem Anbieter.
+- Werte über 500 Zeichen sind gekürzt, von Binärem steht nur die Größe da, und nach 300 Angaben ist Schluss.
+- **Ohne Metadaten herunterladen** speichert das Bild neu: JPEG, PNG und WebP bleiben, alles andere wird JPEG. Von
+  Animationen bleibt nur das erste Bild.
+- Für Skripte: `POST /api/bilder/metadata`, das Bild als Body. Die Antwort ist JSON.
+
+## PDFs ordnen
+
+Auf der Webseite unter „Dokumente“: PDFs auswählen oder hineinziehen, Aufgabe wählen, „Start“, dann „Herunterladen“.
+
+- **Zusammenfügen:** in der Reihenfolge der Liste. Zeilen lassen sich mit der Maus ziehen oder mit den Pfeilen verschieben.
+  Titel, Lesezeichen und Links aus einem Inhaltsverzeichnis bleiben nur vom ersten PDF sicher erhalten.
+- **Trennen:** jede Seite einzeln als ZIP, höchstens 500, oder bestimmte Seiten wie `1-3, 7` als ein PDF. Lesezeichen
+  fallen dabei weg, manche Links im Dokument auch. Formularfelder werden zu festem Text, und Eingaben anderer Seiten
+  sind nicht enthalten. Ließe sich eine Eingabe nicht richtig darstellen, lehnt die Toolbox das PDF ab; dann hilft es,
+  das Formular vorher über „Drucken“ als neues PDF zu speichern.
+- **Drehen:** alle oder bestimmte Seiten.
+- **Komprimieren:** ohne sichtbaren Verlust. Bei Scans spart es kaum etwas.
+- **Grenzen:** zusammen 30 MB und 50 PDFs. Geschützte gehen nicht, auch wenn nur das Bearbeiten gesperrt ist.
+  Leicht beschädigte repariert die Toolbox. Fehlen Seiten oder das Ende der Datei, lehnt sie ab.
+- Eine digitale Unterschrift wird durch jede Änderung ungültig.
+- Die Toolbox speichert keine PDFs. Wer die Seite verlässt, verliert auch das Ergebnis.
+
+## Metadaten aus Dokumenten entfernen
+
+Unter „Dokumente“, Reiter „Metadaten“: ein PDF oder DOCX bis 30 MB auswählen. Die Seite zeigt Autor, Firma, Programm, Zeiten
+und eigene Felder. „Alle entfernen“ lädt eine bereinigte Kopie herunter, das Original bleibt, wie es ist.
+
+- **PDF:** auch XMP an Seiten, Bildern und in Formularen, Daten einzelner Programme, frühere Speicherstände, Reste
+  gelöschter Inhalte und die Kennung der Datei. Danach ist es kein PDF/A mehr, und Illustrator kann es womöglich nicht
+  mehr wie vorher bearbeiten.
+- **DOCX:** auch das Vorschaubild, die Vertraulichkeitsstufe von Microsoft 365 und die Zeiten der Dateien darin. Felder
+  im Text, die Autor oder Titel anzeigen, können danach leer sein.
+- **Nicht entfernt** werden unter anderem Kommentare, nachverfolgte Änderungen, Anmerkungen, Anhänge, Unterschriften und
+  Pfade zu anderen Dateien. Die Seite nennt sie mit Anzahl, auch dort stehen oft Namen. „Weitere Stellen“ sind Teile,
+  die sie nicht kennt oder in denen ein gefundener Name noch einmal vorkommt. Metadaten von Bildern im Dokument prüft sie
+  nicht.
+- Die Toolbox liest die Kopie vor dem Ausliefern noch einmal. Ist etwas übrig, gibt es eine Fehlermeldung statt einer Datei.
+- Geschützte Dokumente, DOCM und das alte DOC gehen nicht.
+- Für Skripte: `POST /api/dokumente/metadata` antwortet mit JSON, `POST /api/dokumente/metadata/remove?type=pdf` (oder
+  `docx`) mit der Kopie, jeweils das Dokument als Body.
+
 ## Dateien ablegen
 
 Auf der Webseite unter „Dateien“: Datei auswählen oder hineinziehen, der Upload beginnt sofort. Auf einem anderen
@@ -37,6 +115,17 @@ Gerät anmelden und dort herunterladen.
 - Ordner gehen nicht, vorher als ZIP packen.
 - Die Dateien liegen unverschlüsselt auf dem Server und nicht in den Sicherungen der Toolbox.
 - Die Webseite schickt 20 MB je Anfrage. Meldet sie `client_max_body_size`, fehlt `32m` im nginx.
+
+## QR-Codes und Passwörter
+
+Auf der Webseite unter „Generatoren“. Beides entsteht im Browser, die Toolbox bekommt weder Inhalt noch Passwort.
+
+- **QR-Code:** Adresse, WLAN, Kontakt oder Text, gespeichert als PNG oder SVG. Der Code ist nicht verschlüsselt: Wer den
+  fürs WLAN fotografiert, hat das Passwort.
+- **Passwort:** 8 bis 128 Zeichen oder eine Passphrase aus 4 bis 10 deutschen Wörtern. Ab 60 Bit reicht es für Konten im
+  Internet, ab 80 Bit auch für Verschlüsselung.
+- Wer die Seite verlässt, verliert die Eingaben und das Passwort. Kopiertes bleibt in der Zwischenablage, bis etwas
+  anderes kopiert wird, und manche Systeme gleichen sie mit anderen Geräten ab.
 
 ## 1. App bauen
 

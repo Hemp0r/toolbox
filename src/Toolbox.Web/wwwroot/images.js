@@ -1,11 +1,12 @@
-// Dateien und Ergebnisse der Seite "Bilder". Sie bleiben hier im Browser: durch .NET müsste jedes Bild
-// mehrfach durch den Arbeitsspeicher.
+// Dateien und Ergebnisse der Seiten unter "Bilder". Sie bleiben hier im Browser: durch .NET müsste jedes Bild
+// mehrfach durch den Arbeitsspeicher. "Konvertieren" und "Größe" teilen sich die Fächer, jede id gibt es nur einmal.
 (() => {
     // Je id die gewählte Datei und, sobald fertig, das umgewandelte Bild.
     const files = new Map();
     const results = new Map();
+    // Je id, womit sich die laufende Anfrage abbrechen lässt; beide Seiten können gleichzeitig arbeiten.
+    const running = new Map();
     let nextId = 1;
-    let running = null;
     let detach = () => { };
 
     function attach(zone, input, button, page) {
@@ -20,35 +21,92 @@
         });
     }
 
-    // Status 0: keine Antwort. Status -1: abgebrochen.
-    async function convert(id, url) {
-        running = new AbortController();
-        results.delete(id);
+    const isPng = bytes => [0x89, 0x50, 0x4E, 0x47].every((value, at) => bytes[at] === value);
+    const isWebp = bytes => String.fromCharCode(...bytes.slice(0, 4), ...bytes.slice(8, 12)) === 'RIFFWEBP';
+    const read = async (blob, from, length) => new Uint8Array(await blob.slice(from, from + length).arrayBuffer());
+
+    // Was "Wie bisher" bedeutet: JPEG, PNG und WebP bleiben, alles andere wird JPEG.
+    async function formatOf(file) {
+        const start = await read(file, 0, 12);
+        return isPng(start) ? 'png' : isWebp(start) ? 'webp' : 'jpeg';
+    }
+
+    // Breite und Höhe aus dem Kopf des Bildes. Das ganze zu öffnen, dauerte bei großen Fotos Sekunden.
+    async function sizeOf(blob) {
+        const start = await read(blob, 0, 30);
+        const view = new DataView(start.buffer);
+        if (isPng(start))
+            return { width: view.getUint32(16), height: view.getUint32(20) };
+        if (isWebp(start))
+            switch (String.fromCharCode(...start.slice(12, 16))) {
+                case 'VP8 ':
+                    return { width: view.getUint16(26, true) & 0x3FFF, height: view.getUint16(28, true) & 0x3FFF };
+                case 'VP8L': {
+                    const bits = view.getUint32(21, true);
+                    return { width: (bits & 0x3FFF) + 1, height: (bits >>> 14 & 0x3FFF) + 1 };
+                }
+                default:
+                    return {
+                        width: (view.getUint32(24, true) & 0xFFFFFF) + 1,
+                        height: (view.getUint32(26, true) >>> 8) + 1,
+                    };
+            }
+        // JPEG: von Abschnitt zu Abschnitt, bis einer die Größe nennt (SOF).
+        for (let at = 2; at + 9 <= blob.size;) {
+            const part = new DataView((await read(blob, at, 9)).buffer);
+            const marker = part.getUint8(1);
+            if (part.getUint8(0) !== 0xFF || marker === 0xDA)
+                break;
+            if (marker >= 0xC0 && marker <= 0xCF && ![0xC4, 0xC8, 0xCC].includes(marker))
+                return { width: part.getUint16(7), height: part.getUint16(5) };
+            at += 2 + part.getUint16(2);
+        }
+        return { width: 0, height: 0 };
+    }
+
+    // Schickt ein Bild und bekommt eines, oder was "expected" sonst nennt. Status 0: keine Antwort. Status -1:
+    // abgebrochen.
+    async function postImage(file, url, signal, expected = 'image/') {
         try {
             const response = await fetch(url, {
                 method: 'POST',
-                body: files.get(id),
+                body: file,
                 headers: { 'Content-Type': 'application/octet-stream' },
                 // Eine Weiterleitung zum Login ist keine Antwort auf das Bild.
                 redirect: 'manual',
-                signal: running.signal,
+                signal,
             });
             const type = response.headers.get('Content-Type') ?? '';
-            if (response.ok && type.startsWith('image/')) {
-                const blob = await response.blob();
-                results.set(id, blob);
-                return { status: response.status, size: blob.size, detail: null };
-            }
+            if (response.ok && type.startsWith(expected))
+                return { status: response.status, detail: null, blob: await response.blob() };
             const problem = type.startsWith('application/problem+json')
                 ? await response.json().catch(() => null)
                 : null;
-            return { status: response.ok ? 500 : response.status, size: 0, detail: problem?.detail ?? null };
+            return { status: response.ok ? 500 : response.status, detail: problem?.detail ?? null, blob: null };
         } catch {
-            return { status: running.signal.aborted ? -1 : 0, size: 0, detail: null };
+            return { status: signal.aborted ? -1 : 0, detail: null, blob: null };
         }
     }
 
-    const abort = () => running?.abort();
+    async function convert(id, url) {
+        const abortion = new AbortController();
+        running.set(id, abortion);
+        results.delete(id);
+        try {
+            const file = files.get(id);
+            if (url.includes('to=keep'))
+                url = url.replace('to=keep', `to=${await formatOf(file)}`);
+            const { status, detail, blob } = await postImage(file, url, abortion.signal);
+            if (!blob)
+                return { status, size: 0, detail };
+            results.set(id, blob);
+            return { status, size: blob.size, detail, format: await formatOf(blob), ...await sizeOf(blob) };
+        } finally {
+            running.delete(id);
+        }
+    }
+
+    const abort = ids => ids.forEach(id => running.get(id)?.abort());
 
     function remove(id) {
         files.delete(id);
@@ -57,10 +115,9 @@
 
     const forgetResult = id => results.delete(id);
 
-    function clear() {
-        abort();
-        files.clear();
-        results.clear();
+    function clear(ids) {
+        abort(ids);
+        ids.forEach(remove);
     }
 
     function save(blob, name) {
@@ -134,6 +191,9 @@
 
     window.toolbox = {
         ...window.toolbox,
+        formatOf,
+        postImage,
+        save,
         images: { attach, detach: () => detach(), convert, abort, remove, forgetResult, clear, download, zip },
     };
 })();

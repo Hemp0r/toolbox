@@ -22,6 +22,12 @@ public sealed class ImageItem(int id, string name, long size)
     public long Size { get; } = size;
     public ImageState State { get; set; }
     public long ResultSize { get; set; }
+
+    /// <summary>Format und Pixel des fertigen Bildes; 0, wenn sie sich nicht lesen ließen.</summary>
+    public string? ResultFormat { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+
     public string? Error { get; set; }
 
     /// <summary>Ob ein neuer Versuch helfen kann, etwa nach einer Störung im Netz.</summary>
@@ -31,24 +37,23 @@ public sealed class ImageItem(int id, string name, long size)
 public sealed record PickedFile(int Id, string Name, long Size);
 
 /// <param name="Status">Der HTTP-Status; 0 ohne Antwort, -1 nach einem Abbruch.</param>
-public sealed record ConvertResult(int Status, long Size, string? Detail);
+/// <param name="Format">Das Format des Ergebnisses, null ohne eines.</param>
+/// <param name="Width">Aus dem Kopf des Ergebnisses gelesen, 0 wenn das nicht ging.</param>
+public sealed record ConvertResult(
+    int Status, long Size, string? Detail, string? Format = null, int Width = 0, int Height = 0);
 
 public sealed record ZipEntry(int Id, string Name);
 
 /// <summary>
-/// Die Bilder der Seite "Bilder" und ihr Durchgang, eines nach dem anderen. Hier statt auf der Seite, damit beides
+/// Die Bilder der Seite "Konvertieren" und ihr Durchgang, eines nach dem anderen. Hier statt auf der Seite, damit beides
 /// einen Wechsel zu den Snippets übersteht.
 /// </summary>
-public sealed class ImageQueue(IJSRuntime js) : IPageState
+public class ImageQueue(IJSRuntime js) : IPageState
 {
     public const int MaxImages = 50;
     public const long MaxBytes = 30_000_000;
 
-    private const string SignedOut =
-        "Die Anmeldung ist abgelaufen. Melde dich in einem neuen Tab an und klicke dann hier wieder auf „Start“.";
-
     private readonly List<ImageItem> _items = [];
-    private string _format = "jpeg";
     private bool _stripMetadata;
     private bool _stop;
 
@@ -65,13 +70,21 @@ public sealed class ImageQueue(IJSRuntime js) : IPageState
 
     public bool CanStart => !Running && _items.Any(IsOpen);
 
-    public string Format => _format;
+    public string Format { get; protected set; } = "jpeg";
 
     public bool StripMetadata => _stripMetadata;
 
+    /// <summary>Ob diese Liste auch die Größe ändert.</summary>
+    public virtual bool Resizes => false;
+
+    /// <summary>Was an den Einstellungen noch fehlt; null, wenn es losgehen kann.</summary>
+    public virtual string? Problem => null;
+
+    protected virtual string Query => $"to={Format}&stripMetadata={(_stripMetadata ? "true" : "false")}";
+
     public Task SetFormatAsync(string format)
     {
-        _format = format;
+        Format = format;
         return ForgetResultsAsync();
     }
 
@@ -92,7 +105,7 @@ public sealed class ImageQueue(IJSRuntime js) : IPageState
             _items.Add(new ImageItem(file.Id, file.Name, file.Size)
             {
                 State = tooLarge ? ImageState.Failed : ImageState.Ready,
-                Error = tooLarge ? $"Zu groß: {Megabytes(file.Size)}, erlaubt sind 30 MB je Bild." : null,
+                Error = tooLarge ? ImageErrors.TooLarge(file.Size) : null,
             });
         }
         Error = files.Length > free
@@ -114,16 +127,18 @@ public sealed class ImageQueue(IJSRuntime js) : IPageState
     public async Task ClearAsync()
     {
         _stop = true;
+        var ids = _items.Select(i => i.Id).ToArray();
         _items.Clear();
         Error = null;
         Changed?.Invoke();
-        await CallAsync("clear");
+        if (ids.Length > 0)
+            await CallAsync("clear", ids);
     }
 
     public async Task AbortAsync()
     {
         _stop = true;
-        await CallAsync("abort");
+        await CallAsync("abort", _items.Where(i => i.State == ImageState.Converting).Select(i => i.Id).ToArray());
     }
 
     public async Task RunAsync()
@@ -137,7 +152,7 @@ public sealed class ImageQueue(IJSRuntime js) : IPageState
         foreach (var item in _items.Where(IsOpen))
             (item.State, item.Error, item.CanRetry) = (ImageState.Waiting, null, false);
 
-        var url = $"api/bilder/convert?to={_format}&stripMetadata={(_stripMetadata ? "true" : "false")}";
+        var url = $"api/bilder/convert?{Query}";
         while (!_stop && _items.Find(i => i.State == ImageState.Waiting) is { } next)
         {
             next.State = ImageState.Converting;
@@ -187,28 +202,20 @@ public sealed class ImageQueue(IJSRuntime js) : IPageState
         {
             case 200:
                 (item.State, item.ResultSize) = (ImageState.Done, result.Size);
+                (item.ResultFormat, item.Width, item.Height) = (result.Format ?? Format, result.Width, result.Height);
                 break;
             case -1:
                 item.State = ImageState.Ready;
                 break;
             case 401:
                 item.State = ImageState.Ready;
-                Error = SignedOut;
+                Error = ImageErrors.SignedOut("Start");
                 _stop = true;
                 break;
             default:
                 item.State = ImageState.Failed;
-                // So antworten nginx und Cloudflare, wenn die Toolbox dahinter nicht rechtzeitig antwortet.
-                item.CanRetry = result.Status is 0 or 502 or 503 or 504 or (>= 520 and <= 530);
-                item.Error = result.Detail ?? (item.CanRetry
-                    ? "Die Toolbox ist gerade nicht erreichbar. „Start“ versucht es noch einmal."
-                    : result.Status switch
-                    {
-                        403 => "Dafür fehlt die Berechtigung.",
-                        404 => "Das Modul „bilder“ ist nicht aktiv.",
-                        413 => "Der Reverse Proxy lässt so große Dateien nicht durch (client_max_body_size).",
-                        _ => $"Unerwartete Antwort (Status {result.Status}).",
-                    });
+                item.CanRetry = ImageErrors.CanRetry(result.Status);
+                item.Error = ImageErrors.Describe(result.Status, result.Detail, "Start");
                 break;
         }
     }
@@ -225,19 +232,26 @@ public sealed class ImageQueue(IJSRuntime js) : IPageState
         }
     }
 
-    // Fertige Bilder hätten sonst noch das alte Format.
-    private async Task ForgetResultsAsync()
+    /// <summary>Ob das Bild mit anderen Einstellungen noch einmal zu bearbeiten ist.</summary>
+    protected virtual bool DependsOnSettings(ImageItem item) => item.State == ImageState.Done;
+
+    /// <summary>Nach jeder Änderung der Einstellungen: Fertige Bilder hätten sonst noch die alten.</summary>
+    protected async Task ForgetResultsAsync()
     {
-        var done = _items.Where(i => i.State == ImageState.Done).ToList();
+        var done = _items.Where(DependsOnSettings).ToList();
         foreach (var item in done)
-            item.State = ImageState.Ready;
+            (item.State, item.Error) = (ImageState.Ready, null);
         Changed?.Invoke();
         foreach (var item in done)
             await CallAsync("forgetResult", item.Id);
     }
 
-    private string ResultName(ImageItem item)
-        => $"{Path.GetFileNameWithoutExtension(item.Name)}.{(_format == "jpeg" ? "jpg" : _format)}";
+    /// <summary>Der alte Name mit der Endung, die zum neuen Format passt.</summary>
+    /// <param name="suffix">Kommt vor die Endung.</param>
+    internal static string NameFor(string name, string format, string suffix = "")
+        => $"{Path.GetFileNameWithoutExtension(name)}{suffix}.{(format == "jpeg" ? "jpg" : format)}";
+
+    private static string ResultName(ImageItem item) => NameFor(item.Name, item.ResultFormat!);
 
     // Windows und macOS unterscheiden Groß- und Kleinschreibung nicht, gleiche Namen überschrieben sich.
     private List<ZipEntry> ZipEntries()

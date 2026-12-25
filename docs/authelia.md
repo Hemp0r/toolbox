@@ -272,6 +272,7 @@ location / {
     proxy_set_header X-Forwarded-For $remote_addr;
     proxy_set_header X-Forwarded-Proto $scheme;
     client_max_body_size 32m;  # für Bilder bis 30 MB und Dateien in Teilen zu 20 MB, sonst nur 1 MB
+    proxy_read_timeout 100s;   # die Toolbox rechnet an einem Bild bis zu 90 Sekunden, nginx wartet sonst nur 60
     proxy_buffer_size 16k;     # sonst kann /login nach mehreren Abbrüchen mit 502 antworten
     proxy_buffers 8 16k;
 }

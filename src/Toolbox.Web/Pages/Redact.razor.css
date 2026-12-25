@@ -1,0 +1,39 @@
+.mehrere, #bedienung { margin: 0; }
+
+/* So hoch, dass daneben oder darunter noch Platz zum Blättern bleibt: Auf dem Bild selbst zieht der Finger. */
+.bild { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
+.bild[hidden] { display: none; }
+canvas { display: block; max-width: 100%; max-height: 70vh; }
+
+/* Nichts wird abgeschnitten, sonst fehlten am Rand des Bildes die Griffe. */
+svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+svg.gesperrt { pointer-events: none; opacity: .6; }
+
+/* Der Rand liegt ganz innen, sonst sähe etwas verdeckt aus, das es in der Datei nicht ist. Deshalb doppelt so breit. */
+rect { fill: #000000; fill-opacity: .7; stroke: #FFFFFF; stroke-width: 4px; vector-effect: non-scaling-stroke; clip-path: inset(0) fill-box; }
+.verpixeln rect { fill: #5B6B86; fill-opacity: .6; }
+rect[tabindex] { cursor: move; outline: none; }
+rect.gewaehlt { stroke-width: 6px; }
+rect:focus-visible { stroke: #FFD54A; stroke-width: 10px; }
+
+.griff, .griff-rand { fill: none; stroke: #FFFFFF; stroke-width: 12px; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+.griff-rand { stroke: var(--akzent); stroke-width: 18px; }
+
+/* Solange gezogen wird, setzt das Skript beides. Mit "visibility" verlöre die Stelle den Fokus. */
+rect[data-unterwegs], svg[data-zieht] path { opacity: 0; }
+.gezogen { pointer-events: none; }
+svg:not([data-zieht]) .gezogen { visibility: hidden; }
+
+.neu-fuss .nebentext { flex: 1 1 260px; }
+.knopf[aria-disabled=true], .knopf:disabled { opacity: .6; cursor: default; }
