@@ -1,6 +1,6 @@
 # Paket A: Generatoren
 
-Stand: 25.12.2026 · Status: wartet auf Freigabe · Gehört zum [Überblick](2026-12-25-werkzeuge-ueberblick.md)
+Stand: 25.12.2026 · Status: freigegeben · Gehört zum [Überblick](2026-12-25-werkzeuge-ueberblick.md)
 
 ## Ziel
 

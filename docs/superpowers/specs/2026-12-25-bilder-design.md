@@ -1,6 +1,6 @@
 # Paket B: Bilder
 
-Stand: 25.12.2026 · Status: wartet auf Freigabe · Gehört zum [Überblick](2026-12-25-werkzeuge-ueberblick.md)
+Stand: 25.12.2026 · Status: freigegeben · Gehört zum [Überblick](2026-12-25-werkzeuge-ueberblick.md)
 
 ## Ziel
 
@@ -17,18 +17,22 @@ Vorschau in den Metadaten.
 
 | Thema | Gewählt | Verworfen |
 |---|---|---|
-| Größe ändern | gehört zu „Konvertieren“ | eigener Reiter wie im Mockup: zweite Liste mit gleicher Bedienung, und wer beides will, speichert zweimal mit Verlust |
+| Größe ändern | eigener Reiter wie im Mockup, mit eigenem Zielformat | Angabe auf „Konvertieren“: eine Seite weniger, aber mehr Auswahl auf einmal |
 | Verdecken | auf dem Server am Original, der Browser zeigt nur eine Vorschau | nur im Browser: HEIC zeigt fast nur Safari, und große Fotos sprengen am iPhone die Zeichenfläche |
 | Stellen finden | von Hand | automatisch: Modell im Image, und Übersehenes fiele nicht auf |
 
-## B1: Größe, auf der Seite „Konvertieren“
+## B1: Größe, `/bilder/groesse`
 
-- Neue Auswahl **Größe**: Original (voreingestellt), Einpassen, Zuschneiden. Bei den letzten beiden Breite und Höhe in Pixel.
+- Bedienung wie „Konvertieren“: bis 50 Bilder, eine Liste, einzeln oder als ZIP herunterladen. Beide Seiten benutzen dieselben
+  Bausteine, haben aber getrennte Listen. „Konvertieren“ selbst ändert sich nicht.
+- Breite und Höhe in Pixel, dazu **Anpassen**: Einpassen (voreingestellt) oder Zuschneiden.
   - **Einpassen** behält das Seitenverhältnis, eine der beiden Angaben genügt.
   - **Zuschneiden** braucht beide, füllt sie aus und schneidet von der Mitte aus ab.
 - Kleinere Bilder werden nie vergrößert. Beim Zuschneiden stimmt dann trotzdem das gewünschte Seitenverhältnis, nur mit
   weniger Pixeln.
-- Neues Zielformat **Wie bisher**: JPEG, PNG und WebP bleiben, alles andere wird JPEG. Voreingestellt bleibt JPEG.
+- **Zielformat** „Wie bisher“ (voreingestellt), JPEG, PNG oder WebP. „Wie bisher“ heißt: JPEG, PNG und WebP bleiben, alles
+  andere wird JPEG. Umwandeln und Verkleinern gehen so in einem Schritt, mit nur einmal Verlust. Auch den Haken „Metadaten
+  entfernen?“ gibt es hier.
 - Die Liste zeigt danach auch die neue Größe in Pixel.
 - Ohne die neuen Angaben verhält sich `/api/bilder/convert` genau wie heute.
 
@@ -60,7 +64,8 @@ Vorschau in den Metadaten.
 
 - Jede Bearbeitung läuft über `IHeavyWork`, also nacheinander und höchstens 90 Sekunden.
 - Das Bild ist der Body der Anfrage. In der Adresse stehen nur Zahlen und Auswahl, nie der Dateiname.
-- Zustand, der einen Seitenwechsel übersteht, wird beim Abmelden geleert.
+- Die Listen von „Konvertieren“ und „Größe“ überstehen einen Seitenwechsel und werden beim Abmelden geleert. Bei „Metadaten“ und
+  „Verpixeln“ ist das Bild nach dem Verlassen der Seite weg.
 - `bilder_formats` nennt KI-Agenten auch die neuen Möglichkeiten. Ein Werkzeug zum Bearbeiten gibt es weiter nicht, die
   Bilder gingen sonst an den KI-Anbieter.
 - Die Content Security Policy bleibt, wie sie ist. `blob:`-Bilder erlaubt sie nicht, die Vorschau muss anders auf die Seite.
