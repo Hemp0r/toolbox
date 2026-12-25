@@ -1,6 +1,7 @@
 using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using Toolbox.Client;
 using Toolbox.Web.Pages;
@@ -185,22 +186,50 @@ public sealed class DocumentMetadataPageTests : WebTest
     }
 
     [Fact]
-    public void New_document_replaces_the_old_one_even_if_its_answer_comes_later()
+    public async Task New_document_replaces_the_old_one_even_if_its_answer_comes_later()
     {
-        var first = Reading();
-        var page = Open();
+        // Beide Anfragen laufen zugleich; beantwortet werden sie in umgekehrter Reihenfolge.
+        var answers = new List<TaskCompletionSource<DocumentResult>>();
+        Services.AddSingleton<IJSRuntime>(new Answering(answers));
+        var page = Render<DocumentMetadata>();
+        page.WaitForAssertion(() => Assert.Contains("GET /api/modules", Api.Requests));
         Pick(page, "alt.pdf");
         page.WaitForAssertion(() => Assert.Contains("Wird gelesen …", page.Markup));
-        var second = Reading();
         Pick(page, "neu.pdf");
+        Assert.Equal(2, answers.Count);
 
-        second.SetResult(Found("pdf", [("Author", "Neu")]));
+        await page.InvokeAsync(() => answers[1].SetResult(Found("pdf", [("Author", "Neu")])));
         page.WaitForAssertion(() => Assert.Equal(["Autor: Neu"], Rows(page)));
-        first.SetResult(Found("pdf", [("Author", "Alt")]));
+        await page.InvokeAsync(() => answers[0].SetResult(Found("pdf", [("Author", "Alt")])));
+        await page.InvokeAsync(() => { });
 
         Assert.Equal(["Autor: Neu"], Rows(page));
         Assert.Contains("neu.pdf", page.Find("h2").TextContent);
         Assert.DoesNotContain("alt.pdf", page.Markup);
+    }
+
+    /// <summary>Lässt jede Anfrage einzeln beantworten; bUnit gäbe allen dieselbe Antwort.</summary>
+    private sealed class Answering(List<TaskCompletionSource<DocumentResult>> answers) : IJSRuntime, IJSObjectReference
+    {
+        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) => AnswerAsync<T>(this, answers, identifier);
+
+        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken ct, object?[]? args)
+            => AnswerAsync<T>(this, answers, identifier);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    // Außerhalb der Klasse: Darin hielte der Analyzer den Aufruf für einen ins echte JavaScript.
+    private static async ValueTask<T> AnswerAsync<T>(
+        object script, List<TaskCompletionSource<DocumentResult>> answers, string function)
+    {
+        if (function == "import")
+            return (T)script;
+        if (function != "read")
+            return default!;
+        var answer = new TaskCompletionSource<DocumentResult>();
+        answers.Add(answer);
+        return (T)(object)await answer.Task;
     }
 
     [Fact]
