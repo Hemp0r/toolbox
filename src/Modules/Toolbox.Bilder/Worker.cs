@@ -214,8 +214,14 @@ internal static partial class Worker
         image.Settings.SetDefine(MagickFormat.Jpeg, "optimize-coding", "false");
         image.Settings.SetDefine(MagickFormat.WebP, "low-memory", "true");
         if (output.Format == MagickFormat.Png)
+        {
             // Für PNG ist "Quality" die Kompression: 75 ist der übliche Weg, 90 nur langsamer.
             image.Quality = 75;
+            // Bei bis zu 256 Farben baut ImageMagick eine Farbtabelle und hält dafür drei Kopien, zwei davon mit einem
+            // Byte mehr je Pixel. Passt das nicht, geht es ohne Tabelle; Graustufen kommen nie so weit.
+            if ((long)image.Width * image.Height * (3 * image.ChannelCount + 2) > MaxMemory)
+                image.Settings.SetDefine(MagickFormat.Png, "color-type", image.HasAlpha ? "6" : "2");
+        }
     }
 
     /// <summary>Druckfarben zeigt kaum ein Programm richtig an, und PNG und WebP kennen sie gar nicht.</summary>

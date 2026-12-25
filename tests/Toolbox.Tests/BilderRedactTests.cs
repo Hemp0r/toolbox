@@ -289,6 +289,20 @@ public sealed class BilderRedactTests(BilderTests.Toolbox toolbox) : IClassFixtu
                 Assert.True(after[y * 128 + x] is { R: < 4, G: < 4, B: < 4, A: 255 }, $"Bei {x},{y} ist {after[y * 128 + x]}.");
     }
 
+    /// <summary>Danach sind es so wenige Farben, dass ImageMagick für PNG eine Farbtabelle bauen will.</summary>
+    [Theory]
+    [InlineData("black")]
+    [InlineData("pixelate")]
+    public async Task Huge_picture_can_be_covered_completely(string mode)
+    {
+        using var source = new MagickImage(MagickColors.Red, 8000, 6000);
+
+        using var response = await Send(source.ToByteArray(MagickFormat.Png), "png", mode, "0-0-100000-100000");
+
+        var info = new MagickImageInfo(await response.Content.ReadAsByteArrayAsync(Ct));
+        Assert.Equal((8000u, 6000u), (info.Width, info.Height));
+    }
+
     [Theory]
     [InlineData("mode=black", "Markiere zuerst eine Stelle.")]
     [InlineData("mode=black&areas=", "Markiere zuerst eine Stelle.")]
