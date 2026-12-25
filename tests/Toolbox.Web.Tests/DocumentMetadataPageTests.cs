@@ -92,6 +92,8 @@ public sealed class DocumentMetadataPageTests : WebTest
     [InlineData("D:20250102030405+01'00'", "02.01.2025, 03:04 (UTC+01:00)")]
     [InlineData("D:20250102030405-08'30", "02.01.2025, 03:04 (UTC-08:30)")]
     [InlineData("D:20250102030405Z00'00'", "02.01.2025, 03:04 (UTC)")]
+    // So schreibt es LibreOffice.
+    [InlineData("D:20250102030405Z'", "02.01.2025, 03:04 (UTC)")]
     [InlineData("D:20250102030405", "02.01.2025, 03:04")]
     [InlineData("D:20250102", "02.01.2025")]
     [InlineData("2025-01-02T03:04:05Z", "02.01.2025, 03:04 (UTC)")]
