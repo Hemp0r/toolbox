@@ -116,9 +116,19 @@ public static class PublicSite
 
         // Gleich ganz gelesen gilt die Grenze immer, auch ohne Längenangabe und egal, was eine Route selbst einstellt.
         var body = new byte[MaxBodyBytes + 1];
-        var length = context.Request.ContentLength > MaxBodyBytes
-            ? body.Length
-            : await context.Request.Body.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, context.RequestAborted);
+        int length;
+        try
+        {
+            length = context.Request.ContentLength > MaxBodyBytes
+                ? body.Length
+                : await context.Request.Body.ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, context.RequestAborted);
+        }
+        catch (BadHttpRequestException ex)
+        {
+            // Kaputt oder zu langsam geschickt. Als Ausnahme stünde das als Fehler im Log, und das könnte jeder füllen.
+            context.Response.StatusCode = ex.StatusCode;
+            return;
+        }
         if (length > MaxBodyBytes)
         {
             context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -9,12 +10,16 @@ internal sealed class RunningHost : IAsyncDisposable
 {
     private readonly Process _process;
     private readonly string _folder;
+    private readonly ConcurrentQueue<string> _log = new();
 
     private RunningHost(Process process, string folder)
     {
         _process = process;
         _folder = folder;
     }
+
+    /// <summary>Was der Kern bisher ins Log geschrieben hat.</summary>
+    public IReadOnlyCollection<string> Log => _log;
 
     /// <param name="setting">"http_ports" oder "urls": womit der normale Port eingestellt ist.</param>
     public static async Task<RunningHost> StartAsync(int port, string setting, params string[] more)
@@ -38,7 +43,7 @@ internal sealed class RunningHost : IAsyncDisposable
         var host = new RunningHost(Process.Start(start)!, folder);
         try
         {
-            host._process.OutputDataReceived += (_, _) => { };
+            host._process.OutputDataReceived += (_, line) => host._log.Enqueue(line.Data ?? "");
             host._process.ErrorDataReceived += (_, _) => { };
             host._process.BeginOutputReadLine();
             host._process.BeginErrorReadLine();
@@ -57,6 +62,14 @@ internal sealed class RunningHost : IAsyncDisposable
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    /// <summary>Beendet den Kern geordnet. Danach ist <see cref="Log"/> vollständig.</summary>
+    public async Task StopAsync()
+    {
+        using var kill = Process.Start("kill", ["-TERM", $"{_process.Id}"]);
+        await kill.WaitForExitAsync(TestContext.Current.CancellationToken);
+        await _process.WaitForExitAsync(TestContext.Current.CancellationToken);
     }
 
     public async ValueTask DisposeAsync()

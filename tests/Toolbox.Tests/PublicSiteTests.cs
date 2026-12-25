@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -410,6 +411,29 @@ public sealed class PublicSiteTests : IDisposable
         var tooLarge = await http.SendAsync(large, Ct);
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
         AssertHeaders(tooLarge);
+    }
+
+    /// <summary>Sonst könnte jeder das Log mit Fehlern füllen, die keine der Toolbox sind.</summary>
+    [Fact]
+    public async Task Broken_body_is_refused_without_an_error_in_the_log()
+    {
+        var (normal, open) = (RunningHost.FreePort(), RunningHost.FreePort());
+        await using var host = await RunningHost.StartAsync(normal, "http_ports",
+            $"--Share:Port={open}", $"--Share:Url={ToolboxFactory.ShareUrl}");
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, open, Ct);
+        var stream = tcp.GetStream();
+
+        await stream.WriteAsync(
+            "POST /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\nkaputt\r\n"u8.ToArray(), Ct);
+        var response = await new StreamReader(stream).ReadToEndAsync(Ct);
+
+        Assert.StartsWith("HTTP/1.1 400 ", response);
+        Assert.Contains("Cache-Control: no-store", response);
+        // Das Log kommt mit Verzögerung an, nach dem Beenden ist es vollständig.
+        await host.StopAsync();
+        Assert.Contains(host.Log, line => line.Contains("Application is shutting down"));
+        Assert.DoesNotContain(host.Log, line => line.Contains("\"LogLevel\":\"Error\""));
     }
 
     private async Task<HttpResponseMessage> Send(HttpClient client, string method, string path)
