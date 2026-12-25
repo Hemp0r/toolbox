@@ -97,18 +97,18 @@ public static class PasswordGenerator
 }
 ```
 
-- [ ] Liste unverändert aus `github.com/dys2p/wordlists-de`, Datei `de-7776-v1.txt`, als eingebettete Ressource. `LIESMICH.md`
+- [x] Liste unverändert aus `github.com/dys2p/wordlists-de`, Datei `de-7776-v1.txt`, als eingebettete Ressource. `LIESMICH.md`
       nennt Quelle, Commit und Lizenz CC0. Test: 7776 verschiedene Wörter, alle nur `a` bis `z`.
-- [ ] Tests:
+- [x] Tests:
   - Länge stimmt, nur Zeichen gewählter Gruppen, jede gewählte Gruppe kommt vor, auch bei Länge 8 mit allen vier (1000 Durchgänge).
   - Mit `avoidAmbiguous` nie `I l 1 | O o 0`. Sonderzeichen sind genau `!#$%&*+-=?@_.:,;()[]{}|`.
   - Werte außerhalb der Grenzen oder keine Gruppe: `ArgumentOutOfRangeException`.
   - Passphrase: Wörter aus der Liste, Trennzeichen, große Anfangsbuchstaben; die Ziffer hängt an einem zufälligen Wort.
   - Bits abgerundet: `Password(20, alle, false)` → 128, `Passphrase(6, "-", false, false)` → 77. Beim Passwort zählt
     Länge × log2(Vorrat), bei der Passphrase Wörter × log2(7776). Die Ziffer zählt log2(10 × Wörter).
-- [ ] Umsetzen mit `RandomNumberGenerator.GetItems` und `GetInt32`. Fehlt eine Gruppe, das ganze Passwort neu würfeln statt
+- [x] Umsetzen mit `RandomNumberGenerator.GetItems` und `GetInt32`. Fehlt eine Gruppe, das ganze Passwort neu würfeln statt
       einzelne Stellen zu ersetzen, sonst sind nicht mehr alle gleich wahrscheinlich.
-- [ ] Grün. Commit: `feat: Passwörter und Passphrasen würfeln`.
+- [x] Grün. Commit: `feat: Passwörter und Passphrasen würfeln`.
 
 ## Aufgabe 4: Seite „Passwort“
 

@@ -3,5 +3,6 @@
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
     <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
     <ProjectReference Include="..\Toolbox.Client\Toolbox.Client.csproj" />
+    <EmbeddedResource Include="Words\de-7776-v1.txt" LogicalName="de-7776-v1.txt" />
   </ItemGroup>
 </Project>
