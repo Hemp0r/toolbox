@@ -88,6 +88,22 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         await action(scope.ServiceProvider.GetRequiredService<CoreDbContext>());
     }
 
+    /// <summary>Schreibt die Regeln eines Moduls, ohne die Verwaltung zu benutzen.</summary>
+    public Task SetModule(
+        string id, bool disabled = false, bool restricted = false, Guid[]? users = null, string[]? groups = null)
+        => WithDatabase(async db =>
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await db.Modules.Where(m => m.ModuleId == id).ExecuteDeleteAsync(ct);
+            await db.Grants.Where(g => g.ModuleId == id).ExecuteDeleteAsync(ct);
+            db.Modules.Add(new ModuleSetting { ModuleId = id, Disabled = disabled, Restricted = restricted });
+            db.Grants.AddRange((users ?? []).Select(user =>
+                new ModuleGrant { ModuleId = id, Kind = GrantKind.User, Subject = user.ToString("D") }));
+            db.Grants.AddRange((groups ?? []).Select(group =>
+                new ModuleGrant { ModuleId = id, Kind = GrantKind.Group, Subject = group }));
+            await db.SaveChangesAsync(ct);
+        });
+
     /// <summary>Meldet auf dem Weg an, den ein Browser geht.</summary>
     /// <returns>Die Antwort auf die Rückkehr und was die Toolbox bei Authelia angefragt hat.</returns>
     public async Task<(HttpResponseMessage Callback, Dictionary<string, string> Query)> LoginThroughAuthelia(

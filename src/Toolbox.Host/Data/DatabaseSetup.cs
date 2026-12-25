@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Toolbox.Abstractions;
 using Toolbox.Host.Maintenance;
+using Toolbox.Host.Modules;
 
 namespace Toolbox.Host.Data;
 
@@ -17,6 +18,7 @@ public static class DatabaseSetup
         services.AddSingleton(data);
         services.AddSingleton(new ToolboxDatabase(connectionString));
         services.AddDbContext<CoreDbContext>(options => CoreDbContext.Configure(options, connectionString));
+        services.AddScoped<ModuleStates>();
         services.AddSingleton<Backups>();
         services.AddSingleton<PreMigrationBackup>();
         services.AddSingleton<DatabaseMigrator>();

@@ -39,6 +39,8 @@ public sealed class CleanupService(
             // Keine Ausnahme darf hinaus: sie würde den ganzen Host beenden.
             try
             {
+                if (module is not null && await IsDisabledAsync(module.Id, ct))
+                    continue;
                 await RunWithTimeoutAsync(registration, name, owner, ct);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -46,6 +48,12 @@ public sealed class CleanupService(
                 logger.LogError(ex, "Aufräumaufgabe {Task} von {Owner} fehlgeschlagen", name, owner);
             }
         }
+    }
+
+    private async Task<bool> IsDisabledAsync(string moduleId, CancellationToken ct)
+    {
+        await using var scope = services.CreateAsyncScope();
+        return (await scope.ServiceProvider.GetRequiredService<ModuleStates>().DisabledAsync(ct)).Contains(moduleId);
     }
 
     private async Task RunWithTimeoutAsync(

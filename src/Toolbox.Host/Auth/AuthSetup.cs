@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -10,23 +11,30 @@ using Toolbox.Abstractions;
 using Toolbox.Host.Data;
 using Toolbox.Host.Endpoints;
 using Toolbox.Host.Mcp;
+using Toolbox.Host.Modules;
 
 namespace Toolbox.Host.Auth;
 
-/// <summary>Zugriff auf ein Modul: mit Sitzung immer, mit Token nur, wenn es das Modul nennt. Agenten nie.</summary>
+/// <summary>
+/// Zugriff auf ein Modul: Der Nutzer muss es benutzen dürfen, und ein Token muss es nennen. Agenten nie.
+/// </summary>
 public sealed record ModuleAccessRequirement(string ModuleId) : IAuthorizationRequirement;
 
-internal sealed class ModuleAccessHandler : AuthorizationHandler<ModuleAccessRequirement>
+internal sealed class ModuleAccessHandler(ModuleAccess access, IHttpContextAccessor http)
+    : AuthorizationHandler<ModuleAccessRequirement>
 {
-    protected override Task HandleRequirementAsync(
+    protected override async Task HandleRequirementAsync(
         AuthorizationHandlerContext context, ModuleAccessRequirement requirement)
     {
-        if (context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
+        var allowed = context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
             // Agenten kommen schon nicht bis hierher, am MCP-Port gibt es nur /mcp. Falls doch, endet es hier.
             || (!context.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Agent)
-                && context.User.HasClaim(ToolboxClaims.Module, requirement.ModuleId)))
+                && context.User.HasClaim(ToolboxClaims.Module, requirement.ModuleId));
+        if (allowed
+            && Guid.TryParse(context.User.FindFirstValue(ToolboxClaims.UserId), out var user)
+            && (await access.UsableAsync(user, http.HttpContext?.RequestAborted ?? CancellationToken.None))
+                .Contains(requirement.ModuleId))
             context.Succeed(requirement);
-        return Task.CompletedTask;
     }
 }
 
@@ -89,7 +97,8 @@ public static class AuthSetup
                 ConfigureOidc(options, groups);
             });
 
-        services.AddSingleton<IAuthorizationHandler, ModuleAccessHandler>();
+        services.AddScoped<ModuleAccess>();
+        services.AddScoped<IAuthorizationHandler, ModuleAccessHandler>();
         services.AddScoped<IAuthorizationHandler, AdminHandler>();
         services.AddAuthorizationBuilder()
             // Was nichts anderes sagt, verlangt eine Anmeldung.

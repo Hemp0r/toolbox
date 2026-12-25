@@ -87,6 +87,7 @@ public static class ModuleMapper
     {
         var routes = new ModuleRoutes(app);
         var group = routes.MapGroup($"/api/{entry.Id}");
+        group.WithMetadata(new ModuleRoute(entry.Id));
         group.RequireAuthorization(policy => policy
             .RequireAuthenticatedUser()
             .AddRequirements(new ModuleAccessRequirement(entry.Id)));

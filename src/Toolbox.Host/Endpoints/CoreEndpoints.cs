@@ -28,10 +28,15 @@ public static class CoreEndpoints
 
         app.MapGet("/api/me", (ICurrentUser user) => new { user.Id, user.Name });
         // Fehlertexte nennen Interna des Servers, deshalb sieht sie nur eine Sitzung.
-        app.MapGet("/api/modules", (ModuleCatalog catalog, ClaimsPrincipal caller) =>
-            caller.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
-                ? Results.Ok(catalog.Entries.Select(e => new { e.Id, Active = e.IsActive, e.Error }))
-                : Results.Ok(catalog.Entries.Select(e => new { e.Id, Active = e.IsActive })));
+        app.MapGet("/api/modules", async (
+            ModuleCatalog catalog, ModuleAccess access, ICurrentUser user, ClaimsPrincipal caller, CancellationToken ct) =>
+        {
+            var usable = await access.UsableAsync(user.Id, ct);
+            var entries = catalog.Entries.Where(e => usable.Contains(e.Id));
+            return caller.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
+                ? Results.Ok(entries.Select(e => new { e.Id, Active = e.IsActive, e.Error }))
+                : Results.Ok(entries.Select(e => new { e.Id, Active = e.IsActive }));
+        });
     }
 
     private static async Task<IResult> LoginAsync(
