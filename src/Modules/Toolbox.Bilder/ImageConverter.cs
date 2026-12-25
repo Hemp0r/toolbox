@@ -4,11 +4,13 @@ using Toolbox.Abstractions;
 
 namespace Toolbox.Bilder;
 
-/// <summary>Lässt jedes Bild von einem eigenen Prozess umwandeln (<see cref="Worker"/>). Gespeichert wird nichts.</summary>
+/// <summary>Lässt jedes Bild von einem eigenen Prozess umwandeln oder lesen (<see cref="Worker"/>). Gespeichert wird nichts.</summary>
 internal sealed class ImageConverter(IHeavyWork heavy)
 {
     public const int MaxBytes = 30_000_000;
     public const int MaxPixels = 50_000_000;
+
+    private const string TooLarge = "Die Datei ist zu groß. Erlaubt sind 30 MB je Bild.";
 
     public static readonly string[] FitNames = ["inside", "cover"];
 
@@ -25,15 +27,33 @@ internal sealed class ImageConverter(IHeavyWork heavy)
             {
                 Program = typeof(Worker),
                 Arguments =
-                    [output.Name, stripMetadata.ToString(), Text(size.Width), Text(size.Height), size.Fit.ToString()],
+                [
+                    Worker.ConvertTask, output.Name, stripMetadata.ToString(), Text(size.Width), Text(size.Height),
+                    size.Fit.ToString(),
+                ],
                 MediaType = output.MediaType,
                 MaxInputBytes = MaxBytes,
-                TooLarge = "Die Datei ist zu groß. Erlaubt sind 30 MB je Bild.",
+                TooLarge = TooLarge,
                 TooSlow = "Das Umwandeln dauert zu lange. Versuch es mit einem anderen Zielformat.",
                 Failed = "Das Bild ließ sich nicht umwandeln. Es ist beschädigt oder braucht zu viel Speicher.",
             },
             ct);
     }
+
+    public Task ReadMetadataAsync(HttpContext http, CancellationToken ct)
+        => heavy.RunAsync(
+            http,
+            new HeavyJob
+            {
+                Program = typeof(Worker),
+                Arguments = [Worker.MetadataTask],
+                MediaType = "application/json",
+                MaxInputBytes = MaxBytes,
+                TooLarge = TooLarge,
+                TooSlow = "Das Lesen der Metadaten dauert zu lange.",
+                Failed = "Die Metadaten ließen sich nicht lesen. Das Bild ist beschädigt oder braucht zu viel Speicher.",
+            },
+            ct);
 
     private static ImageSize ReadSize(string? width, string? height, string? fit)
     {

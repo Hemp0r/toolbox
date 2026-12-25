@@ -1,0 +1,298 @@
+@page "/bilder/metadaten"
+@attribute [ToolPage("bilder", "Metadaten", 3)]
+@using System.Diagnostics.CodeAnalysis
+@using System.Globalization
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+<PageTitle>Metadaten – Toolbox</PageTitle>
+@if (_inactive)
+{
+    <ModuleHint Id="bilder" Module="_module" />
+}
+else
+{
+    <section class="neu">
+        <h1>Metadaten ansehen</h1>
+        <div class="ablage" @ref="_zone">
+            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">Bild auswählen</button>
+            <input type="file" hidden accept=".heic,.heif,.jpg,.jpeg,.png,.webp,.avif,.tif,.tiff,.gif,.bmp" @ref="_input" />
+            <span class="nebentext" id="erlaubt">oder hierher ziehen. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF und BMP, bis 30 MB</span>
+        </div>
+        @if (_several)
+        {
+            <p class="nebentext mehrere">@OnlyFirst</p>
+        }
+        @if (_name is null)
+        {
+            <span class="nebentext">Die Toolbox speichert keine Bilder.</span>
+        }
+        else
+        {
+            <section class="kasten" aria-labelledby="bild" tabindex="-1" @ref="_box">
+                <div class="zeile">
+                    <strong id="bild"><bdi>@_name</bdi></strong>
+                    <div class="nebentext">@Summary()</div>
+                </div>
+                @if (_found is { } found)
+                {
+                    <ul>
+                        @if (Location(found) is { } location)
+                        {
+                            <li class="zeile zeile-kopf ort">
+                                <div class="zeile-text">
+                                    <strong>GPS-Ort</strong>
+                                    <div class="nebentext" id="ort">@location</div>
+                                </div>
+                                <CopyButton Read="() => Task.FromResult(location)" DescribedBy="ort" OnResult="error => _error = error" />
+                            </li>
+                        }
+                        @foreach (var (title, value) in Fields(found))
+                        {
+                            <li class="zeile">
+                                <div class="zeile-text">
+                                    <strong>@title</strong>
+                                    <div class="nebentext umbrechen"><bdi>@value</bdi></div>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                    @if (found.Other is { Count: > 0 } other)
+                    {
+                        <details class="zeile">
+                            <summary>Alles Übrige (@other.Count)</summary>
+                            <dl>
+                                @foreach (var entry in other)
+                                {
+                                    <div>
+                                        <dt><bdi>@entry.Name</bdi></dt>
+                                        <dd class="nebentext"><bdi>@entry.Value</bdi></dd>
+                                    </div>
+                                }
+                            </dl>
+                        </details>
+                    }
+                    @if (IsEmpty(found))
+                    {
+                        <p class="leer">@Nothing.</p>
+                    }
+                }
+            </section>
+        }
+        @if (_error is not null)
+        {
+            <p class="fehler" role="alert">@_error</p>
+        }
+        @if (_canRetry)
+        {
+            <div class="knoepfe">
+                <button type="button" class="knopf-rand" @onclick="ReadAgainAsync">@Again</button>
+            </div>
+        }
+        @if (_found is not null && !IsEmpty(_found))
+        {
+            <div class="neu-fuss">
+                <span class="nebentext" id="neu-gespeichert">Das Bild wird dabei neu gespeichert.</span>
+                <button type="button" class="knopf" aria-describedby="neu-gespeichert" aria-disabled="@(_saving ? "true" : "false")" @onclick="SaveAsync">@(_saving ? "Wird gespeichert …" : Strip)</button>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private const string Again = "Erneut lesen";
+    private const string Strip = "Ohne Metadaten herunterladen";
+    private const string OnlyFirst = "Hier geht nur ein Bild auf einmal, gezeigt wird das erste.";
+    private const string Nothing = "Dieses Bild enthält keine Metadaten";
+
+    private DotNetObjectReference<ImageMetadata>? _self;
+    private IJSObjectReference? _script;
+    private ElementReference _zone;
+    private ElementReference _input;
+    private ElementReference _pick;
+    private ElementReference _box;
+    private bool _inactive;
+    private ModuleInfo? _module;
+    private string? _error;
+
+    // Zählt die gewählten Bilder: Kommt eine Antwort erst nach dem nächsten, gehört sie nicht mehr hierher.
+    private int _picture;
+    private string? _name;
+    private long _size;
+    private bool _several;
+    private bool _reading;
+    private bool _canRetry;
+    private bool _saving;
+    private MetadataInfo? _found;
+
+    protected override async Task OnInitializedAsync()
+        => _error = await Session.TryAsync(async () =>
+        {
+            _module = await ModuleHint.LoadAsync(Toolbox, "bilder");
+            _inactive = _module is not { Active: true };
+        });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        _self = DotNetObjectReference.Create(this);
+        try
+        {
+            _script = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/ImageMetadata.razor.js");
+            await _script.InvokeVoidAsync("attach", _zone, _input, _pick, _self);
+        }
+        catch (JSException)
+        {
+            _error = "Das Skript der Seite fehlt. Lade die Seite neu.";
+            StateHasChanged();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // Damit ist auch das Bild weg, und keine Antwort kommt mehr an.
+        _picture++;
+        try
+        {
+            if (_script is not null)
+            {
+                await _script.InvokeVoidAsync("detach");
+                await _script.DisposeAsync();
+            }
+        }
+        catch (JSException)
+        {
+            // Dann war nie etwas angemeldet.
+        }
+        _self?.Dispose();
+    }
+
+    [JSInvokable]
+    public Task PickAsync(string name, long size, int count)
+    {
+        _picture++;
+        (_name, _size, _several) = (name, size, count > 1);
+        (_found, _error, _canRetry, _saving) = (null, null, false, false);
+        if (size > ImageQueue.MaxBytes)
+        {
+            _reading = false;
+            _error = ImageErrors.TooLarge(size);
+            StateHasChanged();
+            return Task.CompletedTask;
+        }
+        return ReadAsync();
+    }
+
+    private async Task ReadAgainAsync()
+    {
+        // Der Knopf mit dem Fokus verschwindet; sonst finge die Tastatur wieder ganz oben an.
+        await _box.FocusAsync(preventScroll: true);
+        await ReadAsync();
+    }
+
+    private async Task ReadAsync()
+    {
+        var picture = _picture;
+        (_reading, _error, _canRetry) = (true, null, false);
+        StateHasChanged();
+        var result = await CallAsync("read", "api/bilder/metadata", new MetadataResult(0, null, null));
+        if (picture != _picture)
+            return;
+
+        _reading = false;
+        _found = result.Metadata;
+        if (_found is null)
+        {
+            _error = ImageErrors.Describe(result.Status, result.Detail, Again);
+            _canRetry = result.Status == 401 || ImageErrors.CanRetry(result.Status);
+        }
+        else
+            Session.Announce((IsEmpty(_found) ? Nothing : "Metadaten gelesen") + (_several ? $". {OnlyFirst}" : ""));
+        StateHasChanged();
+    }
+
+    private async Task SaveAsync()
+    {
+        // Richtig gesperrt verlöre der Knopf den Fokus, und die Tastatur finge wieder oben an.
+        if (_saving)
+            return;
+        var picture = _picture;
+        (_saving, _error) = (true, null);
+        var result = await CallAsync(
+            "strip", "api/bilder/convert?to=keep&stripMetadata=true", new ConvertResult(0, 0, null));
+        if (picture != _picture)
+            return;
+
+        _saving = false;
+        if (result is not { Status: 200, Format: { } format })
+        {
+            _error = ImageErrors.Describe(result.Status, result.Detail, Strip);
+            return;
+        }
+        try
+        {
+            await _script!.InvokeVoidAsync("save", ImageQueue.NameFor(_name!, format));
+            Session.Announce("Heruntergeladen");
+        }
+        catch (JSException)
+        {
+            _error = "Der Browser hat das nicht erlaubt.";
+        }
+    }
+
+    // Die Antwort entsteht erst im Browser. Ohne den Hinweis fehlten ihren Typen in der veröffentlichten Seite die Felder.
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(MetadataInfo))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(MetadataEntry))]
+    private async Task<T> CallAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(
+        string function, string url, T failed)
+    {
+        try
+        {
+            return await _script!.InvokeAsync<T>(function, url);
+        }
+        catch (JSException)
+        {
+            return failed;
+        }
+    }
+
+    private string Summary()
+    {
+        var size = ImageQueue.Megabytes(_size);
+        return _reading ? $"{size}, Wird gelesen …"
+            : _found is null ? size
+            : $"{_found.Format}, {_found.Width} × {_found.Height}, {size}";
+    }
+
+    private static bool IsEmpty(MetadataInfo found)
+        => Location(found) is null && !Fields(found).Any() && found.Other is not { Count: > 0 };
+
+    private static string? Location(MetadataInfo found)
+        => found is { Latitude: { } latitude, Longitude: { } longitude }
+            ? string.Create(CultureInfo.InvariantCulture, $"{latitude:F5}, {longitude:F5}")
+            : null;
+
+    private static IEnumerable<(string Title, string Value)> Fields(MetadataInfo found)
+    {
+        (string Title, string? Value)[] all =
+        [
+            ("Aufnahmedatum", Date(found.Taken)), ("Kamera", found.Camera), ("Objektiv", found.Lens),
+            ("Belichtung", found.Exposure), ("Software", found.Software), ("Urheber", found.Artist),
+            ("Beschreibung", found.Description),
+        ];
+        return all.Where(field => field.Value is not null).Select(field => (field.Title, field.Value!));
+    }
+
+    /// <summary>So, wie es im Bild steht. Auf die Uhr des Browsers umgerechnet, stimmte die Uhrzeit nicht mehr.</summary>
+    private static string? Date(string? taken)
+    {
+        if (taken is null)
+            return null;
+        var local = DateTime.ParseExact(taken[..19], "s", CultureInfo.InvariantCulture);
+        var zone = taken[19..] is "Z" ? "+00:00" : taken[19..];
+        return local.ToString("dd.MM.yyyy, HH:mm", CultureInfo.InvariantCulture) + (zone.Length > 0 ? $" (UTC{zone})" : "");
+    }
+}

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using ImageMagick;
 using Toolbox.Worker;
@@ -7,28 +8,66 @@ using Toolbox.Worker;
 namespace Toolbox.Bilder;
 
 /// <summary>
-/// Wandelt genau ein Bild um, von der Standardeingabe zur Standardausgabe, und endet. Läuft in einem eigenen Prozess,
-/// gestartet über <see cref="ImageConverter"/>. Hier nichts aus Toolbox.Abstractions verwenden.
+/// Wandelt genau ein Bild um oder liest seine Metadaten, von der Standardeingabe zur Standardausgabe, und endet. Läuft
+/// in einem eigenen Prozess, gestartet über <see cref="ImageConverter"/>. Hier nichts aus Toolbox.Abstractions verwenden.
 /// </summary>
 internal static partial class Worker
 {
     private const int Quality = 90;
     private const int MaxMemory = 450_000_000;
 
+    public const string ConvertTask = "convert";
+    public const string MetadataTask = "metadata";
+
     /// <param name="args">
-    /// Zielformat, ob Metadaten weg sollen, Breite, Höhe (leer heißt egal), Anpassen, und was <see cref="WorkerProgram"/>
-    /// selbst braucht.
+    /// Was zu tun ist, beim Umwandeln dann Zielformat, ob Metadaten weg sollen, Breite, Höhe (leer heißt egal) und
+    /// Anpassen, und was <see cref="WorkerProgram"/> selbst braucht.
     /// </param>
     public static int Main(string[] args)
-        => WorkerProgram.Run(args, (own, data, result)
-            => Convert(
-                data, ImageFormats.FindOutput(own[0])!, bool.Parse(own[1]),
-                new ImageSize(Side(own[2]), Side(own[3]), Enum.Parse<Fit>(own[4])), result));
+        => WorkerProgram.Run(args, (own, data, result) =>
+        {
+            if (own[0] == MetadataTask)
+                ReadMetadata(data, result);
+            else
+                Convert(
+                    data, ImageFormats.FindOutput(own[1])!, bool.Parse(own[2]),
+                    new ImageSize(Side(own[3]), Side(own[4]), Enum.Parse<Fit>(own[5])), result);
+        });
 
     private static int? Side(string text) => text.Length == 0 ? null : int.Parse(text, CultureInfo.InvariantCulture);
 
+    private static void ReadMetadata(ArraySegment<byte> data, Stream result)
+        => Open(data, (image, format, readPixels) =>
+        {
+            if (MetadataReader.NeedsPixels(format))
+                readPixels();
+            JsonSerializer.Serialize(result, MetadataReader.Read(image, format, data), JsonSerializerOptions.Web);
+        });
+
     private static void Convert(
         ArraySegment<byte> data, OutputFormat output, bool stripMetadata, ImageSize size, Stream result)
+        => Open(data, (image, _, readPixels) =>
+        {
+            var resize = size.Width is not null || size.Height is not null;
+            // Verkleinert zählt erst das Ergebnis, und ob das Bild noch gedreht wird, steht hier nicht fest.
+            if (!resize)
+                CheckSides(image, output);
+
+            readPixels();
+            image.AutoOrient();
+            if (resize)
+            {
+                Resize(image, size);
+                CheckSides(image, output);
+            }
+            Prepare(image, output, stripMetadata);
+            // Was das Lesen übrig lässt, fehlte sonst beim Schreiben.
+            WorkerProgram.ReleaseMemory();
+            image.Write(result, output.Format);
+        });
+
+    /// <summary>Prüft das Bild und überfliegt es nur. Die Pixel liest erst die Aufgabe, wenn sie sie braucht.</summary>
+    private static void Open(ArraySegment<byte> data, Action<MagickImage, MagickFormat, Action> work)
     {
         if (data.Count == 0)
             throw new WorkerException("Die Datei ist leer.");
@@ -55,25 +94,12 @@ internal static partial class Worker
             if ((long)image.Width * image.Height > ImageConverter.MaxPixels)
                 throw new WorkerException(
                     $"Das Bild hat zu viele Pixel ({image.Width} × {image.Height}). Erlaubt sind 50 Megapixel.");
-            var resize = size.Width is not null || size.Height is not null;
-            // Verkleinert zählt erst das Ergebnis, und ob das Bild noch gedreht wird, steht hier nicht fest.
-            if (!resize)
-                CheckSides(image, output);
-
-            image.Read(data.Array!, 0, (uint)data.Count, settings);
-            if (damaged)
-                throw Damaged();
-
-            image.AutoOrient();
-            if (resize)
+            work(image, format, () =>
             {
-                Resize(image, size);
-                CheckSides(image, output);
-            }
-            Prepare(image, output, stripMetadata);
-            // Was das Lesen übrig lässt, fehlte sonst beim Schreiben.
-            WorkerProgram.ReleaseMemory();
-            image.Write(result, output.Format);
+                image.Read(data.Array!, 0, (uint)data.Count, settings);
+                if (damaged)
+                    throw Damaged();
+            });
         }
         catch (MagickResourceLimitErrorException)
         {

@@ -64,8 +64,9 @@
         return { width: 0, height: 0 };
     }
 
-    // Schickt ein Bild und bekommt eines. Status 0: keine Antwort. Status -1: abgebrochen.
-    async function postImage(file, url, signal) {
+    // Schickt ein Bild und bekommt eines, oder was "expected" sonst nennt. Status 0: keine Antwort. Status -1:
+    // abgebrochen.
+    async function postImage(file, url, signal, expected = 'image/') {
         try {
             const response = await fetch(url, {
                 method: 'POST',
@@ -76,7 +77,7 @@
                 signal,
             });
             const type = response.headers.get('Content-Type') ?? '';
-            if (response.ok && type.startsWith('image/'))
+            if (response.ok && type.startsWith(expected))
                 return { status: response.status, detail: null, blob: await response.blob() };
             const problem = type.startsWith('application/problem+json')
                 ? await response.json().catch(() => null)
