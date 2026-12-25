@@ -169,12 +169,13 @@ public sealed class ModuleToolsTests : IDisposable
     }
 
     [Fact]
-    public async Task Module_that_cannot_describe_itself_is_faulty()
+    public async Task Module_that_cannot_describe_itself_says_why()
     {
         TestPackages.Install(_factory.ModulesDirectory, "probe");
         FakeProcess.WriteVersion(Directory.CreateDirectory(Path.Combine(Folder, "data")).FullName, 9);
         var client = await _factory.CreateSessionClient("anna");
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/probe/ping", Ct)).StatusCode);
+        // Kein 404: Der Kern versucht es weiter.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/api/probe/ping", Ct)).StatusCode);
         Assert.Contains("Die Daten sind auf Stand 9", await client.GetStringAsync("/api/modules", Ct));
         Assert.Equal("Degraded", await client.GetStringAsync("/health", Ct));
     }

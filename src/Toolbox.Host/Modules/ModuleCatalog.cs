@@ -15,6 +15,13 @@ public sealed class ModuleEntry
     public InstalledModule? Installed { get; init; }
 
     public string? Error { get; private set; }
+
+    /// <summary>Der Kern kennt die Werkzeuge des Moduls noch nicht. Seine Routen gehen trotzdem schon.</summary>
+    public bool Pending { get; set; }
+
+    /// <summary>Warum das Einrichten zuletzt scheiterte. Es wird wiederholt, anders als nach <see cref="Error"/>.</summary>
+    public string? SetupError { get; set; }
+
     public bool IsActive => (Module is not null || Installed is not null) && Error is null;
 
     public void Fail(string error) => Error = error;

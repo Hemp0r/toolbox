@@ -16,9 +16,11 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol.Client;
+using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Data;
 using Toolbox.Host.Maintenance;
@@ -40,7 +42,7 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     public ToolboxFactory(string[]? modules = null, string? dataDirectory = null)
     {
         _modules = modules ?? ["good"];
-        _launcher = new InProcessLauncher(id => new ProbeModule(id, Counts), Clock);
+        _launcher = new InProcessLauncher(id => CreateModule?.Invoke(id) ?? new ProbeModule(id, Counts), Clock);
         DataDirectory = dataDirectory ?? Path.Combine(_temp, "data");
         ClientOptions.BaseAddress = new Uri("https://localhost");
         ClientOptions.AllowAutoRedirect = false;
@@ -85,6 +87,19 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     public int ModuleStarts => _launcher.Starts;
 
     public ProbeCounts Counts { get; } = new();
+
+    /// <summary>Was statt des Testmoduls in den Paketen steckt.</summary>
+    public Func<string, IModule>? CreateModule { get; init; }
+
+    /// <summary>Hält Module beim Starten auf, siehe <see cref="InProcessLauncher.Gates"/>.</summary>
+    public Dictionary<string, Task> ModuleGates => _launcher.Gates;
+
+    public int ModuleMigrations => _launcher.Migrations;
+
+    public int MostModulesAtOnce => _launcher.MostAtOnce;
+
+    /// <summary>Ob der erste Client wartet, bis der Kern alle Module einmal eingerichtet oder es versucht hat.</summary>
+    public bool WaitForModules { get; init; } = true;
 
     public bool ModuleIsRunning(string id)
         => Services.GetRequiredService<ModuleProcesses>().StateOf(id) == ModuleState.Running;
@@ -252,6 +267,16 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
 
     /// <summary>Kopfzeile, mit der ein Test die Absenderadresse der Verbindung vorgibt.</summary>
     public const string RemoteAddressHeader = "X-Test-Remote-Address";
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        var host = base.CreateHost(builder);
+        var catalog = host.Services.GetRequiredService<ModuleCatalog>();
+        if (WaitForModules && !SpinWait.SpinUntil(
+            () => catalog.Entries.All(e => !e.Pending || e.SetupError is not null), TimeSpan.FromSeconds(30)))
+            throw new TimeoutException("Die Module sind nicht eingerichtet.");
+        return host;
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

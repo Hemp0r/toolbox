@@ -72,7 +72,7 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                throw ModuleErrors.NotStarting(module);
+                throw ModuleErrors.StillStarting(module);
             }
         }
     }

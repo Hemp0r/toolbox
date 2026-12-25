@@ -21,7 +21,10 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
 {
     public const string Path = "/mcp";
 
-    private readonly List<(string ModuleId, McpServerTool Tool, bool Writes)> _all = [];
+    private readonly Lock _adding = new();
+
+    // Wird beim Hinzufügen ersetzt, nie geändert: Zugleich lesen es Anfragen von Agenten.
+    private volatile (string ModuleId, McpServerTool Tool, bool Writes)[] _all = [];
 
     // Umlaute bleiben lesbar. Das Ergebnis landet nie in HTML, sondern als JSON beim Agenten.
     private static readonly JsonSerializerOptions Json = new(McpJsonUtilities.DefaultOptions)
@@ -32,16 +35,22 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
     /// <summary>Alle Werkzeuge, ohne Rücksicht auf Rechte.</summary>
     public IEnumerable<McpServerTool> All => _all.Select(entry => entry.Tool);
 
-    /// <summary>Übernimmt die geprüften Werkzeuge eines Moduls, alle oder keines. Nur vor dem Start.</summary>
+    /// <summary>Übernimmt die geprüften Werkzeuge eines Moduls, alle oder keines.</summary>
     public void Add(string moduleId, ModuleTools tools)
-        => _all.AddRange([.. tools.All.Select(tool => (moduleId, Create(tool), tool.Writes))]);
+        => Add([.. tools.All.Select(tool => (moduleId, Create(tool), tool.Writes))]);
 
     /// <summary>Dasselbe für ein Modul im eigenen Prozess.</summary>
     public void Add(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
     {
         var calls = services.GetRequiredService<ModuleCalls>();
-        _all.AddRange([.. tools.Select(tool =>
+        Add([.. tools.Select(tool =>
             (module.Id, (McpServerTool)new SafeTool(new ProcessTool(module, tool, calls), logger), tool.Writes))]);
+    }
+
+    private void Add((string, McpServerTool, bool)[] tools)
+    {
+        lock (_adding)
+            _all = [.. _all, .. tools];
     }
 
     /// <returns>Warum die Werkzeuge so nicht gehen; null, wenn alles stimmt.</returns>

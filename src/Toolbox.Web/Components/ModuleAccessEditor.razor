@@ -3,6 +3,12 @@
     <div class="zeile-text"><strong id="@NameId">@ModuleNames.Title(Module.Id)</strong></div>
     <label class="schalter"><input type="checkbox" checked="@Value.Enabled" aria-describedby="@NameId" @onchange="e => ChangeAsync(Value with { Enabled = e.Value is true })" />An</label>
 </div>
+@if (Module.Pending && Value.Enabled)
+{
+    <p class="nebentext">@(Module.Error is null
+        ? "Wird eingerichtet. Lade die Seite gleich neu."
+        : "Wird eingerichtet. Der letzte Versuch ist gescheitert, die Toolbox versucht es später wieder.")</p>
+}
 @if (Module.Error is { } error)
 {
     <p class="fehler">@error</p>

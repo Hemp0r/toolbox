@@ -17,6 +17,11 @@ internal sealed class InProcessLauncher(Func<string, IModule> create, TimeProvid
     /// <summary>Die größte Zahl zugleich laufender Module.</summary>
     public int MostAtOnce;
 
+    public int Migrations;
+
+    /// <summary>Hält ein Modul mit dieser ID am Anfang auf, bis die Aufgabe erledigt ist.</summary>
+    public Dictionary<string, Task> Gates { get; } = [];
+
     private int _running;
 
     public IModuleProcess Start(ModuleLaunch launch, ModuleOutput output)
@@ -28,8 +33,10 @@ internal sealed class InProcessLauncher(Func<string, IModule> create, TimeProvid
         var app = ModuleHost.Build(create(module.Id), settings, services => services.AddSingleton(time));
         if (launch.Mode == ModuleProtocol.ModeServe)
             Interlocked.Increment(ref Starts);
+        else
+            Interlocked.Increment(ref Migrations);
         MostAtOnce = Math.Max(MostAtOnce, Interlocked.Increment(ref _running));
-        var process = new InProcess(app, settings);
+        var process = new InProcess(app, settings, Gates.GetValueOrDefault(module.Id, Task.CompletedTask));
         process.Exited.ContinueWith(_ => Interlocked.Decrement(ref _running), TaskContinuationOptions.ExecuteSynchronously);
         return process;
     }
@@ -39,7 +46,8 @@ internal sealed class InProcessLauncher(Func<string, IModule> create, TimeProvid
         private readonly CancellationTokenSource _stop = new();
         private readonly CancellationTokenSource _kill = new();
 
-        public InProcess(WebApplication app, ModuleSettings settings) => Exited = Task.Run(() => RunAsync(app, settings));
+        public InProcess(WebApplication app, ModuleSettings settings, Task gate)
+            => Exited = Task.Run(() => RunAsync(app, settings, gate));
 
         public Task<int> Exited { get; }
 
@@ -51,10 +59,11 @@ internal sealed class InProcessLauncher(Func<string, IModule> create, TimeProvid
             _stop.Cancel();
         }
 
-        private async Task<int> RunAsync(WebApplication app, ModuleSettings settings)
+        private async Task<int> RunAsync(WebApplication app, ModuleSettings settings, Task gate)
         {
             await using (app)
             {
+                await Task.WhenAny(gate, Task.Delay(Timeout.Infinite, _stop.Token));
                 if (settings.Mode == ModuleProtocol.ModeMigrate)
                 {
                     await ModuleHost.MigrateAsync(app, settings.DataVersion!.Value, CancellationToken.None);

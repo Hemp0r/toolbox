@@ -18,6 +18,7 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     private readonly ToolboxFactory _factory = new();
     private readonly InProcessLauncher _launcher;
     private readonly ModuleProcesses _processes;
+    private ModuleCatalog? _catalog;
 
     public ModuleCleanupTests()
     {
@@ -104,6 +105,20 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Module_is_cleaned_only_once_it_is_set_up()
+    {
+        var cleanup = Create("a");
+        var entry = _catalog!.Entries.Single();
+        entry.Pending = true;
+        await cleanup.RunOnceAsync(Ct);
+        Assert.Equal(0, _launcher.Starts);
+
+        entry.Pending = false;
+        await cleanup.RunOnceAsync(Ct);
+        Assert.Equal(1, Cleanups("a"));
+    }
+
+    [Fact]
     public async Task Failing_cleanup_does_not_stop_the_others()
     {
         var cleanup = Create("a", "b");
@@ -139,7 +154,7 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     {
         foreach (var id in ids)
             TestPackages.Install(Path.Combine(_folder, "m"), id);
-        var catalog = ModuleCatalog.Load([], [], Installed(), NullLogger.Instance);
+        var catalog = _catalog = ModuleCatalog.Load([], [], Installed(), NullLogger.Instance);
         return new CleanupService(
             new CleanupTasks(new ServiceCollection()), catalog,
             new ModuleCalls(_processes, _clock, NullLogger<ModuleCalls>.Instance),

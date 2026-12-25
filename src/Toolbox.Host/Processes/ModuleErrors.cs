@@ -11,6 +11,9 @@ internal static class ModuleErrors
     public static RejectedException NotStarting(InstalledModule module) => new(
         $"„{module.Name}“ startet gerade nicht. Versuch es gleich noch einmal.", StatusCodes.Status503ServiceUnavailable);
 
+    public static RejectedException StillStarting(InstalledModule module) => new(
+        $"„{module.Name}“ startet noch. Versuch es gleich noch einmal.", StatusCodes.Status503ServiceUnavailable);
+
     public static RejectedException TooSlow(InstalledModule module) => new(
         $"„{module.Name}“ hat nicht rechtzeitig geantwortet.", StatusCodes.Status504GatewayTimeout);
 

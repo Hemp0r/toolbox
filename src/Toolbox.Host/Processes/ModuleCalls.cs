@@ -23,7 +23,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
     /// <exception cref="ModuleStartException">Das Modul startet nicht.</exception>
     public async Task<ModuleInfo> InfoAsync(InstalledModule module, CancellationToken ct)
     {
-        if (await ReadDescriptionAsync(module, ct) is { } known)
+        if (await KnownInfoAsync(module, ct) is { } known)
             return known;
 
         ModuleLease lease;
@@ -130,7 +130,8 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
         }
     }
 
-    private async Task<ModuleInfo?> ReadDescriptionAsync(InstalledModule module, CancellationToken ct)
+    /// <returns>Was der Kern vom Modul schon weiß, ohne es zu wecken; null, wenn es neu ist.</returns>
+    public async Task<ModuleInfo?> KnownInfoAsync(InstalledModule module, CancellationToken ct)
     {
         try
         {

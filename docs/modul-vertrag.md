@@ -82,6 +82,9 @@ begrenzt.
   die es gestartet hat.
 - **Ausgabe:** Beide Ausgaben landen im Log der Toolbox, je Zeile höchstens 2.000 Zeichen, höchstens 100 Zeilen je Minute.
   Schreib dort keine Geheimnisse hinein.
+- **Beim ersten Mal** startet der Kern ein neues Modul von sich aus im Hintergrund, richtet seine Daten ein und fragt nach
+  seinen Werkzeugen. KI-Agenten sehen sie erst danach. Scheitert es, versucht er es später wieder. Anfragen kommen schon
+  vorher an, sobald das Modul bereit ist.
 - Startet ein Modul dreimal in Folge nicht, versucht es der Kern nur noch einmal je Minute, und `/health` meldet `Degraded`.
 
 Ein Modul kann also jederzeit enden. Was bleiben soll, gehört sofort in `TOOLBOX_DATA`.
@@ -157,7 +160,8 @@ Zeichen. Stimmt einer nicht, läuft das ganze Modul nicht.
 
 Das `detail` liest der Agent. Bei jeder anderen Antwort erfährt er nur, dass etwas schiefging. Er hat 90 Sekunden Geduld.
 
-**`POST /_toolbox/cleanup`** kommt ohne Nutzer, beim Start der Toolbox und dann alle `cleanupHours` Stunden. Antwort 204, nach
+**`POST /_toolbox/cleanup`** kommt ohne Nutzer, beim Start der Toolbox und dann alle `cleanupHours` Stunden, bei einem neuen
+Modul erst nach dem Einrichten. Antwort 204, nach
 höchstens 10 Minuten.
 
 **`GET /_toolbox/openapi.json`** ist freiwillig und beschreibt die API. Der Kern benutzt es noch nicht.

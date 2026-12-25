@@ -8,7 +8,7 @@ internal sealed class ModuleHealth(ModuleCatalog catalog, ModuleStates states, M
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        var broken = catalog.Entries.Where(e => !e.IsActive || processes.StateOf(e.Id) == ModuleState.Broken).Select(e => e.Id).ToList();
+        var broken = catalog.Entries.Where(e => !e.IsActive || e.SetupError is not null || processes.StateOf(e.Id) == ModuleState.Broken).Select(e => e.Id).ToList();
         return broken is [] || !broken.Except(await states.DisabledAsync(cancellationToken)).Any()
             ? HealthCheckResult.Healthy()
             : HealthCheckResult.Degraded();

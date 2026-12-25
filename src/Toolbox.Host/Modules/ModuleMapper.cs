@@ -29,6 +29,7 @@ public static class ModuleMapper
 
         var forwarder = app.Services.GetRequiredService<ModuleForwarder>();
         var calls = app.Services.GetRequiredService<ModuleCalls>();
+        var introducer = app.Services.GetRequiredService<ModuleIntroducer>();
 
         foreach (var entry in catalog.Entries.Where(e => e.IsActive))
         {
@@ -38,16 +39,12 @@ public static class ModuleMapper
                 {
                     if (installed.Manifest?.Run is null)
                         continue;
-                    // Hier darf es warten: Der Kern nimmt noch keine Anfragen an, und meist liegt die Antwort schon bereit.
-                    var info = calls.InfoAsync(installed, CancellationToken.None).GetAwaiter().GetResult();
-                    if (McpTools.FindError(entry.Id, info.Tools.Select(tool => tool?.Name)) is { } toolError)
-                    {
-                        app.Logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, toolError);
-                        entry.Fail(toolError);
-                        continue;
-                    }
-                    mcp.Add(installed, info.Tools);
-                    sources.Add(new DefaultEndpointDataSource(BuildEndpoints(app, installed, forwarder)));
+                    // Nur ein Blick in eine Datei. Fehlt sie, ist das Modul neu, und der Kern richtet es im Hintergrund ein.
+                    if (calls.KnownInfoAsync(installed, CancellationToken.None).GetAwaiter().GetResult() is { } info)
+                        introducer.Accept(entry, info);
+                    else
+                        entry.Pending = true;
+                    sources.Add(new DefaultEndpointDataSource(BuildEndpoints(app, entry, installed, forwarder)));
                     continue;
                 }
 
@@ -158,11 +155,18 @@ public static class ModuleMapper
 
     /// <summary>Alles unter /api/&lt;id&gt; geht an den Prozess, mit derselben Zugriffsprüfung davor.</summary>
     private static List<Endpoint> BuildEndpoints(
-        IEndpointRouteBuilder app, InstalledModule module, ModuleForwarder forwarder)
+        IEndpointRouteBuilder app, ModuleEntry entry, InstalledModule module, ModuleForwarder forwarder)
     {
         var routes = new ModuleRoutes(app);
         MapGroup(routes, new ModuleRoute(module.Id, Isolated: true))
-            .Map("/{**path}", http => forwarder.ForwardAsync(http, module));
+            .Map("/{**path}", http =>
+            {
+                // Dass seine Werkzeuge nicht stimmen, zeigt sich manchmal erst nach dem Einhängen.
+                if (entry.IsActive)
+                    return forwarder.ForwardAsync(http, module);
+                http.Response.StatusCode = StatusCodes.Status404NotFound;
+                return Task.CompletedTask;
+            });
         return [.. routes.DataSources.SelectMany(source => source.Endpoints)];
     }
 

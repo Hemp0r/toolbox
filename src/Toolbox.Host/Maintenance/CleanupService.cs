@@ -67,7 +67,7 @@ public sealed class CleanupService(
     /// <summary>Eines nach dem anderen, damit nie alle zugleich Speicher brauchen.</summary>
     private async Task CleanInstalledAsync(CancellationToken ct)
     {
-        foreach (var module in catalog.Entries.Where(entry => entry.IsActive).Select(entry => entry.Installed))
+        foreach (var module in catalog.Entries.Where(entry => entry is { IsActive: true, Pending: false }).Select(entry => entry.Installed))
         {
             if (module?.Manifest?.CleanupHours is not { } hours)
                 continue;
