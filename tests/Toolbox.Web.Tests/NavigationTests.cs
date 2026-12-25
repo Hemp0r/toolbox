@@ -13,6 +13,9 @@ public sealed class NavigationTests
     [Route("/bilder/groesse"), ToolPage("bilder", "Größe", 1)]
     private sealed class Resize;
 
+    [Route("/bilder/groesse"), ToolPage("bilder", "Skalieren", 3)]
+    private sealed class ResizeAgain;
+
     [Route("/bilder/ausschnitt"), ToolPage("bilder", "Ausschnitt", 2)]
     private sealed class Crop;
 
@@ -86,6 +89,17 @@ public sealed class NavigationTests
             () => new Navigation([typeof(Start), typeof(Convert), page]));
 
         Assert.Contains(page.Name, error.Message);
+    }
+
+    /// <summary>Der Router bricht dann bei jeder Adresse ab, nicht nur bei dieser.</summary>
+    [Fact]
+    public void Broken_pages_are_named_when_two_share_an_address()
+    {
+        var error = Assert.Throws<InvalidOperationException>(
+            () => new Navigation([typeof(Convert), typeof(Resize), typeof(ResizeAgain)]));
+
+        Assert.Contains($"{nameof(Resize)} ", error.Message);
+        Assert.Contains(nameof(ResizeAgain), error.Message);
     }
 
     /// <summary>Sonst führte der Bereich in der Leiste auf „Nicht gefunden“.</summary>

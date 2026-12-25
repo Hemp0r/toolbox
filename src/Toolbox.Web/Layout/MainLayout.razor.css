@@ -59,8 +59,9 @@ main > .fehler { margin-bottom: 20px; }
 @media (min-width: 800px) {
     .rahmen { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
 
-    /* Bleibt beim Scrollen stehen; ist das Fenster zu niedrig, scrollt sie für sich. */
-    .leiste { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; padding: 16px 12px; overflow-y: auto; }
+    /* Bleibt beim Scrollen stehen; ist das Fenster zu niedrig, scrollt sie für sich. Mit "vh" läge "Abmelden" am
+       quer gehaltenen iPhone unter der Leiste von Safari; ältere Browser kennen nur das. */
+    .leiste { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; height: 100dvh; padding: 16px 12px; overflow-y: auto; }
     .kopf { padding: 0 14px 6px; }
     .aktuell, .menue { display: none; }
 

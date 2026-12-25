@@ -71,6 +71,25 @@ public sealed class MainLayoutTests : WebTest
         Assert.Empty(uploads.Items);
     }
 
+    [Fact]
+    public async Task One_hanging_state_does_not_keep_the_others()
+    {
+        Services.Insert(0, ServiceDescriptor.Scoped<IPageState, HangingState>());
+        var (images, uploads) = await FillAsync();
+        var layout = Render<MainLayout>();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Empty(uploads.Items));
+        Assert.Empty(images.Items);
+        Assert.Equal("Abgemeldet", layout.Find("h1").TextContent);
+    }
+
+    private sealed class HangingState : IPageState
+    {
+        public Task ClearAsync() => new TaskCompletionSource().Task;
+    }
+
     private sealed class FailingState : IPageState
     {
         public Task ClearAsync() => throw new InvalidOperationException("Kaputt.");
@@ -105,8 +124,19 @@ public sealed class MainLayoutTests : WebTest
 
     private string? _menuButton;
 
-    private void AssertMenuButtonHasFocus()
-        => Assert.Equal(_menuButton, Assert.IsType<ElementReference>(JSInterop.VerifyFocusAsyncInvoke().Arguments[0]).Id);
+    /// <param name="calls">Einmal beim Öffnen, noch einmal beim Schließen.</param>
+    private void AssertMenuButtonHasFocus(int calls)
+        => Assert.Equal(_menuButton, Assert.IsType<ElementReference>(
+            JSInterop.VerifyFocusAsyncInvoke(calls)[^1].Arguments[0]).Id);
+
+    /// <summary>Safari gibt einem angeklickten Knopf keinen Fokus, dann käme Escape nicht im Menü an.</summary>
+    [Fact]
+    public void Opened_menu_has_the_focus()
+    {
+        OpenMenu();
+
+        AssertMenuButtonHasFocus(1);
+    }
 
     private IRenderedComponent<MainLayout> OpenMenu()
     {
@@ -159,7 +189,7 @@ public sealed class MainLayoutTests : WebTest
 
         Assert.True(HasButton(layout, "Menü"));
         // Der angeklickte Link ist jetzt unsichtbar. Beim offenen Bereich setzt auch der Router keinen neuen Fokus.
-        AssertMenuButtonHasFocus();
+        AssertMenuButtonHasFocus(2);
     }
 
     [Fact]
@@ -183,7 +213,7 @@ public sealed class MainLayoutTests : WebTest
         Link(layout, "Dateien").KeyDown(Key.Escape);
 
         Assert.True(HasButton(layout, "Menü"));
-        AssertMenuButtonHasFocus();
+        AssertMenuButtonHasFocus(2);
     }
 
     [Fact]

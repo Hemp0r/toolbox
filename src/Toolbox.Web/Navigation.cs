@@ -24,6 +24,9 @@ public sealed partial class Navigation
             group (Type: type, Link: new ToolLink(PathOf(type, page), page.Tab)) by page.Area;
         foreach (var area in tools)
         {
+            // Der Router bräche sonst bei jeder Adresse ab.
+            if (area.GroupBy(tool => tool.Link.Path).FirstOrDefault(same => same.Count() > 1) is { } twice)
+                throw Broken(twice.First().Type, $"„/{twice.Key}“ gehört schon zur Seite {twice.Last().Type.Name}");
             if (!area.Any(tool => tool.Link.Path == area.Key))
                 throw Broken(area.First().Type, $"im Bereich „{area.Key}“ hat keine Seite die Adresse „/{area.Key}“");
             _tools.Add(area.Key, [.. area.Select(tool => tool.Link)]);

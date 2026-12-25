@@ -278,16 +278,33 @@ Nur nötig, wenn das Modul im Browser bedienbar sein soll, und nur für Module i
   was der Nächste an diesem Browser nicht sehen darf.
 - **Stil** liegt daneben in `Groesse.razor.css` und gilt nur für diese Seite. Für Links aus `NavLink` und anderen
   Komponenten `::deep` davor setzen. Farben und Knöpfe kommen aus `wwwroot/app.css`.
-- **Skript** liegt daneben in `Groesse.razor.js`, mit `export` vor jeder Funktion, und wird erst mit der Seite geladen:
+- **Skript** liegt daneben in `Groesse.razor.js`, mit `export` vor jeder Funktion, und wird erst mit der Seite geladen.
+  Ohne `try` meldet der Build einen Fehler. Oben in die Seite gehören `@implements IAsyncDisposable` und
+  `@inject IJSRuntime JS`, unten hin:
 
-```csharp
-try
-{
-    _module = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/Groesse.razor.js");
-}
-catch (JSException)
-{
-    _error = "Der Browser hat das nicht erlaubt.";
+```razor
+@code {
+    private IJSObjectReference? _module;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/Groesse.razor.js");
+        }
+        catch (JSException)
+        {
+            // Hier der Seite sagen, dass etwas fehlt.
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+            await _module.DisposeAsync();
+    }
 }
 ```
 
