@@ -48,7 +48,7 @@ die Navigation links steht.
   ausführt. Er übernimmt das Verhalten aus `ImageConverter`: keine Geheimnisse in der Umgebung, eigener
   Ordner in `/tmp`, der danach verschwindet, Beenden bei Abbruch, Ablehnung mit Text, kein halbes Ergebnis als fertig.
 - **Eine Aufgabe zugleich, über alle Module.** Warten und Rechnen dauern zusammen höchstens 90 Sekunden, weil Cloudflare
-  nach 100 abbricht. Wer nicht mehr drankommt, liest „Die Toolbox ist gerade beschäftigt“ (503). Heute zählt das
+  nach 100 abbricht, das Warten allein höchstens 30. Wer nicht mehr drankommt, liest „Die Toolbox ist gerade beschäftigt“ (503). Heute zählt das
   Warten bei Bildern nicht mit.
 - **`bilder` zieht um** und ist damit die Probe für den Dienst. Seine Tests bleiben inhaltlich gleich.
 - **Eigene ältere Module** laufen ohne neuen Build weiter, der Vertrag wird nur ergänzt.
