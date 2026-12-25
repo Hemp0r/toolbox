@@ -28,6 +28,7 @@ oder 90 Sekunden.
   [Mockup, Variante A](https://claude.ai/artifact/JeuoavzgPje1jghoMbRr5D)
 - **Kurzlinks und Secret Drop:** „Ohne Login erreichbar“ ist je Eintrag wählbar und standardmäßig aus. Anlegen und
   Verwalten geht nur mit Login.
+- **Verpixeln** geht nur von Hand, ohne automatische Erkennung.
 
 ## Vorgaben für D, von Claude vorgeschlagen
 
@@ -36,8 +37,9 @@ oder 90 Sekunden.
   öffentlich und hebt den Schlüssel im Browser auf, bevor sie zum Login führt. Er geht nie an die Toolbox oder Authelia.
 - Der Inhalt erscheint erst nach einem Klick, sonst verbraucht ihn schon die Linkvorschau eines Messengers.
 - Öffentliche Aufrufe haben ein Anfragelimit.
+- Secret Drop liegt unter `/teilen`, Kurzlinks unter `/teilen/links`. Jeder Bereich braucht eine Seite unter seiner eigenen
+  Adresse, deshalb kommt D2 vor D1 in `main`.
 
 ## Noch offen, jeweils im Entwurf des Pakets
 
-- **B:** Verpixeln nur von Hand oder auch mit automatischer Erkennung?
 - **C:** Reicht DOCX nach PDF in einfacher Qualität, oder darf das Image für LibreOffice deutlich wachsen?

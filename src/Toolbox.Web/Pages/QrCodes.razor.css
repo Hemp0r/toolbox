@@ -1,0 +1,14 @@
+.code { width: 100%; max-width: 280px; border: 1px solid #CDD7D3; border-radius: 10px; }
+
+/* Langer Text steht schon oben im Feld; hier schöbe er nur die Knöpfe weg. */
+.inhalt {
+    display: -webkit-box;
+    max-width: 60ch;
+    margin: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    white-space: pre-line;
+}
+
+.fehlt { margin: 0; }
