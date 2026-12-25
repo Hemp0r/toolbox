@@ -301,7 +301,8 @@ internal static class Verkleinern
 - Nichts mit `Console.Write` ausgeben, die Standardausgabe gehört dem Ergebnis. Fehler gehen nach `Console.Error`.
 - Zwischendateien nach `Path.GetTempPath()`: Der Ordner gehört nur dieser Aufgabe und verschwindet danach. Er liegt im
   Container im Arbeitsspeicher und fasst höchstens 64 MB.
-- Warten und Rechnen dauern zusammen höchstens 90 Sekunden. Wer nach 30 Sekunden noch wartet, bekommt 503.
+- Bis das Ergebnis anfängt, dürfen Warten und Rechnen zusammen höchstens 90 Sekunden dauern. Wer nach 30 Sekunden noch
+  wartet, bekommt 503. Bleibt danach 90 Sekunden lang das nächste Stück aus, bricht die Toolbox die Antwort ab.
 - Vor einem Schritt, der viel Speicher braucht, gibt `WorkerProgram.ReleaseMemory()` freien an das System zurück.
 - Kestrel nimmt höchstens 30 MB an. Für mehr braucht die Route `RequestSizeLimitAttribute`, etwas über
   `MaxInputBytes`, damit der eigene Text ankommt.

@@ -46,6 +46,9 @@ internal static class TestProgram
                 Thread.Sleep(300);
                 File.AppendAllText(path, "end\n");
                 break;
+            case "stuck":
+                output.Write(new byte[10]);
+                goto case "hold";
             case "hold":
                 File.WriteAllText(path, "");
                 while (!File.Exists(path + ".go"))

@@ -161,6 +161,31 @@ public sealed class HeavyWorkTests : IDisposable
         Assert.Equal("Testdauer", await Detail(stopped));
     }
 
+    /// <summary>Sonst belegte ein Programm, das mittendrin hängt, den Platz für alle Module.</summary>
+    [Fact]
+    public async Task Program_stuck_after_its_first_output_is_stopped()
+    {
+        var client = await Client();
+        var path = Path.Combine(_temp, "hängt");
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url("good", "stuck", path));
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
+        var body = await response.Content.ReadAsStreamAsync(Ct);
+        await body.ReadExactlyAsync(new byte[10], Ct);
+        var rest = body.ReadAsync(new byte[1], Ct).AsTask();
+
+        // Mehrmals: Die Frist für das nächste Stück beginnt erst, wenn der Kern dieses verschickt hat.
+        for (var i = 0; i < 5 && !rest.IsCompleted; i++)
+        {
+            _factory.Clock.Advance(TimeSpan.FromSeconds(90));
+            await Task.WhenAny(rest, Task.Delay(500, Ct));
+        }
+
+        Assert.True(rest.IsCompleted, "Das Programm läuft noch.");
+        await Assert.ThrowsAnyAsync<IOException>(() => rest);
+        using var next = await Send(client, "echo");
+        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
+    }
+
     [Fact]
     public async Task Cancelled_waiting_does_not_block_the_next()
     {

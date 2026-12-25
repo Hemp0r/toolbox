@@ -106,15 +106,39 @@ internal sealed class HeavyWork(TimeProvider time, ILogger<HeavyWork> logger) : 
             throw new RejectedException(job.TooSlow);
         }
 
-        // Ab hier bestimmt der Empfänger das Tempo.
         http.Response.ContentType = job.MediaType;
-        await result.CopyToAsync(http.Response.Body, ct);
-        await process.WaitForExitAsync(ct);
-        if (process.ExitCode != 0)
+        try
         {
+            await ForwardAsync(result, http.Response.Body, limit, either.Token, ct);
+            await process.WaitForExitAsync(either.Token);
+            if (process.ExitCode == 0)
+                return;
             logger.LogWarning("{Program} endete mittendrin mit Code {ExitCode}.", NameOf(job), process.ExitCode);
-            // Ein halbes Ergebnis darf nicht als fertig ankommen.
-            http.Abort();
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("{Program} hing mittendrin und wurde beendet.", NameOf(job));
+        }
+        // Ein halbes Ergebnis darf nicht als fertig ankommen.
+        http.Abort();
+    }
+
+    /// <summary>
+    /// Auf jedes Stück wartet der Kern so lange wie auf das erste: Hängt das Programm, belegte es sonst den Platz für
+    /// alle Module. Beim Verschicken läuft keine Frist, da bestimmt der Empfänger das Tempo.
+    /// </summary>
+    private static async Task ForwardAsync(
+        Stream result, Stream response, CancellationTokenSource limit, CancellationToken limited, CancellationToken ct)
+    {
+        var chunk = new byte[81920];
+        while (true)
+        {
+            limit.CancelAfter(MaxDuration);
+            var read = await result.ReadAsync(chunk, limited);
+            if (read == 0)
+                return;
+            limit.CancelAfter(Timeout.InfiniteTimeSpan);
+            await response.WriteAsync(chunk.AsMemory(0, read), ct);
         }
     }
 

@@ -158,8 +158,9 @@ die Testuhr.
 **Schwere Aufgaben:** Braucht eine Funktion mehr als etwa 100 MB, rechnet länger als ein paar Sekunden oder gibt fremde
 Dateien an eine Bibliothek in C (Bilder, PDF, Video), läuft sie über `IHeavyWork` in einem eigenen Prozess. Nie im
 Prozess der Toolbox und nie mit eigener Sperre: Über alle Module darf nur eine zugleich laufen. Aufbau, Projektdatei und
-Regeln stehen in `docs/modul-schreiben.md` unter „Eigene Pakete“, das Beispiel ist `Toolbox.Bilder`. Tests dazu tragen
-`[Collection("Schwere Aufgaben")]`, wenn sie nach übrigen Ordnern `toolbox-aufgabe-*` sehen.
+Regeln stehen in `docs/modul-schreiben.md` unter „Eigene Pakete“, das Beispiel ist `Toolbox.Bilder`. Jede Testklasse,
+die eine schwere Aufgabe startet, trägt `[Collection("Schwere Aufgaben")]`: `BilderTests` prüft, dass nirgends ein Ordner
+`toolbox-aufgabe-*` übrig bleibt, und fiele sonst durch.
 
 ## Stolperstellen
 

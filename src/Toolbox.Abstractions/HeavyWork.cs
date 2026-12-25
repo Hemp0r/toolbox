@@ -21,7 +21,7 @@ public sealed record HeavyJob
     /// <summary>Für den Nutzer: Die Eingabe ist größer als <see cref="MaxInputBytes"/> (Status 413).</summary>
     public required string TooLarge { get; init; }
 
-    /// <summary>Für den Nutzer: Die Zeit war um.</summary>
+    /// <summary>Für den Nutzer: Die Zeit war um, bevor das Ergebnis anfing.</summary>
     public required string TooSlow { get; init; }
 
     /// <summary>Für den Nutzer: Das Programm endete ohne Ergebnis und ohne eigene Meldung, etwa weil der Speicher fehlte.</summary>
@@ -36,8 +36,8 @@ public interface IHeavyWork
 {
     /// <summary>
     /// Gibt den Body der Anfrage an das Programm und dessen Ergebnis als Antwort zurück. Lehnt mit
-    /// <see cref="RejectedException"/> ab. Warten und Rechnen dauern zusammen höchstens 90 Sekunden, das Warten allein
-    /// höchstens 30.
+    /// <see cref="RejectedException"/> ab. Bis das Ergebnis anfängt, vergehen höchstens 90 Sekunden, davon höchstens
+    /// 30 mit Warten. Bleibt danach 90 Sekunden lang das nächste Stück aus, bricht die Antwort ab.
     /// </summary>
     Task RunAsync(HttpContext http, HeavyJob job, CancellationToken ct);
 }
