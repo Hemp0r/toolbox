@@ -106,36 +106,48 @@ internal static class PdfMetadata
     /// Schreibt immer neu, auch ohne Fund. Nur so fallen frühere Stände weg und alles, woran nichts mehr hängt.
     /// </summary>
     private static void Clean(string file, PdfScan scan, List<(string Id, JsonElement Dictionary, string Text)> packets)
+        => Qpdf.Update(file, Changes(scan, packets));
+
+    /// <summary>Eine nach der anderen: Alle zusammen wären bei PDFs aus vielen kleinen Objekten zu viel für den Arbeitsspeicher.</summary>
+    private static IEnumerable<KeyValuePair<string, JsonObject>> Changes(
+        PdfScan scan, List<(string Id, JsonElement Dictionary, string Text)> packets)
     {
-        var changes = new Dictionary<string, JsonObject>();
-        foreach (var (id, isStream, value) in scan.Suspects)
-            changes[$"obj:{id}"] = isStream
-                ? new JsonObject { ["stream"] = new JsonObject { ["dict"] = scan.Clean(id, value) } }
-                : new JsonObject { ["value"] = scan.Clean(id, value) };
-        foreach (var (id, dictionary, text) in packets)
+        static KeyValuePair<string, JsonObject> Stream(string id, JsonNode? dictionary, string? data = null)
+        {
+            var stream = new JsonObject { ["dict"] = dictionary };
+            if (data is not null)
+                stream["data"] = Convert.ToBase64String(Encoding.Latin1.GetBytes(data));
+            return new($"obj:{id}", new JsonObject { ["stream"] = stream });
+        }
+
+        // Leeren und nicht nur den Verweis entfernen: Vielleicht zeigt noch etwas anderes darauf.
+        var done = new HashSet<string>();
+        foreach (var id in scan.TypedXmp.Where(done.Add))
+            yield return Stream(id, new JsonObject(), "");
+        foreach (var (id, dictionary, text) in packets.Where(p => done.Add(p.Id)))
         {
             var clean = (JsonObject)scan.Clean(id, dictionary)!;
             foreach (var key in new[] { "/Filter", "/DecodeParms", "/Length" })
                 clean.Remove(key);
-            changes[$"obj:{id}"] = new JsonObject
-            {
-                ["stream"] = new JsonObject { ["dict"] = clean, ["data"] = Convert.ToBase64String(Encoding.Latin1.GetBytes(XmpMetadata.CutFrom(text))) },
-            };
+            yield return Stream(id, clean, XmpMetadata.CutFrom(text));
         }
-        // Leeren und nicht nur den Verweis entfernen: Vielleicht zeigt noch etwas anderes darauf.
-        foreach (var id in scan.TypedXmp)
-            changes[$"obj:{id}"] = new JsonObject { ["stream"] = new JsonObject { ["dict"] = new JsonObject(), ["data"] = "" } };
+        foreach (var (id, isStream, value) in scan.Suspects.Where(s => !done.Contains(s.Id)))
+        {
+            var clean = scan.Clean(id, value);
+            yield return isStream ? Stream(id, clean) : new($"obj:{id}", new JsonObject { ["value"] = clean });
+        }
         if (scan.Trailer.Text("/Info") is { } info)
-            changes[$"obj:{info}"] = new JsonObject { ["value"] = new JsonObject() };
+            yield return new($"obj:{info}", new JsonObject { ["value"] = new JsonObject() });
 
         // Ohne "/Size" schriebe qpdf ein beschädigtes PDF. Die Kennung verriete, aus welcher Datei diese hier entstand;
         // qpdf macht eine neue.
         var trailer = new JsonObject();
         foreach (var key in new[] { "/Root", "/Size" })
+        {
             if (scan.Trailer.TryGet(key, out var value))
                 trailer[key] = JsonNode.Parse(value.GetRawText());
-        changes["trailer"] = new JsonObject { ["value"] = trailer };
-        Qpdf.Update(file, changes);
+        }
+        yield return new("trailer", new JsonObject { ["value"] = trailer });
     }
 
     /// <summary>
