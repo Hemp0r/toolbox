@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
 using Toolbox.Abstractions;
 using Toolbox.Worker;
@@ -176,10 +175,7 @@ internal sealed class HeavyWork(TimeProvider time, ILogger<HeavyWork> logger) : 
 
     private static Process Start(HeavyJob job, long length, string folder)
     {
-        // Nicht Environment.ProcessPath: das kann auch ein eigenes Programm sein, etwa in den Tests.
-        var dotnet = Path.GetFullPath(Path.Combine(
-            RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
-        var start = new ProcessStartInfo(dotnet)
+        var start = new ProcessStartInfo(DotnetHost.Path)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -10,6 +11,8 @@ using Toolbox.Abstractions;
 namespace Toolbox.TestPackage;
 
 public sealed record WhoAmI(Guid Id, string Name, bool Editor, Dictionary<string, string> Headers);
+
+public sealed record ProcessView(string[] Variables, string[] Arguments);
 
 public sealed record ToolAnswer(string Text, int Count);
 
@@ -38,6 +41,10 @@ public sealed class ProbeModule(string id) : IModule
             request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase)));
         group.MapGet("/reject", string () => throw new RejectedException("Testablehnung", 409));
         group.MapGet("/fail", string () => throw new InvalidOperationException("geheime Einzelheit"));
+        group.MapGet("/process", () => new ProcessView(
+            [.. Environment.GetEnvironmentVariables().Keys.Cast<string>().Order(StringComparer.Ordinal)],
+            Environment.GetCommandLineArgs()));
+        group.MapGet("/child", () => Process.Start("/bin/sleep", "300").Id);
         group.MapGet("/crash", void () => Environment.Exit(3));
 
         // Spiegelt alles zurück, was ankam.

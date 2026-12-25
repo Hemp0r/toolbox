@@ -41,4 +41,15 @@
     <RemoveDir Directories="$(_ModuleTarget)" />
     <Copy SourceFiles="@(_ModuleFile)" DestinationFiles="@(_ModuleFile->'$(_ModuleTarget)%(RecursiveDir)%(Filename)%(Extension)')" />
   </Target>
+
+  <!-- Das Testpaket mit allem, was dazugehört, als Vorlage für installierte Module. -->
+  <Target Name="CopyPackage" AfterTargets="Build">
+    <MSBuild Projects="..\Toolbox.TestPackage\Toolbox.TestPackage.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" PropertyName="_PackageAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <_PackageFile Include="$([System.IO.Path]::GetDirectoryName('$(_PackageAssembly)'))/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_PackageFile)" DestinationFiles="@(_PackageFile->'$(OutDir)package-src/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
 </Project>
