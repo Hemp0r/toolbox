@@ -47,7 +47,7 @@ public static class QrContent
 }
 ```
 
-- [ ] Tests, erwartete Werte wörtlich:
+- [x] Tests, erwartete Werte wörtlich:
   - `Address(" example.com ")` → `https://example.com`; `nas.local:8080` → `https://nas.local:8080`; `http://a.de`,
     `mailto:a@b.de` und `tel:+49123` bleiben.
   - `Wifi("Büro;1", "a\\b:c,d\"e", false)` → `WIFI:T:WPA;S:Büro\;1;P:a\\b\:c\,d\"e;;`;
@@ -56,7 +56,7 @@ public static class QrContent
     Zeilenumbrüche sind maskiert.
   - `Every_kind_can_be_read_by_another_reader`: Code mit `QrCode.EncodeText(…, Ecc.Medium)` erzeugen, mit ZXing lesen,
     Text ist gleich. Je Art einmal, dazu `Grüße 🎄`.
-- [ ] Scheitern sehen, umsetzen, grün. Commit: `feat: Inhalte für QR-Codes`.
+- [x] Scheitern sehen, umsetzen, grün. Commit: `feat: Inhalte für QR-Codes`.
 
 ## Aufgabe 2: Seite „QR-Code“
 
@@ -65,7 +65,7 @@ public static class QrContent
 
 **Benutzt:** `QrContent`. `@page "/generatoren"`, `[ToolPage("generatoren", "QR-Code")]`, Überschrift „QR-Code“.
 
-- [ ] Tests:
+- [x] Tests:
   - Auswahl Adresse, WLAN, Kontakt, Text; je Auswahl erscheinen nur die Felder des Entwurfs. Beim Wechsel bleiben Eingaben der
     anderen Arten erhalten, bis die Seite verlassen wird.
   - Leere Pflichtfelder: keine Vorschau, keine Speichern-Knöpfe, ein Hinweis, was fehlt.
@@ -74,10 +74,10 @@ public static class QrContent
   - 5000 Zeichen Text: Meldung „Das ist zu viel für einen QR-Code. Kürze den Text.“
   - „Als PNG speichern“ und „Als SVG speichern“ rufen im Skript `save` mit `qr-code.png` und `qr-code.svg` auf. Das PNG ist mindestens
     1000 Pixel breit.
-- [ ] Umsetzen. Vorschau als `<svg>` mit `ToGraphicsPath(4)` im Markup, weißer Grund, schwarzer Code, `role="img"` mit
+- [x] Umsetzen. Vorschau als `<svg>` mit `ToGraphicsPath(4)` im Markup, weißer Grund, schwarzer Code, `role="img"` mit
       Beschriftung. Fehlerkorrektur `Medium`, Rand 4. PNG mit `ToPngBitmap`, SVG mit `ToSvgString`. Das Skript hat nur `save(bytes, type, name)`,
       Vorbild ist `save` in `wwwroot/images.js`.
-- [ ] Grün, auch `The_real_pages_are_valid`. Commit: `feat: QR-Codes erzeugen`.
+- [x] Grün, auch `The_real_pages_are_valid`. Commit: `feat: QR-Codes erzeugen`.
 
 ## Aufgabe 3: Passwörter erzeugen
 
@@ -97,18 +97,18 @@ public static class PasswordGenerator
 }
 ```
 
-- [ ] Liste unverändert aus `github.com/dys2p/wordlists-de`, Datei `de-7776-v1.txt`, als eingebettete Ressource. `LIESMICH.md`
+- [x] Liste unverändert aus `github.com/dys2p/wordlists-de`, Datei `de-7776-v1.txt`, als eingebettete Ressource. `LIESMICH.md`
       nennt Quelle, Commit und Lizenz CC0. Test: 7776 verschiedene Wörter, alle nur `a` bis `z`.
-- [ ] Tests:
+- [x] Tests:
   - Länge stimmt, nur Zeichen gewählter Gruppen, jede gewählte Gruppe kommt vor, auch bei Länge 8 mit allen vier (1000 Durchgänge).
   - Mit `avoidAmbiguous` nie `I l 1 | O o 0`. Sonderzeichen sind genau `!#$%&*+-=?@_.:,;()[]{}|`.
   - Werte außerhalb der Grenzen oder keine Gruppe: `ArgumentOutOfRangeException`.
   - Passphrase: Wörter aus der Liste, Trennzeichen, große Anfangsbuchstaben; die Ziffer hängt an einem zufälligen Wort.
   - Bits abgerundet: `Password(20, alle, false)` → 128, `Passphrase(6, "-", false, false)` → 77. Beim Passwort zählt
     Länge × log2(Vorrat), bei der Passphrase Wörter × log2(7776). Die Ziffer zählt log2(10 × Wörter).
-- [ ] Umsetzen mit `RandomNumberGenerator.GetItems` und `GetInt32`. Fehlt eine Gruppe, das ganze Passwort neu würfeln statt
+- [x] Umsetzen mit `RandomNumberGenerator.GetItems` und `GetInt32`. Fehlt eine Gruppe, das ganze Passwort neu würfeln statt
       einzelne Stellen zu ersetzen, sonst sind nicht mehr alle gleich wahrscheinlich.
-- [ ] Grün. Commit: `feat: Passwörter und Passphrasen würfeln`.
+- [x] Grün. Commit: `feat: Passwörter und Passphrasen würfeln`.
 
 ## Aufgabe 4: Seite „Passwort“
 
@@ -118,7 +118,7 @@ public static class PasswordGenerator
 **Benutzt:** `PasswordGenerator`, vorhandener `CopyButton`. `@page "/generatoren/passwort"`,
 `[ToolPage("generatoren", "Passwort", 1)]`.
 
-- [ ] Tests:
+- [x] Tests:
   - Beim Öffnen steht sofort ein Passwort mit 20 Zeichen da. „Neu“ und jede geänderte Einstellung ergeben ein anderes.
   - Umschalten auf Passphrase zeigt 6 Wörter und deren Einstellungen (Trennzeichen `-`, Leerzeichen, `.`, `_`).
   - Eingaben außerhalb der Grenzen werden auf 8 bis 128 oder 4 bis 10 gesetzt, leere behalten den letzten Wert.
@@ -126,16 +126,16 @@ public static class PasswordGenerator
   - Stärke: „77 Bit. …“ mit einem Satz: unter 60 „Für Wichtiges zu schwach.“, bis 79 „Gut für Konten im Internet.“, ab 80
     „Stark, auch für Verschlüsselung.“
   - „Kopieren“ liest genau das angezeigte Passwort. Nach Verlassen und Wiederkommen steht ein anderes da.
-- [ ] Umsetzen: Schrift mit fester Breite, umbrechend. Ein neues Passwort wird nicht laut vorgelesen, angesagt wird nur „Neues
+- [x] Umsetzen: Schrift mit fester Breite, umbrechend. Ein neues Passwort wird nicht laut vorgelesen, angesagt wird nur „Neues
       Passwort“.
-- [ ] `docs/oberflaeche.md`: Abschnitt „QR-Codes und Passwörter“, höchstens zehn Zeilen, mit dem Hinweis auf die Zwischenablage.
-- [ ] Commit: `feat: Seite für Passwörter`.
+- [x] `docs/oberflaeche.md`: Abschnitt „QR-Codes und Passwörter“, höchstens zehn Zeilen, mit dem Hinweis auf die Zwischenablage.
+- [x] Commit: `feat: Seite für Passwörter`.
 
 ## Aufgabe 5: Im Browser prüfen und PR
 
-- [ ] Ganze Suite grün, die drei Testprojekte nach einem gemeinsamen Build gleichzeitig mit `--no-build`.
-- [ ] Veröffentlichte Fassung (`dotnet publish -c Release`, wegen Trimming) lokal öffnen: beide Seiten bei 1280 und 390 px und
+- [x] Ganze Suite grün, die drei Testprojekte nach einem gemeinsamen Build gleichzeitig mit `--no-build`.
+- [x] Veröffentlichte Fassung (`dotnet publish -c Release`, wegen Trimming) lokal öffnen: beide Seiten bei 1280 und 390 px und
       nur mit der Tastatur. Erzeugen, Kopieren und Speichern lösen keine Anfrage an den Server aus.
-- [ ] Gespeichertes PNG und SVG mit einem anderen Programm lesen, unter macOS etwa mit Vision.
-- [ ] Größe des Downloads der Webseite vorher und nachher im PR nennen.
-- [ ] Unabhängiger Review des ganzen Branches, Befunde beheben, PR öffnen.
+- [x] Gespeichertes PNG und SVG mit einem anderen Programm lesen, unter macOS etwa mit Vision.
+- [x] Größe des Downloads der Webseite vorher und nachher im PR nennen.
+- [x] Unabhängiger Review des ganzen Branches, Befunde beheben, PR öffnen.

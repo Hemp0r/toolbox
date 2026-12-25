@@ -38,6 +38,17 @@ Gerät anmelden und dort herunterladen.
 - Die Dateien liegen unverschlüsselt auf dem Server und nicht in den Sicherungen der Toolbox.
 - Die Webseite schickt 20 MB je Anfrage. Meldet sie `client_max_body_size`, fehlt `32m` im nginx.
 
+## QR-Codes und Passwörter
+
+Auf der Webseite unter „Generatoren“. Beides entsteht im Browser, die Toolbox bekommt weder Inhalt noch Passwort.
+
+- **QR-Code:** Adresse, WLAN, Kontakt oder Text, gespeichert als PNG oder SVG. Der Code ist nicht verschlüsselt: Wer den
+  fürs WLAN fotografiert, hat das Passwort.
+- **Passwort:** 8 bis 128 Zeichen oder eine Passphrase aus 4 bis 10 deutschen Wörtern. Ab 60 Bit reicht es für Konten im
+  Internet, ab 80 Bit auch für Verschlüsselung.
+- Wer die Seite verlässt, verliert die Eingaben und das Passwort. Kopiertes bleibt in der Zwischenablage, bis etwas
+  anderes kopiert wird, und manche Systeme gleichen sie mit anderen Geräten ab.
+
 ## 1. App bauen
 
 Nötig ist das [.NET-11-SDK](https://dotnet.microsoft.com/download). Im Ordner der Toolbox:
