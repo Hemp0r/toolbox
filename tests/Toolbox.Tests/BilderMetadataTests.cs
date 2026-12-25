@@ -448,18 +448,103 @@ public sealed class BilderMetadataTests(BilderTests.Toolbox toolbox) : IClassFix
     public async Task Picture_without_metadata_has_none(MagickFormat format)
         => AssertNothing(await Read(Picture(format, image => image.SetProfile(ColorProfiles.AdobeRGB1998))));
 
+    /// <summary>Etwa das Video eines Bewegtfotos. Es ginge sonst unbemerkt mit.</summary>
+    [Theory]
+    [InlineData(MagickFormat.Jpeg)]
+    [InlineData(MagickFormat.Png)]
+    [InlineData(MagickFormat.Gif)]
+    [InlineData(MagickFormat.WebP)]
+    [InlineData(MagickFormat.Avif)]
+    public async Task Data_behind_the_picture_is_listed_and_goes_away(MagickFormat format)
+    {
+        byte[] behind = [.. "geheim"u8, 0xFF, 0xD9, .. new byte[1000], 1, 0, 0];
+        byte[] picture = [.. Picture(format), .. behind];
+
+        Assert.Equal("1.009 Byte", Assert.Single(Other(await Read(picture)), v => v.Key == "Hinter dem Bild").Value);
+        AssertNothing(await Read(await Stripped(picture)));
+        Assert.Equal(-1, (await Stripped(picture)).AsSpan().IndexOf("geheim"u8));
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(false, 5_000)]
+    [InlineData(true, 0)]
+    [InlineData(true, 5_000)]
+    public async Task Preview_scans_and_padding_are_not_behind_the_picture(bool progressive, int zeros)
+    {
+        var exif = WithPreview(Picture(MagickFormat.Jpeg));
+        var picture = Picture(MagickFormat.Jpeg, image =>
+        {
+            image.SetProfile(exif);
+            if (progressive)
+                image.Settings.Interlace = Interlace.Plane;
+        });
+
+        var other = Other(await Read([.. picture, .. new byte[zeros]]));
+
+        Assert.Equal(["Thumbnail"], other.Keys);
+    }
+
+    [Fact]
+    public async Task Old_previews_in_jpeg_are_listed_and_go_away()
+    {
+        var plain = Picture(MagickFormat.Jpeg);
+        byte[] preview = [.. "JFXX\0"u8, 0x10, .. plain];
+        byte[] picture =
+            [0xFF, 0xD8, 0xFF, 0xE0, (byte)((preview.Length + 2) >> 8), (byte)(preview.Length + 2), .. preview, .. plain[2..]];
+
+        Assert.Equal($"{preview.Length:#,##0} Byte".Replace(',', '.'), Other(await Read(picture))["JFXX"]);
+        AssertNothing(await Read(await Stripped(picture)));
+    }
+
+    [Fact]
+    public async Task Phone_data_in_heic_is_listed()
+    {
+        byte[] video = [0, 0, 0, 14, .. "mpvd"u8, .. "geheim"u8];
+
+        Assert.Equal("14 Byte", Other(await Read([.. File("ort.heic"), .. video]))["HEIC:mpvd"]);
+        Assert.Equal("6 Byte", Other(await Read([.. File("ort.heic"), .. "geheim"u8]))["Hinter dem Bild"]);
+    }
+
+    [Theory]
+    [InlineData(MagickFormat.Tiff)]
+    [InlineData(MagickFormat.Gif)]
+    [InlineData(MagickFormat.WebP)]
+    public async Task More_pictures_are_named(MagickFormat format)
+    {
+        using var pages = new MagickImageCollection();
+        foreach (var color in new[] { MagickColors.Red, MagickColors.Green, MagickColors.Blue })
+            pages.Add(new MagickImage(color, 64, 48) { AnimationDelay = 10 });
+        var picture = pages.ToByteArray(format);
+
+        var found = await Read(picture);
+
+        Assert.True(found.GetProperty("onlyFirstStays").GetBoolean());
+        // Bei einer Animation sieht man sie ja, weitere Seiten eines TIFF zeigt kaum ein Programm.
+        if (format == MagickFormat.Tiff)
+            Assert.Equal("2", Assert.Single(Other(found), v => v.Key == "Weitere Bilder").Value);
+        else
+            AssertNothing(found);
+        var stripped = await Read(await Stripped(picture));
+        Assert.False(stripped.GetProperty("onlyFirstStays").GetBoolean());
+        AssertNothing(stripped);
+    }
+
+    [Fact]
+    public async Task Animated_png_has_more_pictures()
+    {
+        var found = await Read(With(Picture(MagickFormat.Png), false, [.. "acTL"u8, 0, 0, 0, 3, 0, 0, 0, 0]));
+
+        Assert.True(found.GetProperty("onlyFirstStays").GetBoolean());
+        AssertNothing(found);
+    }
+
     /// <summary>Was "Metadaten entfernen" übrig lässt, darf hier nicht wieder auftauchen.</summary>
     [Theory]
     [InlineData("jpeg")]
     [InlineData("png")]
     [InlineData("webp")]
-    public async Task Stripped_picture_has_none(string to)
-    {
-        using var stripped = await (await Client()).PostAsync(
-            $"/api/bilder/convert?to={to}&stripMetadata=true", new ByteArrayContent(File("ort.heic")), Ct);
-
-        AssertNothing(await Read(await stripped.Content.ReadAsByteArrayAsync(Ct)));
-    }
+    public async Task Stripped_picture_has_none(string to) => AssertNothing(await Read(await Stripped(File("ort.heic"), to)));
 
     [Fact]
     public async Task Long_and_binary_values_are_shortened()
@@ -550,6 +635,14 @@ public sealed class BilderMetadataTests(BilderTests.Toolbox toolbox) : IClassFix
 
     private Task<HttpClient> Client() => toolbox.Factory.CreateTokenClient("anna", "bilder");
 
+    private async Task<byte[]> Stripped(byte[] picture, string to = "jpeg")
+    {
+        using var response = await (await Client()).PostAsync(
+            $"/api/bilder/convert?to={to}&stripMetadata=true", new ByteArrayContent(picture), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsByteArrayAsync(Ct);
+    }
+
     private async Task<JsonElement> Read(byte[] picture)
     {
         using var response = await (await Client()).PostAsync(Url, new ByteArrayContent(picture), Ct);
@@ -607,6 +700,22 @@ public sealed class BilderMetadataTests(BilderTests.Toolbox toolbox) : IClassFix
         exif.SetValue(ExifTag.GPSLongitudeRef, "E");
         exif.SetValue(ExifTag.GPSLongitude, [new Rational(13), new Rational(22), new Rational(3972, 100)]);
         return exif;
+    }
+
+    /// <summary>Kamera "Apple" und dahinter, wie in Fotos üblich, ein kleines JPEG.</summary>
+    internal static ExifProfile WithPreview(byte[] jpeg)
+    {
+        byte[] tiff =
+        [
+            .. "MM\0*"u8, 0, 0, 0, 8,
+            // Hersteller, sechs Zeichen ab Byte 56, dann das zweite Verzeichnis ab Byte 26
+            0, 1, 0x01, 0x0F, 0, 2, 0, 0, 0, 6, 0, 0, 0, 56, 0, 0, 0, 26,
+            // Lage und Länge der Vorschau
+            0, 2, 0x02, 0x01, 0, 4, 0, 0, 0, 1, 0, 0, 0, 62, 0x02, 0x02, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+            .. "Apple\0"u8, .. jpeg,
+        ];
+        BinaryPrimitives.WriteInt32BigEndian(tiff.AsSpan(48), jpeg.Length);
+        return new ExifProfile([.. "Exif\0\0"u8, .. tiff]);
     }
 
     private static XmpProfile Xmp(string attributes, string elements) => new(Encoding.UTF8.GetBytes(

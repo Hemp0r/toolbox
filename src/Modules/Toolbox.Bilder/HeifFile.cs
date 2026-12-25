@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Text;
 
 namespace Toolbox.Bilder;
 
@@ -17,12 +18,7 @@ internal static class HeifFile
             if (data.Length < 8 || !IsKnown(data.Slice(4, 4)))
                 return hasImage;
 
-            ulong size = BinaryPrimitives.ReadUInt32BigEndian(data);
-            if (size == 1)
-                size = data.Length < 16 ? ulong.MaxValue : BinaryPrimitives.ReadUInt64BigEndian(data[8..]);
-            else if (size == 0)
-                // Bis zum Ende der Datei; ob etwas fehlt, steht dann nirgends.
-                size = (ulong)data.Length;
+            var size = Size(data);
             if (size < 8 || size > (ulong)data.Length)
                 return false;
 
@@ -32,6 +28,27 @@ internal static class HeifFile
         // Kleine Bilder dürfen auch im Block "meta" stecken, das ist aber sehr selten; der Decoder prüft es selbst.
         return true;
     }
+
+    /// <summary>Je Block die vier Buchstaben und der ganze Block, bis etwas anderes kommt.</summary>
+    public static IEnumerable<(string Type, ArraySegment<byte> Box)> Boxes(ArraySegment<byte> data)
+    {
+        while (data.Count >= 8 && IsKnown(data.AsSpan(4, 4)))
+        {
+            var size = Size(data);
+            if (size < 8 || size > (ulong)data.Count)
+                yield break;
+            yield return (Encoding.Latin1.GetString(data.AsSpan(4, 4)), data[..(int)size]);
+            data = data[(int)size..];
+        }
+    }
+
+    private static ulong Size(ReadOnlySpan<byte> box) => BinaryPrimitives.ReadUInt32BigEndian(box) switch
+    {
+        1 => box.Length < 16 ? ulong.MaxValue : BinaryPrimitives.ReadUInt64BigEndian(box[8..]),
+        // Bis zum Ende der Datei; ob etwas fehlt, steht dann nirgends.
+        0 => (ulong)box.Length,
+        var size => size,
+    };
 
     private static bool IsKnown(ReadOnlySpan<byte> type)
         => type.SequenceEqual("ftyp"u8) || type.SequenceEqual("meta"u8) || type.SequenceEqual("mdat"u8)

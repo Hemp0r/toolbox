@@ -10,10 +10,11 @@ namespace Toolbox.Bilder;
 /// <param name="Width">Wie man das Bild sieht, also schon gedreht.</param>
 /// <param name="Taken">Etwa "2026-08-14T18:42:00", mit Zeitzone nur, wenn sie im Bild steht.</param>
 /// <param name="Other">Alles, was nicht schon in den Feldern davor steht, mit technischem Namen.</param>
+/// <param name="OnlyFirstStays">Ob die Datei weitere Bilder enthält. Beim Umwandeln zählt nur das erste.</param>
 internal sealed record ImageMetadata(
     string Format, int Width, int Height, string? Taken, string? Camera, string? Lens, string? Exposure,
     double? Latitude, double? Longitude, string? Software, string? Artist, string? Description,
-    IReadOnlyList<MetadataValue> Other);
+    IReadOnlyList<MetadataValue> Other, bool OnlyFirstStays);
 
 internal sealed record MetadataValue(string Name, string Value);
 
@@ -67,9 +68,9 @@ internal sealed partial class MetadataReader
         "eXIf",
     ];
 
-    /// <summary>Wiederholung, Farbprofil, und was ImageMagick liest oder unten eigens drankommt.</summary>
+    /// <summary>Bild, Steuerung, Wiederholung, Farbprofil, und was ImageMagick liest oder unten eigens drankommt.</summary>
     private static readonly HashSet<string> GifPicture =
-        ["NETSCAPE2.0", "ANIMEXTS1.0", "ICCRGBG1012", "MGKIPTC0000", "XMP DataXMP"];
+        ["", FileParts.GifPicture, "NETSCAPE2.0", "ANIMEXTS1.0", "ICCRGBG1012", "MGKIPTC0000", "XMP DataXMP"];
 
     private static readonly NumberFormatInfo German = new()
     {
@@ -80,9 +81,11 @@ internal sealed partial class MetadataReader
     private readonly OrderedDictionary<string, string> _values = [];
     private readonly HashSet<string> _used = [];
     private readonly IExifProfile? _exif;
+    private readonly int _morePictures;
 
     private MetadataReader(MagickImage image, MagickFormat format, ArraySegment<byte> data)
     {
+        _morePictures = HiddenParts.CountMorePictures(format, data);
         // Bei TIFF stehen die Angaben in der Datei selbst, und ImageMagick gibt sie nicht als EXIF heraus.
         _exif = format == MagickFormat.Tiff ? new ExifProfile([.. "Exif\0\0"u8, .. data]) : image.GetExifProfile();
         ReadExif(format, image.GetProfile("exif")?.ToByteArray()?.Length ?? 0);
@@ -103,6 +106,11 @@ internal sealed partial class MetadataReader
         // In TIFF ist der Kommentar nur noch einmal die Beschreibung.
         else if (format != MagickFormat.Tiff)
             Add("comment", image.GetAttribute("comment"));
+        foreach (var (name, length) in HiddenParts.Find(format, data))
+            Add(name, Bytes(length));
+        // Eine Animation sieht man. Weitere Seiten zeigt dagegen kaum ein Programm.
+        if (format == MagickFormat.Tiff && _morePictures > 0)
+            Add("Weitere Bilder", _morePictures.ToString(German));
     }
 
     /// <summary>
@@ -142,7 +150,8 @@ internal sealed partial class MetadataReader
             PickText("Software", "xmp:CreatorTool", "tiff:Software"),
             PickText("Artist", "dc:creator", "tiff:Artist"),
             PickText("ImageDescription", "dc:description", "tiff:ImageDescription"),
-            []);
+            [],
+            _morePictures > 0);
         return result with
         {
             Other =

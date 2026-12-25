@@ -265,6 +265,19 @@ public sealed class ImageMetadataPageTests : WebTest
         Assert.Equal(8, Rows(page).Length);
     }
 
+    [Fact]
+    public async Task Animation_warns_about_the_lost_pictures()
+    {
+        Reads(Photo with { OnlyFirstStays = true });
+        var page = Open();
+
+        await Pick(page);
+
+        Assert.Equal(
+            "Das Bild wird dabei neu gespeichert. Die Datei enthält mehrere Bilder, nur das erste bleibt.",
+            page.Find($"#{Button(page, "Ohne Metadaten herunterladen").GetAttribute("aria-describedby")}").TextContent);
+    }
+
     [Theory]
     [InlineData(400, "Das Bild braucht zu viel Speicher.", "Das Bild braucht zu viel Speicher.")]
     [InlineData(0, null, "Die Toolbox ist gerade nicht erreichbar. „Ohne Metadaten herunterladen“ versucht es noch einmal.")]

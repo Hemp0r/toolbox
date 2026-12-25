@@ -43,7 +43,7 @@ Unter „Bilder“, Reiter „Metadaten“: ein Bild auswählen oder hineinziehe
 Objektiv, Belichtung, Software, Urheber und Beschreibung, darunter aufklappbar alles Übrige mit technischem Namen.
 
 - Gelesen werden EXIF, XMP, IPTC, Kommentare und Text in PNG. Formate und Grenzen wie beim Konvertieren. Was hinter dem
-  Ende eines JPEG hängt, etwa das Video eines Bewegtfotos, und weitere Seiten eines TIFF sieht die Seite nicht.
+  Bild hängt, etwa das Video eines Bewegtfotos, und weitere Seiten eines TIFF nennt die Seite nur mit Größe oder Anzahl.
 - Den GPS-Ort gibt es nur zum Kopieren. Ein Link zu einer Karte verriete ihn dem Anbieter.
 - Werte über 500 Zeichen sind gekürzt, von Binärem steht nur die Größe da, und nach 300 Angaben ist Schluss.
 - **Ohne Metadaten herunterladen** speichert das Bild neu: JPEG, PNG und WebP bleiben, alles andere wird JPEG. Von
