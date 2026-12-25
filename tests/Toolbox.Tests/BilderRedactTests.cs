@@ -67,7 +67,7 @@ public sealed class BilderRedactTests(BilderTests.Toolbox toolbox) : IClassFixtu
     /// Block verriete er mehr.
     /// </summary>
     [Theory]
-    [InlineData(400, 300, 400, 300, 38)]
+    [InlineData(400, 300, 400, 300, 75)]
     [InlineData(400, 300, 100, 60, 16)]
     [InlineData(60, 12, 60, 12, 16)]
     [InlineData(40, 5, 3, 2, 16)]
@@ -82,7 +82,7 @@ public sealed class BilderRedactTests(BilderTests.Toolbox toolbox) : IClassFixtu
 
         var after = Pixels(image);
         var (columns, rows) = (Math.Max(1, areaWidth / edge), Math.Max(1, areaHeight / edge));
-        Assert.InRange(Math.Min(columns, rows), 1, 8);
+        Assert.InRange(Math.Min(columns, rows), 1, 4);
         for (var row = 0; row < rows; row++)
             for (var column = 0; column < columns; column++)
             {

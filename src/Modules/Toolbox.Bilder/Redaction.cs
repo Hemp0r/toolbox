@@ -55,7 +55,8 @@ internal readonly record struct RedactArea(int X, int Y, int Width, int Height)
 internal static class Redaction
 {
     private const int MinBlock = 16;
-    private const int MaxBlocks = 8;
+    // Mit acht Reihen ließ sich ein Kennzeichen noch lesen, mit vier nicht mehr.
+    private const int MaxBlocks = 4;
 
     /// <param name="image">Schon aufrecht gedreht.</param>
     public static void Apply(MagickImage image, RedactMode mode, IReadOnlyList<RedactArea> areas)
