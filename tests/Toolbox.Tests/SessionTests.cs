@@ -154,7 +154,7 @@ public sealed class SessionTests : IDisposable
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var principal = (await scope.ServiceProvider.GetRequiredService<UserSessions>()
-            .CreateAsync(FakeAuthelia.Issuer, "anna", "anna", Ct))!;
+            .CreateAsync(FakeAuthelia.Issuer, "anna", "anna", null, Ct))!;
         var identity = (ClaimsIdentity)principal.Identity!;
         foreach (var claim in identity.FindAll("login").ToList())
             identity.RemoveClaim(claim);
@@ -672,20 +672,8 @@ public sealed class SessionTests : IDisposable
         }
     }
 
-    private async Task<(HttpResponseMessage Callback, Dictionary<string, string> Query)> LoginThroughAuthelia(
-        HttpClient client, string returnUrl)
-    {
-        var challenge = await client.GetAsync($"/login?returnUrl={Uri.EscapeDataString(returnUrl)}", Ct);
-        Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
-        var location = challenge.Headers.Location!;
-        Assert.StartsWith(FakeAuthelia.Issuer + "/authorize?", location.AbsoluteUri);
-        var query = QueryHelpers.ParseQuery(location.Query).ToDictionary(p => p.Key, p => p.Value.ToString());
-
-        _factory.Authelia.Nonce = query["nonce"];
-        var callback = await client.GetAsync(
-            $"/signin-oidc?code=the-authorization-code&state={Uri.EscapeDataString(query["state"])}", Ct);
-        return (callback, query);
-    }
+    private Task<(HttpResponseMessage Callback, Dictionary<string, string> Query)> LoginThroughAuthelia(
+        HttpClient client, string returnUrl) => _factory.LoginThroughAuthelia(client, returnUrl);
 
     private static Task<HttpResponseMessage> Post(HttpClient client, string path, string header, string value)
     {

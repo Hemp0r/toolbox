@@ -6,18 +6,19 @@ using Toolbox.Host.Data;
 namespace Toolbox.Host.Cli;
 
 /// <summary>
-/// "toolbox user list | disable &lt;name|id&gt; | enable &lt;name|id&gt;": sperrt Nutzer, auch während der Dienst läuft.
+/// "toolbox user list | disable | enable | admin | unadmin &lt;name|id&gt;": sperrt Nutzer und ernennt Admins,
+/// auch während der Dienst läuft.
 /// Migriert nicht und legt keine Datenbank an.
 /// </summary>
 public static class UserCommand
 {
-    private const string Usage = "Aufruf: toolbox user list | disable <name|id> | enable <name|id>";
+    private const string Usage = "Aufruf: toolbox user list | disable <name|id> | enable <name|id> | admin <name|id> | unadmin <name|id>";
 
     /// <param name="args">Alles nach "user".</param>
     /// <returns>0 bei Erfolg, 1 bei Fehler.</returns>
     public static async Task<int> RunAsync(string[] args, IConfiguration config, TextWriter output, TextWriter error)
     {
-        if (args is not (["list"] or ["disable" or "enable", _]))
+        if (args is not (["list"] or ["disable" or "enable" or "admin" or "unadmin", _]))
             return Fail(error, Usage);
 
         var data = new DataDirectory(config["Data:Directory"] ?? "/data");
@@ -34,9 +35,13 @@ public static class UserCommand
         try
         {
             await using var db = new CoreDbContext(options.Options);
-            return args is [var command, var nameOrId]
-                ? await SetDisabledAsync(db, nameOrId, command == "disable", output, error)
-                : await ListAsync(db, output);
+            if (args is not [var command, var nameOrId])
+                return await ListAsync(db, output);
+            if (await FindAsync(db, nameOrId, error) is not { } user)
+                return 1;
+            return command is "admin" or "unadmin"
+                ? await SetAdminAsync(db, user, command == "admin", output)
+                : await SetDisabledAsync(db, user, command == "disable", output);
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException)
         {
@@ -51,24 +56,43 @@ public static class UserCommand
         return 0;
     }
 
-    private static async Task<int> SetDisabledAsync(
-        CoreDbContext db, string nameOrId, bool disable, TextWriter output, TextWriter error)
+    /// <returns>null, wenn nicht genau ein Nutzer passt; die Meldung ist dann schon geschrieben.</returns>
+    private static async Task<User?> FindAsync(CoreDbContext db, string nameOrId, TextWriter error)
     {
         // Beides zugleich suchen: ein Name, der wie eine fremde ID aussieht, darf nicht das falsche Konto treffen.
         Guid? id = Guid.TryParseExact(nameOrId, "D", out var parsed) ? parsed : null;
         var users = await db.Users.Where(u => u.Id == id || u.Name == nameOrId).OrderBy(u => u.Id).ToListAsync();
+        if (users is [var user])
+            return user;
+
         if (users is [])
-            return Fail(error, $"Kein Nutzer mit dem Namen oder der ID \"{nameOrId}\".");
-        if (users is not [var user])
         {
-            var hint = users.Any(u => u.Id == id)
-                ? "Das ist eine ID und zugleich ein Name: den einen Nutzer über seinen Namen ansprechen, "
-                    + "den anderen über seine ID."
-                : "Bitte die ID verwenden.";
-            return Fail(error, $"\"{nameOrId}\" passt auf mehrere Nutzer, nichts geändert. {hint}\n"
-                + string.Join('\n', users.Select(Describe)));
+            Fail(error, $"Kein Nutzer mit dem Namen oder der ID \"{nameOrId}\".");
+            return null;
         }
 
+        var hint = users.Any(u => u.Id == id)
+            ? "Das ist eine ID und zugleich ein Name: den einen Nutzer über seinen Namen ansprechen, "
+                + "den anderen über seine ID."
+            : "Bitte die ID verwenden.";
+        Fail(error, $"\"{nameOrId}\" passt auf mehrere Nutzer, nichts geändert. {hint}\n"
+            + string.Join('\n', users.Select(Describe)));
+        return null;
+    }
+
+    private static async Task<int> SetAdminAsync(CoreDbContext db, User user, bool admin, TextWriter output)
+    {
+        user.IsAdmin = admin;
+        await db.SaveChangesAsync();
+        await output.WriteLineAsync(admin
+            ? $"\"{user.Name}\" ist Admin."
+            : $"\"{user.Name}\" ist kein ernannter Admin mehr. "
+                + "Wer in der Gruppe aus \"Auth:AdminGroup\" steht, bleibt es trotzdem.");
+        return 0;
+    }
+
+    private static async Task<int> SetDisabledAsync(CoreDbContext db, User user, bool disable, TextWriter output)
+    {
         // Sonst beendete "enable" die Sitzungen und Tokens eines Nutzers, der gar nicht gesperrt war.
         if (!disable && !user.Disabled)
         {
@@ -91,7 +115,8 @@ public static class UserCommand
     }
 
     private static string Describe(User user)
-        => $"{user.Name}  {(user.Disabled ? "gesperrt" : "aktiv")}  seit {user.CreatedAt:yyyy-MM-dd}  {user.Id}";
+        => $"{user.Name}  {(user.Disabled ? "gesperrt" : "aktiv")}  seit {user.CreatedAt:yyyy-MM-dd}  {user.Id}"
+            + (user.IsAdmin ? "  Admin" : "");
 
     private static int Fail(TextWriter error, string message)
     {

@@ -35,6 +35,11 @@ public static class AuthSetup
 {
     public const string SessionPolicy = "session";
 
+    /// <summary>Ein Admin, und zwar im Browser.</summary>
+    public const string AdminPolicy = "admin";
+
+    private const string GroupsClaim = "groups";
+
     // Wählt je Anfrage zwischen Token und Sitzungs-Cookie, nie beides. Am MCP-Port gilt das Cookie nie.
     private const string SelectorScheme = "toolbox";
 
@@ -50,10 +55,13 @@ public static class AuthSetup
         var authority = HttpsUrl(config, "Auth:Authority");
         var clientId = Required(config, "Auth:ClientId");
         var clientSecret = ClientSecret(config);
+        var groups = GroupSettings.Read(config);
 
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, CurrentUser>();
         services.AddScoped<UserSessions>();
+        services.AddSingleton(groups);
+        services.AddScoped<Admins>();
 
         services.AddDataProtection().SetApplicationName("Toolbox");
         services.AddOptions<KeyManagementOptions>()
@@ -78,16 +86,20 @@ public static class AuthSetup
                 options.Authority = authority;
                 options.ClientId = clientId;
                 options.ClientSecret = clientSecret;
-                ConfigureOidc(options);
+                ConfigureOidc(options, groups);
             });
 
         services.AddSingleton<IAuthorizationHandler, ModuleAccessHandler>();
+        services.AddScoped<IAuthorizationHandler, AdminHandler>();
         services.AddAuthorizationBuilder()
             // Was nichts anderes sagt, verlangt eine Anmeldung.
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
             .AddPolicy(SessionPolicy, policy => policy
                 .RequireAuthenticatedUser()
-                .RequireClaim(ToolboxClaims.Kind, ToolboxClaims.Session));
+                .RequireClaim(ToolboxClaims.Kind, ToolboxClaims.Session))
+            .AddPolicy(AdminPolicy, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(new AdminRequirement()));
 
         return services;
     }
@@ -155,7 +167,7 @@ public static class AuthSetup
         };
     }
 
-    private static void ConfigureOidc(OpenIdConnectOptions options)
+    private static void ConfigureOidc(OpenIdConnectOptions options, GroupSettings groups)
     {
         options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
         options.CallbackPath = CallbackPath;
@@ -170,6 +182,13 @@ public static class AuthSetup
         options.Scope.Add("openid");
         options.Scope.Add("profile");
         options.ClaimActions.MapUniqueJsonKey("preferred_username", "preferred_username");
+        if (groups.Enabled)
+        {
+            options.Scope.Add("groups");
+            // Aus einer Liste wird je Eintrag ein Claim.
+            options.ClaimActions.MapJsonKey(GroupsClaim, GroupsClaim);
+        }
+
         // Der Handler entfernt "iss" sonst, der Nutzer wird aber an Issuer und Subject erkannt.
         options.ClaimActions.Remove("iss");
         options.BackchannelTimeout = AutheliaTimeout;
@@ -186,6 +205,10 @@ public static class AuthSetup
                 claims.FindFirst("iss")!.Value,
                 subject,
                 claims.FindFirst("preferred_username")?.Value ?? subject,
+                // Nur in die Datenbank, nicht ins Cookie: viele Gruppen sprengten sonst die Kopfzeilen.
+                groups.Enabled
+                    ? claims.FindAll(GroupsClaim).Select(c => c.Value).Where(g => g.Length > 0).Distinct().ToArray()
+                    : null,
                 context.HttpContext.RequestAborted);
 
             if (session is null)

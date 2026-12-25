@@ -35,8 +35,10 @@ public sealed class UserSessions(CoreDbContext db, TimeProvider time)
     private static readonly TimeSpan MaxAge = TimeSpan.FromDays(7);
 
     /// <summary>Legt den Nutzer beim ersten Mal an und übernimmt einen geänderten Namen.</summary>
+    /// <param name="groups">null, wenn die Gruppen nicht gelesen wurden; dann bleiben die gespeicherten stehen.</param>
     /// <returns>null, wenn der Nutzer gesperrt ist.</returns>
-    public async Task<ClaimsPrincipal?> CreateAsync(string issuer, string subject, string name, CancellationToken ct)
+    public async Task<ClaimsPrincipal?> CreateAsync(
+        string issuer, string subject, string name, string[]? groups, CancellationToken ct)
     {
         var user = await db.Users.SingleOrDefaultAsync(u => u.Issuer == issuer && u.Subject == subject, ct);
         if (user is null)
@@ -56,6 +58,12 @@ public sealed class UserSessions(CoreDbContext db, TimeProvider time)
             return null;
 
         user.Name = name;
+        if (groups is not null)
+        {
+            user.Groups = groups;
+            user.GroupsReadAt = time.GetUtcNow().UtcDateTime;
+        }
+
         await db.SaveChangesAsync(ct);
 
         var identity = new ClaimsIdentity(

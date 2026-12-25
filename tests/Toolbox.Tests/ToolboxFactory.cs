@@ -10,7 +10,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
@@ -62,12 +64,46 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
 
     public HttpClient CreateAnonymousClient() => CreateClient();
 
-    public async Task<HttpClient> CreateSessionClient(string name)
+    /// <param name="groups">Was der Nutzer aus Authelia mitbringt; zählt nur mit "Auth:Groups".</param>
+    public async Task<HttpClient> CreateSessionClient(string name, params string[] groups)
     {
         var client = CreateClient();
-        var response = await client.GetAsync($"/test/login?name={name}", TestContext.Current.CancellationToken);
+        var response = await client.GetAsync(
+            $"/test/login?name={name}&groups={string.Join(',', groups)}", TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
         return client;
+    }
+
+    /// <summary>Die ID dieses Nutzers; er muss sich schon einmal angemeldet haben.</summary>
+    public async Task<Guid> UserId(string name)
+    {
+        var id = Guid.Empty;
+        await WithDatabase(async db => id = (await db.Users.SingleAsync(u => u.Name == name, TestContext.Current.CancellationToken)).Id);
+        return id;
+    }
+
+    public async Task WithDatabase(Func<CoreDbContext, Task> action)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        await action(scope.ServiceProvider.GetRequiredService<CoreDbContext>());
+    }
+
+    /// <summary>Meldet auf dem Weg an, den ein Browser geht.</summary>
+    /// <returns>Die Antwort auf die Rückkehr und was die Toolbox bei Authelia angefragt hat.</returns>
+    public async Task<(HttpResponseMessage Callback, Dictionary<string, string> Query)> LoginThroughAuthelia(
+        HttpClient client, string returnUrl)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var challenge = await client.GetAsync($"/login?returnUrl={Uri.EscapeDataString(returnUrl)}", ct);
+        Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
+        var location = challenge.Headers.Location!;
+        Assert.StartsWith(FakeAuthelia.Issuer + "/authorize?", location.AbsoluteUri);
+        var query = QueryHelpers.ParseQuery(location.Query).ToDictionary(p => p.Key, p => p.Value.ToString());
+
+        Authelia.Nonce = query["nonce"];
+        var callback = await client.GetAsync(
+            $"/signin-oidc?code=the-authorization-code&state={Uri.EscapeDataString(query["state"])}", ct);
+        return (callback, query);
     }
 
     /// <summary>Ein Client ohne Cookie, mit einem neuen Token dieses Nutzers.</summary>
@@ -210,8 +246,11 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
                 string name = context.Request.Query["name"]!;
                 string subject = context.Request.Query["sub"].FirstOrDefault() ?? name;
                 var sessions = context.RequestServices.GetRequiredService<UserSessions>();
+                var groups = context.RequestServices.GetRequiredService<GroupSettings>().Enabled
+                    ? context.Request.Query["groups"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    : null;
                 var principal = await sessions.CreateAsync(
-                    FakeAuthelia.Issuer, subject, name, context.RequestAborted);
+                    FakeAuthelia.Issuer, subject, name, groups, context.RequestAborted);
                 if (principal is null)
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 else
