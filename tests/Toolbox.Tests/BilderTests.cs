@@ -275,6 +275,11 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
     [InlineData(4000, 3000, "width=1000&height=1000&fit=inside", 1000, 750)]
     [InlineData(4000, 3000, "width=1000&height=1000&fit=cover", 1000, 1000)]
     [InlineData(4000, 3000, "width=4000&height=1000&fit=COVER", 4000, 1000)]
+    // Der Ausschnitt geht nicht in ganzen Pixeln auf, das Ergebnis muss trotzdem genau stimmen.
+    [InlineData(4000, 3000, "width=1080&height=1920&fit=cover", 1080, 1920)]
+    [InlineData(3000, 2000, "width=1920&height=1080&fit=cover", 1920, 1080)]
+    [InlineData(3000, 2000, "width=1920&height=200&fit=cover", 1920, 200)]
+    [InlineData(1350, 500, "width=1000&height=10&fit=cover", 1000, 10)]
     [InlineData(800, 600, "width=1920", 800, 600)]
     [InlineData(800, 600, "width=1000&height=1000&fit=cover", 600, 600)]
     [InlineData(5000, 1, "width=100", 100, 1)]
@@ -362,6 +367,17 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
         AssertColor(image, 3500, 2600, 0, 0, 255);
         using var pixels = image.GetPixels();
         Assert.InRange(pixels.GetPixel(3500, 2600).ToColor()!.A, 126, 130);
+    }
+
+    [Fact]
+    public async Task Huge_picture_with_a_palette_can_be_made_a_little_smaller()
+    {
+        using var source = new MagickImage(MagickColors.Blue, 8000, 6000);
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Png), "jpeg", size: "width=7500"));
+
+        Assert.Equal((7500u, 5625u), (image.Width, image.Height));
+        AssertColor(image, 3000, 2600, 0, 0, 255);
     }
 
     [Fact]

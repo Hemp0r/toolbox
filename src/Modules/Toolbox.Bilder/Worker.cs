@@ -107,6 +107,8 @@ internal static partial class Worker
         }
         if ((newWidth, newHeight) != (cutWidth, cutHeight))
         {
+            // Mit einer Farbpalette hielte ImageMagick beim Verkleinern noch eine Kopie mehr.
+            image.ClassType = ClassType.Direct;
             var target = new MagickGeometry((uint)newWidth, (uint)newHeight) { IgnoreAspectRatio = true };
             // "Resize" hält Bild, Zwischenschritt und Ergebnis zugleich. Zu viel ist das nur bei sehr großen Bildern, die
             // fast so groß bleiben, und dafür ist der sparsame Weg ohne Zwischenschritt gut genug.

@@ -19,6 +19,9 @@ internal sealed record ImageSize(int? Width, int? Height, Fit Fit)
     public (int Width, int Height) For(int width, int height)
     {
         var (fromWidth, fromHeight) = CutFor(width, height);
+        // Der Ausschnitt ist auf ganze Pixel gerundet; ein gemeinsamer Maßstab verfehlte die Angaben um einzelne Pixel.
+        if (Fit == Fit.Cover)
+            return (Math.Min(Width ?? fromWidth, fromWidth), Math.Min(Height ?? fromHeight, fromHeight));
         var byWidth = (Width ?? fromWidth) / (double)fromWidth;
         var byHeight = (Height ?? fromHeight) / (double)fromHeight;
         var scale = Math.Min(1, Math.Min(byWidth, byHeight));
