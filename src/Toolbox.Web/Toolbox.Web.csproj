@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
     <ProjectReference Include="..\Toolbox.Client\Toolbox.Client.csproj" />
   </ItemGroup>
 </Project>

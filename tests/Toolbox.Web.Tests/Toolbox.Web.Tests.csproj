@@ -6,6 +6,7 @@
     <PackageReference Include="bunit" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="xunit.v3" />
+    <PackageReference Include="ZXing.Net" />
     <ProjectReference Include="..\..\src\Toolbox.Web\Toolbox.Web.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>

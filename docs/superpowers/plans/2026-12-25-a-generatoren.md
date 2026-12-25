@@ -47,7 +47,7 @@ public static class QrContent
 }
 ```
 
-- [ ] Tests, erwartete Werte wörtlich:
+- [x] Tests, erwartete Werte wörtlich:
   - `Address(" example.com ")` → `https://example.com`; `nas.local:8080` → `https://nas.local:8080`; `http://a.de`,
     `mailto:a@b.de` und `tel:+49123` bleiben.
   - `Wifi("Büro;1", "a\\b:c,d\"e", false)` → `WIFI:T:WPA;S:Büro\;1;P:a\\b\:c\,d\"e;;`;
@@ -56,7 +56,7 @@ public static class QrContent
     Zeilenumbrüche sind maskiert.
   - `Every_kind_can_be_read_by_another_reader`: Code mit `QrCode.EncodeText(…, Ecc.Medium)` erzeugen, mit ZXing lesen,
     Text ist gleich. Je Art einmal, dazu `Grüße 🎄`.
-- [ ] Scheitern sehen, umsetzen, grün. Commit: `feat: Inhalte für QR-Codes`.
+- [x] Scheitern sehen, umsetzen, grün. Commit: `feat: Inhalte für QR-Codes`.
 
 ## Aufgabe 2: Seite „QR-Code“
 
