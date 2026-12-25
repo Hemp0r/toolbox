@@ -508,6 +508,8 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
         Assert.Equal(30_000_000, json.RootElement.GetProperty("maxBytes").GetInt32());
         Assert.Equal(["inside", "cover"], json.RootElement.GetProperty("fit").EnumerateArray().Select(o => o.GetString()));
         Assert.Equal(50_000, json.RootElement.GetProperty("maxSide").GetInt32());
+        Assert.Equal(["black", "pixelate"], json.RootElement.GetProperty("redact").EnumerateArray().Select(o => o.GetString()));
+        Assert.Contains("unkenntlich", Assert.Single(tools).Description);
     }
 
     [Fact]

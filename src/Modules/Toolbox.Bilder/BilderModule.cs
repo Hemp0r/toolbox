@@ -10,7 +10,7 @@ using Toolbox.Abstractions;
 
 namespace Toolbox.Bilder;
 
-/// <summary>Wandelt Bilder in andere Formate um, verkleinert sie und zeigt ihre Metadaten. Gespeichert wird nichts.</summary>
+/// <summary>Wandelt Bilder um, verkleinert sie, verdeckt Stellen und zeigt Metadaten. Gespeichert wird nichts.</summary>
 public sealed class BilderModule : IModule
 {
     // Etwas mehr als erlaubt, damit die Ablehnung vom Modul kommt und einen verständlichen Text hat.
@@ -24,6 +24,7 @@ public sealed class BilderModule : IModule
     public void MapEndpoints(RouteGroupBuilder group)
     {
         TakesPicture(group.MapPost("/convert", ConvertAsync));
+        TakesPicture(group.MapPost("/redact", RedactAsync));
         TakesPicture(group.MapPost("/metadata", ReadMetadataAsync)).Produces<ImageMetadata>();
     }
 
@@ -53,21 +54,28 @@ public sealed class BilderModule : IModule
             "bilder_formats",
             "Nennt die Formate und Grenzen, mit denen die Toolbox Bilder umwandelt und verkleinert: auf Breite und Höhe in "
             + "Pixel, eingepasst (inside) oder aus der Mitte zugeschnitten (cover), nie vergrößert. Aus denselben Formaten "
-            + "liest sie auch die Metadaten: Aufnahmedatum, Kamera, GPS-Ort und alles Übrige. Das kann der Nutzer selbst "
+            + "liest sie auch die Metadaten: Aufnahmedatum, Kamera, GPS-Ort und alles Übrige, und macht darin Stellen "
+            + "unkenntlich, geschwärzt (black) oder verpixelt (pixelate). Das kann der Nutzer selbst "
             + "auf der Webseite der Toolbox unter „Bilder“, ein Werkzeug dafür gibt es nicht.",
             () => new FormatInfo(
                 ImageFormats.InputNames, ImageFormats.OutputNames, ImageConverter.MaxBytes, ImageConverter.MaxPixels,
-                ImageConverter.FitNames, ImageSize.MaxSide));
+                ImageConverter.FitNames, ImageSize.MaxSide, ImageConverter.ModeNames));
 
     private static Task ConvertAsync(
         HttpContext http, ImageConverter converter, CancellationToken ct, string? to = null, bool stripMetadata = false,
         string? width = null, string? height = null, string? fit = null)
         => converter.ConvertAsync(http, to, stripMetadata, width, height, fit, ct);
 
+    /// <param name="areas">"x-y-w-h_x-y-w-h" in Hunderttausendsteln des aufrechten Bildes.</param>
+    private static Task RedactAsync(
+        HttpContext http, ImageConverter converter, CancellationToken ct, string? to = null, string? mode = null,
+        string? areas = null)
+        => converter.RedactAsync(http, to, mode, areas, ct);
+
     private static Task ReadMetadataAsync(HttpContext http, ImageConverter converter, CancellationToken ct)
         => converter.ReadMetadataAsync(http, ct);
 
     private sealed record FormatInfo(
         IReadOnlyList<string> Input, IReadOnlyList<string> Output, int MaxBytes, int MaxPixels,
-        IReadOnlyList<string> Fit, int MaxSide);
+        IReadOnlyList<string> Fit, int MaxSide, IReadOnlyList<string> Redact);
 }
