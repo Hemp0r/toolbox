@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Toolbox.Abstractions;
 
@@ -9,17 +10,21 @@ internal sealed class ImageConverter(IHeavyWork heavy)
     public const int MaxBytes = 30_000_000;
     public const int MaxPixels = 50_000_000;
 
-    public Task ConvertAsync(HttpContext http, string? to, bool stripMetadata, CancellationToken ct)
+    public static readonly string[] FitNames = ["inside", "cover"];
+
+    public Task ConvertAsync(
+        HttpContext http, string? to, bool stripMetadata, string? width, string? height, string? fit, CancellationToken ct)
     {
         var output = ImageFormats.FindOutput(to) ?? throw new RejectedException(
             $"Das Zielformat fehlt oder ist unbekannt. Möglich sind: {string.Join(", ", ImageFormats.OutputNames)}.",
             field: "to");
+        var size = ReadSize(width, height, fit);
         return heavy.RunAsync(
             http,
             new HeavyJob
             {
                 Program = typeof(Worker),
-                Arguments = [output.Name, stripMetadata.ToString()],
+                Arguments = [output.Name, stripMetadata.ToString(), Text(size.Width), Text(size.Height), size.Fit.ToString()],
                 MediaType = output.MediaType,
                 MaxInputBytes = MaxBytes,
                 TooLarge = "Die Datei ist zu groß. Erlaubt sind 30 MB je Bild.",
@@ -28,4 +33,30 @@ internal sealed class ImageConverter(IHeavyWork heavy)
             },
             ct);
     }
+
+    private static ImageSize ReadSize(string? width, string? height, string? fit)
+    {
+        var size = new ImageSize(ReadSide(width, "width"), ReadSide(height, "height"), (fit ?? "inside").ToLowerInvariant() switch
+        {
+            "inside" => Fit.Inside,
+            "cover" => Fit.Cover,
+            _ => throw new RejectedException(
+                $"Unbekannt: fit. Möglich sind: {string.Join(", ", FitNames)}.", field: "fit"),
+        });
+        if (size.Fit == Fit.Cover && (size.Width is null || size.Height is null))
+            throw new RejectedException("Zum Zuschneiden braucht es Breite und Höhe.");
+        return size;
+    }
+
+    // Als Text, damit auch "abc" eine verständliche Meldung bekommt.
+    private static int? ReadSide(string? text, string field)
+    {
+        if (text is null)
+            return null;
+        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var side) && side is >= 1 and <= ImageSize.MaxSide)
+            return side;
+        throw new RejectedException("Breite und Höhe müssen zwischen 1 und 50.000 Pixel liegen.", field: field);
+    }
+
+    private static string Text(int? side) => side?.ToString(CultureInfo.InvariantCulture) ?? "";
 }
