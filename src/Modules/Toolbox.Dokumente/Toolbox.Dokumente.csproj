@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- Modul und zugleich das Programm, das eine einzelne Aufgabe erledigt (Worker.cs). -->
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <!-- Der Vertrag kommt aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
+    <ProjectReference Include="..\..\Toolbox.Worker\Toolbox.Worker.csproj" />
+    <!-- Nur für die Beschreibung des Request-Bodys; auch das kommt zur Laufzeit aus dem Kern. -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>
