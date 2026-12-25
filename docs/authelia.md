@@ -236,7 +236,9 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Auth__Groups` | `true` liest die Gruppen der Nutzer aus Authelia, siehe [Admins und Gruppen](#admins-und-gruppen); Vorgabe `false` |
 | `Auth__AdminGroup` | wer in dieser Gruppe ist, ist Admin; nur zusammen mit `Auth__Groups` |
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
-| `Modules__Enabled__0`, `__1`, … | nur diese Module laden; ohne Eintrag alle |
+| `Modules__Enabled__0`, `__1`, … | nur diese Module laden; ohne Eintrag alle. Gilt nicht für Module im [eigenen Prozess](modul-vertrag.md) |
+| `Modules__Directory` | Ordner für Module im eigenen Prozess, Vorgabe `/data/modules`. Er muss auf einer lokalen Platte liegen, und Programme darin müssen starten dürfen (kein `noexec`) |
+| `Modules__AllowUnprotected` | `true` lässt hochgeladene Module auch laufen, wenn der Server sie nicht [abschotten](modul-vertrag.md#schutz) kann. Sie können dann alles lesen und ändern, was die Toolbox kann; Vorgabe `false` |
 | `Mcp__AllowedNetworks__0`, `__1`, … | Rechner, von denen KI-Agenten zugreifen dürfen; ohne Eintrag aus, siehe [mcp.md](mcp.md) |
 | `Dateien__MaxFileMegabytes` | größte Datei unter „Dateien“, Vorgabe 1024 |
 | `Dateien__MaxUserMegabytes` | alle Dateien eines Nutzers zusammen, Vorgabe 10240 |

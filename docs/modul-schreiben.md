@@ -4,7 +4,8 @@ Ein Modul ist eine Bibliothek in einem eigenen Ordner. Die Toolbox lädt sie bei
 hängt ihre Routen unter `/api/<id>` ein, immer mit Anmeldepflicht. Das Beispiel heißt `hallo`.
 
 **Module haben die vollen Rechte der Toolbox.** Sie können alle Daten lesen, auch die
-anderer Module. Nur Code einbinden, dem du vertraust.
+anderer Module. Nur Code einbinden, dem du vertraust. Module können auch im eigenen Prozess laufen, abgeschottet vom Kern;
+das ist noch im Aufbau und steht in [modul-vertrag.md](modul-vertrag.md).
 
 **Schneller mit Skript:** Es legt Projekt und Tests an und trägt das Modul in `Toolbox.slnx` ein. Mit Claude Code
 übernimmt das der Skill `/neues-modul`.
