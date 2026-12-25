@@ -135,5 +135,8 @@ alten Snippets nicht mehr.
 | `/login` antwortet mit 503 | siehe [authelia.md](authelia.md#wenn-die-anmeldung-nicht-klappt) |
 | Anmeldung lehnt richtige Codes ab | die Uhr des Servers oder des Handys geht falsch |
 
+**Öffentliche Links:** Eine Adresse, unter der Einträge ohne Anmeldung erreichbar sind, richtet das Startpaket nicht
+ein.
+
 **KI-Agenten:** Der Port 8081 ist im Startpaket zu und gehört nie in Caddy. Wie man ihn im eigenen Netz öffnet,
 steht in [mcp.md](mcp.md).

@@ -3,12 +3,13 @@ using Microsoft.AspNetCore.Routing.Patterns;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Mcp;
+using Toolbox.Host.Share;
 
 namespace Toolbox.Host.Modules;
 
 /// <summary>
 /// Hängt die Routen der Module unter /api/&lt;id&gt; ein, immer mit Anmeldepflicht, und ihre Werkzeuge in
-/// den MCP-Server des Kerns.
+/// den MCP-Server des Kerns. Öffentliche Routen kommen getrennt davon in <see cref="PublicRoutes"/>.
 /// Ein Modul, das sich nicht fehlerfrei und geschützt einhängen lässt, bekommt weder Routen noch Werkzeuge.
 /// </summary>
 public static class ModuleMapper
@@ -19,6 +20,9 @@ public static class ModuleMapper
         // Was schon eingehängt ist, also die Routen des Kerns; jedes übernommene Modul kommt dazu.
         var names = sources.SelectMany(source => source.Endpoints).Select(NameOf).OfType<string>().ToHashSet();
         var mcp = app.Services.GetRequiredService<McpTools>();
+        var publicRoutes = app.Services.GetRequiredService<PublicRoutes>();
+        // Je öffentlichem Weg das Modul, das ihn angemeldet hat.
+        var publicPaths = new Dictionary<string, string>();
         var policies = app.Services.GetRequiredService<ParameterPolicyFactory>();
 
         foreach (var entry in catalog.Entries.Where(e => e.IsActive))
@@ -26,9 +30,12 @@ public static class ModuleMapper
             try
             {
                 var endpoints = BuildEndpoints(app, entry);
+                var publicEndpoints = BuildPublicEndpoints(app, entry);
                 var tools = new ModuleTools();
                 entry.Module!.MapTools(tools);
-                var error = FindError(endpoints, names, policies) ?? McpTools.FindError(entry.Id, tools);
+                var error = FindError(endpoints, publicEndpoints, names, policies)
+                    ?? FindPublicError(publicEndpoints, publicPaths)
+                    ?? McpTools.FindError(entry.Id, tools);
                 if (error is not null)
                 {
                     app.Logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
@@ -39,7 +46,10 @@ public static class ModuleMapper
                 mcp.Add(entry.Id, tools);
                 // Genau die geprüften Endpunkte: die Quellen des Moduls würden sie sonst neu erzeugen.
                 sources.Add(new DefaultEndpointDataSource(endpoints));
-                names.UnionWith(endpoints.Select(NameOf).OfType<string>());
+                publicRoutes.Add(publicEndpoints);
+                foreach (var endpoint in publicEndpoints)
+                    publicPaths.TryAdd(PathOf(endpoint.RoutePattern), entry.Id);
+                names.UnionWith(endpoints.Concat(publicEndpoints).Select(NameOf).OfType<string>());
             }
             catch (Exception ex)
             {
@@ -53,17 +63,19 @@ public static class ModuleMapper
     /// ASP.NET Core prüft die Routentabelle erst bei der ersten Anfrage, und ein Fehler darin trifft dann alle
     /// Routen. Deshalb hier je Modul, bevor es dazukommt.
     /// </summary>
-    private static string? FindError(List<Endpoint> endpoints, HashSet<string> taken, ParameterPolicyFactory policies)
+    private static string? FindError(
+        List<Endpoint> endpoints, List<RouteEndpoint> publicEndpoints, HashSet<string> taken, ParameterPolicyFactory policies)
     {
         if (endpoints.Any(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null))
             return "Module dürfen kein AllowAnonymous verwenden.";
 
+        List<Endpoint> all = [.. endpoints, .. publicEndpoints];
         var own = new HashSet<string>();
-        foreach (var name in endpoints.Select(NameOf).OfType<string>())
+        foreach (var name in all.Select(NameOf).OfType<string>())
             if (taken.Contains(name) || !own.Add(name))
                 return $"Der Endpunktname \"{name}\" ist schon vergeben. Namen müssen über alle Module eindeutig sein.";
 
-        foreach (var pattern in endpoints.OfType<RouteEndpoint>().Select(e => e.RoutePattern))
+        foreach (var pattern in all.OfType<RouteEndpoint>().Select(e => e.RoutePattern))
             foreach (var (parameter, references) in pattern.ParameterPolicies)
                 foreach (var reference in references)
                 {
@@ -80,6 +92,33 @@ public static class ModuleMapper
         return null;
     }
 
+    private static string? FindPublicError(List<RouteEndpoint> endpoints, Dictionary<string, string> taken)
+    {
+        foreach (var endpoint in endpoints)
+        {
+            // Beides wäre ein Irrtum: Am öffentlichen Port wird niemand angemeldet, und nur dort gibt es die Route.
+            if (endpoint.Metadata.Any(data => data is IAllowAnonymous or IAuthorizeData or AuthorizationPolicy
+                or IAuthorizationRequirementData))
+                return "Öffentliche Routen dürfen weder AllowAnonymous noch RequireAuthorization verwenden.";
+            if (taken.TryGetValue(PathOf(endpoint.RoutePattern), out var other))
+                return $"Den öffentlichen Weg \"{endpoint.RoutePattern.RawText}\" hat schon das Modul \"{other}\" angemeldet.";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Der Weg ohne Schreibweise, Namen und Regeln der Parameter. Zwei Module mit demselben Weg kämen sich in die
+    /// Quere, auch wenn sich nur die Regeln oder die Methoden unterscheiden.
+    /// </summary>
+    private static string PathOf(RoutePattern pattern)
+        => string.Join('/', pattern.PathSegments.Select(segment => string.Concat(segment.Parts.Select(part => part switch
+        {
+            RoutePatternLiteralPart literal => literal.Content.ToLowerInvariant(),
+            RoutePatternSeparatorPart separator => separator.Content,
+            RoutePatternParameterPart { IsCatchAll: true } => "{*}",
+            _ => "{}",
+        }))));
+
     private static string? NameOf(Endpoint endpoint)
         => endpoint.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName;
 
@@ -90,7 +129,31 @@ public static class ModuleMapper
         group.RequireAuthorization(policy => policy
             .RequireAuthenticatedUser()
             .AddRequirements(new ModuleAccessRequirement(entry.Id)));
-        group.AddEndpointFilter(async (context, next) =>
+        AnswerRejections(group);
+
+        entry.Module!.MapEndpoints(group);
+
+        // Erst hier entstehen die Endpunkte, deshalb gehören auch ihre Fehler zum Modul.
+        return [.. routes.DataSources.SelectMany(source => source.Endpoints)];
+    }
+
+    private static List<RouteEndpoint> BuildPublicEndpoints(IEndpointRouteBuilder app, ModuleEntry entry)
+    {
+        if (entry.Module is not IPublicModule module)
+            return [];
+
+        var routes = new ModuleRoutes(app);
+        var group = routes.MapGroup("");
+        // ASP.NET Core führt die Endpunkte aller Routentabellen in einer Liste, aus der auch /docs entsteht.
+        group.ExcludeFromDescription();
+        group.AddEndpointFilter(PublicSite.HideNotFound);
+        AnswerRejections(group);
+        module.MapPublicEndpoints(group);
+        return [.. routes.DataSources.SelectMany(source => source.Endpoints).Cast<RouteEndpoint>()];
+    }
+
+    private static void AnswerRejections(RouteGroupBuilder group)
+        => group.AddEndpointFilter(async (context, next) =>
         {
             try
             {
@@ -101,12 +164,6 @@ public static class ModuleMapper
                 return ToProblem(ex);
             }
         });
-
-        entry.Module!.MapEndpoints(group);
-
-        // Erst hier entstehen die Endpunkte, deshalb gehören auch ihre Fehler zum Modul.
-        return [.. routes.DataSources.SelectMany(source => source.Endpoints)];
-    }
 
     private static IResult ToProblem(RejectedException ex) => ex.Field is { } field
         ? Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [ex.Message] }, statusCode: ex.Status)

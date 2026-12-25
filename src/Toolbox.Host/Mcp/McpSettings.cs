@@ -1,7 +1,4 @@
-using System.Globalization;
 using System.Net;
-using Microsoft.AspNetCore.Hosting.Server.Features;
-using Microsoft.AspNetCore.Http;
 using IPNetwork = System.Net.IPNetwork;
 
 namespace Toolbox.Host.Mcp;
@@ -30,11 +27,7 @@ public sealed class McpSettings
 
     public static McpSettings Read(IConfiguration config)
     {
-        var port = DefaultPort;
-        if (config[PortKey] is { } text
-            && (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out port) || port is < 1 or > 65535))
-            throw new InvalidOperationException($"Die Einstellung \"{PortKey}\" ist kein Port: \"{text}\"");
-
+        var port = ExtraPort.Read(config, PortKey, DefaultPort);
         var section = config.GetSection(NetworksKey);
         if (section.Value is { Length: > 0 })
             throw new InvalidOperationException(
@@ -43,33 +36,11 @@ public sealed class McpSettings
         return new McpSettings(port, [.. section.GetChildren().Select(entry => Parse(entry.Path, entry.Value))]);
     }
 
-    /// <summary>Öffnet den MCP-Port zusätzlich zu den Ports, die schon eingestellt sind.</summary>
     public void OpenPort(IWebHostBuilder host, IConfiguration config)
     {
-        if (!Enabled)
-            return;
-
-        var urls = Split(config[WebHostDefaults.ServerUrlsKey]);
-        var httpPorts = Split(config[WebHostDefaults.HttpPortsKey]);
-        var httpsPorts = Split(config[WebHostDefaults.HttpsPortsKey]);
-        if (urls.Any(url => BindingAddress.Parse(url).Port == Port)
-            || (urls.Length == 0 && httpPorts.Concat(httpsPorts).Contains($"{Port}")))
-            throw new InvalidOperationException(
-                $"Die Einstellung \"{PortKey}\" braucht einen eigenen Port, {Port} benutzt schon die normale API.");
-
-        // Sind Adressen eingestellt, übergeht Kestrel die Ports.
-        if (urls.Length == 0 && httpPorts.Length + httpsPorts.Length > 0)
-        {
-            host.UseSetting(WebHostDefaults.HttpPortsKey, string.Join(';', [.. httpPorts, $"{Port}"]));
-            return;
-        }
-        // Ohne jede Angabe gilt sonst die Vorgabe von Kestrel.
-        string[] normal = urls.Length > 0 ? urls : ["http://localhost:5000"];
-        host.UseSetting(WebHostDefaults.ServerUrlsKey, string.Join(';', [.. normal, $"http://+:{Port}"]));
+        if (Enabled)
+            ExtraPort.Open(host, config, PortKey, Port);
     }
-
-    private static string[] Split(string? list)
-        => list?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
 
     private static IPNetwork Parse(string key, string? entry)
     {

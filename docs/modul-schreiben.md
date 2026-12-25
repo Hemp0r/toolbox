@@ -20,9 +20,10 @@ unter `src/Modules`; die ID ist dabei der Projektname ohne `Toolbox.` in Kleinbu
 
 - Die ID besteht aus `a-z` und `0-9` und beginnt mit einem Buchstaben.
 - Die ID ist gleich dem **Ordnernamen**.
-- Reserviert sind `me`, `modules`, `tokens`, `connect` und `core`.
+- Reserviert sind `me`, `modules`, `tokens`, `connect`, `share` und `core`.
 - Je Modul genau eine **öffentliche** Klasse mit `IModule` und **parameterlosem Konstruktor**.
-- Kein `AllowAnonymous`, sonst wird das Modul nicht eingehängt.
+- Kein `AllowAnonymous`, sonst wird das Modul nicht eingehängt. Was ohne Anmeldung gehen soll, gehört in
+  [öffentliche Routen](#öffentliche-routen).
 - Mindestens ein MCP-Werkzeug, siehe [MCP-Werkzeuge](#mcp-werkzeuge). **Ältere eigene Module** brauchen dafür
   `MapTools` und einen neuen Build, sonst werden sie übersprungen.
 - Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein, am besten mit der
@@ -137,6 +138,49 @@ tools.Write("hallo_delete", "Löscht einen Gruß endgültig.",
 - Mit einer `RejectedException` ablehnen: Der Agent bekommt den Text, eine Route Problem Details mit dem
   passenden Status. Bei jeder anderen Ausnahme erfährt er nur, dass etwas schiefging.
 - Regeln in einen Dienst legen, den Routen und Werkzeuge benutzen, wie `SnippetService`.
+
+## Öffentliche Routen
+
+Nur für Einträge, die der Nutzer ausdrücklich ohne Anmeldung erreichbar macht. Dafür implementiert das Modul zusätzlich
+`IPublicModule`. Diese Routen gibt es nur am öffentlichen Port, unter einer eigenen Adresse, und nur, wenn der Betreiber
+sie mit `Share__Url` [eingerichtet](authelia.md#öffentliche-links) hat. Am normalen Port gibt es sie nicht.
+
+```csharp
+public sealed class HalloModule : IModule, IPublicModule
+{
+    // … wie oben, dazu (Gruss hat hier noch ein Feld "Public"):
+
+    public void MapPublicEndpoints(RouteGroupBuilder group)
+        => group.MapGet("/hallo/{id:guid}", async (Guid id, HalloDbContext db, IPublicAccess access, CancellationToken ct) =>
+        {
+            var gruss = await db.Gruesse.SingleOrDefaultAsync(g => g.Id == id && g.Public, ct);
+            // Ist der Besitzer gesperrt, gibt es seine Einträge hier nicht.
+            return gruss is not null && await access.IsActiveAsync(gruss.UserId, ct)
+                ? Results.Text(gruss.Text)
+                : Results.NotFound();
+        });
+}
+```
+
+Öffentlich machen darf nur eine Browser-Sitzung, kein API-Token und kein KI-Agent. Das prüft `RequireAllowed`, im
+Dienst und **bevor** etwas gespeichert wird:
+
+```csharp
+if (request.Public)
+    access.RequireAllowed();
+```
+
+- **Voreingestellt ist nicht öffentlich.**
+- Die Adresse beginnt bei `/`, ohne die Modul-ID. Meldet ein anderes Modul denselben Weg schon an, wird dieses nicht
+  eingehängt. Die Namen von Parametern, ihre Regeln und die Methode zählen dabei nicht: `/{id}` und `/{name}` sind
+  derselbe Weg.
+- Weder `AllowAnonymous` noch `RequireAuthorization` verwenden, und nicht selbst nach Port, Sitzung oder Token sehen.
+  `ICurrentUser` gibt es hier nicht, Cookie und Token entfernt der Kern vorher.
+- Gesperrt, abgelaufen, nicht öffentlich und unbekannt gleich beantworten, mit `Results.NotFound()` oder
+  `RejectedException.NotFound()`. Der Kern macht aus jedem 404 dieselbe Seite. Wer die Antwort stattdessen selbst in
+  `HttpResponse` schreibt, umgeht das.
+- Der Kern begrenzt auf 60 Anfragen je Absender und Minute und auf 4 KB Inhalt. `no-store`, `noindex` und die Content
+  Security Policy setzt er bei jeder Antwort; eigene Angaben dazu ersetzt er.
 
 ## Datenbank
 

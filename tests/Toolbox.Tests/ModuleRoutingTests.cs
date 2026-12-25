@@ -8,12 +8,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Share;
 
 namespace Toolbox.Tests;
 
 public sealed class ModuleRoutingTests : IDisposable
 {
-    private readonly ToolboxFactory _factory = new(["good", "anonymous", "mapthrows", "throws", "badmigration"]);
+    private readonly ToolboxFactory _factory = new(["good", "anonymous", "mapthrows", "throws", "badmigration", "offen"]) { Share = true };
 
     public void Dispose() => _factory.Dispose();
 
@@ -80,7 +81,7 @@ public sealed class ModuleRoutingTests : IDisposable
 
         var modules = await Modules(client);
 
-        Assert.Equal(["anonymous", "badmigration", "good", "mapthrows", "throws"], modules.Select(m => m.Id).Order());
+        Assert.Equal(["anonymous", "badmigration", "good", "mapthrows", "offen", "throws"], modules.Select(m => m.Id).Order());
         var good = modules.Single(m => m.Id == "good");
         Assert.True(good.Active);
         Assert.Null(good.Error);
@@ -96,7 +97,7 @@ public sealed class ModuleRoutingTests : IDisposable
         Assert.NotEmpty((await Modules(session)).Single(m => m.Id == "throws").Error!);
         var modules = JsonDocument.Parse(await token.GetStringAsync("/api/modules", Ct)).RootElement;
 
-        Assert.Equal(5, modules.GetArrayLength());
+        Assert.Equal(6, modules.GetArrayLength());
         Assert.All(modules.EnumerateArray(),
             m => Assert.Equal(["active", "id"], m.EnumerateObject().Select(p => p.Name).Order()));
     }
@@ -149,6 +150,7 @@ public sealed class ModuleRoutingTests : IDisposable
             var builder = WebApplication.CreateBuilder();
             builder.Services.AddAuthorization();
             builder.Services.AddToolboxMcp();
+            builder.Services.AddSingleton<PublicRoutes>();
             using var app = builder.Build();
             app.MapGet("/core", () => "core").WithName("Ping");
 

@@ -31,12 +31,12 @@ oder 90 Sekunden.
 - **Verpixeln** geht nur von Hand, ohne automatische Erkennung.
 - **Dokumente umwandeln** entfällt, ebenso das Verkleinern gescannter PDFs.
 
-## Vorgaben für D, von Claude vorgeschlagen
+## Teilen
 
-- Unbekannte und abgelaufene Kurzlinks führen ohne Login zur Anmeldung, genau wie geschützte.
-- Secret Drop verschlüsselt im Browser, der Schlüssel steht nur im Link hinter `#`. Die Öffnen-Seite ist deshalb immer
-  öffentlich und hebt den Schlüssel im Browser auf, bevor sie zum Login führt. Er geht nie an die Toolbox oder Authelia.
-- Der Inhalt erscheint erst nach einem Klick, sonst verbraucht ihn schon die Linkvorschau eines Messengers.
-- Öffentliche Aufrufe haben ein Anfragelimit.
+[Entwurf für D](2026-12-25-teilen-design.md). Er ersetzt die Vorgaben, die hier standen.
+
+- Was ohne Login erreichbar ist, liegt unter einer **eigenen Adresse**, zum Beispiel `link.example.com`. Vom Nutzer entschieden.
+- Unbekannte, abgelaufene und geschützte Links antworten dort alle gleich mit 404, statt wie zuerst geplant zur Anmeldung zu führen:
+  Sonst verriete jeder falsche Link die Adresse der Toolbox.
 - Secret Drop liegt unter `/teilen`, Kurzlinks unter `/teilen/links`. Jeder Bereich braucht eine Seite unter seiner eigenen
   Adresse, deshalb kommt D2 vor D1 in `main`.

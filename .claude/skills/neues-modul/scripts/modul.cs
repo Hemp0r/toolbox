@@ -18,7 +18,7 @@ const string help = """
     """;
 
 // Dieselben wie ModuleCatalog.ReservedIds.
-string[] reserved = ["me", "modules", "tokens", "connect", "core"];
+string[] reserved = ["me", "modules", "tokens", "connect", "share", "core"];
 
 try
 {

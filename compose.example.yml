@@ -15,6 +15,7 @@ services:
     # veröffentlichen und an http://127.0.0.1:8080 weiterleiten.
     # ports:
     #   - "127.0.0.1:8080:8080"
+    #   - "127.0.0.1:8082:8082"   # nur für öffentliche Links
     # KI-Agenten im Heimnetz (docs/mcp.md): nur an die LAN-Adresse binden, nie über Proxy, Tunnel oder Router.
     # ports:
     #   - "<lan-ip-des-servers>:8081:8081"
@@ -46,6 +47,9 @@ services:
       # Modules__Enabled__0: "snippets"
       # KI-Agenten: diese Rechner dürfen an Port 8081. Ohne Eintrag ist er zu.
       # Mcp__AllowedNetworks__0: "<ip-des-rechners-mit-dem-agenten>"
+      # Öffentliche Links: eigene Adresse, die der Reverse Proxy an Port 8082 weitergibt (docs/authelia.md). Ohne
+      # Eintrag ist er zu, und nichts ist ohne Anmeldung erreichbar.
+      # Share__Url: "https://<adresse-für-links>"
     volumes:
       - "<datenordner-auf-lokaler-platte>:/data"
       - "<datei-mit-client-secret>:/run/secrets/toolbox_client_secret:ro"
