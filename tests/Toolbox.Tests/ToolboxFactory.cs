@@ -54,6 +54,13 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Die einzige Adresse, die ohne eigene Einstellung an den MCP-Port darf.</summary>
     public const string AgentAddress = "192.168.1.20";
 
+    public const int SharePort = 8082;
+
+    public const string ShareUrl = "https://link.example.com";
+
+    /// <summary>Ob es eine öffentliche Adresse gibt. Ohne sie ist nichts öffentlich.</summary>
+    public bool Share { get; init; }
+
     /// <summary>Überschreibt Einstellungen; muss vor dem ersten Client gesetzt werden.</summary>
     public Dictionary<string, string> Settings { get; } = [];
 
@@ -123,6 +130,15 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         return client;
     }
 
+    /// <summary>Lässt alle Anfragen dieses Clients am öffentlichen Port ankommen.</summary>
+    public static HttpClient AtPublicPort(HttpClient client)
+    {
+        client.DefaultRequestHeaders.Add(LocalPortHeader, $"{SharePort}");
+        return client;
+    }
+
+    public HttpClient CreatePublicClient() => AtPublicPort(CreateClient());
+
     /// <summary>
     /// Führt die Aufräumaufgaben eines Moduls aus. Nicht über den <c>CleanupService</c>: Den startet auch die Testuhr im
     /// Hintergrund. Geht sie weiter, während er noch arbeitet, ist seine Zeit um, und er lässt die Aufgabe beim nächsten
@@ -158,6 +174,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         };
         if (Mcp)
             settings["Mcp:AllowedNetworks:0"] = AgentAddress;
+        if (Share)
+            settings["Share:Url"] = ShareUrl;
         foreach (var (key, value) in Settings)
             settings[key] = value;
 

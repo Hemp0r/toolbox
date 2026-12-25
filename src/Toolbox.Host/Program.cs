@@ -6,6 +6,7 @@ using Toolbox.Host.Data;
 using Toolbox.Host.Endpoints;
 using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Share;
 
 // Verwaltung im Container: liest nur die Einstellungen und startet nichts.
 if (args is ["user", .. var userArgs])
@@ -31,12 +32,15 @@ var catalog = ModuleCatalog.Load(
 
 var mcp = McpSettings.Read(config);
 mcp.OpenPort(builder.WebHost, config);
+var share = ShareSettings.Read(config);
+share.OpenPort(builder.WebHost, config);
 
 builder.Services.AddSingleton(catalog);
 builder.Services.AddSingleton(mcp);
 builder.Services.AddToolboxDatabase(config);
 builder.Services.AddToolboxAuth(config);
 builder.Services.AddToolboxMcp();
+builder.Services.AddToolboxShare(share);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck("modules", () => catalog.Entries.All(e => e.IsActive)
@@ -50,6 +54,9 @@ var app = builder.Build();
 
 await app.Services.GetRequiredService<DatabaseMigrator>().MigrateAsync(app.Lifetime.ApplicationStopping);
 
+app.UsePublicSite(share, config);
+// Ohne diese Zeile stünde das Routing von selbst ganz vorn, noch vor dem öffentlichen Bereich.
+app.UseRouting();
 // Noch vor den Kopfzeilen der Proxys: hier zählt nur die Verbindung selbst.
 app.UseMcpGate(mcp);
 // Vor dem Rest, denn alles danach sieht Schema und Absenderadresse.
@@ -79,6 +86,7 @@ app.MapCoreEndpoints();
 app.MapTokenEndpoints();
 app.MapConnectEndpoints();
 app.MapToolboxMcp();
+app.MapShareEndpoints();
 app.MapApiDocs();
 app.MapWebsite();
 // Zuletzt, damit die Prüfung der Modulrouten alle Routen des Kerns kennt.

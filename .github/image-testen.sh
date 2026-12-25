@@ -4,15 +4,20 @@
 set -euo pipefail
 
 name="toolbox-test-$$"
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+trap 'docker rm -f "$name" "$name-offen" >/dev/null 2>&1 || true' EXIT
 
 # Authelia muss dafür nicht erreichbar sein, erst eine Anmeldung fragt dort nach.
-docker run -d --name "$name" \
-  --user 99:100 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
-  --tmpfs /tmp:size=64m --tmpfs /data:uid=99,gid=100 --memory 768m --pids-limit 256 \
-  -p 127.0.0.1::8080 -p 127.0.0.1::8081 \
-  -e Auth__Authority=https://auth.example.com -e Auth__ClientId=toolbox -e Auth__ClientSecret=test \
-  "$1" >/dev/null
+# Aufruf: starten <name> <image> [weitere Angaben für docker run]
+starten() {
+  docker run -d --name "$1" \
+    --user 99:100 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
+    --tmpfs /tmp:size=64m --tmpfs /data:uid=99,gid=100 --memory 768m --pids-limit 256 \
+    -p 127.0.0.1::8080 -p 127.0.0.1::8081 -p 127.0.0.1::8082 \
+    -e Auth__Authority=https://auth.example.com -e Auth__ClientId=toolbox -e Auth__ClientSecret=test \
+    "${@:3}" "$2" >/dev/null
+}
+starten "$name" "$1"
+starten "$name-offen" "$1" -e Share__Url=https://link.example.com
 url="http://$(docker port "$name" 8080/tcp | head -n 1)"
 
 health=""
@@ -50,9 +55,26 @@ if ! docker exec "$name" qpdf --version >/dev/null; then
   echo "qpdf läuft im Image nicht." >&2
   exit 1
 fi
-# Ohne Mcp__AllowedNetworks darf an 8081 nichts antworten. Den Port selbst nimmt Docker trotzdem an.
-if curl -s -o /dev/null --max-time 2 "http://$(docker port "$name" 8081/tcp | head -n 1)/"; then
-  echo "Port 8081 ist offen, obwohl Mcp__AllowedNetworks fehlt." >&2
-  exit 1
-fi
-echo "Läuft: Kern und Module ($found) sind bereit, ohne Anmeldung kommt 401."
+# Ohne ihre Einstellung darf an beiden Ports nichts antworten. Den Port selbst nimmt Docker trotzdem an.
+for closed in "8081 Mcp__AllowedNetworks" "8082 Share__Url"; do
+  if curl -s -o /dev/null --max-time 2 "http://$(docker port "$name" "${closed% *}/tcp" | head -n 1)/"; then
+    echo "Port ${closed% *} ist offen, obwohl ${closed#* } fehlt." >&2
+    exit 1
+  fi
+done
+# Am öffentlichen Port gibt es weder Anmeldung noch Zustand, auch nicht mit dem Namen der Toolbox.
+open_url="http://$(docker port "$name-offen" 8082/tcp | head -n 1)"
+for path in /login /health /api/me /; do
+  status=""
+  for _ in $(seq 30); do
+    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 -H "Host: toolbox.example.com" "$open_url$path" || true)
+    [ "$status" != 000 ] && break
+    sleep 1
+  done
+  if [ "$status" != 404 ]; then
+    echo "$path antwortet am öffentlichen Port mit $status statt 404." >&2
+    docker logs "$name-offen" >&2
+    exit 1
+  fi
+done
+echo "Läuft: Kern und Module ($found) sind bereit, ohne Anmeldung kommt 401, am öffentlichen Port 404."

@@ -1,7 +1,5 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
@@ -206,77 +204,28 @@ public sealed class McpGateTests : IDisposable
     [InlineData(true, "urls")]
     public async Task Without_entries_the_port_stays_closed(bool enabled, string setting)
     {
-        var (normal, mcp) = (FreePort(), FreePort());
-        var folder = Directory.CreateTempSubdirectory("toolbox-tests-").FullName;
-        var start = new ProcessStartInfo("dotnet",
+        var (normal, mcp) = (RunningHost.FreePort(), RunningHost.FreePort());
+        await using var host = await RunningHost.StartAsync(normal, setting,
         [
-            typeof(Program).Assembly.Location,
-            $"--{setting}={(setting == "urls" ? $"http://127.0.0.1:{normal}" : normal)}",
-            $"--Data:Directory={folder}", "--Auth:Authority=https://auth.example.com",
-            "--Auth:ClientId=x", "--Auth:ClientSecret=x", $"--Mcp:Port={mcp}",
+            $"--Mcp:Port={mcp}",
             .. enabled ? ["--Mcp:AllowedNetworks:0=192.168.1.20"] : Array.Empty<string>(),
-        ])
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (var name in new[] { "ASPNETCORE_URLS", "ASPNETCORE_HTTP_PORTS", "DOTNET_URLS" })
-            start.Environment.Remove(name);
-        using var process = Process.Start(start)!;
-        try
-        {
-            process.OutputDataReceived += (_, _) => { };
-            process.ErrorDataReceived += (_, _) => { };
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            using var http = new HttpClient();
-            await WaitFor(http, $"http://127.0.0.1:{normal}/health", process);
+        ]);
+        using var http = new HttpClient();
 
-            if (!enabled)
-            {
-                await Assert.ThrowsAsync<HttpRequestException>(() => http.GetAsync($"http://127.0.0.1:{mcp}{Url}", Ct));
-                return;
-            }
-            // Offen, aber 127.0.0.1 steht nicht in der Liste. Der Host-Header ändert daran nichts.
-            using var forged = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{mcp}{Url}");
-            forged.Headers.Host = $"127.0.0.1:{normal}";
-            Assert.Equal(HttpStatusCode.Forbidden, (await http.SendAsync(forged, Ct)).StatusCode);
-            using var wrongPort = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{normal}{Url}");
-            wrongPort.Headers.Host = $"127.0.0.1:{mcp}";
-            Assert.Equal(HttpStatusCode.NotFound, (await http.SendAsync(wrongPort, Ct)).StatusCode);
-        }
-        finally
+        if (!enabled)
         {
-            process.Kill();
-            await process.WaitForExitAsync(CancellationToken.None);
-            Directory.Delete(folder, recursive: true);
+            await Assert.ThrowsAsync<HttpRequestException>(() => http.GetAsync($"http://127.0.0.1:{mcp}{Url}", Ct));
+            return;
         }
+        // Offen, aber 127.0.0.1 steht nicht in der Liste. Der Host-Header ändert daran nichts.
+        using var forged = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{mcp}{Url}");
+        forged.Headers.Host = $"127.0.0.1:{normal}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await http.SendAsync(forged, Ct)).StatusCode);
+        using var wrongPort = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{normal}{Url}");
+        wrongPort.Headers.Host = $"127.0.0.1:{mcp}";
+        Assert.Equal(HttpStatusCode.NotFound, (await http.SendAsync(wrongPort, Ct)).StatusCode);
     }
 
     private static Task<HttpResponseMessage> Call(HttpClient client) => client.PostAsync(
         Url, new StringContent("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", Encoding.UTF8, "application/json"), Ct);
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
-    private static async Task WaitFor(HttpClient http, string url, Process process)
-    {
-        for (var i = 0; i < 300 && !process.HasExited; i++)
-        {
-            try
-            {
-                using var response = await http.GetAsync(url, Ct);
-                return;
-            }
-            catch (HttpRequestException)
-            {
-                await Task.Delay(100, Ct);
-            }
-        }
-        Assert.Fail("Der Kern ist nicht gestartet.");
-    }
 }

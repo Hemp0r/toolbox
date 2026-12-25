@@ -22,6 +22,14 @@ public sealed class LoginLimiter(TimeProvider time) : SenderLimiter(time)
     public bool TryEnter(IPAddress? address) => Record(address) <= MaxRequests;
 }
 
+/// <summary>Höchstens 60 Anfragen je Absender und Minute an den öffentlichen Port.</summary>
+public sealed class PublicLimiter(TimeProvider time) : SenderLimiter(time)
+{
+    private const int MaxRequests = 60;
+
+    public bool TryEnter(IPAddress? address) => Record(address) <= MaxRequests;
+}
+
 /// <summary>
 /// Zählt je Absender, im Speicher und nur für eine Minute.
 /// Ein Absender ist eine IPv4-Adresse oder ein IPv6-Netz /64, denn ein solches gehört meist einem allein.
