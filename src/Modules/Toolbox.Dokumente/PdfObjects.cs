@@ -78,6 +78,14 @@ internal sealed partial class PdfObjects(string file)
         return (stream.Get("dict"), stream.Get("data").TryGetBytesFromBase64(out var data) ? data : []);
     }
 
+    /// <summary>Verzeichnis und ausgepackter Inhalt dieser Streams; was keiner ist, fehlt.</summary>
+    public static IEnumerable<(string Id, JsonElement Dictionary, byte[] Data)> ReadStreams(string file, List<string> ids)
+    {
+        var objects = new PdfObjects(file);
+        objects.Load(ids, "--json-stream-data=inline", "--decode-level=generalized");
+        return ids.Where(objects._streams.ContainsKey).Select(id => (id, objects.Stream(id).Dictionary, objects.Stream(id).Data));
+    }
+
     private static bool IsReference(JsonElement value)
         => value.ValueKind == JsonValueKind.String && Reference().IsMatch(value.GetString()!);
 

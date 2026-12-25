@@ -19,6 +19,7 @@ New tools are added as modules, so the toolbox can grow without touching its cor
   Reads HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF and BMP, writes JPEG, PNG and WebP. Metadata such as the GPS location
   can be removed. Images are not stored.
 - **PDF tools:** merge, split, rotate and compress PDFs. Files are not stored.
+- **Document metadata:** show and remove author, company, dates and custom fields in PDF and DOCX files. Files are not stored.
 - **File drop:** upload files of up to 1 GB on one device and download them on another. Files are deleted after 7 days.
   Uploads are split into parts, so they pass through Cloudflare and nginx.
 
