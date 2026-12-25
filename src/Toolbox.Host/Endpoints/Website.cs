@@ -1,6 +1,7 @@
 using System.Net.Mime;
 using Microsoft.AspNetCore.StaticAssets;
 using Toolbox.Host.Auth;
+using Toolbox.Web;
 
 namespace Toolbox.Host.Endpoints;
 
@@ -16,8 +17,14 @@ public static class Website
         + "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; "
         + "frame-ancestors 'none'";
 
-    // Die Seiten selbst wählt Blazor im Browser. Einzeln genannt, damit Unbekanntes ein 404 bleibt.
-    private static readonly string[] Pages = [StartPage, "/bilder", "/dateien", "/tokens", "/connect"];
+    // Die Seiten selbst wählt Blazor im Browser. Nur bekannte Bereiche, damit Unbekanntes ein 404 bleibt. Welche
+    // Werkzeuge ein Bereich hat, weiß der Kern nicht; ohne Punkt im Namen ist es zumindest keine Datei.
+    private static readonly string[] Pages =
+    [
+        .. Areas.All.Select(area => $"/{area.Path}"),
+        .. Areas.All.Where(area => area.Path.Length > 0).Select(area => $"/{area.Path}/{{tool:regex(^[a-z0-9-]+$)}}"),
+        "/connect",
+    ];
 
     /// <summary>Ob die Anfrage einer Datei der Webseite gilt und keiner Seite.</summary>
     public static bool IsFile(HttpContext context)

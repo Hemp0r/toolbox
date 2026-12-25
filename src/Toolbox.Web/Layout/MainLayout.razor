@@ -1,55 +1,81 @@
 @inherits LayoutComponentBase
 @implements IDisposable
-@inject ImageQueue Images
+@inject IEnumerable<IPageState> States
+@inject ILogger<MainLayout> Logger
+@inject Navigation Navigation
+@inject NavigationManager Manager
 @inject Session Session
 @inject ToolboxClient Toolbox
-@inject UploadQueue Uploads
 
-<header class="kopf">
-    <div class="kopf-inhalt">
-        <strong class="marke">Toolbox</strong>
-        <nav aria-label="Bereiche">
+<div class="rahmen">
+    <header class="leiste" @onkeydown="OnKeyAsync">
+        <div class="kopf">
+            <strong>Toolbox</strong>
             @if (!_signedOut)
             {
-                <NavLink href="" Match="NavLinkMatch.All">Snippets</NavLink>
-                <NavLink href="bilder">Bilder</NavLink>
-                <NavLink href="dateien">Dateien</NavLink>
-                <NavLink href="tokens">Tokens</NavLink>
+                <span class="aktuell">@Navigation.AreaAt(Path)?.Title</span>
+                <button type="button" class="menue" aria-expanded="@(_open ? "true" : "false")" aria-controls="bereiche" @ref="_menu" @onclick="ToggleMenuAsync">
+                    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+                    @(_open ? "Schließen" : "Menü")
+                </button>
             }
-        </nav>
+        </div>
         @if (!_signedOut)
         {
-            <button type="button" class="abmelden" disabled="@_busy" @onclick="LogoutAsync">Abmelden</button>
+            <nav id="bereiche" aria-label="Bereiche" class="@(_open ? "offen" : null)">
+                @foreach (var area in Navigation.Areas.Where(area => area.Path != TokensPath))
+                {
+                    @LinkTo(area)
+                }
+                <div class="unten">
+                    @foreach (var area in Navigation.Areas.Where(area => area.Path == TokensPath))
+                    {
+                        @LinkTo(area)
+                    }
+                    <button type="button" class="abmelden" disabled="@_busy" @onclick="LogoutAsync">Abmelden</button>
+                </div>
+            </nav>
         }
-    </div>
-</header>
-@* Immer da, sonst überhören Vorleser die erste Meldung. Der Schlüssel macht auch eine wiederholte neu. *@
-<p class="nur-vorleser" role="status"><span @key="_announcements">@_announcement</span></p>
-<main>
-    @if (_error is not null)
-    {
-        <p class="fehler" role="alert">@_error</p>
-    }
-    @if (_signedOut)
-    {
-        <h1>Abgemeldet</h1>
-        @* Mit "target" überlässt der Router den Link dem Browser: den Login gibt es nur auf dem Server. *@
-        <p><a class="knopf" href="login" target="_top">Neu anmelden</a></p>
-    }
-    else
-    {
-        @Body
-    }
-</main>
+    </header>
+    @* Immer da, sonst überhören Vorleser die erste Meldung. Der Schlüssel macht auch eine wiederholte neu. *@
+    <p class="nur-vorleser" role="status"><span @key="_announcements">@_announcement</span></p>
+    <main>
+        @if (_error is not null)
+        {
+            <p class="fehler" role="alert">@_error</p>
+        }
+        @if (_signedOut)
+        {
+            <h1>Abgemeldet</h1>
+            @* Mit "target" überlässt der Router den Link dem Browser: den Login gibt es nur auf dem Server. *@
+            <p><a class="knopf" href="login" target="_top">Neu anmelden</a></p>
+        }
+        else
+        {
+            <ToolTabs Path="@Path" />
+            @Body
+        }
+    </main>
+</div>
 
 @code {
+    // Steht nicht bei den Werkzeugen, sondern unten beim Abmelden.
+    private const string TokensPath = "tokens";
+
+    private ElementReference _menu;
+    private bool _open;
     private bool _busy;
     private bool _signedOut;
     private string? _error;
     private string? _announcement;
     private int _announcements;
 
+    private string Path => Manager.ToBaseRelativePath(Manager.Uri);
+
     protected override void OnInitialized() => Session.Announced += Announce;
+
+    // Der Router setzt bei jedem Seitenwechsel neue Parameter, auch bei "Zurück" im Browser.
+    protected override void OnParametersSet() => _open = false;
 
     public void Dispose() => Session.Announced -= Announce;
 
@@ -58,6 +84,28 @@
         _announcement = message;
         _announcements++;
         _ = InvokeAsync(StateHasChanged);
+    }
+
+    // Der eigene Klick zählt, nicht der Seitenwechsel: beim offenen Bereich gibt es keinen.
+    private RenderFragment LinkTo(Area area)
+        => @<NavLink href="@area.Path" Match="@(area.Path.Length == 0 ? NavLinkMatch.All : NavLinkMatch.Prefix)" @onclick="CloseMenuAsync">@area.Title</NavLink>;
+
+    private Task OnKeyAsync(KeyboardEventArgs key) => key.Key == "Escape" ? CloseMenuAsync() : Task.CompletedTask;
+
+    private async Task ToggleMenuAsync()
+    {
+        _open = !_open;
+        // Safari gibt einem angeklickten Knopf keinen Fokus, dann käme Escape hier nicht an.
+        await _menu.FocusAsync();
+    }
+
+    private async Task CloseMenuAsync()
+    {
+        if (!_open)
+            return;
+        _open = false;
+        // Der Link mit dem Fokus wird gleich unsichtbar; sonst finge die Tastatur wieder ganz oben an.
+        await _menu.FocusAsync();
     }
 
     private async Task LogoutAsync()
@@ -87,8 +135,21 @@
     private async Task SignedOutAsync()
     {
         _signedOut = true;
-        await Images.ClearAsync();
-        await Uploads.ClearAsync();
         await Session.ClearDraftAsync();
+        // Zugleich, damit keiner auf einen anderen wartet.
+        await Task.WhenAll(States.Select(ClearAsync));
+    }
+
+    private async Task ClearAsync(IPageState state)
+    {
+        try
+        {
+            await state.ClearAsync();
+        }
+        catch (Exception ex)
+        {
+            // Die übrigen müssen trotzdem weg.
+            Logger.LogError(ex, "{State} ließ sich beim Abmelden nicht leeren.", state.GetType().Name);
+        }
     }
 }

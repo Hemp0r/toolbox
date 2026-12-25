@@ -92,14 +92,14 @@ public sealed class TokensPageTests : WebTest
         Api.OtherModules.Add(new ModuleInfo("links", true));
         Api.OtherModules.Add(new ModuleInfo("kaputt", false));
         var page = Open();
-        Assert.False(HasChoice(page, "kaputt"));
+        Assert.False(HasChoice(page, "Kaputt"));
 
         Choice(page, "Snippets").Change(false);
         Create(page, "x");
         Assert.Equal("Bitte mindestens ein Modul wählen.", page.Find("[role=alert]").TextContent);
         Assert.DoesNotContain(Api.Requests, r => r.StartsWith("POST", StringComparison.Ordinal));
 
-        Choice(page, "links").Change(true);
+        Choice(page, "Links").Change(true);
         Choice(page, "Snippets").Change(true);
         page.Find("form").Submit();
 

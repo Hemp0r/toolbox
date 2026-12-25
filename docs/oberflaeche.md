@@ -5,6 +5,9 @@ liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren, und e
 Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
+Die Bereiche der Webseite stehen links, Tokens und „Abmelden“ unten in derselben Leiste. In schmalen Fenstern und am Handy
+öffnet sie der Knopf „Menü“ oben rechts. Hat ein Bereich mehrere Werkzeuge, stehen sie als Reiter über der Seite.
+
 ## Bilder konvertieren
 
 Auf der Webseite unter „Bilder“: Fotos auswählen oder hineinziehen, Zielformat wählen, „Start“. Fertige Bilder
