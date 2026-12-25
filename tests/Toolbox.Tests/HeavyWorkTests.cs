@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Toolbox.Tests;
 
 /// <summary>Schwere Aufgaben im echten Kern, mit dem Programm des Testmoduls in zwei Modulen.</summary>
+[Collection("Schwere Aufgaben")]
 public sealed class HeavyWorkTests : IDisposable
 {
     private readonly ToolboxFactory _factory = new(["good", "zweites"]);
