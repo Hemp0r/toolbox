@@ -144,7 +144,7 @@ docker network create proxynet
 ```
 
 `<docker-netz-des-proxys>` in `compose.example.yml` ist hier `proxynet`. In `compose.yml` die
-beiden `ports`-Zeilen einkommentieren. Der Proxy leitet an `http://127.0.0.1:8080` weiter.
+Zeile `ports:` und die mit `8080` darunter einkommentieren. Der Proxy leitet an `http://127.0.0.1:8080` weiter.
 Die Toolbox sieht ihn unter der Gateway-Adresse von `proxynet`, nicht unter `127.0.0.1`; die
 liegt im Subnetz unten.
 
@@ -240,6 +240,8 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Dateien__MaxUserMegabytes` | alle Dateien eines Nutzers zusammen, Vorgabe 10240 |
 | `Dateien__Days` | so viele Tage bleibt eine Datei liegen, Vorgabe 7 |
 | `Mcp__Port` | Port für KI-Agenten, Vorgabe 8081; **nie** in den Reverse Proxy eintragen |
+| `Share__Url` | eigene Adresse für [öffentliche Links](#öffentliche-links), mit https und ohne Pfad; ohne Eintrag ist nichts öffentlich |
+| `Share__Port` | Port für öffentliche Links, Vorgabe 8082 |
 
 **Platz für Dateien:** Abgelegte Dateien liegen in `/data/dateien`, je Nutzer bis zu 10 GB. Sollen sie auf eine andere
 Platte, dort einen Ordner mit denselben Rechten wie in Schritt 3 anlegen und in `compose.yml` zusätzlich nach
@@ -319,6 +321,55 @@ curl -H "Authorization: Bearer $TBX_TOKEN" https://toolbox.example.com/api/snipp
 
 Je Nutzer sind höchstens 1.000 Snippets und zusammen 100 MiB möglich. Danach antwortet die
 Toolbox mit 409, bis alte Snippets gelöscht oder abgelaufen sind.
+
+## Öffentliche Links
+
+Nur nötig, wenn ein Modul Einträge auch ohne Anmeldung erreichbar machen soll. Dafür bekommt die Toolbox eine zweite,
+eigene Adresse, im Folgenden `link.example.com`, und einen eigenen Port: An 8082 gibt es nur, was eigens als öffentlich
+angemeldet ist, alles andere antwortet mit 404. Webseite, API und Anmeldung bleiben an 8080.
+
+1. **DNS und Zertifikat:** `link.example.com` zeigt auf denselben Reverse Proxy wie `toolbox.example.com`, und das
+   Zertifikat gilt auch für diesen Namen.
+2. **nginx:** einen zweiten `server`-Block anlegen. Er leitet an **8082** weiter, sonst gleicht er dem ersten. Hinter
+   Cloudflare braucht auch er dessen Zeilen, sonst teilen sich alle Besucher das Limit von 60 Anfragen je Minute.
+   Eine vorgeschaltete Anmeldung wie `auth_request` gehört hier nicht hinein.
+
+   ```nginx
+   server {
+       listen 443 ssl;
+       server_name link.example.com;
+       ssl_certificate     <zertifikat>;
+       ssl_certificate_key <schlüssel-des-zertifikats>;
+
+       # Nur hinter Cloudflare: dieselben Zeilen wie im Block der Toolbox (Schritt 6).
+       set_real_ip_from <cloudflare-netz>;
+       real_ip_header CF-Connecting-IP;
+
+       location / {
+           resolver 127.0.0.11 valid=30s;      # DNS von Docker
+           set $toolbox http://toolbox:8082;
+           proxy_pass $toolbox;                # Weg C: diese drei Zeilen ersetzen durch
+                                               # proxy_pass http://127.0.0.1:8082;
+           proxy_set_header Host $http_host;
+           proxy_set_header X-Forwarded-For $remote_addr;
+           proxy_set_header X-Forwarded-Proto $scheme;
+       }
+   }
+   ```
+
+3. **Toolbox:** in `compose.yml` die Zeile `Share__Url` einkommentieren und `https://link.example.com` eintragen, bei
+   Weg C auch die `ports`-Zeile mit `8082`. Danach `docker compose up -d`.
+4. **Prüfen:**
+
+   ```bash
+   curl -i https://link.example.com/login
+   ```
+
+   Richtig ist **404** mit „Diesen Link gibt es nicht oder nicht mehr.“ Kommt eine Weiterleitung zur Anmeldung, zeigt
+   der neue Block auf 8080 statt 8082: sofort ändern, sonst steht die ganze Toolbox auch unter dieser Adresse. Bei 502
+   ist Port 8082 zu, weil `Share__Url` fehlt, oder nginx erreicht die Toolbox nicht (Schritt 4).
+
+Port 8082 nie direkt ins Internet stellen, denn die Toolbox spricht dort nur http.
 
 ## Abmelden
 
@@ -420,4 +471,5 @@ einer Minute: kurz warten. Trifft es mehrere Nutzer zugleich, `Proxy__KnownNetwo
 |---|---|
 | `network ... declared as external, but could not be found` | Netzname in `compose.yml` falsch oder Netz noch nicht angelegt |
 | Container startet immer wieder neu, Log: `ist kein Netz in CIDR-Schreibweise` | `Proxy__KnownNetworks__0` ist kein Subnetz, etwa ein stehen gelassener Platzhalter |
+| Container startet immer wieder neu, Log: `"Share:Url" muss eine Adresse mit https und ohne Pfad sein` | `Share__Url` ist etwa `http://…`, hat einen Pfad oder ist ein stehen gelassener Platzhalter |
 | Toolbox antwortet mit 502, nginx-Log: `toolbox could not be resolved` | Proxy und Toolbox nicht im selben Netz, etwa nach dem Neuerstellen des Proxys (Schritt 4), oder die Toolbox läuft nicht |
