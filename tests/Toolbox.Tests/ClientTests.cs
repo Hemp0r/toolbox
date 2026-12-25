@@ -309,6 +309,17 @@ public sealed class ClientTests : IDisposable
         Assert.Equal(html.Message, title.Message);
     }
 
+    /// <summary>Die Desktop-App verbindet sich auch mit einem Kern, der noch keine Admins kennt.</summary>
+    [Fact]
+    public async Task Me_from_an_older_toolbox_is_readable()
+    {
+        var id = Guid.NewGuid();
+        var client = Answer(HttpStatusCode.OK, "application/json", $$"""{"id":"{{id}}","name":"anna"}""");
+
+        Assert.Equal(new Me(id, "anna"), await client.GetMeAsync(Ct));
+        Assert.False((await client.GetMeAsync(Ct)).Admin);
+    }
+
     private async Task<ToolboxClient> Session() => new(await _factory.CreateSessionClient("anna"));
 
     private ToolboxClient WithToken(string token)

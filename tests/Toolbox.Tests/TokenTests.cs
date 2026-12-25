@@ -64,9 +64,17 @@ public sealed class TokenTests : IDisposable
         var session = await _factory.CreateSessionClient("anna");
         var client = await _factory.CreateTokenClient("anna", "good");
 
-        Assert.Equal(
-            await session.GetStringAsync("/api/me", Ct), await client.GetStringAsync("/api/me", Ct));
+        // Nur wer es ist: Admin und Einrichtung gelten für ein Token nie.
+        var (own, other) = (await Me(session), await Me(client));
+        Assert.Equal("anna", other.Name);
+        Assert.Equal((own.Id, own.Name), (other.Id, other.Name));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/modules", Ct)).StatusCode);
+    }
+
+    private static async Task<(Guid Id, string Name)> Me(HttpClient client)
+    {
+        var me = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/me", Ct);
+        return (me.GetProperty("id").GetGuid(), me.GetProperty("name").GetString()!);
     }
 
     [Fact]

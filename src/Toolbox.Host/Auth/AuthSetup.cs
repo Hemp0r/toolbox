@@ -98,6 +98,8 @@ public static class AuthSetup
             });
 
         services.AddScoped<ModuleAccess>();
+        services.AddScoped<ModuleAdministration>();
+        services.AddScoped<Setup>();
         services.AddScoped<IAuthorizationHandler, ModuleAccessHandler>();
         services.AddScoped<IAuthorizationHandler, AdminHandler>();
         services.AddAuthorizationBuilder()

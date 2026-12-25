@@ -74,6 +74,7 @@ app.UseModuleSwitch();
 app.UseAuthorization();
 
 app.MapCoreEndpoints();
+app.MapModuleEndpoints();
 app.MapTokenEndpoints();
 app.MapConnectEndpoints();
 app.MapToolboxMcp();

@@ -26,7 +26,19 @@ public static class CoreEndpoints
             return Results.NoContent();
         }).RequireAuthorization(AuthSetup.SessionPolicy);
 
-        app.MapGet("/api/me", (ICurrentUser user) => new { user.Id, user.Name });
+        // Ein Token verwaltet nie, also ist es auch nie Admin.
+        app.MapGet("/api/me", async (
+            ICurrentUser user, Admins admins, Setup setup, ClaimsPrincipal caller, CancellationToken ct) =>
+        {
+            var session = caller.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session);
+            return new
+            {
+                user.Id,
+                user.Name,
+                Admin = session && await admins.IsAdminAsync(user.Id, ct),
+                Setup = session && await setup.IsForAsync(user.Id, ct),
+            };
+        });
         // Fehlertexte nennen Interna des Servers, deshalb sieht sie nur eine Sitzung.
         app.MapGet("/api/modules", async (
             ModuleCatalog catalog, ModuleAccess access, ICurrentUser user, ClaimsPrincipal caller, CancellationToken ct) =>

@@ -13,6 +13,7 @@ namespace Toolbox.Client;
 /// </summary>
 public sealed class ToolboxClient(HttpClient http)
 {
+    private const string Modules = "/api/modules";
     private const string Snippets = "/api/snippets";
     private const string Files = "/api/dateien";
     private const string Tokens = "/api/tokens";
@@ -28,7 +29,22 @@ public sealed class ToolboxClient(HttpClient http)
         => ReadAsync(HttpMethod.Get, "/api/me", null, Default.Me, ct);
 
     public Task<IReadOnlyList<ModuleInfo>> GetModulesAsync(CancellationToken ct)
-        => ReadAsync(HttpMethod.Get, "/api/modules", null, Default.IReadOnlyListModuleInfo, ct);
+        => ReadAsync(HttpMethod.Get, Modules, null, Default.IReadOnlyListModuleInfo, ct);
+
+    /// <summary>Alle Module mit ihren Regeln. Geht nur mit Browser-Sitzung, für Admins und in der Einrichtung.</summary>
+    public Task<ModuleOverview> GetModuleOverviewAsync(CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, $"{Modules}/admin", null, Default.ModuleOverview, ct);
+
+    /// <summary>Ersetzt die Regeln eines Moduls ganz. Nur für Admins.</summary>
+    public Task SetModuleRulesAsync(string id, ModuleRules rules, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Put, $"{Modules}/{Uri.EscapeDataString(id)}/access",
+            JsonBody(rules, Default.ModuleRules), ct);
+
+    /// <summary>Macht den Nutzer zum Admin und speichert die Regeln. Geht nur einmal.</summary>
+    /// <param name="modules">Regeln je Modul-ID; was fehlt, bleibt, wie es ist.</param>
+    public Task CompleteSetupAsync(IReadOnlyDictionary<string, ModuleRules> modules, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/setup",
+            JsonBody(new CompleteSetupRequest(modules), Default.CompleteSetupRequest), ct);
 
     /// <param name="page">Die erste Seite ist 1.</param>
     public Task<SnippetPage> ListSnippetsAsync(int page, int pageSize, CancellationToken ct)
@@ -135,9 +151,12 @@ public sealed class ToolboxClient(HttpClient http)
         return Parse(await response.Content.ReadAsByteArrayAsync(ct), type) ?? throw Unexpected(response);
     }
 
-    private async Task ExecuteAsync(HttpMethod method, string path, CancellationToken ct)
+    private Task ExecuteAsync(HttpMethod method, string path, CancellationToken ct)
+        => ExecuteAsync(method, path, null, ct);
+
+    private async Task ExecuteAsync(HttpMethod method, string path, HttpContent? body, CancellationToken ct)
     {
-        using var response = await SendAsync(method, path, null, ct);
+        using var response = await SendAsync(method, path, body, ct);
         await EnsureAsync(response, response.StatusCode == HttpStatusCode.NoContent, ct);
     }
 
