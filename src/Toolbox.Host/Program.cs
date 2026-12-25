@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Cli;
 using Toolbox.Host.Data;
@@ -41,6 +42,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck("modules", () => catalog.Entries.All(e => e.IsActive)
     ? HealthCheckResult.Healthy()
     : HealthCheckResult.Degraded());
+builder.Services.AddSingleton<IHeavyWork, HeavyWork>();
 // Zuletzt, damit TryAdd in einem Modul die Registrierungen des Kerns sieht.
 catalog.ConfigureServices(builder.Services, config);
 
