@@ -12,6 +12,9 @@ internal static class Qpdf
     /// <summary>So endet es, wenn es mit dem PDF nichts anfangen kann, und bei Fragen auch für "nein".</summary>
     public const int Failed = 2;
 
+    /// <summary>So endet eine Frage, wenn das PDF beschädigt ist, aber lesbar.</summary>
+    public const int Repaired = 3;
+
     // Fest, damit nichts anderes mit diesem Namen startet.
     private static readonly string[] Places = ["/usr/bin/qpdf", "/opt/homebrew/bin/qpdf", "/usr/local/bin/qpdf"];
 
@@ -32,7 +35,8 @@ internal static class Qpdf
     /// <exception cref="InvalidOperationException">Es wurde nicht fertig; dann steht womöglich nur ein Teil da.</exception>
     public static void Write(Stream result, params IEnumerable<string> arguments)
     {
-        var (code, _) = Run(result, [.. arguments, "-"]);
+        // Beschädigte repariert es dabei. Das zählt hier als gelungen.
+        var (code, _) = Run(result, ["--warning-exit-0", .. arguments, "-"]);
         if (code != 0)
             throw Unexpected(code);
     }
@@ -47,8 +51,8 @@ internal static class Qpdf
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        // Leicht beschädigte repariert es und warnt dabei nur.
-        foreach (var argument in (string[])["--warning-exit-0", "--no-warn", .. arguments])
+        start.ArgumentList.Add("--no-warn");
+        foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start)!;
         process.StandardInput.Close();

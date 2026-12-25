@@ -139,10 +139,12 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
     public async Task One_page_is_singular()
         => await Rejects("pages?pages=2", TestPdf.Create([100]), HttpStatusCode.BadRequest, "Das PDF hat nur 1 Seite.");
 
-    [Fact]
-    public async Task Split_gives_one_valid_pdf_per_page()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Split_gives_one_valid_pdf_per_page(bool damaged)
     {
-        using var response = await Send("split", Five);
+        using var response = await Send("split", damaged ? TestPdf.Damage(Five) : Five);
 
         Assert.Equal("application/zip", response.Content.Headers.ContentType!.MediaType);
         using var zip = new ZipArchive(await response.Content.ReadAsStreamAsync(Ct));

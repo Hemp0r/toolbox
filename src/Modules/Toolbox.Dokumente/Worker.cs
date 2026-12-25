@@ -54,16 +54,20 @@ internal static class Worker
 
     private static void Extract(ArraySegment<byte> data, PageRange pages, Stream result)
     {
-        Check(pages, Save(data));
+        Check(pages, Save(data).Pages);
         Qpdf.Write(result, Only(pages));
     }
 
     private static void Split(ArraySegment<byte> data, Stream result)
     {
-        var count = Save(data);
+        var (count, damaged) = Save(data);
         if (count > PdfLimits.MaxSplitPages)
             throw new WorkerException(
                 $"Mehr als {PdfLimits.MaxSplitPages} Seiten lassen sich nicht einzeln trennen.");
+
+        // Sonst reparierte qpdf für jede Seite wieder das ganze PDF; bei 500 dauerte das Minuten.
+        if (damaged)
+            Repair();
 
         // Ohne "using": Nach einem Fehler schriebe es noch das Ende des ZIPs. Scheitert schon die erste Seite, bekäme
         // der Nutzer dann statt der Meldung eine abgebrochene Antwort.
@@ -80,9 +84,18 @@ internal static class Worker
         zip.Dispose();
     }
 
+    private static void Repair()
+    {
+        var repaired = FileName(2);
+        using (var target = File.Create(repaired))
+            Qpdf.Write(target, FileName(1));
+        // Beide zugleich haben in /tmp gerade noch Platz, mehr nicht.
+        File.Move(repaired, FileName(1), overwrite: true);
+    }
+
     private static void Rotate(ArraySegment<byte> data, string angle, PageRange? pages, Stream result)
     {
-        var count = Save(data);
+        var (count, _) = Save(data);
         if (pages is not null)
             Check(pages, count);
         // Mit "+" zählt es zur Drehung dazu, die eine Seite schon hat.
@@ -115,8 +128,8 @@ internal static class Worker
     /// danach sähe der Nutzer den Grund nicht mehr.
     /// </summary>
     /// <param name="single">Bei mehreren sagt die Meldung, welches gemeint ist.</param>
-    /// <returns>Die Zahl der Seiten.</returns>
-    private static int Save(ArraySegment<byte> data, int number = 1, bool single = true)
+    /// <returns>Die Zahl der Seiten, und ob qpdf das PDF erst reparieren muss.</returns>
+    private static (int Pages, bool Damaged) Save(ArraySegment<byte> data, int number = 1, bool single = true)
     {
         var (theFile, thePdf) = single ? ("Die Datei", "Das PDF") : ($"Die {number}. Datei", $"Das {number}. PDF");
         if (data.Count == 0)
@@ -137,12 +150,12 @@ internal static class Worker
             throw Qpdf.Unexpected(code);
 
         var (counted, answer, errors) = Qpdf.Ask("--show-npages", file);
-        if (counted == 0 && int.TryParse(answer, CultureInfo.InvariantCulture, out var pages) && pages > 0)
-            return pages;
+        if (counted is 0 or Qpdf.Repaired && int.TryParse(answer, CultureInfo.InvariantCulture, out var pages) && pages > 0)
+            return (pages, counted == Qpdf.Repaired);
         // Manche Arten von Schutz kennt qpdf nicht und meldet sie nur als Fehler.
         if (errors.Contains("encrypt", StringComparison.OrdinalIgnoreCase))
             throw new WorkerException($"{thePdf} ist geschützt.");
-        if (counted is 0 or Qpdf.Failed)
+        if (counted is 0 or Qpdf.Repaired or Qpdf.Failed)
             throw new WorkerException($"{thePdf} ist beschädigt.");
         throw Qpdf.Unexpected(counted);
     }
