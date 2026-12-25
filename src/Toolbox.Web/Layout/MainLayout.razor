@@ -87,10 +87,10 @@
     protected override Task OnInitializedAsync() => Rights.LoadAsync();
 
     // Der Router setzt bei jedem Seitenwechsel neue Parameter, auch bei "Zurück" im Browser.
-    protected override void OnParametersSet()
+    protected override Task OnParametersSetAsync()
     {
         _open = false;
-        LeaveUnusableStartPage();
+        return LeaveStartPageAsync();
     }
 
     public void Dispose()
@@ -99,18 +99,27 @@
         Rights.Changed -= OnRightsChanged;
     }
 
-    private void OnRightsChanged() => _ = InvokeAsync(() =>
+    private void OnRightsChanged() => _ = InvokeAsync(async () =>
     {
-        LeaveUnusableStartPage();
         StateHasChanged();
+        await LeaveStartPageAsync();
     });
 
-    // Die Startseite ist ein Modul wie jedes andere. Wer es nicht benutzen darf, soll nicht mit einem Hinweis anfangen.
-    private void LeaveUnusableStartPage()
+    /// <summary>
+    /// Führt von der Startseite zur Einrichtung, solange sie aussteht. Sonst zum ersten Bereich, der geht: Die
+    /// Startseite ist ein Modul wie jedes andere, und niemand soll mit einem Hinweis anfangen.
+    /// </summary>
+    private async Task LeaveStartPageAsync()
     {
-        if (!_signedOut && Navigation.AreaAt(Path) is { Path: "" } start && !Rights.Shows(start)
-            && Navigation.Areas.FirstOrDefault(Rights.Shows) is { } first)
-            Manager.NavigateTo(first.Path, replace: true);
+        if (_signedOut || Navigation.AreaAt(Path) is not { Path: "" } start)
+            return;
+
+        var target = Rights.Me is { Setup: true } && !await Session.IsSetupPostponedAsync()
+            ? "setup"
+            : Rights.Shows(start) ? null : Navigation.Areas.FirstOrDefault(Rights.Shows)?.Path;
+        // Wer inzwischen schon weitergeklickt hat, bleibt dort.
+        if (target is not null && !_signedOut && Navigation.AreaAt(Path) == start)
+            Manager.NavigateTo(target, replace: true);
     }
 
     private void Announce(string message)
@@ -171,6 +180,7 @@
         _signedOut = true;
         Rights.Clear();
         await Session.ClearDraftAsync();
+        await Session.ForgetPostponedSetupAsync();
         // Zugleich, damit keiner auf einen anderen wartet.
         await Task.WhenAll(States.Select(ClearAsync));
     }

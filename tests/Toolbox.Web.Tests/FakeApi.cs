@@ -106,6 +106,7 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("GET", ["api", "me"]) => Json(User),
             ("GET", ["api", "modules"]) => Json(OtherModules.Prepend(Module)),
             ("GET", ["api", "modules", "admin"]) => User.Admin || User.Setup ? Json(Overview) : Problem(HttpStatusCode.Forbidden),
+            ("POST", ["api", "modules", "setup"]) => CompleteSetup(),
             ("PUT", ["api", "modules", _, "access"]) => new HttpResponseMessage(HttpStatusCode.NoContent),
             ("GET", ["api", "snippets"]) => List(HttpUtility.ParseQueryString(request.RequestUri.Query)),
             ("POST", ["api", "snippets"]) => Create(body),
@@ -128,6 +129,12 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("DELETE", ["api", "tokens", _]) => Deleted(Tokens.RemoveAll(t => t.Id == id)),
             _ => throw new InvalidOperationException(Requests[^1]),
         };
+    }
+
+    private HttpResponseMessage CompleteSetup()
+    {
+        User = User with { Admin = true, Setup = false };
+        return new HttpResponseMessage(HttpStatusCode.NoContent);
     }
 
     private HttpResponseMessage List(System.Collections.Specialized.NameValueCollection query)

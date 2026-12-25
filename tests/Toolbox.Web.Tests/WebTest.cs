@@ -12,6 +12,7 @@ namespace Toolbox.Web.Tests;
 public abstract class WebTest : BunitContext
 {
     protected const string DraftKey = "toolbox-entwurf";
+    protected const string SetupKey = "toolbox-einrichtung-spaeter";
 
     protected WebTest()
     {
@@ -27,6 +28,8 @@ public abstract class WebTest : BunitContext
         JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult(null);
         JSInterop.SetupVoid("sessionStorage.setItem", _ => true).SetVoidResult();
         JSInterop.SetupVoid("sessionStorage.removeItem", DraftKey).SetVoidResult();
+        JSInterop.Setup<string?>("sessionStorage.getItem", SetupKey).SetResult(null);
+        JSInterop.SetupVoid("sessionStorage.removeItem", SetupKey).SetVoidResult();
         JSInterop.SetupVoid("toolbox.watch", _ => true).SetVoidResult();
         JSInterop.SetupVoid("toolbox.unwatch").SetVoidResult();
         JSInterop.SetupVoid("toolbox.restore").SetVoidResult();

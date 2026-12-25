@@ -77,6 +77,75 @@ public sealed class MainLayoutTests : WebTest
     }
 
     [Fact]
+    public void Start_page_leads_to_the_setup_once()
+    {
+        Api.User = Api.User with { Setup = true };
+        // Die Einrichtung geht vor, auch wenn die Startseite selbst nicht ginge.
+        Api.Module = new("dateien", true);
+
+        var layout = RenderLoaded();
+
+        layout.WaitForAssertion(() => Assert.Equal("http://localhost/setup", Address));
+        Assert.True(Browser.History.First().Options.ReplaceHistoryEntry);
+        Assert.Contains("Inhalt der Seite", layout.Markup);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Postponed_setup_leaves_the_start_page(bool reloaded)
+    {
+        Api.User = Api.User with { Setup = true };
+        if (reloaded)
+            JSInterop.Setup<string?>("sessionStorage.getItem", SetupKey).SetResult("1");
+        else
+            await Services.GetRequiredService<Session>().PostponeSetupAsync();
+
+        RenderLoaded();
+
+        Assert.Equal("http://localhost/", Address);
+    }
+
+    /// <summary>Gilt dann bis zum Neuladen.</summary>
+    [Fact]
+    public async Task Postponing_works_without_storage()
+    {
+        JSInterop.SetupVoid("sessionStorage.setItem", SetupKey, "1").SetException(new Microsoft.JSInterop.JSException("verboten"));
+        var session = Services.GetRequiredService<Session>();
+
+        await session.PostponeSetupAsync();
+
+        Assert.True(await session.IsSetupPostponedAsync());
+    }
+
+    [Theory]
+    [InlineData("bilder")]
+    [InlineData("connect?port=1")]
+    public void Other_addresses_never_lead_to_the_setup(string path)
+    {
+        Api.User = Api.User with { Setup = true };
+        GoTo(path);
+
+        RenderLoaded();
+
+        Assert.EndsWith(path, Address);
+    }
+
+    [Fact]
+    public async Task Later_is_forgotten_on_sign_out()
+    {
+        var session = Services.GetRequiredService<Session>();
+        await session.PostponeSetupAsync();
+        var layout = RenderLoaded();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Single(
+            JSInterop.Invocations["sessionStorage.removeItem"], i => Equals(i.Arguments[0], SetupKey)));
+        Assert.False(await session.IsSetupPostponedAsync());
+    }
+
+    [Fact]
     public void Failed_loading_hides_nothing()
     {
         Api.SessionEnded = true;
@@ -115,7 +184,7 @@ public sealed class MainLayoutTests : WebTest
 
         layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
         Assert.Equal("", session.Draft);
-        Assert.Equal(1, Calls("sessionStorage.removeItem"));
+        Assert.Single(JSInterop.Invocations["sessionStorage.removeItem"], i => Equals(i.Arguments[0], DraftKey));
         Assert.Equal(0, Calls("sessionStorage.setItem"));
     }
 
@@ -158,7 +227,7 @@ public sealed class MainLayoutTests : WebTest
 
         layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
         Assert.Equal("", session.Draft);
-        Assert.Equal(1, Calls("sessionStorage.removeItem"));
+        Assert.Single(JSInterop.Invocations["sessionStorage.removeItem"], i => Equals(i.Arguments[0], DraftKey));
         Assert.Empty(images.Items);
         Assert.Empty(uploads.Items);
     }
