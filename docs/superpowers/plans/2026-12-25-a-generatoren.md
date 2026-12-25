@@ -133,9 +133,9 @@ public static class PasswordGenerator
 
 ## Aufgabe 5: Im Browser prüfen und PR
 
-- [ ] Ganze Suite grün, die drei Testprojekte nach einem gemeinsamen Build gleichzeitig mit `--no-build`.
-- [ ] Veröffentlichte Fassung (`dotnet publish -c Release`, wegen Trimming) lokal öffnen: beide Seiten bei 1280 und 390 px und
+- [x] Ganze Suite grün, die drei Testprojekte nach einem gemeinsamen Build gleichzeitig mit `--no-build`.
+- [x] Veröffentlichte Fassung (`dotnet publish -c Release`, wegen Trimming) lokal öffnen: beide Seiten bei 1280 und 390 px und
       nur mit der Tastatur. Erzeugen, Kopieren und Speichern lösen keine Anfrage an den Server aus.
-- [ ] Gespeichertes PNG und SVG mit einem anderen Programm lesen, unter macOS etwa mit Vision.
-- [ ] Größe des Downloads der Webseite vorher und nachher im PR nennen.
-- [ ] Unabhängiger Review des ganzen Branches, Befunde beheben, PR öffnen.
+- [x] Gespeichertes PNG und SVG mit einem anderen Programm lesen, unter macOS etwa mit Vision.
+- [x] Größe des Downloads der Webseite vorher und nachher im PR nennen.
+- [x] Unabhängiger Review des ganzen Branches, Befunde beheben, PR öffnen.
