@@ -1,6 +1,8 @@
 // Dateien und Ergebnis der Seite "PDF". Sie bleiben hier im Browser: durch .NET müsste jedes PDF mehrfach durch den
 // Arbeitsspeicher.
 
+import { save, send } from '../send.js';
+
 // Je id die gewählte Datei.
 const files = new Map();
 let nextId = 1;
@@ -36,55 +38,15 @@ export const abort = () => { running?.abort(); };
 
 // Schickt die Dateien hintereinander in einem Body. Was der Status bedeutet, steht bei PdfResult.
 export async function run(ids, url) {
-    const own = running = new AbortController();
-    const ended = status => ({ status: own.signal.aborted ? -1 : status, size: 0, detail: null });
+    running = new AbortController();
     result = null;
-    const parts = ids.map(id => files.get(id));
-    try {
-        // Ein Ordner oder eine inzwischen geänderte Datei sähe sonst aus wie ein Fehler im Netz.
-        for (const part of parts)
-            await part.slice(0, 1).arrayBuffer();
-    } catch {
-        return ended(-3);
-    }
-
-    let response;
-    try {
-        response = await fetch(url, {
-            method: 'POST',
-            body: new Blob(parts),
-            headers: { 'Content-Type': 'application/octet-stream' },
-            // Eine Weiterleitung zum Login ist keine Antwort auf das PDF.
-            redirect: 'manual',
-            signal: own.signal,
-        });
-    } catch {
-        return ended(0);
-    }
-    const type = response.headers.get('Content-Type') ?? '';
-    if (response.ok && (type.startsWith('application/pdf') || type.startsWith('application/zip'))) {
-        try {
-            const blob = await response.blob();
-            if (own.signal.aborted)
-                return ended(-1);
-            result = blob;
-            return { status: 200, size: blob.size, detail: null };
-        } catch {
-            return ended(-2);
-        }
-    }
-    const problem = type.startsWith('application/problem+json') ? await response.json().catch(() => null) : null;
-    return { status: response.ok ? 500 : response.status, size: 0, detail: problem?.detail ?? null };
+    const { status, detail, blob } = await send(
+        url, ids.map(id => files.get(id)), running.signal, ['application/pdf', 'application/zip']);
+    result = blob;
+    return { status, size: blob?.size ?? 0, detail };
 }
 
-export function download(name) {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(result);
-    link.download = name;
-    link.click();
-    // Safari liest die Adresse erst kurz nach dem Klick.
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-}
+export const download = name => save(result, name);
 
 // Zeilen der Liste mit der Maus verschieben. Die Reihenfolge selbst ändert .NET.
 function watchDragging(root, page) {

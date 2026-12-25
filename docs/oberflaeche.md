@@ -1,8 +1,8 @@
 # Webseite und Desktop-App benutzen
 
 Die **Webseite** ist die Adresse der Toolbox, zum Beispiel `https://toolbox.example.com`. Dort
-liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren und verkleinern und PDFs ordnen, und es ist
-nichts einzurichten.
+liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren und verkleinern, PDFs ordnen und Metadaten aus Dokumenten
+entfernen, und es ist nichts einzurichten.
 Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
@@ -53,6 +53,19 @@ Auf der Webseite unter „Dokumente“: PDFs auswählen oder hineinziehen, Aufga
   Leicht beschädigte repariert die Toolbox. Fehlen Seiten oder das Ende der Datei, lehnt sie ab.
 - Eine digitale Unterschrift wird durch jede Änderung ungültig.
 - Die Toolbox speichert keine PDFs. Wer die Seite verlässt, verliert auch das Ergebnis.
+
+## Metadaten aus Dokumenten entfernen
+
+Unter „Dokumente“, Reiter „Metadaten“: ein PDF oder DOCX bis 30 MB auswählen. Die Seite zeigt Autor, Firma, Programm, Zeiten
+und eigene Felder. „Alle entfernen“ lädt eine bereinigte Kopie herunter, das Original bleibt, wie es ist.
+
+- **PDF:** auch XMP an Seiten und Bildern, Daten einzelner Programme, frühere Speicherstände und die Kennung der Datei.
+  Danach ist es kein PDF/A mehr, und Illustrator kann es womöglich nicht mehr wie vorher bearbeiten.
+- **DOCX:** auch das Vorschaubild und die Zeiten der Dateien darin.
+- **Nicht entfernt** werden unter anderem Kommentare, nachverfolgte Änderungen, Anmerkungen, Anhänge und Unterschriften.
+  Die Seite nennt sie mit Anzahl, auch dort stehen oft Namen. Metadaten von Bildern im Dokument prüft sie nicht.
+- Die Toolbox liest die Kopie vor dem Ausliefern noch einmal. Ist etwas übrig, gibt es eine Fehlermeldung statt einer Datei.
+- Geschützte Dokumente, DOCM und das alte DOC gehen nicht.
 
 ## Dateien ablegen
 
