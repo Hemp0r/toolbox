@@ -17,6 +17,8 @@ using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol.Client;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Data;
+using Toolbox.Host.Maintenance;
+using Toolbox.Host.Modules;
 
 namespace Toolbox.Tests;
 
@@ -119,6 +121,21 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         if (address is not null)
             client.DefaultRequestHeaders.Add(RemoteAddressHeader, address);
         return client;
+    }
+
+    /// <summary>
+    /// Führt die Aufräumaufgaben eines Moduls aus. Nicht über den <c>CleanupService</c>: Den startet auch die Testuhr im
+    /// Hintergrund. Geht sie weiter, während er noch arbeitet, ist seine Zeit um, und er lässt die Aufgabe beim nächsten
+    /// Mal aus. Und sein tägliches Backup verträgt kein zweites zugleich.
+    /// </summary>
+    public async Task RunCleanup(string module)
+    {
+        var tasks = Services.GetRequiredService<CleanupTasks>();
+        var catalog = Services.GetRequiredService<ModuleCatalog>();
+        var own = tasks.Registrations.Where(task => catalog.OwnerOf(task)?.Id == module).ToList();
+        Assert.NotEmpty(own);
+        foreach (var task in own)
+            await tasks.RunAsync(task, Services, TestContext.Current.CancellationToken);
     }
 
     /// <summary>Kopfzeile, mit der ein Test den Port vorgibt, an dem die Anfrage ankommt.</summary>

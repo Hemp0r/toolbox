@@ -3,9 +3,6 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Toolbox.Host.Maintenance;
 
 namespace Toolbox.Tests;
 
@@ -200,7 +197,7 @@ public sealed class SnippetTests : IDisposable
         var later = await Create(client, new CreateSnippet("noch gültig", null, false, Now.AddDays(30)));
         _factory.Clock.Advance(TimeSpan.FromDays(8));
 
-        await _factory.Services.GetServices<IHostedService>().OfType<CleanupService>().Single().RunOnceAsync(Ct);
+        await _factory.RunCleanup("snippets");
 
         Assert.Equal(2, await StoredCount());
         Assert.Equal([later.Id, pinned.Id], (await List(client, "")).Items.Select(item => item.Id).Order().Reverse());

@@ -5,7 +5,7 @@ description: Verwenden, wenn in der Toolbox (Toolbox.slnx, src/Modules) ein neue
 
 # Neues Modul
 
-Ein Skript legt Projekt, Tests und alle Einträge an. Danach bleibt nur das Fachliche. `Toolbox.Snippets`,
+Ein Skript legt Projekt und Tests an und trägt das Modul in `Toolbox.slnx` ein; Tests und Image finden es von selbst. Danach bleibt nur das Fachliche. `Toolbox.Snippets`,
 den Kern und das Skript musst du dafür nicht lesen: das Gerüst folgt schon ihrem Muster.
 Den vollständigen Vertrag beschreibt `docs/modul-schreiben.md`; lies dort nur den Abschnitt, den du brauchst.
 
@@ -18,7 +18,8 @@ Antwort das Modul grundlegend ändert.
 - **Speichert es etwas?** Dann hat es einen Eintrag (Einzahl, `Link`), sonst keine Datenbank.
 - **Läuft etwas ab?** Dann Aufräumaufgabe, siehe unten.
 - **Was sollen KI-Agenten damit tun?** Gehört bei jedem Modul und jeder neuen Funktion dazu, siehe unten.
-- **Fest ins Image** (`--image`) oder nur über den eingebundenen Ordner `/modules`?
+- **Gehört es zur Toolbox?** Alles unter `src/Modules` kommt ins Image. Ein eigenes Modul, das dort nicht hin soll,
+  liegt außerhalb davon und kommt über den eingebundenen Ordner `/modules` dazu.
 
 ## MCP immer mitdenken
 
@@ -52,11 +53,11 @@ ergänzen, bei neuen Feldern eine weitere Migration, dann prüfen (Schritt 4).
 Alle Befehle im Hauptordner des Repositorys.
 
 ```bash
-dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link --image
+dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link
 ```
 
-1. **Gerüst** anlegen wie oben; ohne `Link` entsteht ein Modul ohne Datenbank. Das Skript trägt es auch in
-   `Toolbox.slnx`, `Toolbox.Tests.csproj` und `ModuleFolders.cs` ein, mit `--image` auch ins `Dockerfile`.
+1. **Gerüst** anlegen wie oben; ohne `Link` entsteht ein Modul ohne Datenbank. Von den bestehenden Dateien ändert sich
+   nur `Toolbox.slnx`. Testprojekt und Dockerfile nehmen jedes Projekt unter `src/Modules`.
 2. **Fachliches** ausfüllen. `Title` ist nur ein Beispielfeld: in `Link.cs`, `LinkService.cs`,
    `LinkTools.cs` und `LinksTests.cs` durch die echten Felder ersetzen. Für jede eigene Regel ein Test.
    Ablehnen mit `RejectedException`. Kommt eine Route dazu, gleich über ihr Werkzeug entscheiden.
@@ -102,15 +103,11 @@ aktuelle Zeit aus dem `TimeProvider` des Dienstes.
 
 **Aufräumen testen:** `_factory.Clock.Advance` ab einer Stunde startet das Aufräumen auch im Hintergrund.
 
-- Aufräumen selbst: Uhr vorstellen, `RunCleanup()` aufrufen, Zeilen zählen.
+- Aufräumen selbst: Uhr vorstellen, `_factory.RunCleanup("links")` aufrufen, Zeilen zählen.
 - Unsichtbar schon vor dem Aufräumen: den Zeitpunkt in der Datenbank zurückdatieren statt die Uhr vorzustellen.
 
 ```csharp
-// using Microsoft.Data.Sqlite; using Microsoft.Extensions.DependencyInjection;
-// using Microsoft.Extensions.Hosting; using Toolbox.Host.Maintenance;
-private Task RunCleanup()
-    => _factory.Services.GetServices<IHostedService>().OfType<CleanupService>().Single().RunOnceAsync(Ct);
-
+// using Microsoft.Data.Sqlite;
 private async Task<object?> Sql(string sql, params (string Name, object Value)[] parameters)
 {
     await using var connection = new SqliteConnection(
@@ -154,16 +151,25 @@ _factory.ReplaceServices = services => services.AddKeyedSingleton<Func<string, C
 Ein Zeitlimit für solche Aufrufe mit `WaitAsync(limit, time, ct)` und dem `TimeProvider` setzen, dann gilt im Test
 die Testuhr.
 
+**Schwere Aufgaben:** Braucht eine Funktion mehr als etwa 100 MB, rechnet länger als ein paar Sekunden oder gibt fremde
+Dateien an eine Bibliothek in C (Bilder, PDF, Video), läuft sie über `IHeavyWork` in einem eigenen Prozess. Nie im
+Prozess der Toolbox und nie mit eigener Sperre: Über alle Module darf nur eine zugleich laufen. Aufbau, Projektdatei und
+Regeln stehen in `docs/modul-schreiben.md` unter „Eigene Pakete“, das Beispiel ist `Toolbox.Bilder`. Jede Testklasse,
+die eine schwere Aufgabe startet, trägt `[Collection("Schwere Aufgaben")]`: `BilderTests` prüft, dass nirgends ein Ordner
+`toolbox-aufgabe-*` übrig bleibt, und fiele sonst durch.
+
 ## Stolperstellen
 
 | Symptom | Ursache |
 |---|---|
 | Route antwortet 404 | Modul nicht aktiv. Grund steht im Log und unter `/api/modules` (Browser-Sitzung, im Test `CreateSessionClient`). Bei „konnte nicht migriert werden“ fehlt die Migration oder passt nicht mehr zu den Feldern. |
-| Test bekommt `pong` oder 404 trotz aktivem Modul | Eintrag in `ModuleFolders.cs` fehlt, es läuft das Testmodul. |
+| Test bekommt `pong` oder 404 trotz aktivem Modul | Die ID in `ToolboxFactory` passt zu keinem Projekt `src/Modules/Toolbox.<Modul>`, es läuft das Testmodul. |
 | 403 mit Token | Token nennt das Modul nicht. |
 | Modul inaktiv: „meldet keine MCP-Werkzeuge an“ oder „Werkzeugname … ungültig“ | `MapTools` fehlt oder ein Name beginnt nicht mit `<id>_`. |
 | `CreateTokenClient("anna")` scheitert mit 400 | Ein Token braucht ein aktives Modul; für „falsches Modul“ gibt es `good`. |
 | `Dns.…` oder ein anderer .NET-Typ wird nicht gefunden | Das Modul heißt genauso, gemeint ist sein Namensraum. Voll ausschreiben: `System.Net.Dns`. |
+| Antwort bricht mittendrin ab, im Log „endete mittendrin mit Code“ | Das Programm einer schweren Aufgabe scheiterte, nachdem schon Ergebnis geschrieben war. Vorher prüfen und ablehnen. |
+| Immer der Text aus `Failed` | Das Programm stürzt ab (Meldung im Log des Containers) oder schreibt mit `Console.Write` in das Ergebnis. |
 | Endpunktname schon vergeben | `WithName` gilt über alle Module: `links-liste`. |
 | Sortieren nach Zeit schlägt fehl | `DateTime` in UTC aus `TimeProvider`, nie `DateTimeOffset`. |
 | Nach `dotnet ef` von Hand liegen fremde DLLs im Modul | `dotnet restore src/Modules/Toolbox.Links`; das Skript macht das selbst. |

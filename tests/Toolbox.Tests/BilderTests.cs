@@ -11,6 +11,8 @@ namespace Toolbox.Tests;
 /// Das Modul "bilder" im echten Kern. "gedreht.heic" stammt von macOS: 400 × 600 Pixel, blau mit rotem Rechteck oben
 /// rechts, gespeichert liegend mit Drehung, dazu Aufnahmedatum, Kamera und GPS-Ort.
 /// </summary>
+// Nicht neben den anderen: Beide legen Ordner "toolbox-aufgabe-*" an, und hier wird nachgesehen, ob einer übrig bleibt.
+[Collection("Schwere Aufgaben")]
 public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<BilderTests.Toolbox>
 {
     private const string Url = "/api/bilder/convert";
@@ -298,7 +300,7 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
     [Fact]
     public async Task Cancelled_upload_leaves_no_files_and_does_not_block_the_next()
     {
-        static string[] Folders() => Directory.GetDirectories(Path.GetTempPath(), "toolbox-bild-*");
+        static string[] Folders() => Directory.GetDirectories(Path.GetTempPath(), "toolbox-aufgabe-*");
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var upload = (await Client()).PostAsync($"{Url}?to=png", new Endless(), cancel.Token);
         while (Folders().Length == 0)

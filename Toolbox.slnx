@@ -5,9 +5,10 @@
     <Project Path="src/Toolbox.Desktop/Toolbox.Desktop.csproj" />
     <Project Path="src/Toolbox.Host/Toolbox.Host.csproj" />
     <Project Path="src/Toolbox.Web/Toolbox.Web.csproj" />
-    <Project Path="src/Modules/Toolbox.Snippets/Toolbox.Snippets.csproj" />
+    <Project Path="src/Toolbox.Worker/Toolbox.Worker.csproj" />
     <Project Path="src/Modules/Toolbox.Bilder/Toolbox.Bilder.csproj" />
     <Project Path="src/Modules/Toolbox.Dateien/Toolbox.Dateien.csproj" />
+    <Project Path="src/Modules/Toolbox.Snippets/Toolbox.Snippets.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Microsoft.Extensions.KernelShared/Microsoft.Extensions.KernelShared.csproj" />

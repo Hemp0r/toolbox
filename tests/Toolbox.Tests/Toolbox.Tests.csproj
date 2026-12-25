@@ -16,12 +16,10 @@
     <None Include="bilder/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Module, die nur zur Laufzeit geladen werden. Weitere Modulprojekte hier ergänzen. -->
+  <!-- Module, die nur zur Laufzeit geladen werden. Was unter src/Modules liegt, kommt von selbst dazu. -->
   <ItemGroup>
     <ModuleProject Include="..\Toolbox.TestModule\Toolbox.TestModule.csproj" />
-    <ModuleProject Include="..\..\src\Modules\Toolbox.Snippets\Toolbox.Snippets.csproj" />
-    <ModuleProject Include="..\..\src\Modules\Toolbox.Bilder\Toolbox.Bilder.csproj" />
-    <ModuleProject Include="..\..\src\Modules\Toolbox.Dateien\Toolbox.Dateien.csproj" />
+    <ModuleProject Include="..\..\src\Modules\*\*.csproj" />
     <ProjectReference Include="@(ModuleProject)" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
