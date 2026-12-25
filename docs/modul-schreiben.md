@@ -252,3 +252,43 @@ Kern, also keine neuere Version als er verlangen.
 Bringt ein Paket Bibliotheken in C mit, im `Dockerfile` nur die des Zielsystems ausliefern:
 `-a $TARGETARCH --no-self-contained`. Stürzt so eine Bibliothek ab oder braucht viel Speicher, reißt sie die ganze
 Toolbox mit; dann gehört sie in einen eigenen Prozess, siehe `src/Modules/Toolbox.Bilder/ImageConverter.cs`.
+
+## Seite auf der Webseite
+
+Nur nötig, wenn das Modul im Browser bedienbar sein soll, und nur für Module im Ordner der Toolbox: Die Seite wird in
+`src/Toolbox.Web` übersetzt. Leiste, Reiter und Adressen entstehen aus der Seite selbst, einzutragen ist nichts.
+
+`src/Toolbox.Web/Pages/Groesse.razor`:
+
+```razor
+@page "/bilder/groesse"
+@attribute [ToolPage("bilder", "Größe", 1)]
+
+<PageTitle>Bildgröße – Toolbox</PageTitle>
+<h1>Bildgröße ändern</h1>
+```
+
+- **`[ToolPage]`** nennt Bereich, Reiter und Reihenfolge. Reiter erscheinen erst ab zwei Seiten im Bereich.
+- **Adresse:** genau eine je Seite. Die erste Seite eines Bereichs liegt unter seiner Adresse (`/bilder`), jede weitere
+  direkt darunter, nur mit `a-z`, `0-9` und `-`. Passt etwas nicht, nennt der Test `The_real_pages_are_valid` die Seite.
+- **Bereiche** stehen in `src/Toolbox.Web/Areas.cs`, auch solche ohne Seite; die zeigt die Leiste noch nicht. Ein neuer
+  Bereich ist dort eine Zeile, der Kern liefert seine Adressen dann mit aus.
+- **Zustand**, der einen Seitenwechsel überstehen soll, gehört in eine eigene Klasse mit `IPageState`, wie `ImageQueue`.
+  Sie ist von selbst als Dienst angemeldet (`@inject`), und beim Abmelden läuft ihr `ClearAsync`. Dort alles entfernen,
+  was der Nächste an diesem Browser nicht sehen darf.
+- **Stil** liegt daneben in `Groesse.razor.css` und gilt nur für diese Seite. Für Links aus `NavLink` und anderen
+  Komponenten `::deep` davor setzen. Farben und Knöpfe kommen aus `wwwroot/app.css`.
+- **Skript** liegt daneben in `Groesse.razor.js`, mit `export` vor jeder Funktion, und wird erst mit der Seite geladen:
+
+```csharp
+try
+{
+    _module = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/Groesse.razor.js");
+}
+catch (JSException)
+{
+    _error = "Der Browser hat das nicht erlaubt.";
+}
+```
+
+Skript und Stil direkt in der Seite (`<script>`, `<style>`, `style="…"`) sperrt die Content Security Policy.

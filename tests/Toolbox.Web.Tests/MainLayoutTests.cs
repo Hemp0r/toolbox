@@ -125,7 +125,9 @@ public sealed class MainLayoutTests : WebTest
         GoTo("bilder/gibtsnicht");
         var layout = Render<MainLayout>();
 
-        Assert.Equal(["Snippets", "Dateien", "Bilder", "Tokens"], Links(layout, "Bereiche"));
+        // Nur diese vier, damit neue Bereiche hier nichts ändern müssen.
+        string[] first = ["Snippets", "Dateien", "Bilder", "Tokens"];
+        Assert.Equal(first, Links(layout, "Bereiche").Intersect(first));
         Assert.Equal("Bilder", layout.Find("a.active").TextContent);
         // Am Handy sind die Links meist zu, dann sagt es nur die Kopfzeile.
         Assert.Equal("Bilder", layout.Find(".aktuell").TextContent);
