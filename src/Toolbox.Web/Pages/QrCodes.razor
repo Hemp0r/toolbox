@@ -16,18 +16,19 @@
         }
     </fieldset>
     @* Ohne "autocomplete" und "spellcheck" merkt sich der Browser die Eingaben oder schickt sie zur Prüfung weg.
-       Ein Passwortfeld böte er zum Speichern an, deshalb ist auch das WLAN-Passwort ein Textfeld. *@
+       Ein Passwortfeld böte er zum Speichern an, deshalb ist auch das WLAN-Passwort ein Textfeld. Ein Feld vom Typ
+       "email" schriebe Umlaute in der Adresse um. *@
     <div class="felder">
         @switch (_kind)
         {
             case Kind.Address:
-                <label class="feld">Adresse<input type="text" inputmode="url" placeholder="toolbox.example.com" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="_address" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">Adresse<input type="text" inputmode="url" placeholder="toolbox.example.com" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_address" @bind:event="oninput" @bind:after="Update" /></label>
                 break;
             case Kind.Wifi:
-                <label class="feld">Name des WLANs<input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="_network" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">Name des WLANs<input type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_network" @bind:event="oninput" @bind:after="Update" /></label>
                 @if (!_open)
                 {
-                    <label class="feld">Passwort<input type="text" autocomplete="off" autocapitalize="off" spellcheck="false" @bind="_password" @bind:event="oninput" @bind:after="Update" /></label>
+                    <label class="feld">Passwort<input type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_password" @bind:event="oninput" @bind:after="Update" /></label>
                 }
                 <fieldset class="auswahl">
                     <legend>Verschlüsselung</legend>
@@ -40,10 +41,10 @@
                 </fieldset>
                 break;
             case Kind.Contact:
-                <label class="feld">Name<input type="text" autocomplete="off" spellcheck="false" @bind="_name" @bind:event="oninput" @bind:after="Update" /></label>
-                <label class="feld">Telefon<input type="tel" autocomplete="off" spellcheck="false" @bind="_phone" @bind:event="oninput" @bind:after="Update" /></label>
-                <label class="feld">E-Mail<input type="email" autocomplete="off" spellcheck="false" @bind="_email" @bind:event="oninput" @bind:after="Update" /></label>
-                <label class="feld">Firma<input type="text" autocomplete="off" spellcheck="false" @bind="_company" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">Name<input type="text" autocomplete="off" autocorrect="off" spellcheck="false" @bind="_name" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">Telefon<input type="tel" autocomplete="off" autocorrect="off" spellcheck="false" @bind="_phone" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">E-Mail<input type="text" inputmode="email" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_email" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">Firma<input type="text" autocomplete="off" autocorrect="off" spellcheck="false" @bind="_company" @bind:event="oninput" @bind:after="Update" /></label>
                 break;
             default:
                 <label class="feld">Text<textarea rows="4" autocomplete="off" spellcheck="false" @bind="_text" @bind:event="oninput" @bind:after="Update"></textarea></label>
@@ -151,7 +152,7 @@
         var (content, summary) = Content();
         try
         {
-            _code = QrCode.EncodeText(content, QrCode.Ecc.Medium);
+            _code = QrContent.Encode(content);
             _summary = summary;
         }
         catch (DataTooLongException)

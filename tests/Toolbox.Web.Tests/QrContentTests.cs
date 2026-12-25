@@ -51,12 +51,27 @@ public sealed class QrContentTests
         QrContent.Wifi("Büro;1", "a\\b:c,d\"e;", true),
         QrContent.Contact("Jürgen Groß 🎄", "+49 123", "j@example.com", "Bäcker, Söhne; Co"),
         "Grüße 🎄",
-        // Nur Umlaute: Hier ließe sich auch Latin-1 raten.
-        "äöüß",
+        // Leser hielten das ohne Angabe des Zeichensatzes für Japanisch.
+        QrContent.Wifi("Heim", "Geheim§§§", false),
+        QrContent.Wifi("FÜßE", "GRÖßE2026", false),
+        QrContent.Contact("Jörg", null, null, "GRÖßE"),
+        "20 °C, § 5 BGB, 5 µm, ½ Liter, m²",
+        "ÄÖÜ",
+        "Straße",
     ];
 
     [Theory]
     [MemberData(nameof(Contents))]
     public void Every_kind_can_be_read_by_another_reader(string content)
-        => Assert.Equal(content, QrReader.Read(QrCode.EncodeText(content, QrCode.Ecc.Medium)));
+        => Assert.Equal(content, QrReader.Read(QrContent.Encode(content)));
+
+    /// <summary>Einfache Lesegeräte verstehen die Angabe des Zeichensatzes nicht; ohne Umlaute braucht sie niemand.</summary>
+    [Fact]
+    public void Plain_text_does_not_name_its_encoding()
+    {
+        const string content = "https://example.com/a?b=c";
+
+        Assert.Equal(
+            QrCode.EncodeText(content, QrCode.Ecc.Medium).ToGraphicsPath(), QrContent.Encode(content).ToGraphicsPath());
+    }
 }

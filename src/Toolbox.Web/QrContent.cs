@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Net.Codecrete.QrCodeGenerator;
 
 namespace Toolbox.Web;
 
@@ -39,6 +40,15 @@ public static partial class QrContent
                 card.Append($"{field}:{MaskLine(value)}\r\n");
         }
     }
+
+    /// <summary>
+    /// Umlaute und alles andere jenseits von ASCII als UTF-8 mit Kennzeichnung. Sonst schriebe die Bibliothek Latin-1
+    /// ohne, und Handys raten dann: Aus "§" wird ein japanisches Zeichen, "GRÖßE" lässt sich gar nicht lesen.
+    /// </summary>
+    /// <exception cref="DataTooLongException">Der Inhalt passt in keinen QR-Code.</exception>
+    public static QrCode Encode(string content)
+        => QrCode.EncodeTextAdvanced(
+            content, QrCode.Ecc.Medium, eci: Ascii.IsValid(content) ? ECI.Automatic : ECI.UTF8);
 
     private static string MaskLine(string value)
         => Mask(value.Trim(), "\\,;").ReplaceLineEndings("\\n");

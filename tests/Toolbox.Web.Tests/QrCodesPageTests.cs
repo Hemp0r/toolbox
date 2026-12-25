@@ -3,7 +3,6 @@ using System.Text;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
-using Net.Codecrete.QrCodeGenerator;
 using Toolbox.Web.Pages;
 
 namespace Toolbox.Web.Tests;
@@ -32,8 +31,7 @@ public sealed class QrCodesPageTests : WebTest
 
     /// <summary>Was die Vorschau enthält, erkennbar daran, dass sie genau so aussieht wie ein Code mit diesem Inhalt.</summary>
     private static void AssertCode(IRenderedComponent<QrCodes> page, string content)
-        => Assert.Equal(
-            QrCode.EncodeText(content, QrCode.Ecc.Medium).ToGraphicsPath(4), page.Find("svg path").GetAttribute("d"));
+        => Assert.Equal(QrContent.Encode(content).ToGraphicsPath(4), page.Find("svg path").GetAttribute("d"));
 
     private static void AssertNoCode(IRenderedComponent<QrCodes> page)
     {
@@ -73,6 +71,26 @@ public sealed class QrCodesPageTests : WebTest
                 Assert.Equal("off", field.GetAttribute("autocomplete"));
                 Assert.Equal("false", field.GetAttribute("spellcheck"));
                 Assert.NotEqual("password", field.GetAttribute("type"));
+            });
+        }
+    }
+
+    /// <summary>
+    /// Ein Feld vom Typ "email" macht aus "müller.de" selbst "xn--mller-kva.de", und die Autokorrektur auf dem Handy
+    /// ändert Namen und Passwörter.
+    /// </summary>
+    [Fact]
+    public void Browser_changes_nothing_that_is_typed()
+    {
+        var page = Render<QrCodes>();
+
+        foreach (var kind in new[] { "Adresse", "WLAN", "Kontakt" })
+        {
+            Choose(page, kind);
+            Assert.All(page.FindAll("label.feld input"), field =>
+            {
+                Assert.Equal("off", field.GetAttribute("autocorrect"));
+                Assert.NotEqual("email", field.GetAttribute("type"));
             });
         }
     }
@@ -246,7 +264,7 @@ public sealed class QrCodesPageTests : WebTest
 
         var arguments = _script.Invocations["save"].Single().Arguments;
         Assert.Equal(
-            QrCode.EncodeText("https://a.de", QrCode.Ecc.Medium).ToSvgString(4),
+            QrContent.Encode("https://a.de").ToSvgString(4),
             Encoding.UTF8.GetString(Assert.IsType<byte[]>(arguments[0])));
         Assert.Equal(["image/svg+xml", "qr-code.svg"], arguments.Skip(1));
     }
