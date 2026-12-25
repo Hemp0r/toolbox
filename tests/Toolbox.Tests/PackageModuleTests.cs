@@ -83,7 +83,8 @@ public sealed class PackageModuleTests : IDisposable
         var response = await client.GetAsync("/api/probe/html", Ct);
 
         Assert.Equal("<script>alert(1)</script>", await response.Content.ReadAsStringAsync(Ct));
-        Assert.Equal("bleibt", Assert.Single(response.Headers.GetValues("X-Eigenes")));
+        Assert.Equal("\"abc\"", response.Headers.ETag!.Tag);
+        Assert.Equal("a.html", response.Content.Headers.ContentDisposition!.FileName);
         Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
         Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
         Assert.Equal("sandbox; default-src 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
@@ -95,7 +96,8 @@ public sealed class PackageModuleTests : IDisposable
             (string[])
             [
                 "Clear-Site-Data", "Service-Worker-Allowed", "Access-Control-Allow-Origin",
-                "Access-Control-Allow-Credentials", "Strict-Transport-Security", "Alt-Svc", "WWW-Authenticate",
+                "X-Eigenes", "X-Accel-Redirect", "X-Sendfile", "NEL", "Report-To", "Reporting-Endpoints", "Refresh",
+                "Accept-CH", "Content-Security-Policy-Report-Only", "Access-Control-Allow-Credentials", "Strict-Transport-Security", "Alt-Svc", "WWW-Authenticate",
             ],
             name => Assert.False(response.Headers.Contains(name), name));
     }

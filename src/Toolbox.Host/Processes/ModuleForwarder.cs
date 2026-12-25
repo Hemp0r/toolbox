@@ -32,10 +32,15 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         "Authorization", "Cookie", "Host",
     };
 
-    /// <summary>Wirken auf die ganze Adresse der Toolbox oder täuschen eine Anmeldung vor.</summary>
-    private static readonly HashSet<string> ForbiddenAnswers = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// Nur das kommt von einem Modul zurück. Alles andere fehlt, denn viele Kopfzeilen wirken auf die ganze Adresse der Toolbox
+    /// oder steuern den Proxy davor, und es kommen neue dazu. Kein <c>X-Accel-Redirect</c>: Damit lieferte nginx fremde Dateien.
+    /// </summary>
+    private static readonly HashSet<string> AllowedAnswers = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Alt-Svc", "Clear-Site-Data", "Service-Worker-Allowed", "Set-Cookie", "Strict-Transport-Security", "WWW-Authenticate",
+        "Accept-Ranges", "Allow", "Cache-Control", "Content-Disposition", "Content-Encoding", "Content-Language",
+        "Content-Length", "Content-Location", "Content-Range", "Content-Type", "ETag", "Expires", "Last-Modified", "Location",
+        "Retry-After", "Vary", "X-Accel-Buffering",
     };
 
     public async Task ForwardAsync(HttpContext http, InstalledModule module)
@@ -159,10 +164,9 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         CancellationToken ct)
     {
         http.Response.StatusCode = (int)response.StatusCode;
-        var connection = NamedIn(new StringValues([.. response.Headers.Connection]));
         foreach (var (name, values) in response.Headers.NonValidated.Concat(response.Content.Headers.NonValidated))
-            if (!ConnectionHeaders.Contains(name) && !ForbiddenAnswers.Contains(name) && !connection.Contains(name)
-                && !name.StartsWith("Access-Control-", StringComparison.OrdinalIgnoreCase))
+            // Andere Zeichen nimmt Kestrel nicht an, dann scheiterte die ganze Antwort.
+            if (AllowedAnswers.Contains(name) && values.All(value => value.All(c => c is >= ' ' and <= '~')))
                 http.Response.Headers[name] = new StringValues([.. values]);
 
         // Mit Länge ist es eine Datei und hat ein Ende. Ohne sie läse eine abgelaufene Sitzung sonst ewig mit.

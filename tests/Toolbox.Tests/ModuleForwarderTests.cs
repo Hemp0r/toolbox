@@ -104,7 +104,7 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
             _address.GetLeftPart(UriPartial.Authority) + address.Replace("ä", "%C3%A4"),
             new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }));
         using var response = await _http.SendAsync(request, Ct);
-        Assert.Equal(expected, Uri.UnescapeDataString(response.Headers.GetValues("X-Path").Single()));
+        Assert.Equal(expected, Uri.UnescapeDataString(response.Content.Headers.GetValues("Content-Location").Single()));
     }
 
     [Theory]
@@ -121,7 +121,7 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
         if (body is not null)
             request.Content = new StringContent(body, Encoding.UTF8, "text/x-test");
         using var response = await _http.SendAsync(request, Ct);
-        Assert.Equal(method, response.Headers.GetValues("X-Method").Single());
+        Assert.Equal(method, response.Content.Headers.GetValues("Content-Language").Single());
         Assert.Equal(body ?? "", await response.Content.ReadAsStringAsync(Ct));
         if (body is not null)
             Assert.Equal("text/x-test; charset=utf-8", response.Content.Headers.ContentType!.ToString());
@@ -264,6 +264,18 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Header_with_umlauts_arrives()
+    {
+        // Cloudflare schickt so den Ort des Nutzers.
+        var request = Encoding.UTF8.GetBytes(
+            "GET /api/probe/whoami HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nCF-IPCity: Zürich\r\n\r\n");
+        var answer = await RawAsync(request);
+        Assert.StartsWith("HTTP/1.1 200", answer);
+        Assert.Contains("rich", answer);
+        Assert.DoesNotContain("Z?rich", answer);
+    }
+
+    [Fact]
     public async Task Upgrade_is_not_forwarded()
     {
         var answer = await RawAsync(
@@ -276,12 +288,14 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
         Assert.Contains("X-Bleibt", answer);
     }
 
-    private async Task<string> RawAsync(string request)
+    private Task<string> RawAsync(string request) => RawAsync(Encoding.ASCII.GetBytes(request));
+
+    private async Task<string> RawAsync(byte[] request)
     {
         using var client = new TcpClient();
         await client.ConnectAsync(_address.Host, _address.Port, Ct);
         var stream = client.GetStream();
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(request), Ct);
+        await stream.WriteAsync(request, Ct);
         using var reader = new StreamReader(stream);
         return await reader.ReadToEndAsync(Ct);
     }

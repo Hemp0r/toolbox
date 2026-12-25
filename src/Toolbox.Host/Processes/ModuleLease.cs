@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Text;
 using Toolbox.Abstractions;
 
 namespace Toolbox.Host.Processes;
@@ -41,6 +42,8 @@ internal sealed class RunningModule(IModuleProcess process, string socket, strin
             UseCookies = false,
             UseProxy = false,
             ActivityHeadersPropagator = null,
+            // Wie Kestrel sie liest. Ohne das scheiterte jede Anfrage mit einem Umlaut in einer Kopfzeile.
+            RequestHeaderEncodingSelector = (_, _) => Encoding.UTF8,
             ConnectCallback = async (_, ct) =>
             {
                 var connection = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);

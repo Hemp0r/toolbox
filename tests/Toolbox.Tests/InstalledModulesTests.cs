@@ -79,6 +79,14 @@ public sealed class InstalledModulesTests : IDisposable
     }
 
     [Fact]
+    public void Broken_text_in_the_manifest_does_not_stop_the_core()
+    {
+        TestPackages.Install(Modules, "probe");
+        File.WriteAllText(Path.Combine(Modules, "probe", "packages", "1.0.0", "module.json"), """{"contract":"\ud800"}""");
+        Assert.Contains("module.json", Assert.Single(Load()).Error);
+    }
+
+    [Fact]
     public void Later_fields_in_state_are_allowed()
     {
         TestPackages.Install(Modules, "probe");

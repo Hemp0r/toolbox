@@ -75,9 +75,11 @@ begrenzt.
 - **`serve`:** Bereit ist das Modul, sobald `GET /_toolbox/info` antwortet. Dafür hat es 20 Sekunden.
 - **`migrate`:** Das Modul richtet seine Daten ein und endet mit 0. Danach liegt in `TOOLBOX_DATA` die SQLite-Datei
   `module.db`, und `PRAGMA user_version` darin ist die `dataVersion`. Sie muss in der Datei selbst stehen, nicht nur in einer
-  `-wal` daneben, und die Datei darf keine Verknüpfung sein. Dafür sind 10 Minuten Zeit.
+  `-wal` daneben, und die Datei darf keine Verknüpfung sein. Trag den Stand zuletzt ein: Solange er 0 ist, ruft der Kern
+  `migrate` erneut auf, etwa nach einem Abbruch. Dafür sind 10 Minuten Zeit.
 - **Ende:** Schließt sich die Standardeingabe, beendet sich das Modul. Nach 10 Sekunden beendet es der Kern hart. Das passiert
-  nach 10 Minuten ohne Anfrage, beim Abschalten und beim Ende des Kerns.
+  nach 10 Minuten ohne Anfrage, beim Abschalten und beim Ende des Kerns. Mit dem Modul enden im Image auch alle Programme,
+  die es gestartet hat.
 - **Ausgabe:** Beide Ausgaben landen im Log der Toolbox, je Zeile höchstens 2.000 Zeichen, höchstens 100 Zeilen je Minute.
   Schreib dort keine Geheimnisse hinein.
 - Startet ein Modul dreimal in Folge nicht, versucht es der Kern nur noch einmal je Minute, und `/health` meldet `Degraded`.
@@ -106,9 +108,11 @@ Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `A
   viel zurückschreibt, blockiert sich selbst bis zu den 90 Sekunden.
 - **Antwort:** Der Kern reicht sie Stück für Stück weiter. Ohne `Content-Length` endet sie nach 10 Minuten, denn dann soll der
   Browser neu anfragen und zeigen, dass er noch darf. Mit `Content-Length` gibt es keine Grenze.
-- **Entfernt** werden aus der Antwort `Set-Cookie`, `Clear-Site-Data`, `Service-Worker-Allowed`, `Access-Control-*`,
-  `Strict-Transport-Security`, `Alt-Svc` und `WWW-Authenticate`. **Gesetzt** werden `Cache-Control: no-store`,
-  `X-Content-Type-Options: nosniff` und eine CSP, mit der eine HTML-Antwort nichts ausführen kann.
+- **Kopfzeilen der Antwort:** Durch kommen nur `Accept-Ranges`, `Allow`, `Content-Disposition`, `Content-Encoding`,
+  `Content-Language`, `Content-Length`, `Content-Location`, `Content-Range`, `Content-Type`, `ETag`, `Expires`,
+  `Last-Modified`, `Location`, `Retry-After`, `Vary` und `X-Accel-Buffering`, und nur mit ASCII-Zeichen. Eigene Angaben
+  gehören in den Inhalt. **Gesetzt** werden `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` und eine CSP, mit der
+  eine HTML-Antwort nichts ausführen kann.
 - WebSockets gibt es nicht.
 - **Fehler** sind [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) mit einem `detail`, das der Nutzer versteht.
 
@@ -166,7 +170,7 @@ Vor dem Start sperrt ein kleines Programm das Modul mit Landlock ein, einer Funk
 |---|---|
 | `/usr`, eigenes Paket | lesen, ausführen |
 | `/etc`, `/proc` | lesen |
-| `TOOLBOX_DATA`, `TOOLBOX_TEMP` | lesen, schreiben. Nicht: Programme daraus starten, Verknüpfungen, Pipes |
+| `TOOLBOX_DATA`, `TOOLBOX_TEMP` | lesen, schreiben. Nicht: Programme direkt daraus starten, Verknüpfungen, Pipes |
 | alle anderen Dateien, auch die des Kerns und anderer Module | nichts |
 | TCP | nichts; mit dem Recht `network` Verbindungen nach außen, nie einen Port öffnen |
 | Signale | nur an eigene Prozesse |
@@ -181,6 +185,8 @@ der Schutz der Dateien, laufen nur Module, die mit dem Image kamen, mit einer Wa
 - Alle Module laufen unter demselben Nutzer wie der Kern. Ein Modul kann fremde Dateien nicht lesen oder ändern, aber
   ihre Rechte verstellen und so die Toolbox stören.
 - Ein Modul kann Prozessor und Speicher des Containers belasten. Wird der Speicher knapp, trifft es zuerst die Module.
+  Es kann auch die Platte, den gemeinsamen Platz für Zwischendateien und die erlaubte Zahl der Prozesse aufbrauchen.
+- Fremden Code kann ein Modul auf Umwegen auch aus seinen Daten ausführen. Für ihn gilt dann dieselbe Sperre.
 - Mit `network` erreicht ein Modul auch dein Heimnetz.
 
 ## Versionen

@@ -14,25 +14,29 @@ internal static class ModuleData
     private static ReadOnlySpan<byte> Magic => "SQLite format 3\0"u8;
     private const int VersionOffset = 60;
 
-    /// <returns>null, wenn es noch keine Datenbank gibt.</returns>
+    /// <returns>
+    /// null, wenn die Daten noch nicht eingerichtet sind. Das gilt auch für eine leere Datei und für Stand 0: Den richtigen
+    /// trägt das Modul erst ganz zuletzt ein, davor kann es jederzeit enden.
+    /// </returns>
     /// <exception cref="ModuleStartException">Es ist keine lesbare Datenbank.</exception>
     public static int? ReadVersion(InstalledModule module)
     {
         var file = new FileInfo(Path.Combine(module.DataFolder, ModuleProtocol.DatabaseFile));
         if (new DirectoryInfo(module.DataFolder).LinkTarget is not null || file.LinkTarget is not null)
             throw new ModuleStartException($"{ModuleProtocol.DatabaseFile} ist eine Verknüpfung, erwartet wird eine Datei.");
-        if (!file.Exists)
+        if (!file.Exists || file.Length == 0)
             return null;
 
         Span<byte> header = stackalloc byte[100];
-        // Die Länge zuerst: Eine Pipe hat keine, und beim Öffnen bliebe der Kern daran hängen.
+        // Die Länge vor dem Öffnen: Eine Pipe hat keine, und beim Öffnen bliebe der Kern daran hängen.
         if (file.Length < header.Length)
             throw Unreadable();
         using var stream = file.OpenRead();
         stream.ReadExactly(header);
-        return header.StartsWith(Magic)
-            ? BinaryPrimitives.ReadInt32BigEndian(header[VersionOffset..])
-            : throw Unreadable();
+        if (!header.StartsWith(Magic))
+            throw Unreadable();
+        var version = BinaryPrimitives.ReadInt32BigEndian(header[VersionOffset..]);
+        return version == 0 ? null : version;
     }
 
     private static ModuleStartException Unreadable() => new($"{ModuleProtocol.DatabaseFile} ist keine lesbare Datenbank.");

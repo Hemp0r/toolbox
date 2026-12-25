@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Toolbox.Abstractions;
 
 namespace Toolbox.TestPackage;
@@ -56,15 +57,19 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
         group.MapGet("/attempts", (string modules, string other) => Attempts.RunAsync(
             Environment.GetEnvironmentVariable(ModuleProtocol.DataVariable)!,
             Environment.GetEnvironmentVariable(ModuleProtocol.TempVariable)!, modules, other));
-        group.MapGet("/child", () => Process.Start("/bin/sleep", "300").Id);
+        // In einer eigenen Sitzung, damit es nicht genügt, die Prozessgruppe des Moduls zu beenden.
+        group.MapGet("/child", () => (File.Exists("/usr/bin/setsid")
+            ? Process.Start("/usr/bin/setsid", ["/bin/sleep", "300"])
+            : Process.Start("/bin/sleep", "300")).Id);
+        group.MapGet("/end", (IHostApplicationLifetime lifetime) => lifetime.StopApplication());
         group.MapGet("/crash", void () => Environment.Exit(3));
 
         // Spiegelt alles zurück, was ankam.
         group.Map("/echo/{**rest}", async (HttpContext http) =>
         {
             http.Response.ContentType = http.Request.ContentType ?? "application/octet-stream";
-            http.Response.Headers["X-Method"] = http.Request.Method;
-            http.Response.Headers["X-Path"] = Uri.EscapeDataString(http.Request.Path + http.Request.QueryString);
+            http.Response.Headers.ContentLanguage = http.Request.Method;
+            http.Response.Headers.ContentLocation = Uri.EscapeDataString(http.Request.Path + http.Request.QueryString);
             // Erst ganz lesen: Über HTTP/1.1 warten Browser und Kern mit der Antwort, bis alles hochgeladen ist.
             using var body = new MemoryStream();
             await http.Request.Body.CopyToAsync(body, http.RequestAborted);
@@ -86,7 +91,17 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
             headers.ContentSecurityPolicy = "default-src *";
             headers.CacheControl = "public, max-age=3600";
             headers.XContentTypeOptions = "egal";
-            headers["X-Eigenes"] = "bleibt";
+            headers["X-Eigenes"] = "x";
+            headers["X-Accel-Redirect"] = "/intern";
+            headers["X-Sendfile"] = "/etc/passwd";
+            headers["NEL"] = "{}";
+            headers["Report-To"] = "{}";
+            headers["Reporting-Endpoints"] = "a=\"https://example.com\"";
+            headers["Refresh"] = "0;url=https://example.com";
+            headers["Accept-CH"] = "Sec-CH-UA";
+            headers["Content-Security-Policy-Report-Only"] = "default-src *; report-uri https://example.com";
+            headers.ETag = "\"abc\"";
+            headers.ContentDisposition = "inline; filename=a.html";
             return Results.Content("<script>alert(1)</script>", "text/html");
         });
 

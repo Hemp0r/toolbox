@@ -79,6 +79,11 @@ public sealed partial record ModuleManifest
         {
             throw new PackageException($"{FileName} ist ungültig{FieldOf(ex)}.", ex);
         }
+        catch (InvalidOperationException ex)
+        {
+            // Text mit einem halben Zeichen wie "\ud800".
+            throw new PackageException($"{FileName} ist ungültig.", ex);
+        }
     }
 
     private static ContractVersion ReadContract(ReadOnlyMemory<byte> json)

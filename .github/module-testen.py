@@ -129,21 +129,30 @@ def protected(data):
         expect(results["Port öffnen"] == "gesperrt", f"Mit network, Port öffnen: {results['Port öffnen']}")
     expect(results["Datenbank des Kerns lesen"] == "gesperrt", "Mit network ist die Datenbank des Kerns offen.")
     crash(toolbox)
-    return f"{len(closed)} Versuche gesperrt, {len(MUST_WORK)} erlaubt, Absturz überstanden, Kernel {kernel[0]}.{kernel[1]}"
+    return f"{len(closed)} Versuche gesperrt, {len(MUST_WORK)} erlaubt, nach Absturz und Ende bleibt nichts übrig, Kernel {kernel[0]}.{kernel[1]}"
 
 
 def crash(toolbox):
-    status, child = toolbox.get("/api/probe/child")
-    expect(status == 200, f"Kindprozess: {status} {child}")
-    find = "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q '/probe/packages/.*TestPackage.dll' " \
+    """Nach dem Ende eines Moduls, geordnet oder nicht, läuft nichts mehr davon, und es startet wieder."""
+    # Nur das Modul selbst: Der Starter darüber trägt dieselben Argumente.
+    find = "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q '^[^ ]*dotnet /data/modules/probe/' " \
            "&& echo ${p#/proc/}; done; true"
-    pids = [pid for pid in toolbox.shell(find).split() if pid != child]
-    expect(pids, "Prozess des Moduls nicht gefunden")
-    toolbox.shell(f"kill -KILL {pids[0]}; sleep 0.3; kill -KILL {child}; sleep 0.3")
-    status, text = toolbox.get("/api/probe/ping")
-    expect(status == 200, f"Nach dem Absturz: {status} {text}")
-    zombies = toolbox.shell("grep -l '^State:.Z' /proc/[0-9]*/status 2>/dev/null; true").strip()
-    expect(zombies == "", f"Zombies: {zombies}")
+    for way in ("Absturz", "Ende"):
+        status, child = toolbox.get("/api/probe/child")
+        expect(status == 200, f"Kindprozess: {status} {child}")
+        expect(toolbox.shell(f"kill -0 {child} && echo da").strip() == "da", "Der Kindprozess lief nie.")
+        pids = toolbox.shell(find).split()
+        expect(len(pids) == 1, f"Prozess des Moduls: {pids}")
+        if way == "Absturz":
+            toolbox.shell(f"kill -KILL {pids[0]}")
+        else:
+            toolbox.get("/api/probe/end")
+        time.sleep(1)
+        expect("da" not in toolbox.shell(f"kill -0 {child} 2>/dev/null && echo da; true"), f"{way}: Kindprozess läuft weiter.")
+        zombies = toolbox.shell("grep -l '^State:.Z' /proc/[0-9]*/status 2>/dev/null; true").strip()
+        expect(zombies == "", f"{way}: Zombies {zombies}")
+        status, text = toolbox.get("/api/probe/ping")
+        expect(status == 200, f"Nach {way}: {status} {text}")
 
 
 def uploads_stay_off(data):

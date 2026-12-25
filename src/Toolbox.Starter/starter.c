@@ -1,4 +1,4 @@
-// Sperrt sich selbst mit Landlock ein und wird dann zum Modul. Die Sperre gilt für alles, was das Modul startet, und
+// Sperrt mit Landlock einen Prozess ein und startet darin das Modul. Die Sperre gilt für alles, was das Modul startet, und
 // lässt sich nicht mehr lockern. In C, weil .NET nach dem Start viele Threads hat und Landlock nur den eigenen einsperrt.
 //
 //   module-starter --check
@@ -6,8 +6,12 @@
 //   module-starter [--unprotected] [--network] --package <Ordner> --write <Ordner>... -- <Programm> <Argumente>...
 //
 // Im Zweifel startet nichts: Scheitert eine Regel, endet er mit 126.
+//
+// Das Modul läuft in einem Kindprozess. Der Starter bleibt draußen, wartet auf dessen Ende und beendet dann alles, was es
+// gestartet und zurückgelassen hat.
 #define _GNU_SOURCE
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -196,6 +200,64 @@ static void prefer_as_victim(void) {
     close(fd);
 }
 
+// Ob der Prozess ein direktes Kind des Starters ist.
+static bool is_child(int pid) {
+    char path[64], text[512];
+    snprintf(path, sizeof path, "/proc/%d/stat", pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    ssize_t length = fd < 0 ? -1 : read(fd, text, sizeof text - 1);
+    close(fd);
+    if (length <= 0)
+        return false;
+    text[length] = 0;
+    // Der Name des Programms steht in Klammern und kann selbst welche enthalten.
+    const char *rest = strrchr(text, ')');
+    char state;
+    int parent;
+    return rest != NULL && sscanf(rest + 1, " %c %d", &state, &parent) == 2 && parent == (int)getpid();
+}
+
+static void kill_children(void) {
+    DIR *all = opendir("/proc");
+    if (all == NULL)
+        return;
+    for (struct dirent *entry; (entry = readdir(all)) != NULL;) {
+        int pid = atoi(entry->d_name);
+        // Eine Nummer wird erst wieder vergeben, wenn der Starter das Kind abgeholt hat, also trifft es kein anderes.
+        if (pid > 0 && is_child(pid))
+            kill(pid, SIGKILL);
+    }
+    closedir(all);
+}
+
+// Bleibt außerhalb der Sperre, damit das Modul ihn nicht beenden kann.
+static int supervise(pid_t module) {
+    int status, result = 126;
+    // Sonst bliebe die Ausgabe offen, wenn das Modul sie schließt.
+    if (syscall(SYS_close_range, 0u, ~0u, 0u) != 0)
+        for (int fd = 0; fd < 3; fd++)
+            close(fd);
+    for (;;) {
+        pid_t ended = waitpid(-1, &status, 0);
+        if (ended < 0 && errno != EINTR)
+            break;
+        if (ended == module) {
+            result = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+            break;
+        }
+    }
+    // Die Enkel fallen nach und nach an den Starter, deshalb so lange, bis keines mehr da ist.
+    for (;;) {
+        kill_children();
+        pid_t ended;
+        while ((ended = waitpid(-1, NULL, WNOHANG)) > 0) {
+        }
+        if (ended < 0 && errno == ECHILD)
+            return result;
+        usleep(2000);
+    }
+}
+
 int main(int count, char **arguments) {
     if (count == 2 && strcmp(arguments[1], "--check") == 0)
         return check();
@@ -221,7 +283,6 @@ int main(int count, char **arguments) {
     if (i + 1 >= count || package == NULL)
         fail("--package und ein Programm fehlen");
 
-    prefer_as_victim();
     // Nichts vom Kern mitnehmen, etwa eine offene Datenbank: Landlock prüft nur das Öffnen.
     if (syscall(SYS_close_range, 3u, ~0u, 0u) != 0 && errno != ENOSYS)
         fail("Dateien schließen");
@@ -232,6 +293,20 @@ int main(int count, char **arguments) {
         errno = 0;
         fail("Dieser Server kann Module nicht abschotten.");
     }
+
+    // Verwaiste Enkel kommen damit zum Starter statt zum Kern, auch aus einer eigenen Sitzung.
+    if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0)
+        fail("PR_SET_CHILD_SUBREAPER");
+    pid_t starter = getpid(), module = fork();
+    if (module < 0)
+        fail("fork");
+    if (module > 0)
+        return supervise(module);
+    // Endet der Starter, endet auch das Modul.
+    if (prctl(PR_SET_PDEATHSIG, SIGKILL, 0, 0, 0) != 0 || getppid() != starter)
+        fail("PR_SET_PDEATHSIG");
+
+    prefer_as_victim();
     if (abi > 0) {
         uint64_t known = known_fs(abi);
         int rules = create_rules(abi, network);

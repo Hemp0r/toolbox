@@ -33,6 +33,12 @@ internal sealed class FakeLauncher : IModuleLauncher
 
     public int MigrateExitCode { get; set; }
 
+    /// <summary>Solange nicht erledigt, wird keine Einrichtung der Daten fertig.</summary>
+    public Task MigrateGate { get; set; } = Task.CompletedTask;
+
+    /// <summary>Als scheiterte das Beenden selbst, etwa am Betriebssystem.</summary>
+    public bool StopThrows { get; set; }
+
     public IReadOnlyList<FakeProcess> Served => [.. _started.Where(p => p.Launch.Mode == "serve")];
 
     public IReadOnlyList<FakeProcess> Migrated => [.. _started.Where(p => p.Launch.Mode == "migrate")];
@@ -70,6 +76,11 @@ internal sealed class FakeProcess(FakeLauncher owner, ModuleLaunch launch, Behav
     public void RequestStop()
     {
         StopRequested = true;
+        if (owner.StopThrows)
+        {
+            _ = EndAsync(0);
+            throw new InvalidOperationException("Testfehler beim Beenden");
+        }
         if (behavior != Behavior.HangsOnStop)
             _ = EndAsync(0);
     }
@@ -84,9 +95,7 @@ internal sealed class FakeProcess(FakeLauncher owner, ModuleLaunch launch, Behav
     {
         if (launch.Mode == "migrate")
         {
-            if (owner.MigrateExitCode == 0)
-                WriteVersion(launch.Module.DataFolder, launch.Module.Manifest!.DataVersion!.Value);
-            _exited.TrySetResult(owner.MigrateExitCode);
+            _ = MigrateAsync();
         }
         else if (behavior == Behavior.ExitsAtOnce)
         {
@@ -96,6 +105,14 @@ internal sealed class FakeProcess(FakeLauncher owner, ModuleLaunch launch, Behav
         {
             _ = ListenAsync();
         }
+    }
+
+    private async Task MigrateAsync()
+    {
+        await owner.MigrateGate;
+        if (owner.MigrateExitCode == 0)
+            WriteVersion(launch.Module.DataFolder, launch.Module.Manifest!.DataVersion!.Value);
+        _exited.TrySetResult(owner.MigrateExitCode);
     }
 
     public static void WriteVersion(string folder, int version)

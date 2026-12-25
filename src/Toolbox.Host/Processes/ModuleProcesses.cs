@@ -142,7 +142,7 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
         await Task.WhenAll(_slots.Keys.Select(id => StopAsync(id, CancellationToken.None)));
     }
 
-    private Slot SlotOf(string id) => _slots.GetOrAdd(id, _ => new Slot(new ModuleOutput(id, logger, time)));
+    private Slot SlotOf(string id) => _slots.GetOrAdd(id, _ => new Slot(id, new ModuleOutput(id, logger, time)));
 
     private void Release(Slot slot, RunningModule run)
     {
@@ -171,8 +171,20 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
         slot.Run = null;
         return slot.Stop = Task.Run(async () =>
         {
-            await EndAsync(run.Process);
-            run.Dispose();
+            // Ein Fehler darf hier nicht hinaus: Auf dieses Ende wartet jeder weitere Start.
+            try
+            {
+                await EndAsync(run.Process);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Modul {ModuleId} ließ sich nicht sauber beenden", slot.ModuleId);
+                await run.Process.Exited;
+            }
+            finally
+            {
+                run.Dispose();
+            }
         });
     }
 
@@ -270,7 +282,7 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
             await MigrateAsync(slot, module);
 
         var version = ModuleData.ReadVersion(module)
-            ?? throw new ModuleStartException($"Das Modul hat {ModuleProtocol.DatabaseFile} nicht angelegt.");
+            ?? throw new ModuleStartException($"Das Modul hat {ModuleProtocol.DatabaseFile} nicht eingerichtet.");
         if (version != expected)
             throw new ModuleStartException($"Die Daten sind auf Stand {version}, das Modul erwartet {expected}.");
     }
@@ -382,8 +394,10 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
     private static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     /// <summary>Alles zu einem Modul. Änderungen nur in der Sperre auf diesem Objekt.</summary>
-    private sealed class Slot(ModuleOutput output)
+    private sealed class Slot(string moduleId, ModuleOutput output)
     {
+        public string ModuleId => moduleId;
+
         public ModuleOutput Output => output;
 
         public RunningModule? Run { get; set; }

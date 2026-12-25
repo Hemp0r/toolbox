@@ -265,16 +265,54 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     [Fact]
     public async Task Waiting_ends_after_thirty_seconds_but_the_start_goes_on()
     {
-        // Ein hängendes Ende davor kostet 10 Sekunden, der Start selbst bis zu 20.
-        _launcher.Behaviors = [Behavior.HangsOnStop, Behavior.NeverReady, Behavior.Ready];
-        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
-        _clock.Advance(TimeSpan.FromMinutes(10));
-        await Until(() => _launcher.Served[0].StopRequested);
-        var call = _processes.AcquireAsync(Module(), Ct);
-        _clock.Advance(TimeSpan.FromSeconds(10));
-        await Until(() => _launcher.Served.Count == 2);
-        _clock.Advance(TimeSpan.FromSeconds(20));
+        var gate = new TaskCompletionSource();
+        _launcher.MigrateGate = gate.Task;
+        var module = Module(dataVersion: 1);
+        var call = _processes.AcquireAsync(module, Ct);
+        await Until(() => _launcher.Migrated.Count == 1);
+        _clock.Advance(TimeSpan.FromSeconds(29));
+        await Task.Delay(100, Ct);
+        Assert.False(call.IsCompleted);
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal(503, (await Assert.ThrowsAsync<RejectedException>(() => call)).Status);
+        Assert.Equal(ModuleState.Starting, _processes.StateOf("a"));
+
+        gate.SetResult();
+        (await _processes.AcquireAsync(module, Ct)).Dispose();
+        Assert.Single(_launcher.Migrated);
+        Assert.Single(_launcher.Served);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Interrupted_setup_is_repeated(bool empty)
+    {
+        var module = Module(dataVersion: 2);
+        Directory.CreateDirectory(module.DataFolder);
+        // Das Modul legt die Datei zuerst an und trägt den Stand zuletzt ein. Dazwischen endete es.
+        if (empty)
+            await File.WriteAllBytesAsync(Path.Combine(module.DataFolder, "module.db"), [], Ct);
+        else
+            FakeProcess.WriteVersion(module.DataFolder, 0);
+
+        (await _processes.AcquireAsync(module, Ct)).Dispose();
+
+        Assert.Single(_launcher.Migrated);
+    }
+
+    [Fact]
+    public async Task Error_while_stopping_does_not_block_the_next_start()
+    {
+        _launcher.StopThrows = true;
+        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+        await _processes.StopAsync("a", Ct);
+        await _launcher.Served[0].Exited;
+
+        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+        Assert.Equal(2, _launcher.Served.Count);
+        _launcher.StopThrows = false;
     }
 
     [Fact]
