@@ -27,6 +27,9 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    /// <summary>Alle Werkzeuge, ohne Rücksicht auf Rechte.</summary>
+    public IEnumerable<McpServerTool> All => _all.Select(entry => entry.Tool);
+
     /// <summary>Übernimmt die geprüften Werkzeuge eines Moduls, alle oder keines. Nur vor dem Start.</summary>
     public void Add(string moduleId, ModuleTools tools)
         => _all.AddRange([.. tools.All.Select(tool => (moduleId, Create(tool), tool.Writes))]);

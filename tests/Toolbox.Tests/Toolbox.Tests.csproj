@@ -10,6 +10,9 @@
     <PackageReference Include="xunit.v3" />
     <ProjectReference Include="..\..\src\Toolbox.Client\Toolbox.Client.csproj" />
     <ProjectReference Include="..\..\src\Toolbox.Host\Toolbox.Host.csproj" />
+    <ProjectReference Include="..\..\src\Toolbox.Module\Toolbox.Module.csproj" />
+    <!-- Läuft im Testprozess mit und liegt als Paket in package-src, siehe CopyPackage. -->
+    <ProjectReference Include="..\Toolbox.TestPackage\Toolbox.TestPackage.csproj" />
     <!-- Steht für eine Bibliothek, die der Kern selbst mitbringt. -->
     <ProjectReference Include="..\Microsoft.Extensions.KernelShared\Microsoft.Extensions.KernelShared.csproj" />
     <Using Include="Xunit" />

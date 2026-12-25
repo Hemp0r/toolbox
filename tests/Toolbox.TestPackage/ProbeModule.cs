@@ -1,0 +1,147 @@
+using System.ComponentModel;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Toolbox.Abstractions;
+
+namespace Toolbox.TestPackage;
+
+public sealed record WhoAmI(Guid Id, string Name, bool Editor, Dictionary<string, string> Headers);
+
+public sealed record ToolAnswer(string Text, int Count);
+
+/// <summary>Ein Modul im eigenen Prozess, das für die Tests allerlei tut, auch Verbotenes.</summary>
+public sealed class ProbeModule(string id) : IModule
+{
+    /// <summary>Länger wartet auch ein vergessener Aufruf nicht.</summary>
+    private static readonly TimeSpan Forever = TimeSpan.FromMinutes(30);
+
+    /// <summary>Wie viele Anfragen das Modul schon als abgebrochen gesehen hat; zählt nur im Testprozess.</summary>
+    public static int Cancelled;
+
+    public string Id => id;
+
+    public void ConfigureServices(IServiceCollection services, IConfiguration config)
+    {
+        services.AddModuleDbContext<NotesDbContext>("probe");
+        services.AddScoped<ICleanupTask, CleanupNote>();
+    }
+
+    public void MapEndpoints(RouteGroupBuilder group)
+    {
+        group.MapGet("/ping", () => "pong");
+        group.MapGet("/whoami", (ICurrentUser user, HttpRequest request) => new WhoAmI(
+            user.Id, user.Name, user.HasRole("editor"),
+            request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase)));
+        group.MapGet("/reject", string () => throw new RejectedException("Testablehnung", 409));
+        group.MapGet("/fail", string () => throw new InvalidOperationException("geheime Einzelheit"));
+        group.MapGet("/crash", void () => Environment.Exit(3));
+
+        // Spiegelt alles zurück, was ankam.
+        group.Map("/echo/{**rest}", async (HttpContext http) =>
+        {
+            http.Response.ContentType = http.Request.ContentType ?? "application/octet-stream";
+            http.Response.Headers["X-Method"] = http.Request.Method;
+            http.Response.Headers["X-Path"] = Uri.EscapeDataString(http.Request.Path + http.Request.QueryString);
+            await http.Request.Body.CopyToAsync(http.Response.Body, http.RequestAborted);
+        });
+
+        group.MapGet("/html", (HttpContext http) =>
+        {
+            var headers = http.Response.Headers;
+            headers.SetCookie = "sitzung=falsch";
+            headers["Clear-Site-Data"] = "\"*\"";
+            headers["Service-Worker-Allowed"] = "/";
+            headers.AccessControlAllowOrigin = "https://example.com";
+            headers.AccessControlAllowCredentials = "true";
+            headers.StrictTransportSecurity = "max-age=0";
+            headers.AltSvc = "h3=\":443\"";
+            headers.WWWAuthenticate = "Basic";
+            headers.ContentSecurityPolicy = "default-src *";
+            headers.CacheControl = "public, max-age=3600";
+            headers.XContentTypeOptions = "egal";
+            headers["X-Eigenes"] = "bleibt";
+            return Results.Content("<script>alert(1)</script>", "text/html");
+        });
+
+        // Schreibt "stück 1", wartet auf das Ende der Anfrage oder darauf, dass "go" existiert, dann "stück 2".
+        group.MapGet("/stream", async (HttpContext http, string? go) =>
+        {
+            http.Response.ContentType = "text/plain; charset=utf-8";
+            await http.Response.WriteAsync("stück 1\n", http.RequestAborted);
+            await http.Response.Body.FlushAsync(http.RequestAborted);
+            await HoldAsync(go, http.RequestAborted);
+            await http.Response.WriteAsync("stück 2\n", http.RequestAborted);
+        });
+        group.MapGet("/download", async (HttpContext http, string go) =>
+        {
+            http.Response.ContentLength = 10;
+            await http.Response.WriteAsync("12345", http.RequestAborted);
+            await http.Response.Body.FlushAsync(http.RequestAborted);
+            await HoldAsync(go, http.RequestAborted);
+            await http.Response.WriteAsync("67890", http.RequestAborted);
+        });
+        group.MapGet("/slow", (HttpContext http, string? go) => HoldAsync(go, http.RequestAborted));
+        group.MapGet("/half", async (HttpContext http) =>
+        {
+            await http.Response.Body.WriteAsync(new byte[100_000], http.RequestAborted);
+            await http.Response.Body.FlushAsync(http.RequestAborted);
+            http.Abort();
+        });
+
+        group.MapGet("/notes", (NotesDbContext db, CancellationToken ct) => db.Notes.OrderBy(n => n.Id).ToListAsync(ct));
+        group.MapPost("/notes", async (HttpRequest request, NotesDbContext db, TimeProvider time, CancellationToken ct) =>
+        {
+            using var reader = new StreamReader(request.Body);
+            await AddAsync(await reader.ReadToEndAsync(ct), db, time, ct);
+        });
+    }
+
+    public void MapTools(ModuleTools tools)
+    {
+        tools.Read($"{id}_list", "Listet die Notizen.",
+            async (NotesDbContext db, CancellationToken ct, [Description("Höchstens so viele")] int max = 10)
+                => await db.Notes.OrderBy(n => n.Id).Select(n => n.Text).Take(max).ToListAsync(ct));
+        tools.Write($"{id}_add", "Legt eine Notiz an.",
+            async ([Description("Der Text")] string text, NotesDbContext db, TimeProvider time, CancellationToken ct) =>
+            {
+                if (text == "")
+                    throw new RejectedException("Der Text fehlt.");
+                await AddAsync(text, db, time, ct);
+                return new ToolAnswer($"Größe von „{text}“", text.Length);
+            },
+            destructive: true);
+        tools.Read($"{id}_text", "Antwortet mit Text.", (ICurrentUser user) => $"Grüße an {user.Name}");
+        tools.Read($"{id}_nothing", "Antwortet mit nichts.", string? () => null);
+        tools.Read($"{id}_huge", "Antwortet mit elf Millionen Zeichen.", () => new string('x', 11_000_000));
+        tools.Read($"{id}_caller", "Nennt den Aufrufer.",
+            (IHttpContextAccessor http) => http.HttpContext!.Request.Headers[ModuleProtocol.Caller].ToString());
+        tools.Read($"{id}_fail", "Scheitert.", string () => throw new InvalidOperationException("geheime Einzelheit"));
+    }
+
+    private static async Task AddAsync(string text, NotesDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        db.Notes.Add(new Note { Text = text, CreatedAt = time.GetUtcNow().UtcDateTime });
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Wartet, bis es die Datei gibt oder jemand abbricht.</summary>
+    private static async Task HoldAsync(string? file, CancellationToken ct)
+    {
+        try
+        {
+            for (var waited = TimeSpan.Zero; waited < Forever && (file is null || !File.Exists(file)); waited += Step)
+                await Task.Delay(Step, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            Interlocked.Increment(ref Cancelled);
+            throw;
+        }
+    }
+
+    private static readonly TimeSpan Step = TimeSpan.FromMilliseconds(20);
+}

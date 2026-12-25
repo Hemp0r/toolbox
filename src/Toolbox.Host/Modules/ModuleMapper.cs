@@ -130,7 +130,7 @@ public static class ModuleMapper
         group.RequireAuthorization(policy => policy
             .RequireAuthenticatedUser()
             .AddRequirements(new ModuleAccessRequirement(entry.Id)));
-        AnswerRejections(group);
+        group.AnswerRejections();
 
         entry.Module!.MapEndpoints(group);
 
@@ -148,27 +148,10 @@ public static class ModuleMapper
         // ASP.NET Core führt die Endpunkte aller Routentabellen in einer Liste, aus der auch /docs entsteht.
         group.ExcludeFromDescription();
         group.AddEndpointFilter(PublicSite.HideNotFound);
-        AnswerRejections(group);
+        group.AnswerRejections();
         module.MapPublicEndpoints(group);
         return [.. routes.DataSources.SelectMany(source => source.Endpoints).Cast<RouteEndpoint>()];
     }
-
-    private static void AnswerRejections(RouteGroupBuilder group)
-        => group.AddEndpointFilter(async (context, next) =>
-        {
-            try
-            {
-                return await next(context);
-            }
-            catch (RejectedException ex)
-            {
-                return ToProblem(ex);
-            }
-        });
-
-    private static IResult ToProblem(RejectedException ex) => ex.Field is { } field
-        ? Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [ex.Message] }, statusCode: ex.Status)
-        : Results.Problem(detail: ex.Message, statusCode: ex.Status);
 
     /// <summary>Sammelt die Routen eines Moduls, ohne sie schon in die Anwendung zu hängen.</summary>
     private sealed class ModuleRoutes(IEndpointRouteBuilder app) : IEndpointRouteBuilder

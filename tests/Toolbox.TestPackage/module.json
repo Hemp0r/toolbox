@@ -1,0 +1,11 @@
+{
+  "contract": "1.0",
+  "id": "probe",
+  "name": "Probe",
+  "description": "Testmodul im eigenen Prozess",
+  "version": "1.0.0",
+  "run": "Toolbox.TestPackage.dll",
+  "page": "web/index.html",
+  "dataVersion": 1,
+  "cleanupHours": 24
+}
