@@ -380,6 +380,20 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
         AssertColor(image, 3000, 2600, 0, 0, 255);
     }
 
+    /// <summary>Etwa ein Bildschirmfoto mit wenigen Farben. Auch PNG mit Palette muss wieder PNG werden können.</summary>
+    [Theory]
+    [InlineData(255)]
+    [InlineData(128)]
+    public async Task Huge_picture_with_a_palette_can_stay_png(int alpha)
+    {
+        using var source = new MagickImage(new MagickColor(0, 0, 255, (byte)alpha), 8000, 6000);
+
+        using var image = await Read(await Send(source.ToByteArray(MagickFormat.Png), "png"));
+
+        Assert.Equal((8000u, 6000u), (image.Width, image.Height));
+        AssertColor(image, 3000, 2600, 0, 0, 255);
+    }
+
     [Fact]
     public async Task Limit_of_the_format_counts_for_the_result()
     {
@@ -508,6 +522,8 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
         Assert.Equal(30_000_000, json.RootElement.GetProperty("maxBytes").GetInt32());
         Assert.Equal(["inside", "cover"], json.RootElement.GetProperty("fit").EnumerateArray().Select(o => o.GetString()));
         Assert.Equal(50_000, json.RootElement.GetProperty("maxSide").GetInt32());
+        Assert.Equal(["black", "pixelate"], json.RootElement.GetProperty("redact").EnumerateArray().Select(o => o.GetString()));
+        Assert.Contains("unkenntlich", Assert.Single(tools).Description);
     }
 
     [Fact]

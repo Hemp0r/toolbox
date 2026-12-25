@@ -94,7 +94,7 @@ else
         @if (_found is not null && !IsEmpty(_found))
         {
             <div class="neu-fuss">
-                <span class="nebentext" id="neu-gespeichert">Das Bild wird dabei neu gespeichert.</span>
+                <span class="nebentext" id="neu-gespeichert">@(_found.OnlyFirstStays ? "Das Bild wird dabei neu gespeichert. Die Datei enthält mehrere Bilder, nur das erste bleibt." : "Das Bild wird dabei neu gespeichert.")</span>
                 <button type="button" class="knopf" aria-describedby="neu-gespeichert" aria-disabled="@(_saving ? "true" : "false")" @onclick="SaveAsync">@(_saving ? "Wird gespeichert …" : Strip)</button>
             </div>
         }

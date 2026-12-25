@@ -8,7 +8,7 @@ using Toolbox.Worker;
 namespace Toolbox.Bilder;
 
 /// <summary>
-/// Wandelt genau ein Bild um oder liest seine Metadaten, von der Standardeingabe zur Standardausgabe, und endet. Läuft
+/// Wandelt genau ein Bild um, verdeckt Stellen darin oder liest seine Metadaten, von der Standardeingabe zur Standardausgabe, und endet. Läuft
 /// in einem eigenen Prozess, gestartet über <see cref="ImageConverter"/>. Hier nichts aus Toolbox.Abstractions verwenden.
 /// </summary>
 internal static partial class Worker
@@ -18,16 +18,20 @@ internal static partial class Worker
 
     public const string ConvertTask = "convert";
     public const string MetadataTask = "metadata";
+    public const string RedactTask = "redact";
 
     /// <param name="args">
     /// Was zu tun ist, beim Umwandeln dann Zielformat, ob Metadaten weg sollen, Breite, Höhe (leer heißt egal) und
-    /// Anpassen, und was <see cref="WorkerProgram"/> selbst braucht.
+    /// Anpassen, beim Verdecken Zielformat, Art und Stellen, und was <see cref="WorkerProgram"/> selbst braucht.
     /// </param>
     public static int Main(string[] args)
         => WorkerProgram.Run(args, (own, data, result) =>
         {
             if (own[0] == MetadataTask)
                 ReadMetadata(data, result);
+            else if (own[0] == RedactTask)
+                Redact(
+                    data, ImageFormats.FindOutput(own[1])!, Enum.Parse<RedactMode>(own[2]), RedactArea.Parse(own[3])!, result);
             else
                 Convert(
                     data, ImageFormats.FindOutput(own[1])!, bool.Parse(own[2]),
@@ -60,11 +64,34 @@ internal static partial class Worker
                 Resize(image, size);
                 CheckSides(image, output);
             }
-            Prepare(image, output, stripMetadata);
-            // Was das Lesen übrig lässt, fehlte sonst beim Schreiben.
-            WorkerProgram.ReleaseMemory();
-            image.Write(result, output.Format);
+            Write(image, output, stripMetadata, result);
         });
+
+    /// <summary>
+    /// Verdeckt Stellen im aufrechten Bild. Es entsteht eine neue Datei nur aus den Pixeln und dem Farbprofil: Metadaten,
+    /// Vorschaubilder und Angehängtes zeigten sonst noch das Original.
+    /// </summary>
+    private static void Redact(
+        ArraySegment<byte> data, OutputFormat output, RedactMode mode, IReadOnlyList<RedactArea> areas, Stream result)
+        => Open(data, (image, _, readPixels) =>
+        {
+            CheckSides(image, output);
+            readPixels();
+            image.AutoOrient();
+            // Die Lage auf einer größeren Fläche, die GIF und PNG nennen können. Die Vorschau zeigt sie auch nicht.
+            image.ResetPage();
+            ToScreenColors(image);
+            Redaction.Apply(image, mode, areas);
+            Write(image, output, stripMetadata: true, result);
+        });
+
+    private static void Write(MagickImage image, OutputFormat output, bool stripMetadata, Stream result)
+    {
+        Prepare(image, output, stripMetadata);
+        // Was das Lesen übrig lässt, fehlte sonst beim Schreiben.
+        WorkerProgram.ReleaseMemory();
+        image.Write(result, output.Format);
+    }
 
     /// <summary>Prüft das Bild und überfliegt es nur. Die Pixel liest erst die Aufgabe, wenn sie sie braucht.</summary>
     private static void Open(ArraySegment<byte> data, Action<MagickImage, MagickFormat, Action> work)
@@ -167,9 +194,7 @@ internal static partial class Worker
 
     private static void Prepare(MagickImage image, OutputFormat output, bool stripMetadata)
     {
-        // Druckfarben zeigt kaum ein Programm richtig an, und PNG und WebP kennen sie gar nicht.
-        if (image.ColorSpace == ColorSpace.CMYK)
-            image.TransformColorSpace(ColorProfiles.USWebCoatedSWOP, ColorProfiles.SRGB);
+        ToScreenColors(image);
         if (output.Format == MagickFormat.Jpeg && image.HasAlpha)
         {
             image.BackgroundColor = MagickColors.White;
@@ -189,8 +214,25 @@ internal static partial class Worker
         image.Settings.SetDefine(MagickFormat.Jpeg, "optimize-coding", "false");
         image.Settings.SetDefine(MagickFormat.WebP, "low-memory", "true");
         if (output.Format == MagickFormat.Png)
+        {
             // Für PNG ist "Quality" die Kompression: 75 ist der übliche Weg, 90 nur langsamer.
             image.Quality = 75;
+            // Bei bis zu 256 Farben baut ImageMagick eine Farbtabelle und hält dafür drei Kopien, zwei davon mit einem
+            // Byte mehr je Pixel. Passt das nicht, geht es ohne Tabelle; Graustufen kommen nie so weit.
+            if ((long)image.Width * image.Height * (3 * image.ChannelCount + 2) > MaxMemory)
+            {
+                // Eine Farbtabelle aus der Vorlage hielte noch einen Kanal mehr.
+                image.ClassType = ClassType.Direct;
+                image.Settings.SetDefine(MagickFormat.Png, "color-type", image.HasAlpha ? "6" : "2");
+            }
+        }
+    }
+
+    /// <summary>Druckfarben zeigt kaum ein Programm richtig an, und PNG und WebP kennen sie gar nicht.</summary>
+    private static void ToScreenColors(MagickImage image)
+    {
+        if (image.ColorSpace == ColorSpace.CMYK)
+            image.TransformColorSpace(ColorProfiles.USWebCoatedSWOP, ColorProfiles.SRGB);
     }
 
     private static void Strip(MagickImage image)

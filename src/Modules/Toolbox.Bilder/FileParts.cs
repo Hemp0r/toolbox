@@ -14,7 +14,10 @@ internal static class FileParts
     // Mehr zeigt die Seite ohnehin nicht, und ein kleiner Abschnitt kann sich zu Gigabyte entpacken.
     private const int MaxText = 4_000;
 
-    /// <returns>Je Abschnitt die vier Buchstaben und der Inhalt.</returns>
+    /// <summary>So heißt in <see cref="Gif"/> ein Bild.</summary>
+    public const string GifPicture = "picture";
+
+    /// <returns>Je Abschnitt die vier Buchstaben und der Inhalt, bis zum Ende des Bildes.</returns>
     public static IEnumerable<(string Type, ArraySegment<byte> Content)> Png(ArraySegment<byte> data)
     {
         for (var at = 8; at + 12 <= data.Count;)
@@ -22,7 +25,10 @@ internal static class FileParts
             var length = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(at));
             if (length > data.Count - at - 12)
                 yield break;
-            yield return (Encoding.Latin1.GetString(data.AsSpan(at + 4, 4)), data.Slice(at + 8, (int)length));
+            var type = Encoding.Latin1.GetString(data.AsSpan(at + 4, 4));
+            yield return (type, data.Slice(at + 8, (int)length));
+            if (type == "IEND")
+                yield break;
             at += (int)length + 12;
         }
     }
@@ -62,7 +68,8 @@ internal static class FileParts
     }
 
     /// <summary>
-    /// Je Block sein Name, "comment" für Kommentare, und der Inhalt samt den Längen zwischen seinen Teilen.
+    /// Je Block sein Name, "comment" für Kommentare, leer für die Steuerung, und der Inhalt samt den Längen zwischen seinen
+    /// Teilen.
     /// </summary>
     public static IEnumerable<(string Name, ArraySegment<byte> Content)> Gif(ArraySegment<byte> data)
     {
@@ -73,7 +80,10 @@ internal static class FileParts
         {
             var name = "";
             if (data[at] == 0x2C && at + 10 < data.Count)
+            {
+                name = GifPicture;
                 at += 11 + ColorTable(data[at + 9]);
+            }
             else if (data[at] == 0x21)
             {
                 name = data[at + 1] switch { 0xFE => "comment", 0x01 => "text", _ => "" };
@@ -89,7 +99,7 @@ internal static class FileParts
             var start = at;
             while (at < data.Count && data[at] != 0)
                 at += data[at] + 1;
-            if (name.Length > 0 && start < data.Count)
+            if (start < data.Count)
                 yield return (name, data[start..Math.Min(at, data.Count)]);
             at++;
         }

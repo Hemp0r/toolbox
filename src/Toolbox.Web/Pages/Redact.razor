@@ -1,0 +1,398 @@
+@page "/bilder/verpixeln"
+@attribute [ToolPage("bilder", "Verpixeln", 2)]
+@using System.Diagnostics.CodeAnalysis
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+<PageTitle>Verpixeln – Toolbox</PageTitle>
+@if (_inactive)
+{
+    <ModuleHint Id="bilder" Module="_module" />
+}
+else
+{
+    <section class="neu">
+        <h1>Stellen unkenntlich machen</h1>
+        <div class="ablage" @ref="_zone">
+            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">Bild auswählen</button>
+            <input type="file" hidden accept=".heic,.heif,.jpg,.jpeg,.png,.webp,.avif,.tif,.tiff,.gif,.bmp" @ref="_input" />
+            <span class="nebentext" id="erlaubt">oder hierher ziehen. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF und BMP, bis 30 MB</span>
+        </div>
+        @if (_several)
+        {
+            <p class="nebentext mehrere">@OnlyFirst</p>
+        }
+        @if (_name is null)
+        {
+            <span class="nebentext">Die Toolbox speichert keine Bilder.</span>
+        }
+        else
+        {
+            <section class="kasten zeile" aria-labelledby="bild" tabindex="-1" @ref="_box">
+                <strong id="bild"><bdi>@_name</bdi></strong>
+                <div class="nebentext">@ImageQueue.Megabytes(_size)@(_loading ? ", Wird geladen …" : "")</div>
+            </section>
+        }
+        @if (_ready)
+        {
+            <p class="nebentext" id="bedienung">
+                Rechteck über die Stelle ziehen. Danach lässt sie sich verschieben und an den Ecken in der Größe ändern.
+                Mit der Tastatur: Pfeile verschieben, mit Umschalttaste ändern sie die Größe, Entf löscht.
+            </p>
+        }
+        @* Immer da, denn das Skript meldet sich nur einmal daran an. *@
+        <div class="bild" hidden="@(!_ready)">
+            <canvas role="img" aria-label="Vorschau des Bildes" @ref="_canvas"></canvas>
+            <svg viewBox="0 0 100000 100000" preserveAspectRatio="none" role="group" aria-label="Stellen"
+                 class="@(_saving ? "gesperrt" : _pixelate ? "verpixeln" : "schwaerzen")" @ref="_svg">
+                @for (var i = 0; i < _areas.Count; i++)
+                {
+                    var area = _areas[i];
+                    <rect @key="area" @ref="area.Element" tabindex="0" role="application" aria-describedby="bedienung"
+                          aria-label="@($"Stelle {i + 1}, {area.Place}, {area.Extent}")" class="@(area == _chosen ? "gewaehlt" : null)"
+                          x="@area.X" y="@area.Y" width="@area.Width" height="@area.Height"
+                          @onfocus="() => _chosen = area" @onkeydown="e => Press(area, e)" />
+                }
+                @if (_chosen is { } chosen)
+                {
+                    // Punkte in fester Größe: ein Kreis würde mit dem Bild verzerrt.
+                    <path class="griff-rand" d="@chosen.Corners" />
+                    <path class="griff" d="@chosen.Corners" />
+                }
+                @* Die Stelle, solange gezogen wird. Gehört dem Skript. *@
+                <rect class="gezogen" />
+            </svg>
+        </div>
+        @if (_ready)
+        {
+            <div class="knoepfe">
+                <button type="button" class="knopf-rand" @onclick="Add" @ref="_add">Stelle hinzufügen</button>
+                @if (_chosen is not null)
+                {
+                    <button type="button" class="knopf-rand gefahr" @onclick="() => Delete(_chosen)">@($"Stelle {_areas.IndexOf(_chosen) + 1} löschen")</button>
+                }
+            </div>
+            <fieldset class="auswahl" disabled="@_saving">
+                <legend>Art</legend>
+                <label><input type="radio" name="art" aria-describedby="art" checked="@(!_pixelate)" @onchange="() => _pixelate = false" />Schwärzen</label>
+                <label><input type="radio" name="art" aria-describedby="art" checked="@_pixelate" @onchange="() => _pixelate = true" />Verpixeln</label>
+                <span class="nebentext erklaerung" id="art">Text und Nummern lieber schwärzen, verpixelt lassen sie sich manchmal erraten.</span>
+            </fieldset>
+        }
+        @if (_error is not null)
+        {
+            <p class="fehler" role="alert">@_error</p>
+        }
+        @if (_canRetry)
+        {
+            <div class="knoepfe">
+                <button type="button" class="knopf-rand" @onclick="ShowAgainAsync">@Again</button>
+            </div>
+        }
+        @if (_ready)
+        {
+            <div class="neu-fuss">
+                <span class="nebentext" id="ergebnis">In der Vorschau scheint das Bild noch durch, in der fertigen Datei nicht. Metadaten sind darin immer entfernt, und von Animationen bleibt nur das erste Bild.</span>
+                <button type="button" class="knopf" aria-describedby="ergebnis" disabled="@(_areas.Count == 0)" aria-disabled="@(_saving ? "true" : "false")" @onclick="SaveAsync">@(_saving ? "Wird bearbeitet …" : Download)</button>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private const string Again = "Erneut laden";
+    private const string Download = "Herunterladen";
+    private const string OnlyFirst = "Hier geht nur ein Bild auf einmal, gezeigt wird das erste.";
+    private const int MaxAreas = 100;
+
+    private DotNetObjectReference<Redact>? _self;
+    private IJSObjectReference? _script;
+    private ElementReference _zone;
+    private ElementReference _input;
+    private ElementReference _pick;
+    private ElementReference _box;
+    private ElementReference _canvas;
+    private ElementReference _svg;
+    private ElementReference _add;
+    private bool _inactive;
+    private ModuleInfo? _module;
+    private string? _error;
+
+    // Zählt die gewählten Bilder: Kommt eine Antwort erst nach dem nächsten, gehört sie nicht mehr hierher.
+    private int _picture;
+    private string? _name;
+    private long _size;
+    private bool _several;
+    private bool _loading;
+    private bool _canRetry;
+    private bool _ready;
+    private bool _saving;
+
+    private readonly List<Area> _areas = [];
+    private Area? _chosen;
+    private bool _pixelate;
+    // Wohin der Fokus geht, sobald es das Element gibt.
+    private Func<ValueTask>? _focus;
+
+    protected override async Task OnInitializedAsync()
+        => _error = await Session.TryAsync(async () =>
+        {
+            _module = await ModuleHint.LoadAsync(Toolbox, "bilder");
+            _inactive = _module is not { Active: true };
+        });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus is { } focus)
+        {
+            _focus = null;
+            await focus();
+        }
+        if (!firstRender)
+            return;
+        _self = DotNetObjectReference.Create(this);
+        try
+        {
+            _script = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/Redact.razor.js");
+            await _script.InvokeVoidAsync("attach", _zone, _input, _pick, _svg, _self);
+        }
+        catch (JSException)
+        {
+            _error = "Das Skript der Seite fehlt. Lade die Seite neu.";
+            StateHasChanged();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // Damit ist auch das Bild weg, und keine Antwort kommt mehr an.
+        _picture++;
+        try
+        {
+            if (_script is not null)
+            {
+                await _script.InvokeVoidAsync("detach");
+                await _script.DisposeAsync();
+            }
+        }
+        catch (JSException)
+        {
+            // Dann war nie etwas angemeldet.
+        }
+        _self?.Dispose();
+    }
+
+    [JSInvokable]
+    public Task PickAsync(string name, long size, int count)
+    {
+        _picture++;
+        (_name, _size, _several) = (name, size, count > 1);
+        (_error, _canRetry, _ready, _loading, _saving, _chosen) = (null, false, false, false, false, null);
+        _areas.Clear();
+        if (size > ImageQueue.MaxBytes)
+        {
+            _error = ImageErrors.TooLarge(size);
+            StateHasChanged();
+            return Task.CompletedTask;
+        }
+        return ShowAsync();
+    }
+
+    /// <summary>Eine Stelle wurde gezogen, verschoben, geändert oder nur angetippt.</summary>
+    /// <param name="index">Welche es war, -1 für eine neue.</param>
+    [JSInvokable]
+    public Task DrawAsync(int index, int x, int y, int width, int height)
+    {
+        if (!_ready || _saving || index >= _areas.Count)
+            return Task.CompletedTask;
+        var area = index < 0 ? TryAdd() : _areas[index];
+        if (area is not null)
+        {
+            area.Set(x, y, width, height);
+            _error = null;
+            // Die Stelle ist gerade unter dem Finger, da darf nichts wegrollen.
+            Choose(area, preventScroll: true);
+        }
+        StateHasChanged();
+        return Task.CompletedTask;
+    }
+
+    private void Add()
+    {
+        if (_saving || TryAdd() is not { } area)
+            return;
+        area.Set(40_000, 40_000, 20_000, 20_000);
+        _error = null;
+        Choose(area);
+    }
+
+    private Area? TryAdd()
+    {
+        if (_areas.Count == MaxAreas)
+        {
+            _error = $"Mehr als {MaxAreas} Stellen gehen nicht.";
+            return null;
+        }
+        var area = new Area();
+        _areas.Add(area);
+        return area;
+    }
+
+    private void Choose(Area area, bool preventScroll = false)
+    {
+        _chosen = area;
+        _focus = () => area.Element.FocusAsync(preventScroll);
+    }
+
+    private void Press(Area area, KeyboardEventArgs key)
+    {
+        // Mit diesen Tasten meint man den Browser.
+        if (_saving || key.CtrlKey || key.AltKey || key.MetaKey)
+            return;
+        if (key.Key is "Delete" or "Backspace")
+        {
+            Delete(area);
+            return;
+        }
+        var (across, down) = key.Key switch
+        {
+            "ArrowLeft" => (-1_000, 0),
+            "ArrowRight" => (1_000, 0),
+            "ArrowUp" => (0, -1_000),
+            "ArrowDown" => (0, 1_000),
+            _ => (0, 0),
+        };
+        if ((across, down) == (0, 0))
+            return;
+        if (key.ShiftKey)
+            area.Resize(across, down);
+        else
+            area.Set(area.X + across, area.Y + down, area.Width, area.Height);
+        Session.Announce(key.ShiftKey ? area.Extent : area.Place);
+    }
+
+    private void Delete(Area area)
+    {
+        if (_saving)
+            return;
+        var index = _areas.IndexOf(area);
+        _areas.RemoveAt(index);
+        _error = null;
+        Session.Announce($"Stelle {index + 1} gelöscht, {_areas.Count} übrig");
+        if (_areas.Count > 0)
+            Choose(_areas[Math.Min(index, _areas.Count - 1)]);
+        else
+        {
+            _chosen = null;
+            _focus = () => _add.FocusAsync();
+        }
+    }
+
+    private async Task ShowAgainAsync()
+    {
+        // Der Knopf mit dem Fokus verschwindet; sonst finge die Tastatur wieder ganz oben an.
+        await _box.FocusAsync(preventScroll: true);
+        await ShowAsync();
+    }
+
+    private async Task ShowAsync()
+    {
+        var picture = _picture;
+        (_loading, _error, _canRetry) = (true, null, false);
+        StateHasChanged();
+        var result = await CallAsync(
+            "show", "api/bilder/convert?to=jpeg&stripMetadata=true&width=1600&height=1600&fit=inside", _canvas);
+        if (picture != _picture)
+            return;
+
+        _loading = false;
+        _ready = result.Status == 200;
+        if (_ready)
+            Session.Announce("Bild geladen" + (_several ? $". {OnlyFirst}" : ""));
+        else
+        {
+            _error = ImageErrors.Describe(result.Status, result.Detail, Again);
+            _canRetry = result.Status == 401 || ImageErrors.CanRetry(result.Status);
+        }
+        StateHasChanged();
+    }
+
+    private async Task SaveAsync()
+    {
+        // Richtig gesperrt verlöre der Knopf den Fokus, und die Tastatur finge wieder oben an.
+        if (_saving)
+            return;
+        var (picture, pixelate) = (_picture, _pixelate);
+        (_saving, _error) = (true, null);
+        var areas = string.Join('_', _areas.Select(area => $"{area.X}-{area.Y}-{area.Width}-{area.Height}"));
+        var result = await CallAsync(
+            "redact", $"api/bilder/redact?to=keep&mode={(pixelate ? "pixelate" : "black")}&areas={areas}");
+        if (picture != _picture)
+            return;
+
+        _saving = false;
+        if (result is not { Status: 200, Format: { } format })
+        {
+            _error = ImageErrors.Describe(result.Status, result.Detail, Download);
+            return;
+        }
+        try
+        {
+            await _script!.InvokeVoidAsync(
+                "save", ImageQueue.NameFor(_name!, format, pixelate ? "-verpixelt" : "-geschwaerzt"));
+            Session.Announce("Heruntergeladen");
+        }
+        catch (JSException)
+        {
+            _error = "Der Browser hat das nicht erlaubt.";
+        }
+    }
+
+    // Die Antwort entsteht erst im Browser. Ohne den Hinweis fehlten ihr in der veröffentlichten Seite die Felder.
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(ConvertResult))]
+    private async Task<ConvertResult> CallAsync(string function, params object?[] arguments)
+    {
+        try
+        {
+            return await _script!.InvokeAsync<ConvertResult>(function, arguments);
+        }
+        catch (JSException)
+        {
+            return new ConvertResult(0, 0, null);
+        }
+    }
+
+    /// <summary>Eine Stelle in Hunderttausendsteln von Breite und Höhe. Sie bleibt immer ganz im Bild.</summary>
+    private sealed class Area
+    {
+        private const int Whole = 100_000;
+        private const int Least = 500;
+
+        public ElementReference Element { get; set; }
+        public int X { get; private set; }
+        public int Y { get; private set; }
+        public int Width { get; private set; }
+        public int Height { get; private set; }
+
+        public string Place => $"{Percent(X)} von links, {Percent(Y)} von oben";
+        public string Extent => $"{Percent(Width)} breit, {Percent(Height)} hoch";
+
+        /// <summary>Für jede Ecke ein Strich ohne Länge, den der Stil als Punkt zeigt.</summary>
+        public string Corners => $"M{X} {Y}h.01M{X + Width} {Y}h.01M{X} {Y + Height}h.01M{X + Width} {Y + Height}h.01";
+
+        public void Set(int x, int y, int width, int height)
+        {
+            (Width, Height) = (Math.Clamp(width, Least, Whole), Math.Clamp(height, Least, Whole));
+            (X, Y) = (Math.Clamp(x, 0, Whole - Width), Math.Clamp(y, 0, Whole - Height));
+        }
+
+        /// <summary>Links oben bleibt sie, wo sie ist.</summary>
+        public void Resize(int across, int down)
+            => (Width, Height) = (
+                Math.Clamp(Width + across, Least, Whole - X), Math.Clamp(Height + down, Least, Whole - Y));
+
+        private static string Percent(int part) => $"{(part + 500) / 1_000} %";
+    }
+}

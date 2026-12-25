@@ -4,7 +4,7 @@ using Toolbox.Abstractions;
 
 namespace Toolbox.Bilder;
 
-/// <summary>Lässt jedes Bild von einem eigenen Prozess umwandeln oder lesen (<see cref="Worker"/>). Gespeichert wird nichts.</summary>
+/// <summary>Lässt jedes Bild von einem eigenen Prozess umwandeln, verdecken oder lesen (<see cref="Worker"/>). Gespeichert wird nichts.</summary>
 internal sealed class ImageConverter(IHeavyWork heavy)
 {
     public const int MaxBytes = 30_000_000;
@@ -14,12 +14,12 @@ internal sealed class ImageConverter(IHeavyWork heavy)
 
     public static readonly string[] FitNames = ["inside", "cover"];
 
+    public static readonly string[] ModeNames = ["black", "pixelate"];
+
     public Task ConvertAsync(
         HttpContext http, string? to, bool stripMetadata, string? width, string? height, string? fit, CancellationToken ct)
     {
-        var output = ImageFormats.FindOutput(to) ?? throw new RejectedException(
-            $"Das Zielformat fehlt oder ist unbekannt. Möglich sind: {string.Join(", ", ImageFormats.OutputNames)}.",
-            field: "to");
+        var output = ReadOutput(to);
         var size = ReadSize(width, height, fit);
         return heavy.RunAsync(
             http,
@@ -40,6 +40,37 @@ internal sealed class ImageConverter(IHeavyWork heavy)
             ct);
     }
 
+    public Task RedactAsync(HttpContext http, string? to, string? mode, string? areas, CancellationToken ct)
+    {
+        var output = ReadOutput(to);
+        var chosen = mode?.ToLowerInvariant() switch
+        {
+            "black" => RedactMode.Black,
+            "pixelate" => RedactMode.Pixelate,
+            _ => throw new RejectedException(
+                $"Unbekannt: mode. Möglich sind: {string.Join(", ", ModeNames)}.", field: "mode"),
+        };
+        if (string.IsNullOrEmpty(areas))
+            throw new RejectedException("Markiere zuerst eine Stelle.", field: "areas");
+        if (areas.AsSpan().Count('_') >= RedactArea.MaxCount)
+            throw new RejectedException($"Mehr als {RedactArea.MaxCount} Stellen gehen nicht.", field: "areas");
+        if (RedactArea.Parse(areas) is null)
+            throw new RejectedException("Die Stellen sind ungültig.", field: "areas");
+        return heavy.RunAsync(
+            http,
+            new HeavyJob
+            {
+                Program = typeof(Worker),
+                Arguments = [Worker.RedactTask, output.Name, chosen.ToString(), areas],
+                MediaType = output.MediaType,
+                MaxInputBytes = MaxBytes,
+                TooLarge = TooLarge,
+                TooSlow = "Das Verdecken dauert zu lange. Versuch es mit weniger Stellen.",
+                Failed = "Die Stellen ließen sich nicht verdecken. Das Bild ist beschädigt oder braucht zu viel Speicher.",
+            },
+            ct);
+    }
+
     public Task ReadMetadataAsync(HttpContext http, CancellationToken ct)
         => heavy.RunAsync(
             http,
@@ -54,6 +85,11 @@ internal sealed class ImageConverter(IHeavyWork heavy)
                 Failed = "Die Metadaten ließen sich nicht lesen. Das Bild ist beschädigt oder braucht zu viel Speicher.",
             },
             ct);
+
+    private static OutputFormat ReadOutput(string? to)
+        => ImageFormats.FindOutput(to) ?? throw new RejectedException(
+            $"Das Zielformat fehlt oder ist unbekannt. Möglich sind: {string.Join(", ", ImageFormats.OutputNames)}.",
+            field: "to");
 
     private static ImageSize ReadSize(string? width, string? height, string? fit)
     {

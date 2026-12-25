@@ -1,8 +1,8 @@
 # Webseite und Desktop-App benutzen
 
 Die **Webseite** ist die Adresse der Toolbox, zum Beispiel `https://toolbox.example.com`. Dort
-liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren, verkleinern und auf Metadaten prüfen, PDFs
-ordnen und Metadaten aus Dokumenten entfernen, und es ist nichts einzurichten.
+liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren, verkleinern, verpixeln und auf Metadaten
+prüfen, PDFs ordnen und Metadaten aus Dokumenten entfernen, und es ist nichts einzurichten.
 Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
@@ -37,13 +37,29 @@ Unter „Bilder“, Reiter „Größe“. Bedienung, Formate und Grenzen wie bei
 - Für Skripte: `POST /api/bilder/convert?to=jpeg&width=1920&height=1080&fit=inside`, das Bild als Body. `fit=cover`
   schneidet zu.
 
+## Stellen in Bildern unkenntlich machen
+
+Unter „Bilder“, Reiter „Verpixeln“: ein Bild auswählen, mit Maus oder Finger Rechtecke über die Stellen ziehen, dann
+„Herunterladen“. Höchstens 100 Stellen. Formate und Grenzen wie beim Konvertieren.
+
+- **Schwärzen** ist voreingestellt und für Text und Nummern die richtige Wahl. **Verpixelt** lassen sie sich manchmal
+  erraten. Stellen, die sich fast oder ganz berühren, werden zusammen verpixelt, damit die Blöcke grob bleiben.
+- Gerechnet wird am Original in voller Größe. Unter den Stellen bleibt nichts davon übrig, und Metadaten samt
+  Vorschaubildern sind in der neuen Datei immer weg. Das Original auf dem Gerät ändert sich nicht.
+- **Tastatur:** „Stelle hinzufügen“ setzt ein Rechteck in die Mitte. Pfeile verschieben es, mit Umschalttaste ändern sie
+  die Größe, Entf löscht.
+- JPEG, PNG und WebP bleiben, alles andere wird JPEG. Von Animationen bleibt nur das erste Bild.
+- Für Skripte: `POST /api/bilder/redact?to=jpeg&mode=black&areas=x-y-w-h_x-y-w-h`, das Bild als Body, `mode=pixelate`
+  verpixelt. Die Zahlen sind Hunderttausendstel von Breite und Höhe des aufrechten Bildes.
+
 ## Metadaten von Bildern
 
 Unter „Bilder“, Reiter „Metadaten“: ein Bild auswählen oder hineinziehen. Die Seite zeigt GPS-Ort, Aufnahmedatum, Kamera,
 Objektiv, Belichtung, Software, Urheber und Beschreibung, darunter aufklappbar alles Übrige mit technischem Namen.
 
 - Gelesen werden EXIF, XMP, IPTC, Kommentare und Text in PNG. Formate und Grenzen wie beim Konvertieren. Was hinter dem
-  Ende eines JPEG hängt, etwa das Video eines Bewegtfotos, und weitere Seiten eines TIFF sieht die Seite nicht.
+  Bild hängt, etwa das Video eines Bewegtfotos, nennt die Seite nur mit Größe, weitere Seiten eines TIFF und Vorschau-
+  oder Zusatzbilder in HEIC (`HEIC:thmb`, `HEIC:auxl`) nur mit Anzahl.
 - Den GPS-Ort gibt es nur zum Kopieren. Ein Link zu einer Karte verriete ihn dem Anbieter.
 - Werte über 500 Zeichen sind gekürzt, von Binärem steht nur die Größe da, und nach 300 Angaben ist Schluss.
 - **Ohne Metadaten herunterladen** speichert das Bild neu: JPEG, PNG und WebP bleiben, alles andere wird JPEG. Von
