@@ -29,9 +29,10 @@ rect:focus-visible { stroke: #FFD54A; stroke-width: 5px; }
 .griff, .griff-rand { fill: none; stroke: #FFFFFF; stroke-width: 12px; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
 .griff-rand { stroke: var(--akzent); stroke-width: 18px; }
 
-/* Solange gezogen wird, setzt das Skript beides. */
-rect[data-unterwegs], svg[data-zieht] path { visibility: hidden; }
+/* Solange gezogen wird, setzt das Skript beides. Mit "visibility" verlöre die Stelle den Fokus. */
+rect[data-unterwegs], svg[data-zieht] path { opacity: 0; }
 .gezogen { pointer-events: none; }
 svg:not([data-zieht]) .gezogen { visibility: hidden; }
 
+.neu-fuss .nebentext { flex: 1 1 260px; }
 .knopf[aria-disabled=true], .knopf:disabled { opacity: .6; cursor: default; }

@@ -189,12 +189,12 @@ function draw(svg, page) {
         if (event.pointerId !== drag?.id)
             return;
         const { index, area } = drag;
+        // Mit der Maus hat jeder Klick dieselbe Nummer: Der nächste meldete diese Stelle sonst noch einmal.
+        drag.id = null;
         // Danach zeigt .NET die Stelle selbst. Bis dahin bleibt die gezogene stehen, sonst flackert es.
-        const last = drag;
         if (area)
             await page.invokeMethodAsync('DrawAsync', index, ...area).catch(() => { });
-        if (drag === last)
-            end();
+        end();
     });
     // Etwa ein Anruf: Dann bleibt alles, wie es war.
     on('pointercancel', event => {
