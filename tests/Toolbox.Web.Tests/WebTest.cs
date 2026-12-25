@@ -20,6 +20,7 @@ public abstract class WebTest : BunitContext
         Services.AddSingleton<TimeProvider>(Clock);
         Services.AddSingleton(new ToolboxClient(new HttpClient(Api) { BaseAddress = new Uri("http://localhost") }));
         Services.AddScoped<Session>();
+        Services.AddScoped<Rights>();
         Services.AddScoped<BrowserPage>();
         Services.AddPageStates(typeof(App).Assembly);
         Services.AddSingleton(_ => new Navigation(typeof(App).Assembly.GetTypes()));

@@ -1,0 +1,115 @@
+@page "/module"
+@attribute [ToolPage("module", "Module")]
+@inject Rights Rights
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+<PageTitle>Module – Toolbox</PageTitle>
+<section class="neu">
+    <h1>Module</h1>
+    @if (_me is { Admin: false })
+    {
+        <div class="hinweis">
+            <strong>Nur Admins verwalten Module.</strong>
+            @if (_me.Setup)
+            {
+                <span>Admin wirst du mit der <a href="setup">Einrichtung</a>.</span>
+            }
+            <span>Im Container geht es mit <code>toolbox user admin &lt;name&gt;</code>.</span>
+        </div>
+    }
+    else
+    {
+        <p class="nebentext einleitung">Wer ein Modul nicht benutzen darf, sieht es auch nicht.</p>
+    }
+</section>
+@if (_loadError is not null)
+{
+    <p class="fehler" role="alert">@_loadError</p>
+}
+else if (_me is null || _me.Admin && _overview is null)
+{
+    <p class="laden">Wird geladen …</p>
+}
+else if (_overview is not null)
+{
+    <section class="kasten" aria-label="Alle Module">
+        <ul>
+            @foreach (var row in _rows)
+            {
+                <li class="zeile" @key="row.Module.Id">
+                    <ModuleAccessEditor Module="row.Module" Overview="_overview" Value="row.Rules" ValueChanged="rules => Change(row, rules)" />
+                    <div class="knoepfe speichern">
+                        @if (ModuleAccessEditor.IsForNobody(row.Rules, _overview))
+                        {
+                            <ConfirmButton Label="Speichern" Question="Dann kann niemand das Modul benutzen." DescribedBy="@($"modul-{row.Module.Id}")" OnConfirm="() => SaveAsync(row)" />
+                        }
+                        else
+                        {
+                            <button type="button" class="knopf-rand" disabled="@row.Saving" aria-describedby="@($"modul-{row.Module.Id}")" @onclick="() => SaveAsync(row)">Speichern</button>
+                        }
+                        @if (row.Saved)
+                        {
+                            <span class="nebentext">Gespeichert</span>
+                        }
+                    </div>
+                    @if (row.Error is not null)
+                    {
+                        <p class="fehler" role="alert">@row.Error</p>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    private Me? _me;
+    private ModuleOverview? _overview;
+    private List<Row> _rows = [];
+    private string? _loadError;
+
+    protected override async Task OnInitializedAsync() => _loadError = await Session.TryAsync(async () =>
+    {
+        // Wer die Einrichtung noch vor sich hat, bekäme die Übersicht, dürfte aber nichts speichern.
+        _me = await Toolbox.GetMeAsync(CancellationToken.None);
+        if (!_me.Admin)
+            return;
+        _overview = await Toolbox.GetModuleOverviewAsync(CancellationToken.None);
+        _rows = [.. _overview.Modules.Select(module => new Row(module))];
+    });
+
+    private static void Change(Row row, ModuleRules rules)
+    {
+        row.Rules = rules;
+        row.Saved = false;
+    }
+
+    private async Task SaveAsync(Row row)
+    {
+        if (row.Saving)
+            return;
+
+        row.Saving = true;
+        var rules = row.Rules;
+        row.Error = await Session.TryAsync(async () =>
+        {
+            await Toolbox.SetModuleRulesAsync(row.Module.Id, rules, CancellationToken.None);
+            // Was inzwischen geändert wurde, ist noch nicht gespeichert.
+            row.Saved = ReferenceEquals(rules, row.Rules);
+            Session.Announce("Gespeichert");
+        });
+        row.Saving = false;
+        if (row.Error is null)
+            await Rights.LoadAsync();
+    }
+
+    private sealed class Row(ManagedModule module)
+    {
+        public ManagedModule Module { get; } = module;
+        public ModuleRules Rules { get; set; } = module.Rules;
+        public bool Saving { get; set; }
+        public bool Saved { get; set; }
+        public string? Error { get; set; }
+    }
+}

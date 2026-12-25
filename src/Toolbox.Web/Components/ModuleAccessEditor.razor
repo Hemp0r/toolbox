@@ -1,0 +1,90 @@
+@* Regeln eines Moduls. Speichern gehört zur Seite darum herum. *@
+<div class="zeile-kopf">
+    <div class="zeile-text"><strong id="@NameId">@ModuleNames.Title(Module.Id)</strong></div>
+    <label class="schalter"><input type="checkbox" checked="@Value.Enabled" aria-describedby="@NameId" @onchange="e => ChangeAsync(Value with { Enabled = e.Value is true })" />An</label>
+</div>
+@if (Module.Error is { } error)
+{
+    <p class="fehler">@error</p>
+}
+@if (!Value.Enabled)
+{
+    <p class="nebentext">Webseite, API und KI-Agenten erreichen es dann nicht mehr. Die Daten bleiben.</p>
+}
+<fieldset class="auswahl" aria-describedby="@NameId">
+    <legend>Zugriff</legend>
+    <label><input type="radio" name="@($"zugriff-{Module.Id}")" checked="@Value.Everyone" @onchange="() => ChangeAsync(Value with { Everyone = true })" />Alle</label>
+    <label><input type="radio" name="@($"zugriff-{Module.Id}")" checked="@(!Value.Everyone)" @onchange="() => ChangeAsync(Value with { Everyone = false })" />Auswählen</label>
+</fieldset>
+@if (!Value.Everyone)
+{
+    @if (Overview.GroupsEnabled)
+    {
+        <fieldset class="auswahl" aria-describedby="@NameId">
+            <legend>Gruppen</legend>
+            @foreach (var group in Overview.Groups.Union(_added).Union(Value.Groups))
+            {
+                <label @key="group"><input type="checkbox" checked="@Value.Groups.Contains(group)" @onchange="e => ChangeAsync(Value with { Groups = Toggle(Value.Groups, group, e.Value is true) })" /><bdi>@group</bdi></label>
+            }
+        </fieldset>
+        <form class="felder" @onsubmit="AddGroupAsync">
+            <label class="feld schmal">Weitere Gruppe<input type="text" maxlength="200" autocomplete="off" autocapitalize="off" @bind="_group" @bind:event="oninput" /></label>
+            <button type="submit" class="knopf-rand">Hinzufügen</button>
+        </form>
+    }
+    else
+    {
+        <p class="nebentext">Gruppen aus Authelia sind ausgeschaltet (<code>Auth__Groups</code>).</p>
+    }
+    <fieldset class="auswahl" aria-describedby="@NameId">
+        <legend>Nutzer</legend>
+        @foreach (var user in Overview.Users)
+        {
+            <label @key="user.Id"><input type="checkbox" checked="@Value.Users.Contains(user.Id)" @onchange="e => ChangeAsync(Value with { Users = Toggle(Value.Users, user.Id, e.Value is true) })" /><span><bdi>@user.Name</bdi>@Suffix(user)</span></label>
+        }
+    </fieldset>
+}
+
+@code {
+    private readonly List<string> _added = [];
+    private string _group = "";
+
+    [Parameter, EditorRequired]
+    public required ManagedModule Module { get; set; }
+
+    [Parameter, EditorRequired]
+    public required ModuleOverview Overview { get; set; }
+
+    [Parameter, EditorRequired]
+    public required ModuleRules Value { get; set; }
+
+    [Parameter]
+    public EventCallback<ModuleRules> ValueChanged { get; set; }
+
+    /// <summary>Ob das Modul läuft, aber niemand hineinkommt. Ausgeschaltete Gruppen zählen nicht.</summary>
+    public static bool IsForNobody(ModuleRules rules, ModuleOverview overview)
+        => rules is { Enabled: true, Everyone: false, Users.Count: 0 }
+            && (rules.Groups.Count == 0 || !overview.GroupsEnabled);
+
+    private string NameId => $"modul-{Module.Id}";
+
+    private Task ChangeAsync(ModuleRules rules) => ValueChanged.InvokeAsync(rules);
+
+    private Task AddGroupAsync()
+    {
+        var group = _group.Trim();
+        _group = "";
+        if (group.Length == 0 || Value.Groups.Contains(group))
+            return Task.CompletedTask;
+        _added.Add(group);
+        return ChangeAsync(Value with { Groups = Toggle(Value.Groups, group, true) });
+    }
+
+    private static List<T> Toggle<T>(IReadOnlyList<T> all, T item, bool chosen)
+        => chosen ? [.. all.Union([item])] : [.. all.Where(other => !Equals(other, item))];
+
+    // Authelia lässt gleiche Namen zu, zum Beispiel nach einem Wechsel des Kontos.
+    private string Suffix(KnownUser user)
+        => (Overview.Users.Count(other => other.Name == user.Name) > 1 ? $" …{user.Id.ToString("D")[^4..]}" : "")
+            + (user.Disabled ? " (gesperrt)" : "");
+}

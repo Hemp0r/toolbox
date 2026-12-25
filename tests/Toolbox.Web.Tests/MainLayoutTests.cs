@@ -1,6 +1,7 @@
 using System.Net;
 using AngleSharp.Dom;
 using Bunit;
+using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Web.Layout;
@@ -9,6 +10,97 @@ namespace Toolbox.Web.Tests;
 
 public sealed class MainLayoutTests : WebTest
 {
+    public MainLayoutTests() => Api.OtherModules.AddRange([new("dateien", true), new("bilder", true), new("dokumente", true)]);
+
+    private BunitNavigationManager Browser => (BunitNavigationManager)Services.GetRequiredService<NavigationManager>();
+
+    private IRenderedComponent<MainLayout> RenderLoaded()
+    {
+        var layout = Render<MainLayout>(parameters => parameters.Add(l => l.Body, "<p>Inhalt der Seite</p>"));
+        layout.WaitForAssertion(() => Assert.True(Services.GetRequiredService<Rights>().Loaded));
+        return layout;
+    }
+
+    [Fact]
+    public void Unusable_modules_disappear_from_the_sidebar()
+    {
+        Api.OtherModules.RemoveAll(m => m.Id == "bilder");
+        // Ein fehlerhaftes bleibt: seine Seite sagt, was los ist.
+        Api.OtherModules[0] = new("dateien", false, "Kaputt.");
+
+        var layout = RenderLoaded();
+
+        layout.WaitForAssertion(() => Assert.DoesNotContain("Bilder", Links(layout, "Bereiche")));
+        Assert.Subset(Links(layout, "Bereiche").ToHashSet(), new HashSet<string> { "Snippets", "Dateien", "Generatoren", "Tokens" });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Only_admins_see_the_module_page_link(bool admin)
+    {
+        Api.User = Api.User with { Admin = admin };
+
+        var layout = RenderLoaded();
+
+        layout.WaitForAssertion(() => Assert.Equal(admin, Links(layout, "Bereiche").Contains("Module")));
+    }
+
+    [Fact]
+    public void Start_page_moves_on_when_snippets_is_not_usable()
+    {
+        Api.Module = new("dateien", true);
+        Api.OtherModules.Clear();
+
+        RenderLoaded();
+
+        Assert.Equal("http://localhost/dateien", Address);
+        // Sonst führte "Zurück" im Browser immer wieder hierher.
+        Assert.True(Browser.History.First().Options.ReplaceHistoryEntry);
+    }
+
+    [Fact]
+    public void Address_of_an_unusable_module_explains_itself()
+    {
+        Api.OtherModules.RemoveAll(m => m.Id == "bilder");
+        GoTo("bilder/groesse");
+
+        var layout = RenderLoaded();
+
+        layout.WaitForAssertion(() => Assert.Contains(
+            "Das Modul „bilder“ ist nicht verfügbar.", layout.Find("main .hinweis").TextContent));
+        Assert.Contains("Es ist abgeschaltet oder für dich nicht freigegeben.", layout.Find("main .hinweis").TextContent);
+        Assert.Equal("Bilder", layout.Find("main h1").TextContent);
+        Assert.DoesNotContain("Inhalt der Seite", layout.Markup);
+        Assert.Empty(Links(layout, "Werkzeuge"));
+        Assert.EndsWith("/bilder/groesse", Address);
+    }
+
+    [Fact]
+    public void Failed_loading_hides_nothing()
+    {
+        Api.SessionEnded = true;
+
+        var layout = Render<MainLayout>(parameters => parameters.Add(l => l.Body, "<p>Inhalt der Seite</p>"));
+
+        layout.WaitForAssertion(() => Assert.Contains(Api.Requests, r => r == "GET /api/me"));
+        Assert.Contains("Bilder", Links(layout, "Bereiche"));
+        Assert.DoesNotContain("Module", Links(layout, "Bereiche"));
+        Assert.Contains("Inhalt der Seite", layout.Markup);
+        Assert.Equal("http://localhost/", Address);
+    }
+
+    [Fact]
+    public void Rights_are_forgotten_on_sign_out()
+    {
+        Api.User = Api.User with { Admin = true };
+        var layout = RenderLoaded();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Null(Services.GetRequiredService<Rights>().Me));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -42,6 +42,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/dateien")]
     [InlineData("/teilen")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
     [InlineData("/connect")]
     public async Task Page_with_session_is_html(string path)
     {
@@ -73,6 +74,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/dateien")]
     [InlineData("/teilen")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
     [InlineData("/connect")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]
@@ -128,6 +130,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/bilder")]
     [InlineData("/dateien")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
     [InlineData("/connect")]
     public async Task Page_with_token_is_forbidden(string path)
     {
@@ -236,6 +239,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/dateien")]
     [InlineData("/teilen")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
     [InlineData("/connect")]
     public async Task Pages_answer_head_requests(string path)
     {
@@ -268,6 +272,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/dateien")]
     [InlineData("/teilen")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
     [InlineData("/connect")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]

@@ -338,6 +338,6 @@ public sealed class ImageMetadataPageTests : WebTest
 
         var page = Render<ImageMetadata>();
 
-        page.WaitForAssertion(() => Assert.Contains("Das Modul „bilder“ ist nicht aktiv.", page.Markup));
+        page.WaitForAssertion(() => Assert.Contains("Das Modul „bilder“ ist nicht verfügbar.", page.Markup));
     }
 }
