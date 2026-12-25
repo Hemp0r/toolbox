@@ -125,6 +125,13 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
         group.MapGet("/slow", (HttpContext http, string? go) => HoldAsync(go, http.RequestAborted));
         // Antwortet, ohne den Body zu lesen.
         group.MapPost("/ignore", () => Results.StatusCode(StatusCodes.Status418ImATeapot));
+        // Stirbt mitten in der Antwort.
+        group.MapGet("/crash-half", async (HttpContext http) =>
+        {
+            await http.Response.Body.WriteAsync(new byte[100_000], http.RequestAborted);
+            await http.Response.Body.FlushAsync(http.RequestAborted);
+            Environment.Exit(3);
+        });
         group.MapGet("/half", async (HttpContext http) =>
         {
             await http.Response.Body.WriteAsync(new byte[100_000], http.RequestAborted);

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Toolbox.Host.Processes;
 using Toolbox.TestPackage;
 
 namespace Toolbox.Tests;
@@ -206,5 +208,51 @@ public sealed class PackageModuleTests : IDisposable
         Assert.Equal(HttpStatusCode.BadGateway, crash.StatusCode);
         Assert.Contains("„Probe“ ist abgestürzt", await crash.Content.ReadAsStringAsync(Ct));
         Assert.Equal("pong", await client.GetStringAsync("/api/probe/ping", Ct));
+    }
+
+    [Theory]
+    [InlineData("/api/probe/crash")]
+    [InlineData("/api/probe/crash-half")]
+    public async Task After_a_crash_the_next_request_starts_the_module_again(string crash)
+    {
+        // Die Verbindung bricht ab, bevor der Kern vom Ende des Prozesses erfährt. Hier dauert das besonders lange.
+        using var factory = new ToolboxFactory
+        {
+            Packages = ["probe"],
+            RealProcesses = true,
+            ReplaceServices = services => services.AddSingleton<IModuleLauncher>(
+                provider => new LateLauncher(ActivatorUtilities.CreateInstance<ProcessLauncher>(provider))),
+        };
+        var client = await factory.CreateSessionClient("anna");
+        try
+        {
+            Assert.Equal(HttpStatusCode.BadGateway, (await client.GetAsync(crash, Ct)).StatusCode);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            // Mitten in der Antwort bleibt nur der Abbruch.
+        }
+        Assert.Equal("pong", await client.GetStringAsync("/api/probe/ping", Ct));
+    }
+
+    private sealed class LateLauncher(IModuleLauncher inner) : IModuleLauncher
+    {
+        public IModuleProcess Start(ModuleLaunch launch, ModuleOutput output) => new LateProcess(inner.Start(launch, output));
+    }
+
+    private sealed class LateProcess(IModuleProcess inner) : IModuleProcess
+    {
+        public Task<int> Exited { get; } = LateAsync(inner);
+
+        public void RequestStop() => inner.RequestStop();
+
+        public void Kill() => inner.Kill();
+
+        private static async Task<int> LateAsync(IModuleProcess process)
+        {
+            var code = await process.Exited;
+            await Task.Delay(400);
+            return code;
+        }
     }
 }

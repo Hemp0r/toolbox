@@ -104,6 +104,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
             if (ex is HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded })
                 throw new RejectedException($"Das Ergebnis ist zu groß, erlaubt sind {maxBytes / 1_000_000} MB.");
             logger.LogWarning(ex, "Modul {ModuleId} hat die Anfrage abgebrochen", module.Id);
+            await lease.WaitForEndAsync(ct);
             throw ModuleErrors.Crashed(module);
         }
 

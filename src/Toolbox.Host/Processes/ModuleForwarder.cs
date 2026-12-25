@@ -118,12 +118,13 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         catch (HttpRequestException ex)
         {
             logger.LogWarning(ex, "Modul {ModuleId} hat die Anfrage abgebrochen", module.Id);
+            await lease.WaitForEndAsync(http.RequestAborted);
             await ProblemAsync(http, ModuleErrors.Crashed(module));
             return;
         }
 
         using (response)
-            await AnswerAsync(http, module, response, limit, either.Token);
+            await AnswerAsync(http, module, lease, response, limit, either.Token);
     }
 
     private static HttpRequestMessage CreateRequest(HttpContext http, string target)
@@ -160,8 +161,8 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
     }
 
     private async Task AnswerAsync(
-        HttpContext http, InstalledModule module, HttpResponseMessage response, CancellationTokenSource limit,
-        CancellationToken ct)
+        HttpContext http, InstalledModule module, ModuleLease lease, HttpResponseMessage response,
+        CancellationTokenSource limit, CancellationToken ct)
     {
         http.Response.StatusCode = (int)response.StatusCode;
         foreach (var (name, values) in response.Headers.NonValidated.Concat(response.Content.Headers.NonValidated))
@@ -187,7 +188,10 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
         {
             if (ex is not OperationCanceledException && !http.RequestAborted.IsCancellationRequested)
+            {
                 logger.LogWarning(ex, "Die Antwort von Modul {ModuleId} brach mittendrin ab", module.Id);
+                await lease.WaitForEndAsync(http.RequestAborted);
+            }
             // Eine halbe Antwort darf nicht als fertig ankommen.
             http.Abort();
         }

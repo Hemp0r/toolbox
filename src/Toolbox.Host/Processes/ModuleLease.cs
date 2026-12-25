@@ -21,6 +21,22 @@ public sealed class ModuleLease : IDisposable
 
     internal RunningModule Run { get; }
 
+    /// <summary>
+    /// Nach einem Abbruch durch das Modul, bevor der Aufrufer davon erfährt. Stirbt ein Prozess, reißt zuerst die Verbindung,
+    /// und erst danach gilt er als beendet. Wer gleich noch einmal fragt, träfe sonst wieder den toten.
+    /// </summary>
+    public async Task WaitForEndAsync(CancellationToken ct)
+    {
+        // Höchstens kurz und nach der echten Uhr: Vielleicht lebt das Modul und hat nur diese eine Anfrage abgebrochen.
+        try
+        {
+            await Run.Process.Exited.WaitAsync(TimeSpan.FromSeconds(2), ct);
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+        }
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _released, 1) == 0)
