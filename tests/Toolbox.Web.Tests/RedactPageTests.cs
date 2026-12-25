@@ -421,6 +421,6 @@ public sealed class RedactPageTests : WebTest
 
         var page = Render<Redact>();
 
-        page.WaitForAssertion(() => Assert.Contains("Das Modul „bilder“ ist nicht aktiv.", page.Markup));
+        page.WaitForAssertion(() => Assert.Contains("Das Modul „bilder“ ist nicht verfügbar.", page.Markup));
     }
 }

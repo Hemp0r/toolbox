@@ -1,0 +1,130 @@
+@page "/setup"
+@inject NavigationManager Navigation
+@inject Rights Rights
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+<PageTitle>Einrichtung – Toolbox</PageTitle>
+@if (_closed)
+{
+    <section class="neu">
+        <h1>Einrichtung</h1>
+        <div class="hinweis">
+            <strong>Die Einrichtung ist schon abgeschlossen oder steht einem anderen Konto zu.</strong>
+            <span><a href="">Zur Startseite</a></span>
+        </div>
+    </section>
+}
+else
+{
+    <section class="neu">
+        <h1>Richte die Toolbox ein</h1>
+        @if (_me is not null)
+        {
+            <p class="einleitung">Du @(_me.Admin ? "bist" : "wirst") Admin (<bdi>@_me.Name</bdi>). Admins verwalten Module und Rechte.</p>
+        }
+    </section>
+    @if (_overview is not null)
+    {
+        <section class="kasten" aria-labelledby="wer">
+            <h2 id="wer">Wer darf was benutzen?</h2>
+            <ul>
+                @foreach (var module in _overview.Modules)
+                {
+                    <li class="zeile" @key="module.Id">
+                        <ModuleAccessEditor Module="module" Overview="_overview" Value="_rules[module.Id]" ValueChanged="rules => _rules[module.Id] = rules" />
+                    </li>
+                }
+            </ul>
+        </section>
+        <div class="knoepfe abschluss">
+            <button type="button" class="knopf-rand" @onclick="PostponeAsync">Später</button>
+            @if (ForNobody is { Length: > 0 } names)
+            {
+                <ConfirmButton Label="Einrichtung abschließen" Question="@($"Dann kann niemand {names} benutzen.")" OnConfirm="CompleteAsync" />
+            }
+            else
+            {
+                <button type="button" class="knopf" disabled="@_busy" @onclick="CompleteAsync">Einrichtung abschließen</button>
+            }
+        </div>
+    }
+    else if (_error is null)
+    {
+        <p class="laden">Wird geladen …</p>
+    }
+    @if (_error is not null)
+    {
+        <p class="fehler" role="alert">@_error</p>
+    }
+}
+
+@code {
+    private readonly Dictionary<string, ModuleRules> _rules = [];
+    private Me? _me;
+    private ModuleOverview? _overview;
+    private bool _closed;
+    private bool _busy;
+    private string? _error;
+
+    private string ForNobody => string.Join(", ", _overview!.Modules
+        .Where(module => ModuleAccessEditor.IsForNobody(_rules[module.Id], _overview))
+        .Select(module => ModuleNames.Title(module.Id)));
+
+    protected override async Task OnInitializedAsync() => _error = await Session.TryAsync(async () =>
+    {
+        _me = await Toolbox.GetMeAsync(CancellationToken.None);
+        if (!_me.Setup)
+        {
+            await CloseAsync();
+            return;
+        }
+
+        var overview = await Toolbox.GetModuleOverviewAsync(CancellationToken.None);
+        foreach (var module in overview.Modules)
+            _rules[module.Id] = module.Rules;
+        _overview = overview;
+    });
+
+    // Die Startseite kennt noch den alten Stand und führte sonst gleich wieder hierher.
+    private async Task CloseAsync()
+    {
+        _closed = true;
+        await Session.PostponeSetupAsync();
+        await Rights.LoadAsync();
+    }
+
+    private async Task PostponeAsync()
+    {
+        await Session.PostponeSetupAsync();
+        Navigation.NavigateTo("");
+    }
+
+    private async Task CompleteAsync()
+    {
+        if (_busy)
+            return;
+
+        _busy = true;
+        _error = await Session.TryAsync(async () =>
+        {
+            try
+            {
+                await Toolbox.CompleteSetupAsync(_rules, CancellationToken.None);
+            }
+            catch (ToolboxException ex) when (ex.Error == ToolboxError.Forbidden)
+            {
+                // Jemand war schneller, oder inzwischen gibt es einen Admin per Befehl.
+                await CloseAsync();
+                return;
+            }
+
+            // Auch wenn das Laden der Rechte gleich scheitert, soll die Startseite nicht wieder hierher führen.
+            await Session.PostponeSetupAsync();
+            await Rights.LoadAsync();
+            Session.Announce("Einrichtung abgeschlossen");
+            Navigation.NavigateTo("");
+        });
+        _busy = false;
+    }
+}

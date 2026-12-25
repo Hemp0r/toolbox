@@ -1,6 +1,8 @@
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
+using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Modules;
 
 namespace Toolbox.Host.Mcp;
 
@@ -14,10 +16,12 @@ public static class McpSetup
             .WithHttpTransport(options =>
             {
                 options.SessionMode = HttpServerSessionMode.Stateless;
-                options.ConfigureSessionOptions = (context, server, _) =>
+                options.ConfigureSessionOptions = async (context, server, ct) =>
                 {
-                    server.ToolCollection = context.RequestServices.GetRequiredService<McpTools>().For(context.User);
-                    return Task.CompletedTask;
+                    var services = context.RequestServices;
+                    var user = services.GetRequiredService<ICurrentUser>().Id;
+                    server.ToolCollection = services.GetRequiredService<McpTools>().For(
+                        context.User, await services.GetRequiredService<ModuleAccess>().UsableAsync(user, ct));
                 };
             });
         return services;

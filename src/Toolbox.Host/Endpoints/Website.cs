@@ -24,6 +24,7 @@ public static class Website
         .. Areas.All.Select(area => $"/{area.Path}"),
         .. Areas.All.Where(area => area.Path.Length > 0).Select(area => $"/{area.Path}/{{tool:regex(^[a-z0-9-]+$)}}"),
         "/connect",
+        "/setup",
     ];
 
     /// <summary>Ob die Anfrage einer Datei der Webseite gilt und keiner Seite.</summary>

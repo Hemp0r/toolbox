@@ -42,6 +42,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/dateien")]
     [InlineData("/teilen")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
+    [InlineData("/setup")]
     [InlineData("/connect")]
     public async Task Page_with_session_is_html(string path)
     {
@@ -73,6 +75,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/dateien")]
     [InlineData("/teilen")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
+    [InlineData("/setup")]
     [InlineData("/connect")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]
@@ -128,6 +132,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/bilder")]
     [InlineData("/dateien")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
+    [InlineData("/setup")]
     [InlineData("/connect")]
     public async Task Page_with_token_is_forbidden(string path)
     {
@@ -143,6 +149,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/bilder/x.js")]
     [InlineData("/bilder/a/b")]
     [InlineData("/connect/a")]
+    [InlineData("/setup/a")]
     [InlineData("/_framework/gibtsnicht.js")]
     [InlineData("/_framework/..%2F..%2Fappsettings.json")]
     public async Task Unknown_path_stays_404(string path)
@@ -236,6 +243,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/dateien")]
     [InlineData("/teilen")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
+    [InlineData("/setup")]
     [InlineData("/connect")]
     public async Task Pages_answer_head_requests(string path)
     {
@@ -268,6 +277,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/dateien")]
     [InlineData("/teilen")]
     [InlineData("/tokens")]
+    [InlineData("/module")]
+    [InlineData("/setup")]
     [InlineData("/connect")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]

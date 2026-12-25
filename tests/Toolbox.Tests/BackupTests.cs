@@ -101,6 +101,28 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public async Task Cleanup_skips_disabled_modules()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ran = new List<string>();
+        var provider = _toolbox.Start(["good"], services => services.AddSingleton(ran));
+        await TestToolbox.Migrate(provider);
+        var cleanup = CleanupServiceOf(provider);
+        await cleanup.RunOnceAsync(ct);
+        Assert.Equal(["good"], ran);
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            db.Modules.Add(new ModuleSetting { ModuleId = "good", Disabled = true });
+            await db.SaveChangesAsync(ct);
+        }
+        await cleanup.RunOnceAsync(ct);
+
+        Assert.Equal(["good"], ran);
+    }
+
+    [Fact]
     public async Task Hanging_cleanup_task_times_out_and_is_not_started_twice()
     {
         var recorded = new List<Guid>();

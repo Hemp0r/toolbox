@@ -4,6 +4,7 @@
 @inject ILogger<MainLayout> Logger
 @inject Navigation Navigation
 @inject NavigationManager Manager
+@inject Rights Rights
 @inject Session Session
 @inject ToolboxClient Toolbox
 
@@ -23,12 +24,12 @@
         @if (!_signedOut)
         {
             <nav id="bereiche" aria-label="Bereiche" class="@(_open ? "offen" : null)">
-                @foreach (var area in Navigation.Areas.Where(area => area.Path != TokensPath))
+                @foreach (var area in Navigation.Areas.Where(area => !IsBelow(area) && Rights.Shows(area)))
                 {
                     @LinkTo(area)
                 }
                 <div class="unten">
-                    @foreach (var area in Navigation.Areas.Where(area => area.Path == TokensPath))
+                    @foreach (var area in Navigation.Areas.Where(area => IsBelow(area) && Rights.Shows(area)))
                     {
                         @LinkTo(area)
                     }
@@ -50,6 +51,11 @@
             @* Mit "target" überlässt der Router den Link dem Browser: den Login gibt es nur auf dem Server. *@
             <p><a class="knopf" href="login" target="_top">Neu anmelden</a></p>
         }
+        else if (Navigation.AreaAt(Path) is { Module: { } module } area && !Rights.Shows(area))
+        {
+            <h1>@area.Title</h1>
+            <ModuleHint Id="@module" />
+        }
         else
         {
             <ToolTabs Path="@Path" />
@@ -60,7 +66,7 @@
 
 @code {
     // Steht nicht bei den Werkzeugen, sondern unten beim Abmelden.
-    private const string TokensPath = "tokens";
+    private static bool IsBelow(Area area) => area.Path is "tokens" or "module";
 
     private ElementReference _menu;
     private bool _open;
@@ -72,12 +78,49 @@
 
     private string Path => Manager.ToBaseRelativePath(Manager.Uri);
 
-    protected override void OnInitialized() => Session.Announced += Announce;
+    protected override void OnInitialized()
+    {
+        Session.Announced += Announce;
+        Rights.Changed += OnRightsChanged;
+    }
+
+    protected override Task OnInitializedAsync() => Rights.LoadAsync();
 
     // Der Router setzt bei jedem Seitenwechsel neue Parameter, auch bei "Zurück" im Browser.
-    protected override void OnParametersSet() => _open = false;
+    protected override Task OnParametersSetAsync()
+    {
+        _open = false;
+        return LeaveStartPageAsync();
+    }
 
-    public void Dispose() => Session.Announced -= Announce;
+    public void Dispose()
+    {
+        Session.Announced -= Announce;
+        Rights.Changed -= OnRightsChanged;
+    }
+
+    private void OnRightsChanged() => _ = InvokeAsync(async () =>
+    {
+        StateHasChanged();
+        await LeaveStartPageAsync();
+    });
+
+    /// <summary>
+    /// Führt von der Startseite zur Einrichtung, solange sie aussteht. Sonst zum ersten Bereich, der geht: Die
+    /// Startseite ist ein Modul wie jedes andere, und niemand soll mit einem Hinweis anfangen.
+    /// </summary>
+    private async Task LeaveStartPageAsync()
+    {
+        if (_signedOut || Navigation.AreaAt(Path) is not { Path: "" } start)
+            return;
+
+        var target = Rights.Me is { Setup: true } && !await Session.IsSetupPostponedAsync()
+            ? "setup"
+            : Rights.Shows(start) ? null : Navigation.Areas.FirstOrDefault(Rights.Shows)?.Path;
+        // Wer inzwischen schon weitergeklickt hat, bleibt dort.
+        if (target is not null && !_signedOut && Navigation.AreaAt(Path) == start)
+            Manager.NavigateTo(target, replace: true);
+    }
 
     private void Announce(string message)
     {
@@ -135,7 +178,9 @@
     private async Task SignedOutAsync()
     {
         _signedOut = true;
+        Rights.Clear();
         await Session.ClearDraftAsync();
+        await Session.ForgetPostponedSetupAsync();
         // Zugleich, damit keiner auf einen anderen wartet.
         await Task.WhenAll(States.Select(ClearAsync));
     }

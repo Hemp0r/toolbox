@@ -35,7 +35,8 @@ docker compose up -d
 ```
 
 Nach etwa einer Minute `https://toolbox.<domain>` öffnen und anmelden. Beim ersten Mal fragt Authelia, ob die
-Toolbox zugreifen darf.
+Toolbox zugreifen darf. Danach öffnet sich die Einrichtung der Toolbox: Damit wirst du Admin und legst fest, wer welche
+Module benutzen darf. Melde dich deshalb an, **bevor** du weitere Nutzer anlegst.
 
 `einrichten` überschreibt nie etwas. Ist alles schon eingerichtet, sagt der Befehl das und ändert nichts.
 
@@ -68,7 +69,11 @@ selbst:
     displayname: 'Berta'
     password: '<Text hinter Digest>'
     email: 'berta@example.com'
+    groups: ['familie']
 ```
+
+Gruppen sind freiwillig. Auf der Webseite unter „Module“ lässt sich ein Modul für eine ganze Gruppe freigeben. Die Toolbox
+erfährt sie bei der Anmeldung, mehr dazu in [authelia.md](authelia.md#admins-und-gruppen).
 
 Dann den zweiten Faktor anlegen. Die Ausgabe enthält hinter `secret=` den Schlüssel für die App:
 
@@ -102,7 +107,8 @@ docker compose up -d
 
 Authelia und Caddy bekommen so Fehlerkorrekturen, bleiben aber bei der geprüften Version 4.39 und 2.11. Neuere
 kommen mit einer neuen `compose.yml` aus diesem Repository: herunterladen, die alte ersetzen und beide Befehle
-ausführen. `.env` und `daten` bleiben.
+ausführen. `.env` und `daten` bleiben. Die neue Datei schaltet auch die Gruppen ein, Authelia fragt dann einmal neu, ob die
+Toolbox zugreifen darf.
 
 ## Sicherung
 

@@ -32,6 +32,10 @@ New tools are added as modules, so the toolbox can grow without touching its cor
 - **MCP server** for local AI agents such as Claude Code. It has its own port, an IP allowlist and read-only or
   read-write tokens.
 
+**For more than one person**
+
+- **Admins** choose on the website who may use which module, for single users or whole groups, and can switch modules off.
+
 **Under the hood**
 
 - Sign-in through [Authelia](https://www.authelia.com) (OpenID Connect), so there are no passwords in Toolbox.

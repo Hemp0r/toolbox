@@ -134,7 +134,7 @@ public sealed class McpTests : IDisposable
             new(ToolboxClaims.Module, "good"), new(ToolboxClaims.Module, id), new(ToolboxClaims.Write, "true"),
         ]));
         Assert.Equal(["good_change", "good_crash", "good_ping"],
-            factory.Services.GetRequiredService<McpTools>().For(both).Select(t => t.ProtocolTool.Name).Order());
+            factory.Services.GetRequiredService<McpTools>().For(both, new HashSet<string> { "good", id }).Select(t => t.ProtocolTool.Name).Order());
         await using var agent = await factory.CreateMcpClient("anna", "good", write: false);
         Assert.Equal("pong anna", Text(await Call(agent, "good_ping")));
     }

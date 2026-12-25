@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Cli;
@@ -43,9 +42,7 @@ builder.Services.AddToolboxMcp();
 builder.Services.AddToolboxShare(share);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
-builder.Services.AddHealthChecks().AddCheck("modules", () => catalog.Entries.All(e => e.IsActive)
-    ? HealthCheckResult.Healthy()
-    : HealthCheckResult.Degraded());
+builder.Services.AddHealthChecks().AddCheck<ModuleHealth>("modules");
 builder.Services.AddSingleton<IHeavyWork, HeavyWork>();
 // Zuletzt, damit TryAdd in einem Modul die Registrierungen des Kerns sieht.
 catalog.ConfigureServices(builder.Services, config);
@@ -80,9 +77,11 @@ app.UseStatusCodePages();
 app.UseOriginCheck();
 app.UseLoginLimit();
 app.UseAuthentication();
+app.UseModuleSwitch();
 app.UseAuthorization();
 
 app.MapCoreEndpoints();
+app.MapModuleEndpoints();
 app.MapTokenEndpoints();
 app.MapConnectEndpoints();
 app.MapToolboxMcp();

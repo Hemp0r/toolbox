@@ -15,7 +15,7 @@ partial class CoreDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224152839_AgentTokens";
+    public override string LastMigrationId => "20261225202628_AdminUndRechte";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -61,6 +61,54 @@ partial class CoreDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("core_tokens");
             });
 
+        modelBuilder.Entity("Toolbox.Host.Data.CompletedSetup", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime>("CompletedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("CompletedBy")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.ToTable("core_setup");
+            });
+
+        modelBuilder.Entity("Toolbox.Host.Data.ModuleGrant", b =>
+            {
+                b.Property<string>("ModuleId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Kind")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ModuleId", "Kind", "Subject");
+
+                b.ToTable("core_module_grants");
+            });
+
+        modelBuilder.Entity("Toolbox.Host.Data.ModuleSetting", b =>
+            {
+                b.Property<string>("ModuleId")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Disabled")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Restricted")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("ModuleId");
+
+                b.ToTable("core_modules");
+            });
+
         modelBuilder.Entity("Toolbox.Host.Data.User", b =>
             {
                 b.Property<Guid>("Id")
@@ -71,6 +119,16 @@ partial class CoreDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<bool>("Disabled")
+                    .HasColumnType("INTEGER");
+
+                b.PrimitiveCollection<string>("Groups")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("GroupsReadAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsAdmin")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Issuer")

@@ -10,7 +10,10 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation, Toolbox
     // Nur für diesen Tab und nur, bis er geschlossen wird.
     private const string DraftKey = "toolbox-entwurf";
 
+    private const string SetupKey = "toolbox-einrichtung-spaeter";
+
     private Guid? _user;
+    private bool _setupPostponed;
 
     /// <summary>Eine Meldung für Vorleser; ausgeben muss sie das Layout.</summary>
     public event Action<string>? Announced;
@@ -80,6 +83,47 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation, Toolbox
         catch (JSException)
         {
             // Wie oben.
+        }
+    }
+
+    /// <summary>"Später": bis zum Abmelden oder Schließen des Tabs führt die Startseite nicht zur Einrichtung.</summary>
+    public async Task PostponeSetupAsync()
+    {
+        _setupPostponed = true;
+        try
+        {
+            await js.InvokeVoidAsync("sessionStorage.setItem", SetupKey, "1");
+        }
+        catch (JSException)
+        {
+            // Dann gilt es bis zum Neuladen.
+        }
+    }
+
+    public async Task<bool> IsSetupPostponedAsync()
+    {
+        try
+        {
+            return _setupPostponed
+                || (_setupPostponed = await js.InvokeAsync<string?>("sessionStorage.getItem", SetupKey) is not null);
+        }
+        catch (JSException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Beim Abmelden, damit der Nächste an diesem Browser gefragt wird.</summary>
+    public async Task ForgetPostponedSetupAsync()
+    {
+        _setupPostponed = false;
+        try
+        {
+            await js.InvokeVoidAsync("sessionStorage.removeItem", SetupKey);
+        }
+        catch (JSException)
+        {
+            // Dann steht dort auch nichts.
         }
     }
 

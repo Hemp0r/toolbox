@@ -117,6 +117,10 @@
         }
         catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
         {
+            // Abgeschaltet antwortet das Modul genauso, dann liegt das Snippet aber noch da.
+            if (await ModuleHint.LoadAsync(Toolbox, "snippets") is not { Active: true })
+                throw new ToolboxException(
+                    ToolboxError.NotFound, "Das Modul „snippets“ ist nicht verfügbar. Gelöscht wurde nichts.");
             // Abgelaufen oder anderswo gelöscht: weg ist weg.
         }
         await OnDeleted.InvokeAsync();

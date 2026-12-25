@@ -13,7 +13,7 @@ namespace Toolbox.Host.Mcp;
 /// <summary>
 /// Der MCP-Server der Toolbox: eine Adresse für alle Module. Zugang, Rechte und Fehler regelt der Kern, Module
 /// hängen nur ihre Werkzeuge ein. Welche ein Agent sieht, entscheidet jede Anfrage neu nach Modulen und Recht
-/// seines Tokens.
+/// seines Tokens und nach dem Zugriff seines Nutzers.
 /// </summary>
 public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools> logger)
 {
@@ -51,12 +51,14 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
     }
 
     /// <summary>Was dieser Agent sieht und benutzen darf.</summary>
-    public McpServerPrimitiveCollection<McpServerTool> For(ClaimsPrincipal agent)
+    /// <param name="usable">Die Module, die sein Nutzer gerade benutzen darf.</param>
+    public McpServerPrimitiveCollection<McpServerTool> For(ClaimsPrincipal agent, IReadOnlySet<string> usable)
     {
         var write = agent.HasClaim(claim => claim.Type == ToolboxClaims.Write);
         var visible = new McpServerPrimitiveCollection<McpServerTool>();
         foreach (var (moduleId, tool, writes) in _all)
-            if ((write || !writes) && agent.HasClaim(ToolboxClaims.Module, moduleId))
+            if ((write || !writes) && usable.Contains(moduleId)
+                && agent.HasClaim(ToolboxClaims.Module, moduleId))
                 visible.Add(tool);
         return visible;
     }

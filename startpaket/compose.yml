@@ -38,6 +38,8 @@ services:
       Auth__Authority: "https://auth.${TOOLBOX_DOMAIN:-nicht-eingerichtet.invalid}"
       Auth__ClientId: "toolbox"
       Auth__ClientSecretFile: "/run/secrets/toolbox_client_secret"
+      # Gruppen aus users.yml, um Module für sie freizugeben.
+      Auth__Groups: "true"
       Proxy__KnownNetworks__0: "${TOOLBOX_SUBNETZ:-172.30.93.0/24}"
     volumes:
       - "./daten/toolbox:/data"

@@ -1,9 +1,17 @@
 <div class="hinweis">
-    <strong>Das Modul „@Id“ ist nicht aktiv.</strong>
-    <span>Solange es nicht läuft, geht hier nichts.</span>
-    @if (Module?.Error is { } error)
+    @if (Module is null)
     {
-        <span>@error</span>
+        <strong>Das Modul „@Id“ ist nicht verfügbar.</strong>
+        <span>Es ist abgeschaltet oder für dich nicht freigegeben.</span>
+    }
+    else
+    {
+        <strong>Das Modul „@Id“ ist nicht aktiv.</strong>
+        <span>Solange es nicht läuft, geht hier nichts.</span>
+        @if (Module.Error is { } error)
+        {
+            <span>@error</span>
+        }
     }
 </div>
 
@@ -11,7 +19,7 @@
     [Parameter, EditorRequired]
     public required string Id { get; set; }
 
-    /// <summary>null, wenn die Toolbox es gar nicht kennt.</summary>
+    /// <summary>null, wenn die Toolbox es diesem Nutzer nicht nennt.</summary>
     [Parameter]
     public ModuleInfo? Module { get; set; }
 

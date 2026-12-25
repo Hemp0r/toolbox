@@ -333,7 +333,7 @@ public sealed class DocumentMetadataPageTests : WebTest
         Api.OtherModules.Clear();
         var page = Render<DocumentMetadata>();
 
-        page.WaitForAssertion(() => Assert.Contains("Das Modul „dokumente“ ist nicht aktiv.", page.Markup));
+        page.WaitForAssertion(() => Assert.Contains("Das Modul „dokumente“ ist nicht verfügbar.", page.Markup));
     }
 
     [Fact]

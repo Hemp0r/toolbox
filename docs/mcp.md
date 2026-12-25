@@ -1,7 +1,7 @@
 # KI-Agenten anbinden
 
 Die Toolbox ist ein MCP-Server mit einer Adresse für alle Module: `/mcp`. Darüber lesen und schreiben lokale Agenten
-wie Claude Code. Welche Module ein Agent sieht, steht in seinem Token.
+wie Claude Code. Welche Module ein Agent sieht, steht in seinem Token, und nie mehr, als sein Nutzer selbst benutzen darf.
 
 Dafür müssen **drei Dinge zugleich** stimmen:
 
@@ -85,6 +85,6 @@ KI-Anbieter. Aus demselben Grund können Agenten abgelegte Dateien nur auflisten
 | 403, Log: `Adresse steht nicht in Mcp:AllowedNetworks` | siehe Schritt 2 |
 | 403, Log: `über einen Proxy weitergeleitet` | der Agent geht über einen Proxy statt direkt an den Port |
 | 404 | der normale Port statt 8081 oder die alte Adresse `/api/<id>/mcp`: Agent mit `/mcp` neu eintragen, das Token gilt weiter |
-| verbunden, aber Werkzeuge fehlen | das Token nennt das Modul nicht, hat nur Leserecht, oder das Modul ist nicht aktiv |
+| verbunden, aber Werkzeuge fehlen | das Token nennt das Modul nicht, hat nur Leserecht, oder das Modul ist nicht aktiv, abgeschaltet oder für den Nutzer nicht freigegeben |
 | 429 | zu viele falsche Tokens von dieser Adresse, kurz warten |
 | Container startet nicht, Log nennt `Mcp:…` | ungültige Adresse, `/0` oder ein schon benutzter Port |

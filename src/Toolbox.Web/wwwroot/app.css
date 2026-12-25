@@ -106,8 +106,13 @@ textarea { padding: 14px; font: 15px/1.5 ui-monospace, monospace; resize: vertic
 
 .auswahl { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 0 20px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .auswahl legend { padding: 0; color: var(--nebentext); font-size: 14px; }
-.auswahl label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 16px; }
-.auswahl input { flex: none; width: 20px; min-height: 0; height: 20px; margin: 0; padding: 0; accent-color: var(--akzent); }
+.auswahl label, .schalter { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 16px; }
+.auswahl input, .schalter input { flex: none; width: 20px; min-height: 0; height: 20px; margin: 0; padding: 0; accent-color: var(--akzent); }
+
+/* Regeln eines Moduls: je Abschnitt eine Zeile. */
+.zeile > .auswahl, .zeile > .felder, .zeile > .speichern { margin-top: 10px; }
+.zeile > .nebentext { margin: 6px 0 0; }
+.speichern { align-items: center; }
 
 .auswahl .erklaerung { flex-basis: 100%; }
 .auswahl:disabled label { color: var(--nebentext); }
@@ -117,6 +122,9 @@ textarea { padding: 14px; font: 15px/1.5 ui-monospace, monospace; resize: vertic
 .ablage.darueber { border-color: var(--akzent); background: #E0EEEA; }
 .zeile-text .fehler { font-size: 14px; }
 .zeile-text progress { display: block; width: 100%; height: 8px; margin-top: 8px; accent-color: var(--akzent); }
+.kasten h2 { margin: 0; padding: 14px 16px; border-bottom: 1px solid #DCE4E1; font-size: 18px; font-weight: 600; }
+.abschluss { justify-content: space-between; margin-top: 20px; }
+.abschluss ~ .fehler { margin-top: 12px; }
 .kasten + .kasten { margin-top: 28px; }
 
 .neues-token {

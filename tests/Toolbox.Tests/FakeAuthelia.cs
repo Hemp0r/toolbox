@@ -31,6 +31,9 @@ public sealed class FakeAuthelia : HttpMessageHandler
 
     public string Username { get; set; } = "anna";
 
+    /// <summary>Was unter "groups" im UserInfo steht: Liste, Text oder null für keine Angabe.</summary>
+    public object? Groups { get; set; }
+
     /// <summary>Bietet wie Authelia Pushed Authorization Requests an; vor der ersten Anfrage setzen.</summary>
     public bool OffersPar { get; set; }
 
@@ -66,7 +69,9 @@ public sealed class FakeAuthelia : HttpMessageHandler
             "/jwks" => Json(new { keys = new[] { PublicKey() } }),
             "/token" => Json(new { access_token = "test-access-token", token_type = "Bearer", id_token = IdToken() }),
             // Wie Authelia: preferred_username steht nur im UserInfo, nicht im ID-Token.
-            "/userinfo" => Json(new { sub = Subject, preferred_username = Username }),
+            "/userinfo" => Json(Groups is null
+                ? new { sub = Subject, preferred_username = Username }
+                : new { sub = Subject, preferred_username = Username, groups = Groups }),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound),
         };
     }

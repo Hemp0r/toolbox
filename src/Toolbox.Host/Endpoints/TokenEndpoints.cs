@@ -29,9 +29,11 @@ public static class TokenEndpoints
 
     private static async Task<IResult> CreateAsync(
         CreateTokenRequest request, ICurrentUser user, TokenService service, ModuleCatalog catalog,
-        CancellationToken ct)
+        ModuleAccess access, CancellationToken ct)
     {
-        var errors = Validate(request, catalog);
+        var usable = await access.UsableAsync(user.Id, ct);
+        var errors = Validate(
+            request, catalog.Entries.Where(e => e.IsActive && usable.Contains(e.Id)).Select(e => e.Id).ToHashSet());
         if (errors.Count > 0)
             return Results.ValidationProblem(errors);
 
@@ -46,7 +48,7 @@ public static class TokenEndpoints
     }
 
     // Aus JSON kann trotz der Typen auch null ankommen.
-    private static Dictionary<string, string[]> Validate(CreateTokenRequest request, ModuleCatalog catalog)
+    private static Dictionary<string, string[]> Validate(CreateTokenRequest request, HashSet<string> modules)
     {
         var errors = new Dictionary<string, string[]>();
 
@@ -55,9 +57,8 @@ public static class TokenEndpoints
         else if (request.Name.Length > MaxNameLength)
             errors["name"] = [$"Erlaubt sind höchstens {MaxNameLength} Zeichen."];
 
-        var active = catalog.Entries.Where(e => e.IsActive).Select(e => e.Id).ToHashSet();
-        if (request.Modules is not { Length: > 0 } || !request.Modules.All(active.Contains))
-            errors["modules"] = [$"Mindestens eines dieser Module ist erforderlich: {string.Join(", ", active)}."];
+        if (request.Modules is not { Length: > 0 } || !request.Modules.All(modules.Contains))
+            errors["modules"] = [$"Mindestens eines dieser Module ist erforderlich: {string.Join(", ", modules)}."];
 
         if (request.ExpiresInDays is < 1 or > MaxDays)
             errors["expiresInDays"] = [$"Erlaubt sind 1 bis {MaxDays} Tage."];

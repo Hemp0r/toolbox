@@ -3,7 +3,21 @@ using System.Text.Json.Serialization;
 
 namespace Toolbox.Client;
 
-public sealed record Me(Guid Id, string Name);
+/// <param name="Admin">Darf Module und Rechte verwalten.</param>
+/// <param name="Setup">Darf die Einrichtung abschließen, die noch aussteht.</param>
+public sealed record Me(Guid Id, string Name, bool Admin = false, bool Setup = false);
+
+/// <param name="Everyone">Alle dürfen es benutzen; die Listen bleiben für später gespeichert.</param>
+public sealed record ModuleRules(bool Enabled, bool Everyone, IReadOnlyList<Guid> Users, IReadOnlyList<string> Groups);
+
+public sealed record ManagedModule(string Id, bool Active, string? Error, ModuleRules Rules);
+
+public sealed record KnownUser(Guid Id, string Name, bool Disabled);
+
+/// <param name="Groups">Alle, die bei Nutzern oder Modulen vorkommen.</param>
+/// <param name="GroupsEnabled">Ob die Toolbox Gruppen aus Authelia liest. Sonst wirken sie nicht.</param>
+public sealed record ModuleOverview(
+    IReadOnlyList<ManagedModule> Modules, IReadOnlyList<KnownUser> Users, IReadOnlyList<string> Groups, bool GroupsEnabled);
 
 /// <param name="Error">Warum das Modul nicht läuft. Die Toolbox nennt das nur einer Browser-Sitzung.</param>
 public sealed record ModuleInfo(string Id, bool Active, string? Error = null);

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
+using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Data;
 using Toolbox.Host.Modules;
@@ -32,16 +33,18 @@ public static class ConnectEndpoints
 
     public static void MapConnectEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/connect", CreateCode).RequireAuthorization(AuthSetup.SessionPolicy);
+        app.MapPost("/api/connect", CreateCodeAsync).RequireAuthorization(AuthSetup.SessionPolicy);
         app.MapPost("/api/connect/token", RedeemAsync)
             .AllowAnonymous()
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes));
     }
 
-    private static IResult CreateCode(
-        ConnectRequest request, ClaimsPrincipal session, ConnectCodes codes, ModuleCatalog catalog)
+    private static async Task<IResult> CreateCodeAsync(
+        ConnectRequest request, ClaimsPrincipal session, ICurrentUser user, ConnectCodes codes, ModuleCatalog catalog,
+        ModuleAccess access, CancellationToken ct)
     {
-        if (!catalog.Entries.Any(e => e.Id == Module && e.IsActive))
+        if (!catalog.Entries.Any(e => e.Id == Module && e.IsActive)
+            || !(await access.UsableAsync(user.Id, ct)).Contains(Module))
             return Refused($"Das Modul „{Module}“ ist nicht aktiv.");
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > MaxNameLength
             // Unsichtbare Zeichen könnten den Namen anders aussehen lassen, als er ist.

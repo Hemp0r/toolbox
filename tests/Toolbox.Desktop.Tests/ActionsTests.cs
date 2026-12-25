@@ -105,6 +105,16 @@ public sealed class ActionsTests
         Assert.Equal("Vorher", _clipboard.Text);
     }
 
+    [Fact]
+    public async Task Switched_off_module_is_not_a_deleted_snippet()
+    {
+        _api.Answer = () => FakeToolbox.Problem(HttpStatusCode.NotFound);
+
+        Assert.Equal(
+            new Notice("Nichts geholt", "Auf der Toolbox läuft das Modul „snippets“ nicht.", true),
+            await _actions.FetchAsync(Guid.NewGuid(), Ct));
+    }
+
     public static readonly TheoryData<string, string> Failures = new()
     {
         { "netz", "Die Toolbox ist nicht erreichbar. Besteht eine Verbindung zum Netz?" },
@@ -114,7 +124,7 @@ public sealed class ActionsTests
         { "proxy", "Die Toolbox ist gerade nicht erreichbar." },
         { "token", "Das Token ist abgelaufen oder widerrufen. Verbinde die App neu." },
         { "gesperrt", "Zu viele Versuche. Bitte eine Minute warten." },
-        { "recht", "Das Token gilt nicht für Snippets. Erstelle eines mit dem Modul „snippets“." },
+        { "recht", "Snippets sind für dich nicht freigegeben, oder das Token gilt nicht für das Modul „snippets“." },
         { "modul", "Auf der Toolbox läuft das Modul „snippets“ nicht." },
         { "weiterleitung", "Statt der Toolbox antwortet eine Weiterleitung. Stimmt die Adresse?" },
         { "html", "Unerwartete Antwort (Status 200). Stimmt die Adresse der Toolbox?" },

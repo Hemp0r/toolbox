@@ -13,6 +13,8 @@ internal sealed record ConnectRequest(string Challenge, string Name);
 
 internal sealed record RedeemCodeRequest(string Code, string Verifier);
 
+internal sealed record CompleteSetupRequest(IReadOnlyDictionary<string, ModuleRules> Modules);
+
 /// <summary>Die Felder aus Problem Details, die für Menschen gedacht sind. Der Titel ist immer englisch.</summary>
 internal sealed record Problem(string? Detail = null, Dictionary<string, string[]>? Errors = null);
 
@@ -22,6 +24,9 @@ internal sealed record Problem(string? Detail = null, Dictionary<string, string[
     JsonSerializerDefaults.Web, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(Me))]
 [JsonSerializable(typeof(IReadOnlyList<ModuleInfo>))]
+[JsonSerializable(typeof(ModuleOverview))]
+[JsonSerializable(typeof(ModuleRules))]
+[JsonSerializable(typeof(CompleteSetupRequest))]
 [JsonSerializable(typeof(Snippet))]
 [JsonSerializable(typeof(SnippetPage))]
 [JsonSerializable(typeof(StoredFile))]

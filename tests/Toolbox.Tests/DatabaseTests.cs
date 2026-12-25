@@ -124,7 +124,8 @@ public sealed class DatabaseTests : IDisposable
 
         Assert.True(_toolbox.Catalog.Entries.Single(e => e.Id == "good").IsActive);
         Assert.Equal(
-            ["__EFMigrationsLock", "core___EFMigrationsHistory", "core_tokens", "core_users",
+            ["__EFMigrationsLock", "core___EFMigrationsHistory", "core_module_grants", "core_modules", "core_setup",
+             "core_tokens", "core_users",
              "good___EFMigrationsHistory", "good_items"],
             (await Tables()).Order(StringComparer.Ordinal));
         using var scope = provider.CreateScope();
@@ -187,6 +188,29 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal(contents, await TestToolbox.Query(_toolbox.DatabaseFile, $"SELECT Content {rows}"));
         Assert.Equal(contents.Select(c => $"{Encoding.UTF8.GetByteCount(c)}"),
             await TestToolbox.Query(_toolbox.DatabaseFile, $"SELECT Size {rows}"));
+        Assert.Single(_toolbox.BackupNames("pre-migration-*"));
+    }
+
+    [Fact]
+    public async Task Existing_users_survive_the_migration()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var provider = await _toolbox.StartAndMigrate();
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>().Database;
+            await db.MigrateAsync("20261224152839_AgentTokens", ct);
+            foreach (var name in new[] { "anna", "bert" })
+                await db.ExecuteSqlAsync(
+                    $"INSERT INTO core_users (Id, Issuer, Subject, Name, Disabled, SessionStamp, CreatedAt) VALUES ({Guid.CreateVersion7()}, 'i', {name}, {name}, 0, {Guid.NewGuid()}, '2026-12-01 00:00:00')", ct);
+        }
+
+        provider = await _toolbox.StartAndMigrate();
+
+        await using var after = provider.CreateAsyncScope();
+        var users = await after.ServiceProvider.GetRequiredService<CoreDbContext>().Users.OrderBy(u => u.Name).ToListAsync(ct);
+        Assert.Equal(["anna", "bert"], users.Select(u => u.Name));
+        Assert.All(users, u => Assert.Equal((false, 0, null), (u.IsAdmin, u.Groups.Length, u.GroupsReadAt)));
         Assert.Single(_toolbox.BackupNames("pre-migration-*"));
     }
 

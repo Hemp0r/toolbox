@@ -187,6 +187,26 @@ public sealed class FilesPageTests : WebTest
     }
 
     [Fact]
+    public async Task Upload_continues_after_the_module_was_switched_off()
+    {
+        var page = Open();
+        var part = PartAt(0);
+        Add(page, ("a.bin", 5));
+        page.WaitForAssertion(() => Assert.Single(Sent()));
+        var index = Api.OtherModules.FindIndex(m => m.Id == "dateien");
+        Api.OtherModules[index] = new("dateien", false);
+        part.SetResult(new PartResult(404, null));
+
+        await PassTimeUntil(() => Rows(page) is [var row] && row.StartsWith("a.bin: Das Modul „dateien“ ist nicht verfügbar.", StringComparison.Ordinal));
+        Api.OtherModules[index] = new("dateien", true);
+        part.SetResult(new PartResult(200, null));
+        Button(page, "Erneut versuchen").Click();
+
+        page.WaitForAssertion(() => Assert.Empty(Queue.Items));
+        Assert.Single(Api.Requests, r => r.StartsWith("POST /api/dateien", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Cancelled_upload_is_deleted_and_the_next_one_starts()
     {
         var page = Open();
