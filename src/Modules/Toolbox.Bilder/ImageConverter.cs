@@ -24,7 +24,8 @@ internal sealed class ImageConverter(IHeavyWork heavy)
             new HeavyJob
             {
                 Program = typeof(Worker),
-                Arguments = [output.Name, stripMetadata.ToString(), Text(size.Width), Text(size.Height), size.Fit.ToString()],
+                Arguments =
+                    [output.Name, stripMetadata.ToString(), Text(size.Width), Text(size.Height), size.Fit.ToString()],
                 MediaType = output.MediaType,
                 MaxInputBytes = MaxBytes,
                 TooLarge = "Die Datei ist zu groß. Erlaubt sind 30 MB je Bild.",
@@ -36,13 +37,14 @@ internal sealed class ImageConverter(IHeavyWork heavy)
 
     private static ImageSize ReadSize(string? width, string? height, string? fit)
     {
-        var size = new ImageSize(ReadSide(width, "width"), ReadSide(height, "height"), (fit ?? "inside").ToLowerInvariant() switch
+        var chosen = (fit ?? "inside").ToLowerInvariant() switch
         {
             "inside" => Fit.Inside,
             "cover" => Fit.Cover,
             _ => throw new RejectedException(
                 $"Unbekannt: fit. Möglich sind: {string.Join(", ", FitNames)}.", field: "fit"),
-        });
+        };
+        var size = new ImageSize(ReadSide(width, "width"), ReadSide(height, "height"), chosen);
         if (size.Fit == Fit.Cover && (size.Width is null || size.Height is null))
             throw new RejectedException("Zum Zuschneiden braucht es Breite und Höhe.");
         return size;
@@ -53,7 +55,8 @@ internal sealed class ImageConverter(IHeavyWork heavy)
     {
         if (text is null)
             return null;
-        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var side) && side is >= 1 and <= ImageSize.MaxSide)
+        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var side)
+            && side is >= 1 and <= ImageSize.MaxSide)
             return side;
         throw new RejectedException("Breite und Höhe müssen zwischen 1 und 50.000 Pixel liegen.", field: field);
     }

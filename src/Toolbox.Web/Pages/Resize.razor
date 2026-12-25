@@ -1,0 +1,21 @@
+@page "/bilder/groesse"
+@attribute [ToolPage("bilder", "Größe", 1)]
+@inject ResizeQueue Queue
+
+<PageTitle>Bildgröße – Toolbox</PageTitle>
+<ImageBatch Queue="Queue" Title="Bildgröße ändern">
+    <Settings>
+        <div class="felder">
+            <label class="feld">Breite in Pixel<input type="text" inputmode="numeric" placeholder="z. B. 1920" autocomplete="off" disabled="@Queue.Running" value="@Queue.Width" @oninput="e => Queue.SetWidthAsync((string)e.Value!)" /></label>
+            <label class="feld">Höhe in Pixel<input type="text" inputmode="numeric" placeholder="z. B. 1080" autocomplete="off" disabled="@Queue.Running" value="@Queue.Height" @oninput="e => Queue.SetHeightAsync((string)e.Value!)" /></label>
+        </div>
+        <fieldset class="auswahl" disabled="@Queue.Running">
+            <legend>Anpassen</legend>
+            <label><input type="radio" name="anpassen" aria-describedby="anpassen" checked="@(Queue.Fit == "inside")" @onchange="@(() => Queue.SetFitAsync("inside"))" />Einpassen</label>
+            <label><input type="radio" name="anpassen" aria-describedby="anpassen" checked="@(Queue.Fit == "cover")" @onchange="@(() => Queue.SetFitAsync("cover"))" />Zuschneiden</label>
+            <span class="nebentext erklaerung" id="anpassen">@(Queue.Fit == "inside"
+                ? "Das ganze Bild bleibt, eine der beiden Angaben genügt. Vergrößert wird nie."
+                : "Füllt Breite und Höhe aus und schneidet ringsum ab, was übersteht. Vergrößert wird nie.")</span>
+        </fieldset>
+    </Settings>
+</ImageBatch>

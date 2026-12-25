@@ -1,7 +1,7 @@
 # Webseite und Desktop-App benutzen
 
 Die **Webseite** ist die Adresse der Toolbox, zum Beispiel `https://toolbox.example.com`. Dort
-liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren, und es ist nichts einzurichten.
+liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren und verkleinern, und es ist nichts einzurichten.
 Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
@@ -23,6 +23,18 @@ gibt es einzeln oder zusammen als ZIP. Kaputte Dateien nennt die Seite, die übr
 - Die Toolbox speichert keine Bilder. Wer die Seite neu lädt oder sich abmeldet, verliert auch die Ergebnisse.
 - Meldet die Seite schon bei kleineren Dateien „zu groß“, fehlt `client_max_body_size 32m` im nginx, siehe
   [authelia.md](authelia.md).
+
+## Bilder verkleinern
+
+Unter „Bilder“, Reiter „Größe“. Bedienung, Formate und Grenzen wie beim Konvertieren, aber mit einer eigenen Liste.
+
+- **Einpassen** behält das ganze Bild, eine der beiden Angaben genügt. **Zuschneiden** braucht Breite und Höhe, füllt beides
+  aus und schneidet von der Mitte aus ab.
+- Vergrößert wird nie. Beim Zuschneiden stimmt trotzdem das Seitenverhältnis, nur mit weniger Pixeln.
+- **Zielformat:** „Wie bisher“ lässt JPEG, PNG und WebP, wie sie sind, alles andere wird JPEG.
+- Die Grenze von WebP gilt für das verkleinerte Bild.
+- Für Skripte: `POST /api/bilder/convert?to=jpeg&width=1920&height=1080&fit=inside`, das Bild als Body. `fit=cover`
+  schneidet zu.
 
 ## Dateien ablegen
 

@@ -19,7 +19,9 @@ internal sealed record ImageSize(int? Width, int? Height, Fit Fit)
     public (int Width, int Height) For(int width, int height)
     {
         var (fromWidth, fromHeight) = CutFor(width, height);
-        var scale = Math.Min(1, Math.Min((Width ?? fromWidth) / (double)fromWidth, (Height ?? fromHeight) / (double)fromHeight));
+        var byWidth = (Width ?? fromWidth) / (double)fromWidth;
+        var byHeight = (Height ?? fromHeight) / (double)fromHeight;
+        var scale = Math.Min(1, Math.Min(byWidth, byHeight));
         return (Side(fromWidth * scale), Side(fromHeight * scale));
     }
 
