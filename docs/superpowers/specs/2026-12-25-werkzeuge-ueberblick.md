@@ -10,7 +10,7 @@ Stand: 25.12.2026. Hält fest, was für alle Pakete gilt. Jedes Paket bekommt ei
 | **F2 Kern** | Module werden gefunden, gemeinsame Sperre für schwere Aufgaben | – | – |
 | **A Generatoren** | QR-Code, Passwörter | keins, nur im Browser | F1 |
 | **B Bilder** | Größe ändern, Metadaten anzeigen, Verpixeln | `bilder` | F1, F2 |
-| **C Dokumente** | PDF, Umwandeln, Metadaten | `dokumente` | F1, F2 |
+| **C Dokumente** | PDF, Metadaten | `dokumente` | F1, F2 |
 | **D0 Öffentliche Routen** | Zugriff ohne Login, eng begrenzt | – (Kern) | F2 |
 | **D1 Kurzlinks** | Link Shortener | `links` | F1, D0 |
 | **D2 Secret Drop** | einmal lesbare Nachrichten | `secrets` | F1, D0 |
@@ -29,7 +29,7 @@ oder 90 Sekunden.
 - **Kurzlinks und Secret Drop:** „Ohne Login erreichbar“ ist je Eintrag wählbar und standardmäßig aus. Anlegen und
   Verwalten geht nur mit Login.
 - **Verpixeln** geht nur von Hand, ohne automatische Erkennung.
-- **DOCX nach PDF** entfällt.
+- **Dokumente umwandeln** entfällt, ebenso das Verkleinern gescannter PDFs.
 
 ## Vorgaben für D, von Claude vorgeschlagen
 
