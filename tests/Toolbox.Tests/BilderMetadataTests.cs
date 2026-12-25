@@ -1,0 +1,494 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using ImageMagick;
+
+namespace Toolbox.Tests;
+
+/// <summary>
+/// Was die Toolbox in Bildern findet. "ort.heic" und "ort.tiff" stammen von macOS: Aufnahme am 14.08.2026 um 18:42 mit
+/// Kamera, Belichtung und GPS-Ort in Berlin.
+/// </summary>
+[Collection("Schwere Aufgaben")]
+public sealed class BilderMetadataTests(BilderTests.Toolbox toolbox) : IClassFixture<BilderTests.Toolbox>
+{
+    private const string Url = "/api/bilder/metadata";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static byte[] File(string name)
+        => System.IO.File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "bilder", name));
+
+    [Theory]
+    [InlineData("heic", false)]
+    [InlineData("heic", true)]
+    [InlineData("jpeg", false)]
+    [InlineData("jpeg", true)]
+    [InlineData("tiff", false)]
+    public async Task Everything_important_is_found(string format, bool southWest)
+    {
+        var picture = format switch
+        {
+            "jpeg" => Picture(MagickFormat.Jpeg, image => image.SetProfile(Photo())),
+            _ => File($"ort.{format}"),
+        };
+        if (southWest)
+            picture = SouthWest(picture);
+
+        var found = await Read(picture);
+
+        Assert.Equal(format.ToUpperInvariant(), Text(found, "format"));
+        Assert.Equal((64, 48), (found.GetProperty("width").GetInt32(), found.GetProperty("height").GetInt32()));
+        Assert.Equal("2026-08-14T18:42:00+02:00", Text(found, "taken"));
+        Assert.Equal("Apple iPhone 17", Text(found, "camera"));
+        Assert.Equal("iPhone 17 back camera", Text(found, "lens"));
+        Assert.Equal("1/120 s, f/1,8, ISO 64, 24 mm", Text(found, "exposure"));
+        Assert.Equal("27.1", Text(found, "software"));
+        Assert.Equal(southWest ? -52.5163 : 52.5163, found.GetProperty("latitude").GetDouble());
+        Assert.Equal(southWest ? -13.3777 : 13.3777, found.GetProperty("longitude").GetDouble());
+        // Was schon oben steht, kommt nicht noch einmal, und der Aufbau der Datei ist keine Angabe über das Bild.
+        var other = Other(found);
+        Assert.DoesNotContain(other.Keys, name => name.StartsWith("GPSL", StringComparison.Ordinal));
+        Assert.DoesNotContain("Make", other.Keys);
+        Assert.DoesNotContain("Orientation", other.Keys);
+        Assert.DoesNotContain("StripByteCounts", other.Keys);
+    }
+
+    [Theory]
+    [InlineData(MagickFormat.Png)]
+    [InlineData(MagickFormat.WebP)]
+    [InlineData(MagickFormat.Avif)]
+    public async Task Other_formats_work_too(MagickFormat format)
+    {
+        var found = await Read(Picture(format, image => image.SetProfile(Photo())));
+
+        Assert.Equal(52.5163, found.GetProperty("latitude").GetDouble());
+        Assert.Equal("Apple iPhone 17", Text(found, "camera"));
+    }
+
+    /// <summary>Breite und Höhe, wie man das Bild sieht.</summary>
+    [Fact]
+    public async Task Size_is_the_one_of_the_upright_picture()
+    {
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            image.Orientation = Orientation.RightTop;
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.Orientation, (ushort)6);
+            image.SetProfile(exif);
+        }));
+
+        Assert.Equal((48, 64), (found.GetProperty("width").GetInt32(), found.GetProperty("height").GetInt32()));
+        AssertNothing(found);
+    }
+
+    [Theory]
+    [InlineData("gedreht.heic")]
+    [InlineData("ort.tiff")]
+    public async Task Size_is_the_one_convert_gives(string name)
+    {
+        using var converted = await (await Client()).PostAsync(
+            "/api/bilder/convert?to=png", new ByteArrayContent(File(name)), Ct);
+        using var expected = new MagickImage(await converted.Content.ReadAsByteArrayAsync(Ct));
+
+        var found = await Read(File(name));
+
+        Assert.Equal(
+            ((int)expected.Width, (int)expected.Height),
+            (found.GetProperty("width").GetInt32(), found.GetProperty("height").GetInt32()));
+    }
+
+    [Theory]
+    [InlineData("2026:08:14 18:42:00", null, "2026-08-14T18:42:00")]
+    [InlineData("2026:08:14 18:42:00", "-05:30", "2026-08-14T18:42:00-05:30")]
+    [InlineData("2026:08:14 18:42:00", "   :  ", "2026-08-14T18:42:00")]
+    [InlineData("0000:00:00 00:00:00", null, null)]
+    [InlineData("    :  :     :  :  ", null, null)]
+    public async Task Date_is_taken_as_it_is(string date, string? zone, string? expected)
+    {
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.DateTimeOriginal, date);
+            if (zone is not null)
+                exif.SetValue(ExifTag.OffsetTimeOriginal, zone);
+            image.SetProfile(exif);
+        }));
+
+        Assert.Equal(expected, Text(found, "taken"));
+    }
+
+    [Theory]
+    [InlineData(1u, 8000u, "1/8000 s")]
+    [InlineData(10u, 1250u, "1/125 s")]
+    [InlineData(5u, 10u, "0,5 s")]
+    [InlineData(30u, 1u, "30 s")]
+    [InlineData(1u, 0u, null)]
+    [InlineData(0u, 1u, null)]
+    public async Task Exposure_is_readable(uint numerator, uint denominator, string? expected)
+    {
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.ExposureTime, new Rational(numerator, denominator, false));
+            image.SetProfile(exif);
+        }));
+
+        Assert.Equal(expected, Text(found, "exposure"));
+    }
+
+    /// <summary>Ohne Empfang schreiben manche Handys einen Ort, der keiner ist.</summary>
+    [Fact]
+    public async Task Broken_location_is_no_location_but_still_shown()
+    {
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.GPSLatitudeRef, "N");
+            exif.SetValue(
+                ExifTag.GPSLatitude, [new Rational(0, 0, false), new Rational(0, 0, false), new Rational(0, 0, false)]);
+            image.SetProfile(exif);
+        }));
+
+        Assert.Equal(JsonValueKind.Null, found.GetProperty("latitude").ValueKind);
+        Assert.Equal(JsonValueKind.Null, found.GetProperty("longitude").ValueKind);
+        Assert.Contains("GPSLatitude", Other(found).Keys);
+    }
+
+    [Theory]
+    [InlineData(MagickFormat.Jpeg)]
+    [InlineData(MagickFormat.WebP)]
+    [InlineData(MagickFormat.Avif)]
+    [InlineData(MagickFormat.Tiff)]
+    public async Task Xmp_alone_is_enough(MagickFormat format)
+    {
+        var found = await Read(Picture(format, image => image.SetProfile(Xmp(
+            """
+            exif:GPSLatitude="52,30.978S" exif:GPSLongitude="13,22,39.72W" exif:DateTimeOriginal="2026-08-14T18:42:00.25+02:00"
+            tiff:Make="Canon" tiff:Model="Canon EOS R5" aux:Lens="RF24-70mm" xmp:CreatorTool="Lightroom" photoshop:City="Berlin"
+            exif:ExposureTime="1/120" exif:FNumber="9/5" exif:FocalLength="24/1"
+            """,
+            """
+            <dc:creator><rdf:Seq><rdf:li>Anna</rdf:li><rdf:li>Bert</rdf:li></rdf:Seq></dc:creator>
+            <dc:description><rdf:Alt><rdf:li xml:lang="x-default">Am Tor</rdf:li></rdf:Alt></dc:description>
+            <exif:ISOSpeedRatings><rdf:Seq><rdf:li>64</rdf:li></rdf:Seq></exif:ISOSpeedRatings>
+            <xmpMM:DerivedFrom rdf:parseType="Resource"><stRef:documentID>geheime-id</stRef:documentID></xmpMM:DerivedFrom>
+            """))));
+
+        Assert.Equal(-52.5163, found.GetProperty("latitude").GetDouble());
+        Assert.Equal(-13.3777, found.GetProperty("longitude").GetDouble());
+        Assert.Equal("2026-08-14T18:42:00+02:00", Text(found, "taken"));
+        Assert.Equal("Canon EOS R5", Text(found, "camera"));
+        Assert.Equal("RF24-70mm", Text(found, "lens"));
+        Assert.Equal("1/120 s, f/1,8, ISO 64, 24 mm", Text(found, "exposure"));
+        Assert.Equal("Lightroom", Text(found, "software"));
+        Assert.Equal("Anna, Bert", Text(found, "artist"));
+        Assert.Equal("Am Tor", Text(found, "description"));
+        var other = Other(found);
+        Assert.Equal("Berlin", other["photoshop:City"]);
+        Assert.Equal("geheime-id", other["xmpMM:DerivedFrom/stRef:documentID"]);
+        Assert.DoesNotContain("exif:GPSLatitude", other.Keys);
+        Assert.DoesNotContain("dc:creator", other.Keys);
+    }
+
+    /// <summary>Wer nur den ersten Ort sähe, wüsste nichts vom zweiten.</summary>
+    [Fact]
+    public async Task Second_location_stays_visible()
+    {
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            image.SetProfile(Photo());
+            image.SetProfile(Xmp("exif:GPSLatitude=\"48,8.0N\" exif:GPSLongitude=\"11,34.0E\" xmp:CreatorTool=\"27.1\"", ""));
+        }));
+
+        Assert.Equal(52.5163, found.GetProperty("latitude").GetDouble());
+        Assert.Equal("48,8.0N", Other(found)["exif:GPSLatitude"]);
+        // Dasselbe zweimal braucht dagegen niemand.
+        Assert.DoesNotContain("xmp:CreatorTool", Other(found).Keys);
+    }
+
+    [Fact]
+    public async Task Comment_and_xmp_in_png_are_found()
+    {
+        var other = Other(await Read(Picture(MagickFormat.Png, image =>
+        {
+            image.Comment = "nur für dich";
+            image.SetProfile(Xmp("photoshop:City=\"Berlin\"", ""));
+        })));
+
+        Assert.Equal("nur für dich", other["comment"]);
+        Assert.Equal("Berlin", other["photoshop:City"]);
+    }
+
+    /// <summary>In GIF steht XMP am Stück und nicht wie alles andere in Blöcken, vor oder hinter dem Bild.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Comment_and_xmp_in_gif_are_found(bool behindThePixels)
+    {
+        var gif = Picture(MagickFormat.Gif, image => image.Comment = "nur für dich");
+        var at = behindThePixels ? gif.Length - 1 : 13 + ((gif[10] & 0x80) == 0 ? 0 : 3 << ((gif[10] & 7) + 1));
+        byte[] xmp =
+        [
+            0x21, 0xFF, 11, .. "XMP DataXMP"u8, .. Xmp("photoshop:City=\"Berlin\"", "").ToByteArray()!,
+            1, .. Enumerable.Range(0, 256).Select(value => (byte)(255 - value)), 0,
+        ];
+
+        var other = Other(await Read([.. gif[..at], .. xmp, .. gif[at..]]));
+
+        Assert.Equal(["Berlin", "nur für dich"], other.Values.Order());
+        Assert.Equal("Berlin", other["photoshop:City"]);
+    }
+
+    [Fact]
+    public async Task Other_sources_are_listed()
+    {
+        var jpeg = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            var iptc = new IptcProfile();
+            iptc.SetValue(IptcTag.Caption, "Am Tor");
+            iptc.SetValue(IptcTag.Byline, "Anna");
+            image.SetProfile(iptc);
+            image.Comment = "nur für dich";
+        }));
+
+        Assert.Equal("Am Tor", Other(jpeg)["IPTC:Caption"]);
+        Assert.Equal("Anna", Other(jpeg)["IPTC:Byline"]);
+        Assert.Equal("nur für dich", Other(jpeg)["comment"]);
+    }
+
+    /// <summary>PNG darf Text auch hinter die Bilddaten schreiben, und viele Programme tun das.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Text_in_png_is_found(bool behindThePixels)
+    {
+        var picture = WithText(
+            Picture(MagickFormat.Png), behindThePixels, ("Author", "Anna"), ("Thumb::URI", "file:///home/anna/geheim.png"));
+
+        var other = Other(await Read(picture));
+
+        Assert.Equal("Anna", other["Author"]);
+        Assert.Equal("file:///home/anna/geheim.png", other["Thumb::URI"]);
+    }
+
+    [Theory]
+    [InlineData(MagickFormat.Jpeg)]
+    [InlineData(MagickFormat.Png)]
+    [InlineData(MagickFormat.WebP)]
+    [InlineData(MagickFormat.Avif)]
+    [InlineData(MagickFormat.Tiff)]
+    [InlineData(MagickFormat.Gif)]
+    [InlineData(MagickFormat.Bmp)]
+    public async Task Picture_without_metadata_has_none(MagickFormat format)
+        => AssertNothing(await Read(Picture(format, image => image.SetProfile(ColorProfiles.AdobeRGB1998))));
+
+    /// <summary>Was "Metadaten entfernen" übrig lässt, darf hier nicht wieder auftauchen.</summary>
+    [Theory]
+    [InlineData("jpeg")]
+    [InlineData("png")]
+    [InlineData("webp")]
+    public async Task Stripped_picture_has_none(string to)
+    {
+        using var stripped = await (await Client()).PostAsync(
+            $"/api/bilder/convert?to={to}&stripMetadata=true", new ByteArrayContent(File("ort.heic")), Ct);
+
+        AssertNothing(await Read(await stripped.Content.ReadAsByteArrayAsync(Ct)));
+    }
+
+    [Fact]
+    public async Task Long_and_binary_values_are_shortened()
+    {
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.ImageDescription, new string('a', 501));
+            exif.SetValue(ExifTag.Copyright, new string('b', 500));
+            exif.SetValue(ExifTag.MakerNote, new byte[1234]);
+            exif.SetValue(ExifTag.UserComment, [.. "ASCII\0\0\0"u8, .. "nur für dich"u8]);
+            exif.SetValue(ExifTag.XPAuthor, Encoding.Unicode.GetBytes("Änne\0"));
+            image.SetProfile(exif);
+        }));
+
+        Assert.Equal(new string('a', 500) + "…", Text(found, "description"));
+        var other = Other(found);
+        Assert.Equal(new string('b', 500), other["Copyright"]);
+        Assert.Equal("1.234 Byte", other["MakerNote"]);
+        Assert.Equal("nur für dich", other["UserComment"]);
+        Assert.Equal("Änne", other["XPAuthor"]);
+    }
+
+    [Fact]
+    public async Task List_ends_after_300_values()
+    {
+        var many = string.Join(' ', Enumerable.Range(1, 400).Select(n => $"photoshop:Feld{n}=\"{n}\""));
+
+        var found = await Read(Picture(MagickFormat.Jpeg, image => image.SetProfile(Xmp(many, ""))));
+
+        Assert.Equal(300, found.GetProperty("other").GetArrayLength());
+    }
+
+    /// <summary>Lesen lässt es sich nicht, aber "keine Metadaten" wäre falsch.</summary>
+    [Theory]
+    [InlineData("<!DOCTYPE x [<!ENTITY a SYSTEM \"file:///etc/passwd\">]><x>&a;</x>")]
+    [InlineData("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><kaputt>")]
+    public async Task Bad_xmp_breaks_nothing(string xmp)
+    {
+        var bytes = Encoding.UTF8.GetBytes(xmp);
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            image.SetProfile(Photo());
+            image.SetProfile(new XmpProfile(bytes));
+        }));
+
+        Assert.Equal("Apple iPhone 17", Text(found, "camera"));
+        Assert.Equal($"{bytes.Length} Byte", Other(found)["XMP"]);
+        Assert.DoesNotContain("root:", found.GetRawText());
+    }
+
+    /// <summary>Sehr tief geschachteltes XML brächte den Prozess sonst zum Absturz.</summary>
+    [Fact]
+    public async Task Deep_xmp_breaks_nothing()
+    {
+        var deep = string.Concat(Enumerable.Repeat("<dc:a>", 2_000)) + string.Concat(Enumerable.Repeat("</dc:a>", 2_000));
+
+        var found = await Read(Picture(MagickFormat.Jpeg, image => image.SetProfile(Xmp("photoshop:City=\"Berlin\"", deep))));
+
+        Assert.Equal("Berlin", Other(found)["photoshop:City"]);
+    }
+
+    [Fact]
+    public async Task Bad_files_are_rejected_like_in_convert()
+    {
+        using var tooMany = new MagickImage(MagickColors.Blue, 10_000, 5_001);
+
+        await Rejects([], HttpStatusCode.BadRequest, "Die Datei ist leer.");
+        await Rejects("hallo"u8.ToArray(), HttpStatusCode.UnsupportedMediaType,
+            "Dieses Format geht nicht. Möglich sind: HEIC/HEIF, JPEG, PNG, WebP, AVIF, TIFF, GIF, BMP.");
+        await Rejects(File("ort.heic")[..^50], HttpStatusCode.BadRequest, "Die Datei ist beschädigt oder unvollständig.");
+        await Rejects([0xFF, 0xD8, 0xFF, 0xE0, 0, 16], HttpStatusCode.BadRequest,
+            "Die Datei ist beschädigt oder unvollständig.");
+        await Rejects(tooMany.ToByteArray(MagickFormat.Png), HttpStatusCode.BadRequest,
+            "Das Bild hat zu viele Pixel (10000 × 5001). Erlaubt sind 50 Megapixel.");
+        await Rejects(new byte[30_000_001], HttpStatusCode.RequestEntityTooLarge,
+            "Die Datei ist zu groß. Erlaubt sind 30 MB je Bild.");
+    }
+
+    [Fact]
+    public async Task Requires_a_sign_in()
+    {
+        using var response = await toolbox.Factory.CreateAnonymousClient()
+            .PostAsync(Url, new ByteArrayContent(File("ort.heic")), Ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    private Task<HttpClient> Client() => toolbox.Factory.CreateTokenClient("anna", "bilder");
+
+    private async Task<JsonElement> Read(byte[] picture)
+    {
+        using var response = await (await Client()).PostAsync(Url, new ByteArrayContent(picture), Ct);
+        var json = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {json}");
+        Assert.Equal("application/json", response.Content.Headers.ContentType!.MediaType);
+        return JsonSerializer.Deserialize<JsonElement>(json);
+    }
+
+    private async Task Rejects(byte[] picture, HttpStatusCode status, string message)
+    {
+        using var response = await (await Client()).PostAsync(Url, new ByteArrayContent(picture), Ct);
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal(message, (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("detail").GetString());
+    }
+
+    private static string? Text(JsonElement found, string name) => found.GetProperty(name).GetString();
+
+    private static Dictionary<string, string> Other(JsonElement found)
+        => found.GetProperty("other").EnumerateArray().ToDictionary(
+            value => value.GetProperty("name").GetString()!, value => value.GetProperty("value").GetString()!);
+
+    private static void AssertNothing(JsonElement found)
+    {
+        foreach (var name in new[] { "taken", "camera", "lens", "exposure", "latitude", "longitude", "software", "artist", "description" })
+            Assert.Equal(JsonValueKind.Null, found.GetProperty(name).ValueKind);
+        Assert.Empty(Other(found));
+    }
+
+    private static byte[] Picture(MagickFormat format, Action<MagickImage>? prepare = null)
+    {
+        using var image = new MagickImage("gradient:red-blue", 64, 48);
+        prepare?.Invoke(image);
+        // Sonst schriebe ImageMagick selbst Uhrzeiten hinein.
+        image.SetArtifact("png:exclude-chunk", "date,tIME");
+        return image.ToByteArray(format);
+    }
+
+    /// <summary>Dieselben Angaben wie in "ort.heic".</summary>
+    private static ExifProfile Photo()
+    {
+        var exif = new ExifProfile();
+        exif.SetValue(ExifTag.Make, "Apple");
+        exif.SetValue(ExifTag.Model, "iPhone 17");
+        exif.SetValue(ExifTag.Software, "27.1");
+        exif.SetValue(ExifTag.DateTimeOriginal, "2026:08:14 18:42:00");
+        exif.SetValue(ExifTag.OffsetTimeOriginal, "+02:00");
+        exif.SetValue(ExifTag.ExposureTime, new Rational(1, 120));
+        exif.SetValue(ExifTag.FNumber, new Rational(9, 5));
+        exif.SetValue(ExifTag.ISOSpeedRatings, [(ushort)64]);
+        exif.SetValue(ExifTag.FocalLength, new Rational(24));
+        exif.SetValue(ExifTag.LensModel, "iPhone 17 back camera");
+        exif.SetValue(ExifTag.GPSLatitudeRef, "N");
+        exif.SetValue(ExifTag.GPSLatitude, [new Rational(52), new Rational(30), new Rational(5868, 100)]);
+        exif.SetValue(ExifTag.GPSLongitudeRef, "E");
+        exif.SetValue(ExifTag.GPSLongitude, [new Rational(13), new Rational(22), new Rational(3972, 100)]);
+        return exif;
+    }
+
+    private static XmpProfile Xmp(string attributes, string elements) => new(Encoding.UTF8.GetBytes(
+        $"""
+        <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about=""
+        xmlns:exif="http://ns.adobe.com/exif/1.0/" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:aux="http://ns.adobe.com/exif/1.0/aux/"
+        xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"
+        xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/" xmlns:stRef="http://ns.adobe.com/xap/1.0/sType/ResourceRef#"
+        {attributes}>{elements}</rdf:Description></rdf:RDF></x:xmpmeta>
+        """));
+
+    /// <summary>Tauscht im EXIF nur die Himmelsrichtungen aus, denn HEIC lässt sich hier nicht schreiben.</summary>
+    private static byte[] SouthWest(byte[] picture)
+    {
+        foreach (var (tag, from, to) in new[] { (1, 'N', 'S'), (3, 'E', 'W') })
+        {
+            byte[] big = [0, (byte)tag, 0, 2, 0, 0, 0, 2, (byte)from];
+            byte[] little = [(byte)tag, 0, 2, 0, 2, 0, 0, 0, (byte)from];
+            var at = Math.Max(picture.AsSpan().IndexOf(big), picture.AsSpan().IndexOf(little));
+            Assert.True(at >= 0);
+            picture[at + 8] = (byte)to;
+        }
+        return picture;
+    }
+
+    private static byte[] WithText(byte[] png, bool behindThePixels, params (string Key, string Text)[] texts)
+    {
+        var chunks = texts.SelectMany(text => Chunk(Encoding.Latin1.GetBytes($"tEXt{text.Key}\0{text.Text}"))).ToArray();
+        var at = png.AsSpan().IndexOf(behindThePixels ? "IEND"u8 : "IDAT"u8) - 4;
+        return [.. png[..at], .. chunks, .. png[at..]];
+    }
+
+    private static byte[] Chunk(byte[] content)
+    {
+        var crc = uint.MaxValue;
+        foreach (var value in content)
+        {
+            crc ^= value;
+            for (var bit = 0; bit < 8; bit++)
+                crc = (crc & 1) == 1 ? 0xEDB88320 ^ (crc >> 1) : crc >> 1;
+        }
+        var chunk = new byte[content.Length + 8];
+        BinaryPrimitives.WriteInt32BigEndian(chunk, content.Length - 4);
+        content.CopyTo(chunk, 4);
+        BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(content.Length + 4), ~crc);
+        return chunk;
+    }
+}
