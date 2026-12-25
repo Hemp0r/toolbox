@@ -1,7 +1,7 @@
 # Webseite und Desktop-App benutzen
 
 Die **Webseite** ist die Adresse der Toolbox, zum Beispiel `https://toolbox.example.com`. Dort
-liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren, und es ist nichts einzurichten.
+liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren und PDFs ordnen, und es ist nichts einzurichten.
 Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
@@ -23,6 +23,20 @@ gibt es einzeln oder zusammen als ZIP. Kaputte Dateien nennt die Seite, die übr
 - Die Toolbox speichert keine Bilder. Wer die Seite neu lädt oder sich abmeldet, verliert auch die Ergebnisse.
 - Meldet die Seite schon bei kleineren Dateien „zu groß“, fehlt `client_max_body_size 32m` im nginx, siehe
   [authelia.md](authelia.md).
+
+## PDFs ordnen
+
+Auf der Webseite unter „Dokumente“: PDFs auswählen oder hineinziehen, Aufgabe wählen, „Start“, dann „Herunterladen“.
+
+- **Zusammenfügen:** in der Reihenfolge der Liste. Zeilen lassen sich mit der Maus ziehen oder mit den Pfeilen verschieben.
+  Titel und Lesezeichen bleiben nur vom ersten PDF.
+- **Trennen:** jede Seite einzeln als ZIP, höchstens 500, oder bestimmte Seiten wie `1-3, 7` als ein PDF. Lesezeichen
+  fallen dabei weg.
+- **Drehen:** alle oder bestimmte Seiten.
+- **Komprimieren:** ohne sichtbaren Verlust. Bei Scans spart es kaum etwas.
+- **Grenzen:** zusammen 30 MB und 50 PDFs. Geschützte gehen nicht, auch wenn nur das Bearbeiten gesperrt ist.
+- Eine digitale Unterschrift wird durch jede Änderung ungültig.
+- Die Toolbox speichert keine PDFs. Wer die Seite verlässt, verliert auch das Ergebnis.
 
 ## Dateien ablegen
 

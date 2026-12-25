@@ -78,15 +78,15 @@ Seiten:** `docs/modul-schreiben.md` · **Mockup:** [Variante A](https://claude.a
 
 **Benutzt:** `toolbox.pick`. `/dokumente`, `[ToolPage("dokumente", "PDF")]`, Hinweis bei inaktivem Modul wie auf „Bilder“.
 
-- [ ] Tests:
+- [x] Tests:
   - Zusammenfügen ist voreingestellt. Reihenfolge ändern mit „Nach oben“ und „Nach unten“, der Fokus wandert mit, Ansage „rechnung.pdf ist jetzt 2 von 3“.
   - Zu wenige oder zu viele PDFs für die gewählte Aufgabe: Es steht da, was fehlt, gesendet wird nichts. Grenzen von 30 MB und 50 Dateien vor dem Senden.
   - Je Aufgabe genau die Adresse aus Aufgabe 1. Eingaben wie ` 1 - 3 ; 7 ` werden zu `1-3,7`.
   - Namen der Ergebnisse: `zusammengefuegt.pdf`, sonst `<name>-seiten.pdf`, `<name>-seiten.zip`, `<name>-gedreht.pdf`, `<name>-komprimiert.pdf`.
   - Komprimieren: „3,2 MB → 2,1 MB“ und Herunterladen, oder „Das PDF ist schon so klein wie möglich.“ ohne Knopf. Daneben: „Bei Scans spart das kaum etwas.“
   - „Das 2. PDF ist geschützt.“ erscheint mit dem Dateinamen. Fehler lassen die Liste stehen, Abbrechen auch. 401 wie bei „Bilder“.
-- [ ] Ziehen mit der Maus zusätzlich zu den Knöpfen, im Skript. Hinweis zur digitalen Unterschrift aus dem Entwurf.
-- [ ] Commit: `feat: Seite für PDFs`. Dann „Abschluss je PR“.
+- [x] Ziehen mit der Maus zusätzlich zu den Knöpfen, im Skript. Hinweis zur digitalen Unterschrift aus dem Entwurf.
+- [x] Commit: `feat: Seite für PDFs`. Dann „Abschluss je PR“.
 
 ---
 
