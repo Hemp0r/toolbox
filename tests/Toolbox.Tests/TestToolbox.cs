@@ -38,7 +38,7 @@ internal sealed class TestToolbox : IDisposable
     public ServiceProvider Start(string[]? modules = null, Action<IServiceCollection>? configure = null)
     {
         var root = ModuleFolders.CreateRoot(_temp, modules ?? []);
-        Catalog = ModuleCatalog.Load([root], [], NullLogger.Instance);
+        Catalog = ModuleCatalog.Load([root], [], [], NullLogger.Instance);
 
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Data:Directory"] = DataDirectory })

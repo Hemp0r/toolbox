@@ -5,6 +5,8 @@ using Toolbox.Host.Data;
 using Toolbox.Host.Endpoints;
 using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Packages;
+using Toolbox.Host.Processes;
 using Toolbox.Host.Share;
 
 // Verwaltung im Container: liest nur die Einstellungen und startet nichts.
@@ -24,9 +26,15 @@ builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogL
 builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
 
 using var startupLogging = LoggerFactory.Create(logging => logging.AddJsonConsole());
+var installed = InstalledModules.Load(
+    config["Modules:Directory"] ?? Path.Combine(config["Data:Directory"] ?? "/data", "modules"),
+    // Kurz, denn ein Pfad zu einem Socket darf nur rund 100 Zeichen lang sein.
+    config["Modules:TempDirectory"] ?? "/tmp/toolbox",
+    startupLogging.CreateLogger("Toolbox.Host.Packages.InstalledModules"));
 var catalog = ModuleCatalog.Load(
     config.GetSection("Modules:Paths").Get<string[]>() ?? [],
     config.GetSection("Modules:Enabled").Get<string[]>() ?? [],
+    installed,
     startupLogging.CreateLogger<ModuleCatalog>());
 
 var mcp = McpSettings.Read(config);
@@ -44,6 +52,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck<ModuleHealth>("modules");
 builder.Services.AddSingleton<IHeavyWork, HeavyWork>();
+builder.Services.AddModuleProcesses();
 // Zuletzt, damit TryAdd in einem Modul die Registrierungen des Kerns sieht.
 catalog.ConfigureServices(builder.Services, config);
 
@@ -68,6 +77,9 @@ app.Use((context, next) =>
             context.Response.Headers.CacheControl = "no-store";
         if (api)
             context.Response.Headers.XContentTypeOptions = "nosniff";
+        // Direkt im Browser geöffnet, liefe eine HTML-Antwort des Moduls sonst mit der Sitzung des Nutzers.
+        if (context.GetEndpoint()?.Metadata.GetMetadata<ModuleRoute>() is { Isolated: true })
+            context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
         return Task.CompletedTask;
     });
     return next(context);

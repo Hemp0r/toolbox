@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Processes;
 using Toolbox.Host.Share;
 
 namespace Toolbox.Tests;
@@ -146,10 +147,11 @@ public sealed class ModuleRoutingTests : IDisposable
         try
         {
             var catalog = ModuleCatalog.Load(
-                [ModuleFolders.CreateRoot(temp, "namea")], [], NullLogger.Instance);
+                [ModuleFolders.CreateRoot(temp, "namea")], [], [], NullLogger.Instance);
             var builder = WebApplication.CreateBuilder();
             builder.Services.AddAuthorization();
             builder.Services.AddToolboxMcp();
+            builder.Services.AddModuleProcesses();
             builder.Services.AddSingleton<PublicRoutes>();
             using var app = builder.Build();
             app.MapGet("/core", () => "core").WithName("Ping");

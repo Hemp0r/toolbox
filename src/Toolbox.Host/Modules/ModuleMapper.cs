@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Routing.Patterns;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Mcp;
+using Toolbox.Host.Packages;
+using Toolbox.Host.Processes;
 using Toolbox.Host.Share;
 
 namespace Toolbox.Host.Modules;
@@ -25,10 +27,18 @@ public static class ModuleMapper
         var publicPaths = new Dictionary<string, string>();
         var policies = app.Services.GetRequiredService<ParameterPolicyFactory>();
 
+        var forwarder = app.Services.GetRequiredService<ModuleForwarder>();
+
         foreach (var entry in catalog.Entries.Where(e => e.IsActive))
         {
             try
             {
+                if (entry.Installed is { } installed)
+                {
+                    sources.Add(new DefaultEndpointDataSource(BuildEndpoints(app, installed, forwarder)));
+                    continue;
+                }
+
                 var endpoints = BuildEndpoints(app, entry);
                 var publicEndpoints = BuildPublicEndpoints(app, entry);
                 var tools = new ModuleTools();
@@ -125,17 +135,36 @@ public static class ModuleMapper
     private static List<Endpoint> BuildEndpoints(IEndpointRouteBuilder app, ModuleEntry entry)
     {
         var routes = new ModuleRoutes(app);
-        var group = routes.MapGroup($"/api/{entry.Id}");
-        group.WithMetadata(new ModuleRoute(entry.Id));
-        group.RequireAuthorization(policy => policy
-            .RequireAuthenticatedUser()
-            .AddRequirements(new ModuleAccessRequirement(entry.Id)));
+        var group = MapGroup(routes, new ModuleRoute(entry.Id));
         group.AnswerRejections();
 
         entry.Module!.MapEndpoints(group);
 
         // Erst hier entstehen die Endpunkte, deshalb gehören auch ihre Fehler zum Modul.
         return [.. routes.DataSources.SelectMany(source => source.Endpoints)];
+    }
+
+    /// <summary>Alles unter /api/&lt;id&gt; geht an den Prozess, mit derselben Zugriffsprüfung davor.</summary>
+    private static List<Endpoint> BuildEndpoints(
+        IEndpointRouteBuilder app, InstalledModule module, ModuleForwarder forwarder)
+    {
+        if (module.Manifest?.Run is null)
+            return [];
+
+        var routes = new ModuleRoutes(app);
+        MapGroup(routes, new ModuleRoute(module.Id, Isolated: true))
+            .Map("/{**path}", http => forwarder.ForwardAsync(http, module));
+        return [.. routes.DataSources.SelectMany(source => source.Endpoints)];
+    }
+
+    private static RouteGroupBuilder MapGroup(ModuleRoutes routes, ModuleRoute route)
+    {
+        var group = routes.MapGroup($"/api/{route.ModuleId}");
+        group.WithMetadata(route);
+        group.RequireAuthorization(policy => policy
+            .RequireAuthenticatedUser()
+            .AddRequirements(new ModuleAccessRequirement(route.ModuleId)));
+        return group;
     }
 
     private static List<RouteEndpoint> BuildPublicEndpoints(IEndpointRouteBuilder app, ModuleEntry entry)

@@ -25,6 +25,9 @@ public sealed class ProbeModule(string id) : IModule
     /// <summary>Wie viele Anfragen das Modul schon als abgebrochen gesehen hat; zählt nur im Testprozess.</summary>
     public static int Cancelled;
 
+    /// <summary>Wie viele Anfragen gerade warten; zählt nur im Testprozess.</summary>
+    public static int Waiting;
+
     public string Id => id;
 
     public void ConfigureServices(IServiceCollection services, IConfiguration config)
@@ -53,7 +56,11 @@ public sealed class ProbeModule(string id) : IModule
             http.Response.ContentType = http.Request.ContentType ?? "application/octet-stream";
             http.Response.Headers["X-Method"] = http.Request.Method;
             http.Response.Headers["X-Path"] = Uri.EscapeDataString(http.Request.Path + http.Request.QueryString);
-            await http.Request.Body.CopyToAsync(http.Response.Body, http.RequestAborted);
+            // Erst ganz lesen: Über HTTP/1.1 warten Browser und Kern mit der Antwort, bis alles hochgeladen ist.
+            using var body = new MemoryStream();
+            await http.Request.Body.CopyToAsync(body, http.RequestAborted);
+            body.Position = 0;
+            await body.CopyToAsync(http.Response.Body, http.RequestAborted);
         });
 
         group.MapGet("/html", (HttpContext http) =>
@@ -92,6 +99,8 @@ public sealed class ProbeModule(string id) : IModule
             await http.Response.WriteAsync("67890", http.RequestAborted);
         });
         group.MapGet("/slow", (HttpContext http, string? go) => HoldAsync(go, http.RequestAborted));
+        // Antwortet, ohne den Body zu lesen.
+        group.MapPost("/ignore", () => Results.StatusCode(StatusCodes.Status418ImATeapot));
         group.MapGet("/half", async (HttpContext http) =>
         {
             await http.Response.Body.WriteAsync(new byte[100_000], http.RequestAborted);
@@ -138,6 +147,7 @@ public sealed class ProbeModule(string id) : IModule
     /// <summary>Wartet, bis es die Datei gibt oder jemand abbricht.</summary>
     private static async Task HoldAsync(string? file, CancellationToken ct)
     {
+        Interlocked.Increment(ref Waiting);
         try
         {
             for (var waited = TimeSpan.Zero; waited < Forever && (file is null || !File.Exists(file)); waited += Step)
@@ -147,6 +157,10 @@ public sealed class ProbeModule(string id) : IModule
         {
             Interlocked.Increment(ref Cancelled);
             throw;
+        }
+        finally
+        {
+            Interlocked.Decrement(ref Waiting);
         }
     }
 

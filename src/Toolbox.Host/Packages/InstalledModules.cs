@@ -1,3 +1,7 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Toolbox.Host.Modules;
+
 namespace Toolbox.Host.Packages;
 
 public enum PackageSource
@@ -29,4 +33,107 @@ public sealed record InstalledModule(
 
     private string Version => (Manifest ?? throw new InvalidOperationException($"Das Modul \"{Id}\" kann nicht laufen."))
         .Version.ToString();
+}
+
+/// <summary>Findet beim Start, was unter Modules:Directory installiert ist.</summary>
+public static class InstalledModules
+{
+    private const string StateFile = "state.json";
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Was nicht laufen kann, kommt mit Grund zurück und bleibt unverändert liegen.</summary>
+    /// <param name="directory">Je Modul ein Ordner. Gibt es ihn nicht, ist nichts installiert.</param>
+    /// <param name="tempDirectory">Darin bekommt jedes Modul seinen Ordner für Socket und Zwischendateien.</param>
+    public static IReadOnlyList<InstalledModule> Load(string directory, string tempDirectory, ILogger logger)
+    {
+        string[] folders;
+        try
+        {
+            folders = Directory.GetDirectories(Path.GetFullPath(directory));
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogError(ex, "Der Ordner {Directory} ist nicht lesbar, installierte Module fehlen", directory);
+            return [];
+        }
+
+        var modules = new List<InstalledModule>();
+        foreach (var folder in folders.Order(StringComparer.Ordinal))
+        {
+            var id = Path.GetFileName(folder);
+            if (!ModuleCatalog.IsValidId(id) || !File.Exists(Path.Combine(folder, StateFile)))
+            {
+                logger.LogWarning("{Folder} ist kein installiertes Modul und wird übersprungen", folder);
+                continue;
+            }
+
+            var module = Read(id, folder, Path.Combine(Path.GetFullPath(tempDirectory), id));
+            if (module.Error is not null)
+                logger.LogError("Modul {ModuleId} kann nicht laufen: {Error}", id, module.Error);
+            else
+                logger.LogInformation("Modul {ModuleId} {Version} ist installiert", id, module.Manifest!.Version);
+            modules.Add(module);
+        }
+        return modules;
+    }
+
+    private static InstalledModule Read(string id, string folder, string temp)
+    {
+        var module = new InstalledModule(id, folder, temp, null, PackageSource.Upload, null);
+        try
+        {
+            var (version, source) = ReadState(folder);
+            module = module with { Source = source };
+            var file = Path.Combine(folder, "packages", version, ModuleManifest.FileName);
+            if (!File.Exists(file))
+                return module with { Error = $"Das Paket der Version {version} fehlt." };
+
+            var manifest = ModuleManifest.Parse(File.ReadAllBytes(file));
+            if (manifest.Id != id || manifest.Version.ToString() != version)
+                return module with
+                {
+                    Error = $"Im Paket steht \"{manifest.Id}\" {manifest.Version}, installiert ist \"{id}\" {version}.",
+                };
+            module = module with { Manifest = manifest };
+            var arch = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "amd64" : "arm64";
+            return manifest.Arch is { } needed && needed != arch
+                ? module with { Error = $"Das Paket läuft nur auf {needed}, dieser Server ist {arch}." }
+                : module;
+        }
+        catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
+        {
+            return module with { Error = ex.Message };
+        }
+    }
+
+    private static (string Version, PackageSource Source) ReadState(string folder)
+    {
+        State? state;
+        try
+        {
+            state = JsonSerializer.Deserialize<State>(File.ReadAllBytes(Path.Combine(folder, StateFile)), Json);
+        }
+        catch (JsonException ex)
+        {
+            throw new PackageException($"{StateFile} ist nicht lesbar.", ex);
+        }
+        // Genau so geschrieben wie ausgegeben, denn daraus wird ein Pfad.
+        if (!Version.TryParse(state?.Version, out var version) || version.Build < 0
+            || version.ToString(3) != state.Version)
+            throw new PackageException($"In {StateFile} steht keine gültige Version.");
+        return (state.Version, state.Source switch
+        {
+            "image" => PackageSource.Image,
+            "upload" => PackageSource.Upload,
+            _ => throw new PackageException($"In {StateFile} steht keine gültige Quelle."),
+        });
+    }
+
+    // Spätere Felder stören nicht: Der Kern schreibt die Datei selbst, vielleicht eine neuere Fassung.
+    private sealed record State(string? Version, string? Source);
 }

@@ -48,7 +48,7 @@ public sealed class Setup(
 
         logger.LogInformation("Einrichtung abgeschlossen von {UserId}", userId);
         foreach (var (id, rule) in rules)
-            modules.Log(id, rule);
+            modules.Finish(id, rule);
         return true;
     }
 }

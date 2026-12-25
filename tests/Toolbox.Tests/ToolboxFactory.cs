@@ -2,12 +2,14 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
@@ -21,6 +23,8 @@ using Toolbox.Host.Auth;
 using Toolbox.Host.Data;
 using Toolbox.Host.Maintenance;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Processes;
+using Toolbox.TestPackage;
 
 namespace Toolbox.Tests;
 
@@ -30,10 +34,13 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     private readonly string _temp = Directory.CreateTempSubdirectory("toolbox-tests-").FullName;
     private readonly string[] _modules;
     private readonly CapturingLogs _logs = new();
+    private readonly string _sockets = ShortTemp.Create();
+    private readonly InProcessLauncher _launcher;
 
     public ToolboxFactory(string[]? modules = null, string? dataDirectory = null)
     {
         _modules = modules ?? ["good"];
+        _launcher = new InProcessLauncher(id => new ProbeModule(id), Clock);
         DataDirectory = dataDirectory ?? Path.Combine(_temp, "data");
         ClientOptions.BaseAddress = new Uri("https://localhost");
         ClientOptions.AllowAutoRedirect = false;
@@ -62,6 +69,23 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
 
     /// <summary>Ob es eine öffentliche Adresse gibt. Ohne sie ist nichts öffentlich.</summary>
     public bool Share { get; init; }
+
+    /// <summary>IDs, unter denen das Testpaket installiert ist.</summary>
+    public string[] Packages { get; init; } = [];
+
+    /// <summary>Ändert module.json aller Testpakete.</summary>
+    public Action<JsonObject>? Manifest { get; init; }
+
+    /// <summary>Ob Module wirklich eigene Prozesse bekommen. Sonst laufen sie im Testprozess, mit der Testuhr.</summary>
+    public bool RealProcesses { get; init; }
+
+    public string ModulesDirectory => Path.Combine(_temp, "pakete");
+
+    /// <summary>Wie oft ein Modulprozess gestartet wurde.</summary>
+    public int ModuleStarts => _launcher.Starts;
+
+    public bool ModuleIsRunning(string id)
+        => Services.GetRequiredService<ModuleProcesses>().StateOf(id) == ModuleState.Running;
 
     /// <summary>Überschreibt Einstellungen; muss vor dem ersten Client gesetzt werden.</summary>
     public Dictionary<string, string> Settings { get; } = [];
@@ -233,6 +257,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         {
             ["Data:Directory"] = DataDirectory,
             ["Modules:Paths:0"] = ModuleFolders.CreateRoot(_temp, _modules),
+            ["Modules:Directory"] = ModulesDirectory,
+            ["Modules:TempDirectory"] = _sockets,
             ["Auth:Authority"] = FakeAuthelia.Issuer,
             ["Auth:ClientId"] = FakeAuthelia.ClientId,
             ["Auth:ClientSecret"] = FakeAuthelia.ClientSecret,
@@ -245,6 +271,10 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
             settings["Share:Url"] = ShareUrl;
         foreach (var (key, value) in Settings)
             settings[key] = value;
+
+        foreach (var id in Packages)
+            if (!Directory.Exists(Path.Combine(ModulesDirectory, id)))
+                TestPackages.Install(ModulesDirectory, id, manifest: Manifest, complete: RealProcesses);
 
         // UseSetting, weil Program die Werte schon vor Build() liest.
         foreach (var (key, value) in settings)
@@ -261,6 +291,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
             services.AddSingleton<IStartupFilter, TestLogin>();
             services.Configure<OpenIdConnectOptions>(
                 OpenIdConnectDefaults.AuthenticationScheme, options => options.BackchannelHttpHandler = Authelia);
+            if (!RealProcesses)
+                services.AddSingleton<IModuleLauncher>(_launcher);
             ReplaceServices?.Invoke(services);
         });
     }
@@ -274,6 +306,7 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         using (var connection = new SqliteConnection($"Data Source={Path.Combine(DataDirectory, "toolbox.db")}"))
             SqliteConnection.ClearPool(connection);
         Directory.Delete(_temp, recursive: true);
+        Directory.Delete(_sockets, recursive: true);
     }
 
     /// <summary>Meldet ohne Authelia an, auf demselben Weg wie OIDC. Gibt es nur in den Tests.</summary>
@@ -288,6 +321,9 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
                     context.Connection.RemoteIpAddress = IPAddress.Parse(address.ToString());
                 if (context.Request.Headers.TryGetValue(LocalPortHeader, out var port))
                     context.Connection.LocalPort = int.Parse(port.ToString());
+                // Der Testserver lässt sie leer, Kestrel nie.
+                var feature = context.Features.GetRequiredFeature<IHttpRequestFeature>();
+                feature.RawTarget = context.Request.Path.ToUriComponent() + context.Request.QueryString;
                 return pipeline(context);
             });
             app.Map("/test/login", login => login.Run(async context =>
