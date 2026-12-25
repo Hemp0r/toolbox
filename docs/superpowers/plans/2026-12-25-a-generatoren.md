@@ -65,7 +65,7 @@ public static class QrContent
 
 **Benutzt:** `QrContent`. `@page "/generatoren"`, `[ToolPage("generatoren", "QR-Code")]`, Überschrift „QR-Code“.
 
-- [ ] Tests:
+- [x] Tests:
   - Auswahl Adresse, WLAN, Kontakt, Text; je Auswahl erscheinen nur die Felder des Entwurfs. Beim Wechsel bleiben Eingaben der
     anderen Arten erhalten, bis die Seite verlassen wird.
   - Leere Pflichtfelder: keine Vorschau, keine Speichern-Knöpfe, ein Hinweis, was fehlt.
@@ -74,10 +74,10 @@ public static class QrContent
   - 5000 Zeichen Text: Meldung „Das ist zu viel für einen QR-Code. Kürze den Text.“
   - „Als PNG speichern“ und „Als SVG speichern“ rufen im Skript `save` mit `qr-code.png` und `qr-code.svg` auf. Das PNG ist mindestens
     1000 Pixel breit.
-- [ ] Umsetzen. Vorschau als `<svg>` mit `ToGraphicsPath(4)` im Markup, weißer Grund, schwarzer Code, `role="img"` mit
+- [x] Umsetzen. Vorschau als `<svg>` mit `ToGraphicsPath(4)` im Markup, weißer Grund, schwarzer Code, `role="img"` mit
       Beschriftung. Fehlerkorrektur `Medium`, Rand 4. PNG mit `ToPngBitmap`, SVG mit `ToSvgString`. Das Skript hat nur `save(bytes, type, name)`,
       Vorbild ist `save` in `wwwroot/images.js`.
-- [ ] Grün, auch `The_real_pages_are_valid`. Commit: `feat: QR-Codes erzeugen`.
+- [x] Grün, auch `The_real_pages_are_valid`. Commit: `feat: QR-Codes erzeugen`.
 
 ## Aufgabe 3: Passwörter erzeugen
 
