@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using ImageMagick;
@@ -12,13 +13,22 @@ namespace Toolbox.Bilder;
 internal static partial class Worker
 {
     private const int Quality = 90;
+    private const int MaxMemory = 450_000_000;
 
-    /// <param name="args">Zielformat, ob Metadaten weg sollen, und was <see cref="WorkerProgram"/> selbst braucht.</param>
+    /// <param name="args">
+    /// Zielformat, ob Metadaten weg sollen, Breite, Höhe (leer heißt egal), Anpassen, und was <see cref="WorkerProgram"/>
+    /// selbst braucht.
+    /// </param>
     public static int Main(string[] args)
         => WorkerProgram.Run(args, (own, data, result)
-            => Convert(data, ImageFormats.FindOutput(own[0])!, bool.Parse(own[1]), result));
+            => Convert(
+                data, ImageFormats.FindOutput(own[0])!, bool.Parse(own[1]),
+                new ImageSize(Side(own[2]), Side(own[3]), Enum.Parse<Fit>(own[4])), result));
 
-    private static void Convert(ArraySegment<byte> data, OutputFormat output, bool stripMetadata, Stream result)
+    private static int? Side(string text) => text.Length == 0 ? null : int.Parse(text, CultureInfo.InvariantCulture);
+
+    private static void Convert(
+        ArraySegment<byte> data, OutputFormat output, bool stripMetadata, ImageSize size, Stream result)
     {
         if (data.Count == 0)
             throw new WorkerException("Die Datei ist leer.");
@@ -30,7 +40,7 @@ internal static partial class Worker
 
         // Auslagern ginge nur nach /tmp, und das ist im Container auch Arbeitsspeicher und zu klein.
         ResourceLimits.Disk = 0;
-        ResourceLimits.Memory = 450_000_000;
+        ResourceLimits.Memory = MaxMemory;
         ResourceLimits.Area = ImageConverter.MaxPixels * 2UL;
         ResourceLimits.Thread = (ulong)Math.Clamp(Environment.ProcessorCount, 1, 4);
         try
@@ -45,15 +55,21 @@ internal static partial class Worker
             if ((long)image.Width * image.Height > ImageConverter.MaxPixels)
                 throw new WorkerException(
                     $"Das Bild hat zu viele Pixel ({image.Width} × {image.Height}). Erlaubt sind 50 Megapixel.");
-            if (Math.Max(image.Width, image.Height) > output.MaxSide)
-                throw new WorkerException(
-                    $"Für dieses Zielformat ist das Bild zu lang ({image.Width} × {image.Height}). "
-                    + $"Erlaubt sind {output.MaxSide} Pixel je Seite; mit PNG geht es.");
+            var resize = size.Width is not null || size.Height is not null;
+            // Verkleinert zählt erst das Ergebnis, und ob das Bild noch gedreht wird, steht hier nicht fest.
+            if (!resize)
+                CheckSides(image, output);
 
             image.Read(data.Array!, 0, (uint)data.Count, settings);
             if (damaged)
                 throw Damaged();
 
+            image.AutoOrient();
+            if (resize)
+            {
+                Resize(image, size);
+                CheckSides(image, output);
+            }
             Prepare(image, output, stripMetadata);
             // Was das Lesen übrig lässt, fehlte sonst beim Schreiben.
             WorkerProgram.ReleaseMemory();
@@ -69,9 +85,62 @@ internal static partial class Worker
         }
     }
 
+    private static void CheckSides(MagickImage image, OutputFormat output)
+    {
+        if (Math.Max(image.Width, image.Height) > output.MaxSide)
+            throw new WorkerException(
+                $"Für dieses Zielformat ist das Bild zu lang ({image.Width} × {image.Height}). "
+                + $"Erlaubt sind {output.MaxSide} Pixel je Seite; mit PNG geht es.");
+    }
+
+    private static void Resize(MagickImage image, ImageSize size)
+    {
+        var (width, height) = ((int)image.Width, (int)image.Height);
+        var (cutWidth, cutHeight) = size.CutFor(width, height);
+        var (newWidth, newHeight) = size.For(width, height);
+        if ((cutWidth, cutHeight) != (width, height))
+        {
+            // Sonst zählte die Lage auf einer größeren Fläche mit, die GIF und PNG nennen können.
+            image.ResetPage();
+            image.Crop((uint)cutWidth, (uint)cutHeight, Gravity.Center);
+            image.ResetPage();
+        }
+        if ((newWidth, newHeight) != (cutWidth, cutHeight))
+        {
+            // Mit einer Farbpalette hielte ImageMagick beim Verkleinern noch eine Kopie mehr.
+            image.ClassType = ClassType.Direct;
+            var target = new MagickGeometry((uint)newWidth, (uint)newHeight) { IgnoreAspectRatio = true };
+            // "Resize" hält Bild, Zwischenschritt und Ergebnis zugleich. Zu viel ist das nur bei sehr großen Bildern, die
+            // fast so groß bleiben, und dafür ist der sparsame Weg ohne Zwischenschritt gut genug.
+            var pixels = (long)cutWidth * cutHeight + (long)newWidth * cutHeight + (long)newWidth * newHeight;
+            if (pixels * image.ChannelCount < MaxMemory)
+                image.Resize(target);
+            else
+                image.InterpolativeResize(target, PixelInterpolateMethod.Catrom);
+        }
+        RenameSize(image);
+    }
+
+    /// <summary>In den Metadaten steht sonst noch die alte Größe, und manche Programme zeigen diese an.</summary>
+    private static void RenameSize(MagickImage image)
+    {
+        if (image.GetExifProfile() is { } exif)
+        {
+            foreach (var (tag, side) in new[]
+            {
+                (ExifTag.PixelXDimension, image.Width), (ExifTag.PixelYDimension, image.Height),
+                (ExifTag.ImageWidth, image.Width), (ExifTag.ImageLength, image.Height),
+            })
+                if (exif.GetValue(tag) is not null)
+                    exif.SetValue(tag, new Number(side));
+            image.SetProfile(exif);
+        }
+        ReplaceInXmp(image, text => XmpHeight().Replace(
+            XmpWidth().Replace(text, $"${{before}}{image.Width}"), $"${{before}}{image.Height}"));
+    }
+
     private static void Prepare(MagickImage image, OutputFormat output, bool stripMetadata)
     {
-        image.AutoOrient();
         // Druckfarben zeigt kaum ein Programm richtig an, und PNG und WebP kennen sie gar nicht.
         if (image.ColorSpace == ColorSpace.CMYK)
             image.TransformColorSpace(ColorProfiles.USWebCoatedSWOP, ColorProfiles.SRGB);
@@ -120,17 +189,27 @@ internal static partial class Worker
             exif.RemoveThumbnail();
             image.SetProfile(exif);
         }
-        if (image.GetXmpProfile()?.ToByteArray() is { } xmp)
-        {
-            var text = Encoding.UTF8.GetString(xmp);
-            var fixedText = XmpOrientation().Replace(text, "${before}1");
-            if (fixedText != text)
-                image.SetProfile(new XmpProfile(Encoding.UTF8.GetBytes(fixedText)));
-        }
+        ReplaceInXmp(image, text => XmpOrientation().Replace(text, "${before}1"));
+    }
+
+    private static void ReplaceInXmp(MagickImage image, Func<string, string> replace)
+    {
+        if (image.GetXmpProfile()?.ToByteArray() is not { } xmp)
+            return;
+        var text = Encoding.UTF8.GetString(xmp);
+        var changed = replace(text);
+        if (changed != text)
+            image.SetProfile(new XmpProfile(Encoding.UTF8.GetBytes(changed)));
     }
 
     [GeneratedRegex("""(?<before>tiff:Orientation(?:\s*=\s*["']|>\s*))[2-8]""")]
     private static partial Regex XmpOrientation();
+
+    [GeneratedRegex("""(?<before>(?:tiff:ImageWidth|exif:PixelXDimension)(?:\s*=\s*["']|>\s*))\d+""")]
+    private static partial Regex XmpWidth();
+
+    [GeneratedRegex("""(?<before>(?:tiff:ImageLength|exif:PixelYDimension)(?:\s*=\s*["']|>\s*))\d+""")]
+    private static partial Regex XmpHeight();
 
     private static WorkerException Damaged() => new("Die Datei ist beschädigt oder unvollständig.");
 }
