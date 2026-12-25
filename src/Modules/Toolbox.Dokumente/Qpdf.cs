@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Toolbox.Dokumente;
 
@@ -28,7 +29,7 @@ internal static class Qpdf
     public static (int Code, string Answer, string Errors) Ask(string question, string file)
     {
         var answer = new MemoryStream();
-        var (code, errors) = Run(answer, [file, question]);
+        var (code, errors) = Run(output => output.CopyTo(answer), [file, question]);
         return (code, Encoding.UTF8.GetString(answer.ToArray()), errors);
     }
 
@@ -37,8 +38,91 @@ internal static class Qpdf
     public static JsonElement AskJson(string file, params IEnumerable<string> arguments)
     {
         var answer = new MemoryStream();
-        var (code, _) = Run(answer, [file, "--json=2", .. arguments]);
+        var (code, _) = Run(output => output.CopyTo(answer), [file, "--json=2", .. arguments]);
         return code is 0 or Repaired ? JsonElement.Parse(answer.GetBuffer().AsSpan(0, (int)answer.Length)) : throw Unexpected(code);
+    }
+
+    /// <summary>
+    /// Geht alle Objekte eines PDFs durch, eines nach dem anderen: Als eine einzige Antwort bräuchten sie bei großen PDFs
+    /// zu viel Speicher.
+    /// </summary>
+    /// <param name="found">Bekommt die Nummer, etwa "7 0 R" oder "trailer", und den Inhalt. Er gilt nur bis zum nächsten.</param>
+    /// <exception cref="InvalidOperationException">Es gab keine Antwort.</exception>
+    public static void ReadObjects(string file, Action<string, JsonElement> found)
+    {
+        var (code, _) = Run(
+            output => ReadObjects(output, found), [file, "--json=2", "--json-key=qpdf", "--json-stream-data=none"]);
+        if (code is not (0 or Repaired))
+            throw Unexpected(code);
+    }
+
+    private static void ReadObjects(Stream source, Action<string, JsonElement> found)
+    {
+        var buffer = new byte[1 << 16];
+        var filled = 0;
+        var state = new JsonReaderState();
+        for (var end = false; !end;)
+        {
+            if (filled == buffer.Length)
+                Array.Resize(ref buffer, buffer.Length * 2);
+            var read = source.Read(buffer, filled, buffer.Length - filled);
+            filled += read;
+            end = read == 0;
+
+            var reader = new Utf8JsonReader(buffer.AsSpan(0, filled), end, state);
+            while (true)
+            {
+                var before = reader;
+                if (!reader.Read())
+                    break;
+                // {"qpdf": [{…}, {"obj:1 0 R": …}]}
+                if (reader.TokenType != JsonTokenType.PropertyName || reader.CurrentDepth != 3)
+                    continue;
+                var name = reader.GetString()!;
+                if (!JsonDocument.TryParseValue(ref reader, out var item))
+                {
+                    // Noch nicht ganz angekommen.
+                    reader = before;
+                    break;
+                }
+                using (item)
+                {
+                    if (name == "trailer" || name.StartsWith("obj:", StringComparison.Ordinal))
+                        found(name.Replace("obj:", ""), item.RootElement);
+                }
+            }
+            state = reader.CurrentState;
+            var used = (int)reader.BytesConsumed;
+            buffer.AsSpan(used, filled - used).CopyTo(buffer);
+            filled -= used;
+        }
+    }
+
+    /// <summary>Ändert einzelne Objekte und schreibt das PDF neu.</summary>
+    /// <param name="changes">Unter "obj:7 0 R" oder "trailer" der neue Inhalt, wie qpdf ihn als JSON schreibt.</param>
+    public static void Update(string file, IEnumerable<KeyValuePair<string, JsonObject>> changes, params string[] arguments)
+    {
+        var update = $"{file}.json";
+        using (var writer = new Utf8JsonWriter(File.Create(update)))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("version", 2);
+            writer.WriteStartArray("qpdf");
+            writer.WriteStartObject();
+            writer.WriteNumber("jsonversion", 2);
+            writer.WriteEndObject();
+            writer.WriteStartObject();
+            foreach (var (name, content) in changes)
+            {
+                writer.WritePropertyName(name);
+                content.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        Rewrite(file, [$"--update-from-json={update}", .. arguments]);
+        File.Delete(update);
     }
 
     /// <summary>Ersetzt ein PDF durch das, was qpdf daraus macht.</summary>
@@ -56,14 +140,14 @@ internal static class Qpdf
     public static void Write(Stream result, params IEnumerable<string> arguments)
     {
         // Was es dabei repariert, zählt hier als gelungen.
-        var (code, _) = Run(result, ["--warning-exit-0", "--no-warn", .. arguments, "-"]);
+        var (code, _) = Run(output => output.CopyTo(result), ["--warning-exit-0", "--no-warn", .. arguments, "-"]);
         if (code != 0)
             throw Unexpected(code);
     }
 
     public static InvalidOperationException Unexpected(int code) => new($"qpdf endete mit Code {code}.");
 
-    private static (int Code, string Errors) Run(Stream output, string[] arguments)
+    private static (int Code, string Errors) Run(Action<Stream> read, string[] arguments)
     {
         var start = new ProcessStartInfo(Program)
         {
@@ -77,7 +161,7 @@ internal static class Qpdf
         process.StandardInput.Close();
         // Gleichzeitig lesen: Ist eine der beiden Leitungen voll, bleibt es sonst stehen.
         var errors = process.StandardError.ReadToEndAsync();
-        process.StandardOutput.BaseStream.CopyTo(output);
+        read(process.StandardOutput.BaseStream);
         process.WaitForExit();
         return (process.ExitCode, errors.Result);
     }

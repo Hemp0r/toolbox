@@ -90,6 +90,68 @@ internal static class TestPdf
         ]);
     }
 
+    /// <summary>
+    /// Zwei Seiten mit Metadaten an jeder Stelle, an der sie stehen können. Jeder Text, der verschwinden muss, endet auf
+    /// 4711. Dazu zwei Notizen, ein Link, ein Formularfeld, zwei Anhänge und eine Unterschrift.
+    /// </summary>
+    /// <param name="earlier">Mit einem früheren Speicherstand, den die Datei noch enthält.</param>
+    public static byte[] CreateWithMetadata(bool earlier = true)
+    {
+        static string Xmp(string content, string dictionary = "/Type/Metadata/Subtype/XML")
+        {
+            var xml = "<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?><x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+                + "<rdf:Description rdf:about='' xmlns:q='http://purl.org/dc/elements/1.1/' xmlns:xmp='http://ns.adobe.com/xap/1.0/' xmlns:firma='urn:firma'"
+                + $" {content}</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>";
+            return $"<<{dictionary}/Length {xml.Length}>>\nstream\n{xml}\nendstream";
+        }
+        static string Data(string dictionary, string content) => $"<<{dictionary}/Length {content.Length}>>\nstream\n{content}\nendstream";
+
+        var pdf = Build(
+        [
+            "<</Type/Catalog/Pages 2 0 R/Metadata 6 0 R/AcroForm<</Fields[15 0 R 19 0 R]/DA(/Helv 0 Tf)>>/Names<</EmbeddedFiles<</Names[(a.txt)17 0 R]>>>>"
+                + "/PieceInfo<</Programm<</LastModified(D:20210101)/Private(PRIVAT4711)>>>>/Eigenes 10 0 R>>",
+            "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Metadata 7 0 R/LastModified(D:20220101SEITE4711)/Thumb 11 0 R/Contents 5 0 R"
+                // So heißt hier auch etwas Gezeichnetes, das bleiben muss.
+                + "/Resources<</XObject<</Metadata 12 0 R/Bild 13 0 R>>>>/Annots[14 0 R 15 0 R 16 0 R 18 0 R 20 0 R]>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Annots[<</Type/Annot/Subtype/Highlight/Rect[0 0 5 5]/T(Notizautor)>>]>>",
+            Stream("/Metadata Do /Bild Do"),
+            Xmp("xmp:CreatorTool='WERKZEUG4711'><q:title><rdf:Alt><rdf:li xml:lang='x-default'>TITEL4711</rdf:li></rdf:Alt></q:title>"
+                + "<q:creator><rdf:Seq><rdf:li>XMPAUTOR4711</rdf:li><rdf:li>ZWEITER4711</rdf:li></rdf:Seq></q:creator><firma:kunde>KATALOG4711</firma:kunde>"),
+            Xmp("><firma:ort>SEITENXMP4711</firma:ort>"),
+            Xmp("><firma:ort>FORMXMP4711</firma:ort>"),
+            Xmp("><firma:ort>BILDXMP4711</firma:ort>"),
+            // Hängt nur an einem eigenen Schlüssel des Programms.
+            Xmp("><firma:ort>EIGENXMP4711</firma:ort>"),
+            Data("/Width 1/Height 1/ColorSpace/DeviceGray/BitsPerComponent 8", "V"),
+            Data("/Type/XObject/Subtype/Form/BBox[0 0 9 9]/Metadata 8 0 R/LastModified(D:20230101)", "0 0 5 5 re f"),
+            Data("/Type/XObject/Subtype/Image/Width 1/Height 1/ColorSpace/DeviceGray/BitsPerComponent 8/Metadata 9 0 R", "B"),
+            "<</Type/Annot/Subtype/Text/Rect[90 90 99 99]/Contents(Eine Notiz)/T(Notizautor)/Popup 20 0 R>>",
+            "<</Type/Annot/Subtype/Widget/FT/Tx/T(name)/V(Anna)/Rect[10 10 90 30]/M(D:20240101FELD4711)/P 3 0 R>>",
+            "<</Type/Annot/Subtype/Link/Rect[0 0 5 5]/M(D:20240102LINK4711)/A<</S/URI/URI(http://link.example)>>>>",
+            "<</Type/Filespec/F(a.txt)/EF<</F 21 0 R>>>>",
+            "<</Type/Annot/Subtype/FileAttachment/Rect[0 0 5 5]/FS<</Type/Filespec/F(b.txt)/EF<</F 21 0 R>>>>>>",
+            "<</FT/Sig/T(unterschrift)/V<</Type/Sig/Filter/Adobe.PPKLite/ByteRange[0 1 2 3]/Contents<00>/Name(Unterzeichner)>>>>",
+            "<</Type/Annot/Subtype/Popup/Rect[90 90 99 99]/Parent 14 0 R>>",
+            Data("/Type/EmbeddedFile", "Anhang"),
+            "<</Title(TITEL4711)/Author 23 0 R/KUNDE4711(WERT4711)/Trapped/True/CreationDate(D:20250102030405+01'00')/ModDate(D:20250607080910Z)/Subject()>>",
+            "<FEFF004100550054004F0052003400370031003100200047007200F600DF0065>",
+            Xmp("><firma:ort>WAISE4711</firma:ort>"),
+        ], "/Info 22 0 R/ID[<4B454E4E554E47343731315F5F5F5F5F><4B454E4E554E47343731315F5F5F5F5F>]");
+        return earlier ? Append(pdf, 22, "<</Title(TITEL4711)/Author 23 0 R/KUNDE4711(NEUER4711)>>", "/Info 22 0 R") : pdf;
+    }
+
+    /// <summary>Hängt einen neuen Speicherstand an, wie Programme beim schnellen Speichern. Der alte bleibt lesbar.</summary>
+    public static byte[] Append(byte[] pdf, int number, string content, string trailer)
+    {
+        var text = Encoding.Latin1.GetString(pdf);
+        var before = text[(text.LastIndexOf("startxref\n", StringComparison.Ordinal) + 10)..].Split('\n')[0];
+        var size = text[(text.LastIndexOf("<</Size ", StringComparison.Ordinal) + 8)..].Split('/')[0];
+        var changed = $"{number} 0 obj\n{content}\nendobj\n";
+        return Encoding.Latin1.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{text}{changed}xref\n{number} 1\n{text.Length:0000000000} 00000 n \n"
+            + $"trailer\n<</Size {size}/Root 1 0 R/Prev {before}{trailer}>>\nstartxref\n{text.Length + changed.Length}\n%%EOF\n"));
+    }
+
     /// <summary>Eine Seite mit einem Bild aus Rauschen, das sich nicht komprimieren lässt.</summary>
     public static byte[] CreateLarge(int size)
     {
@@ -129,6 +191,9 @@ internal static class TestPdf
 
     /// <summary>Wie fürs Web gespeichert: Dann stehen die Querverweise vorne und überstehen ein fehlendes Ende.</summary>
     public static byte[] Linearize(byte[] pdf) => Run(pdf, "--linearize");
+
+    /// <summary>Wie die meisten Programme es speichern: Objekte und Querverweise gepackt in Streams.</summary>
+    public static byte[] Pack(byte[] pdf) => Run(pdf, "--object-streams=generate");
 
     /// <summary>Die zweite Seite ist nur noch dem Verzeichnis nach da.</summary>
     public static byte[] LosePage(byte[] pdf)
@@ -197,7 +262,7 @@ internal static class TestPdf
             start.ArgumentList.Add(file);
             foreach (var argument in arguments)
                 start.ArgumentList.Add(argument);
-            if (arguments is ["--qdf" or "--encrypt" or "--linearize", ..])
+            if (arguments is ["--qdf" or "--encrypt" or "--linearize" or "--object-streams=generate", ..])
                 start.ArgumentList.Add("-");
             using var process = Process.Start(start)!;
             var errors = process.StandardError.ReadToEndAsync();
@@ -215,7 +280,7 @@ internal static class TestPdf
 
     private static string Stream(string content) => $"<</Length {content.Length}>>\nstream\n{content}\nendstream";
 
-    private static byte[] Build(List<string> objects)
+    private static byte[] Build(List<string> objects, string trailer = "")
     {
         var pdf = new StringBuilder("%PDF-1.7\n");
         var offsets = new List<int>();
@@ -229,7 +294,7 @@ internal static class TestPdf
         foreach (var offset in offsets)
             pdf.Append(CultureInfo.InvariantCulture, $"{offset:0000000000} 00000 n \n");
         pdf.Append(CultureInfo.InvariantCulture,
-            $"trailer\n<</Size {objects.Count + 1}/Root 1 0 R>>\nstartxref\n{table}\n%%EOF\n");
+            $"trailer\n<</Size {objects.Count + 1}/Root 1 0 R{trailer}>>\nstartxref\n{table}\n%%EOF\n");
         return Encoding.Latin1.GetBytes(pdf.ToString());
     }
 }

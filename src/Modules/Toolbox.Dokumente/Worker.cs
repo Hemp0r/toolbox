@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Text.Json;
 using Toolbox.Worker;
 
 namespace Toolbox.Dokumente;
@@ -31,6 +32,12 @@ internal static class Worker
                 break;
             case ["compress"]:
                 Compress(data, result);
+                break;
+            case ["metadata"]:
+                ReadMetadata(data, result);
+                break;
+            case ["remove", var type]:
+                RemoveMetadata(data, type, result);
                 break;
             default:
                 throw new ArgumentException("Diese Aufgabe gibt es nicht.");
@@ -110,6 +117,64 @@ internal static class Worker
         Qpdf.Write(result, FileName(1), "--object-streams=generate", "--recompress-flate", "--compression-level=9");
     }
 
+    private static void ReadMetadata(ArraySegment<byte> data, Stream result)
+    {
+        DocumentMetadata metadata;
+        if (IsPdf(data))
+        {
+            Save(data);
+            metadata = PdfMetadata.Read(FileName(1), data);
+        }
+        else if (data.Count == 0 || IsZip(data) || DocxMetadata.IsProtected(data))
+        {
+            try
+            {
+                metadata = DocxMetadata.Read(Docx(data));
+            }
+            catch (WorkerException ex) when (ex.Status == 415)
+            {
+                throw NeitherNor();
+            }
+        }
+        else
+        {
+            throw NeitherNor();
+        }
+        JsonSerializer.Serialize(result, metadata, JsonSerializerOptions.Web);
+    }
+
+    private static WorkerException NeitherNor() => new("Die Datei ist weder ein PDF noch ein DOCX.", 415);
+
+    private static void RemoveMetadata(ArraySegment<byte> data, string type, Stream result)
+    {
+        if (type == "docx")
+        {
+            result.Write(DocxMetadata.Remove(Docx(data)) ?? throw Incomplete());
+            return;
+        }
+        if (data.Count > 0 && !IsPdf(data))
+            throw new WorkerException("Die Datei ist kein PDF.", 415);
+        var pages = Save(data);
+        if (!PdfMetadata.Remove(FileName(1), pages))
+            throw Incomplete();
+        using var clean = File.OpenRead(FileName(1));
+        clean.CopyTo(result);
+    }
+
+    private static WorkerException Incomplete() => new("Die Metadaten ließen sich nicht vollständig entfernen.", 500);
+
+    private static ArraySegment<byte> Docx(ArraySegment<byte> data)
+        => data.Count == 0 ? throw new WorkerException("Die Datei ist leer.")
+            : DocxMetadata.IsProtected(data) ? throw new WorkerException("Das Dokument ist geschützt.")
+            : IsZip(data) ? data
+            : throw new WorkerException(DocxMetadata.NoDocx, 415);
+
+    private static bool IsZip(ReadOnlySpan<byte> data) => data.StartsWith("PK\x03\x04"u8);
+
+    // Vor dem eigentlichen Anfang darf noch etwas stehen, das nehmen auch andere Programme hin.
+    private static bool IsPdf(ReadOnlySpan<byte> data)
+        => !IsZip(data) && data[..Math.Min(data.Length, 1024)].IndexOf("%PDF-"u8) >= 0;
+
     /// <summary>
     /// Beginnt mit einem leeren Dokument. Sonst blieben Lesezeichen und anderes, was zu den weggelassenen Seiten gehört.
     /// </summary>
@@ -142,8 +207,7 @@ internal static class Worker
         var (theFile, thePdf) = single ? ("Die Datei", "Das PDF") : ($"Die {number}. Datei", $"Das {number}. PDF");
         if (data.Count == 0)
             throw new WorkerException($"{theFile} ist leer.");
-        // Vor dem eigentlichen Anfang darf noch etwas stehen, das nehmen auch andere Programme hin.
-        if (data.AsSpan(0, Math.Min(data.Count, 1024)).IndexOf("%PDF-"u8) < 0)
+        if (!IsPdf(data))
             throw new WorkerException($"{theFile} ist kein PDF.", 415);
 
         var file = FileName(number);

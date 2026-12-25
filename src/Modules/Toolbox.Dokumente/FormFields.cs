@@ -45,25 +45,25 @@ internal static partial class FormFields
         }
 
         // Felder ohne Bild ließe qpdf stehen, samt Oberfeld. Deshalb kommen nur die mit Bild überhaupt mit.
-        Update(file, form.Pages.Select(p => (p.Id, Change(p.Value, page =>
+        Qpdf.Update(file, form.Pages.Select(p => Change(p.Id, p.Value, page =>
         {
             page["/Annots"] = List(p.Widgets.Where(w => w.IsVisible && w.Picture is not null).Select(w => w.Source));
             page[Kept] = List(p.Others);
             page.Remove("/AA");
-        }))), "--flatten-annotations=all", "--remove-acroform");
+        })), "--flatten-annotations=all", "--remove-acroform");
 
         var objects = new PdfObjects(file);
         var ids = objects.PageIds();
         objects.Load(ids);
-        Update(file, ids.Select(id => (Id: id, Value: objects.Get(id)))
+        Qpdf.Update(file, ids.Select(id => (Id: id, Value: objects.Get(id)))
             .Where(p => p.Value.TryGetProperty("/Annots", out _) || p.Value.TryGetProperty(Kept, out _))
-            .Select(p => (p.Id, Change(p.Value, page =>
+            .Select(p => Change(p.Id, p.Value, page =>
             {
                 page.Remove("/Annots");
                 if (page[Kept] is JsonArray { Count: > 0 } kept)
                     page["/Annots"] = kept.DeepClone();
                 page.Remove(Kept);
-            }))));
+            })));
         return true;
     }
 
@@ -225,25 +225,14 @@ internal static partial class FormFields
                 && (action.TryGet("/Next", out _)
                     || action.Text("/S") is not ("/URI" or "/GoTo" or "/GoToR" or "/GoToE" or "/Launch" or "/Named")));
 
-    private static string Change(JsonElement page, Action<JsonObject> change)
+    private static KeyValuePair<string, JsonObject> Change(string id, JsonElement page, Action<JsonObject> change)
     {
         var copy = JsonObject.Create(page)!;
         change(copy);
-        return copy.ToJsonString();
+        return new($"obj:{id}", new JsonObject { ["value"] = copy });
     }
 
     private static JsonArray List(IEnumerable<JsonElement> items) => [.. items.Select(i => JsonNode.Parse(i.GetRawText()))];
-
-    private static void Update(string file, IEnumerable<(string Id, string Value)> changes, params string[] arguments)
-    {
-        var changed = string.Join(',', changes.Select(c => $"\"obj:{c.Id}\":{{\"value\":{c.Value}}}"));
-        if (changed.Length == 0)
-            return;
-        var update = $"{file}.json";
-        File.WriteAllText(update, $"{{\"version\":2,\"qpdf\":[{{\"jsonversion\":2}},{{{changed}}}]}}");
-        Qpdf.Rewrite(file, [$"--update-from-json={update}", .. arguments]);
-        File.Delete(update);
-    }
 
     [GeneratedRegex(@"/([^\s/<>\[\]()]+)\s+([0-9.]+)\s+Tf")]
     private static partial Regex FontAndSize();
