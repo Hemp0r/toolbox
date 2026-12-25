@@ -103,15 +103,11 @@ aktuelle Zeit aus dem `TimeProvider` des Dienstes.
 
 **Aufräumen testen:** `_factory.Clock.Advance` ab einer Stunde startet das Aufräumen auch im Hintergrund.
 
-- Aufräumen selbst: Uhr vorstellen, `RunCleanup()` aufrufen, Zeilen zählen.
+- Aufräumen selbst: Uhr vorstellen, `_factory.RunCleanup("links")` aufrufen, Zeilen zählen.
 - Unsichtbar schon vor dem Aufräumen: den Zeitpunkt in der Datenbank zurückdatieren statt die Uhr vorzustellen.
 
 ```csharp
-// using Microsoft.Data.Sqlite; using Microsoft.Extensions.DependencyInjection;
-// using Microsoft.Extensions.Hosting; using Toolbox.Host.Maintenance;
-private Task RunCleanup()
-    => _factory.Services.GetServices<IHostedService>().OfType<CleanupService>().Single().RunOnceAsync(Ct);
-
+// using Microsoft.Data.Sqlite;
 private async Task<object?> Sql(string sql, params (string Name, object Value)[] parameters)
 {
     await using var connection = new SqliteConnection(

@@ -3,11 +3,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using Toolbox.Host.Maintenance;
 
 namespace Toolbox.Tests;
 
@@ -254,13 +252,13 @@ public sealed class DateienTests : IDisposable
         Assert.Equal(_factory.Clock.GetUtcNow().UtcDateTime.AddDays(7), file.ExpiresAt);
 
         _factory.Clock.Advance(TimeSpan.FromHours(25));
-        await RunCleanup();
+        await _factory.RunCleanup("dateien");
         Assert.Single(Directory.GetFiles(Folder));
         Assert.Equal(5, (await List(client)).UsedBytes);
 
         _factory.Clock.Advance(TimeSpan.FromDays(6));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{Url}/{file.Id}/content", Ct)).StatusCode);
-        await RunCleanup();
+        await _factory.RunCleanup("dateien");
         Assert.Empty(Directory.GetFiles(Folder));
     }
 
@@ -279,7 +277,7 @@ public sealed class DateienTests : IDisposable
                 File.SetLastWriteTimeUtc(path, _factory.Clock.GetUtcNow().UtcDateTime.AddHours(-2));
         }
 
-        await RunCleanup();
+        await _factory.RunCleanup("dateien");
 
         Assert.Equal([fresh, .. foreign], Directory.GetFiles(Folder).OrderByDescending(p => p == fresh)
             .ThenByDescending(p => p.EndsWith(".datei", StringComparison.Ordinal)));
@@ -353,9 +351,6 @@ public sealed class DateienTests : IDisposable
     }
 
     private Task<HttpClient> Client(string name = "anna") => _factory.CreateTokenClient(name, "dateien");
-
-    private Task RunCleanup()
-        => _factory.Services.GetServices<IHostedService>().OfType<CleanupService>().Single().RunOnceAsync(Ct);
 
     private static byte[] Bytes(int count)
     {
