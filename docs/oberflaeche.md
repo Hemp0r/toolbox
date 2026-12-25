@@ -8,6 +8,20 @@ Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkom
 
 Die Bereiche der Webseite stehen links, Tokens und „Abmelden“ unten in derselben Leiste. In schmalen Fenstern und am Handy
 öffnet sie der Knopf „Menü“ oben rechts. Hat ein Bereich mehrere Werkzeuge, stehen sie als Reiter über der Seite.
+Fehlt ein Bereich, ist sein Modul abgeschaltet oder für dich nicht freigegeben.
+
+## Module verwalten
+
+Unten in der Leiste unter „Module“, nur für Admins. Wie man Admin wird, steht in
+[authelia.md](authelia.md#admins-und-gruppen).
+
+- **An:** Abgeschaltet ist ein Modul für alle weg, auf der Webseite, an der API und für KI-Agenten. Daten, Freigaben und
+  Tokens bleiben und gelten nach dem Einschalten wieder. Aufgeräumt wird solange nicht, abgelaufene Dateien bleiben also
+  liegen.
+- **Zugriff:** „Alle“ oder ausgewählte Gruppen und Nutzer. Das gilt auch für vorhandene Tokens und verbundene Agenten, ab
+  der nächsten Anfrage. Es gilt auch für dich: Admins brauchen den Zugriff wie jeder andere.
+- Zur Auswahl steht, wer sich schon einmal angemeldet hat. Gruppen lassen sich auch vorher eintippen, genau so geschrieben
+  wie in Authelia.
 
 ## Bilder konvertieren
 

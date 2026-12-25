@@ -40,6 +40,9 @@ services:
       Auth__ClientId: "toolbox"
       # Datei mit dem Client-Secret im Klartext, nicht mit dem Hash.
       Auth__ClientSecretFile: "/run/secrets/toolbox_client_secret"
+      # Gruppen aus Authelia lesen, um Module für sie freizugeben, und Admins per Gruppe (docs/authelia.md).
+      # Auth__Groups: "true"
+      # Auth__AdminGroup: "toolbox-admins"
       # Nur das Netz des Reverse Proxys; den Absender hinter Cloudflare ermittelt nginx (docs/authelia.md, Schritt 6).
       Proxy__KnownNetworks__0: "<subnetz-dieses-netzes>"
       # Nur diese Module laden; ohne Eintrag alle.

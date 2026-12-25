@@ -233,6 +233,8 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Auth__Authority` | Adresse von Authelia, mit https |
 | `Auth__ClientId` | `client_id` aus Schritt 2 |
 | `Auth__ClientSecretFile` | Datei mit dem Secret; alternativ `Auth__ClientSecret` |
+| `Auth__Groups` | `true` liest die Gruppen der Nutzer aus Authelia, siehe [Admins und Gruppen](#admins-und-gruppen); Vorgabe `false` |
+| `Auth__AdminGroup` | wer in dieser Gruppe ist, ist Admin; nur zusammen mit `Auth__Groups` |
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
 | `Modules__Enabled__0`, `__1`, … | nur diese Module laden; ohne Eintrag alle |
 | `Mcp__AllowedNetworks__0`, `__1`, … | Rechner, von denen KI-Agenten zugreifen dürfen; ohne Eintrag aus, siehe [mcp.md](mcp.md) |
@@ -301,7 +303,12 @@ jedem Absender.
 
 ## 7. Benutzen
 
-`https://toolbox.example.com` öffnen und anmelden. Webseite und Desktop-App beschreibt
+`https://toolbox.example.com` öffnen und **gleich selbst** anmelden: Bis die Einrichtung abgeschlossen ist, wird Admin,
+wem das älteste Konto gehört, bei einer neuen Toolbox also, wer sich zuerst anmeldet. Die Einrichtung öffnet sich von
+selbst und fragt, wer welche Module benutzen darf. Bis dahin darf jeder alles benutzen. Wer sich darauf nicht verlassen
+will, setzt vor dem ersten Start `Auth__AdminGroup`, siehe [Admins und Gruppen](#admins-und-gruppen).
+
+Webseite und Desktop-App beschreibt
 [oberflaeche.md](oberflaeche.md). Der Rest dieses Abschnitts ist für Aufrufe mit `curl`.
 
 `https://toolbox.example.com/docs` öffnen, anmelden, unter `POST /api/tokens` ein Token
@@ -329,6 +336,37 @@ Das geht nur aus einer gültigen Sitzung. Ist die eigene schon abgelaufen, zum B
 Cookie gestohlen wurde, zuerst neu anmelden und dann abmelden.
 
 Ohne Abmelden endet eine Sitzung nach 8 Stunden ohne Nutzung, spätestens 7 Tage nach dem Login.
+
+## Admins und Gruppen
+
+Admins schalten auf der Webseite unter „Module“ Module ab und legen fest, wer sie benutzen darf. Zugriff auf ein Modul
+gibt das nicht von selbst. Verwalten geht nur im Browser, nie mit einem Token.
+
+Admin wird man auf drei Wegen:
+
+- **Einrichtung:** einmalig, siehe [Schritt 7](#7-benutzen). Danach ist sie für immer weg.
+- **Befehl:** geht jederzeit, auch wenn es keinen Admin mehr gibt. Wer vor der Einrichtung so ernannt wird, sieht sie
+  anstelle des ältesten Kontos.
+
+  ```bash
+  docker exec toolbox toolbox user admin <name|id>
+  docker exec toolbox toolbox user unadmin <name|id>
+  ```
+
+- **Gruppe:** `Auth__AdminGroup` nennt eine Gruppe aus Authelia. Dann sehen auch die Einrichtung nur ihre Mitglieder.
+
+Für Gruppen `Auth__Groups: "true"` setzen. Nennt der Client in Authelia eigene `scopes`, gehört `groups` dazu, sonst
+scheitert die Anmeldung; ohne die Angabe erlaubt Authelia sie von sich aus:
+
+```yaml
+        scopes: ['openid', 'profile', 'groups']
+```
+
+Bei der nächsten Anmeldung fragt Authelia einmal neu, ob die Toolbox zugreifen darf.
+
+**Achtung:** Gruppen erfährt die Toolbox nur bei der Anmeldung. Wer in Authelia eine Gruppe verliert, behält ihre Rechte
+in einer offenen Sitzung noch bis zu 7 Tage und mit einem Token, bis er sich wieder anmeldet. Sofort wirken Änderungen auf
+der Seite „Module“ und `user disable`.
 
 ## Nutzer sperren
 
@@ -358,6 +396,8 @@ docker compose up -d
 Wer selbst baut, nimmt `docker compose build --pull` statt `docker compose pull`; das holt die aktuellen
 Basis-Images. Vor Datenbankänderungen sichert die Toolbox selbst.
 
+Gibt es noch keinen Admin, sieht nach dem Update das älteste Konto einmal die [Einrichtung](#7-benutzen).
+
 ## Sicherung
 
 - **Datenbank von Authelia sichern.** Darin steht, unter welcher Kennung Authelia jeden
@@ -371,7 +411,7 @@ Basis-Images. Vor Datenbankänderungen sichert die Toolbox selbst.
 ## Wiederherstellen
 
 **Achtung:** Eine alte Sicherung bringt widerrufene Tokens zurück und entsperrt Nutzer, die
-erst danach gesperrt wurden.
+erst danach gesperrt wurden. Auch Admins und Zugriffe auf Module sind danach auf dem alten Stand.
 
 Zuerst die passende Sicherung heraussuchen:
 
@@ -396,7 +436,7 @@ docker start toolbox
 
 Erscheint am Ende nicht `toolbox`, ist ein Schritt fehlgeschlagen: Ursache beheben und den
 Block wiederholen. Danach mit `docker exec toolbox toolbox user list` prüfen, wer wieder
-gesperrt werden muss. Die Ordner `data-vorher-…` löschen, wenn alles läuft.
+gesperrt werden muss und wer Admin ist. Die Ordner `data-vorher-…` löschen, wenn alles läuft.
 
 ## Wenn die Anmeldung nicht klappt
 

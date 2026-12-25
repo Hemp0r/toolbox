@@ -97,6 +97,10 @@ public sealed class HalloModule : IModule
 `ICurrentUser` liefert ID und Name des angemeldeten Nutzers. Ein API-Token muss das Modul
 nennen (`"modules": ["hallo"]`), sonst antwortet die Route mit 403.
 
+Wer das Modul benutzen darf und ob es an ist, legt ein Admin auf der Seite „Module“ fest. Der Kern prüft das vor jeder
+Anfrage, das Modul merkt davon nichts: ohne Zugriff 403, abgeschaltet 404, und Agenten sehen die Werkzeuge nicht. Solange es
+abgeschaltet ist, läuft auch sein `ICleanupTask` nicht.
+
 ## 3. Ablegen und starten
 
 ```bash
