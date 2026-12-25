@@ -188,6 +188,9 @@ public sealed partial class ModuleCatalog
         return entry;
     }
 
+    /// <summary>Ob ein Modul so heißen darf: richtig geschrieben und nicht für den Kern reserviert.</summary>
+    public static bool IsValidId(string id) => ValidId().IsMatch(id) && !ReservedIds.Contains(id);
+
     [GeneratedRegex(@"^[a-z][a-z0-9]*\z")]
     private static partial Regex ValidId();
 }

@@ -1,0 +1,239 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Toolbox.Host.Packages;
+
+namespace Toolbox.Tests;
+
+public sealed class ModuleManifestTests
+{
+    private const string Example = """
+        {
+          "contract": "1.0",
+          "id": "snippets",
+          "name": "Snippets",
+          "description": "Textschnipsel ablegen und auf anderen Geräten holen",
+          "version": "1.0.0",
+          "run": "Toolbox.Snippets.dll",
+          "page": "web/index.html",
+          "dataVersion": 1,
+          "cleanupHours": 24,
+          "rights": [],
+          "roles": [],
+          "downloads": []
+        }
+        """;
+
+    private const string Hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+    [Fact]
+    public void Example_from_the_design_is_read()
+    {
+        var manifest = Parse(Example);
+
+        Assert.Equal(new ContractVersion(1, 0), manifest.Contract);
+        Assert.Equal("snippets", manifest.Id);
+        Assert.Equal("Snippets", manifest.Name);
+        Assert.Equal("Textschnipsel ablegen und auf anderen Geräten holen", manifest.Description);
+        Assert.Equal(new Version(1, 0, 0), manifest.Version);
+        Assert.Null(manifest.Arch);
+        Assert.Equal("Toolbox.Snippets.dll", manifest.Run);
+        Assert.Equal("web/index.html", manifest.Page);
+        Assert.Equal(1, manifest.DataVersion);
+        Assert.Equal(24, manifest.CleanupHours);
+        Assert.Empty(manifest.Rights);
+        Assert.Empty(manifest.Roles);
+        Assert.Empty(manifest.Downloads);
+        Assert.False(manifest.Network);
+    }
+
+    [Fact]
+    public void Optional_fields_are_read()
+    {
+        var manifest = Parse(With("""
+            {
+              "arch": "arm64",
+              "rights": ["network"],
+              "roles": [{"id": "editor", "name": "Bearbeiten", "description": "Darf ändern"}],
+              "downloads": [
+                {"name": "qpdf", "arch": "amd64", "url": "https://example.com/a.zip", "sha256": "HASH", "size": 8000000},
+                {"name": "qpdf", "arch": "arm64", "url": "https://example.com/b.zip", "sha256": "HASH", "size": 209715200}
+              ]
+            }
+            """.Replace("HASH", Hash)));
+
+        Assert.Equal("arm64", manifest.Arch);
+        Assert.True(manifest.Network);
+        Assert.Equal(new ModuleRole("editor", "Bearbeiten", "Darf ändern"), Assert.Single(manifest.Roles));
+        Assert.Equal(2, manifest.Downloads.Count);
+        Assert.Equal(
+            new ModuleDownload("qpdf", "amd64", new Uri("https://example.com/a.zip"), Hash, 8_000_000), manifest.Downloads[0]);
+    }
+
+    [Fact]
+    public void Only_the_basics_are_required()
+    {
+        var manifest = Parse("""
+            {"contract":"1.0","id":"qr","name":"QR","description":"QR-Codes","version":"0.1.0","page":"web/index.html"}
+            """);
+
+        Assert.Null(manifest.Run);
+        Assert.Empty(manifest.Rights);
+    }
+
+    [Theory]
+    [InlineData("1.1")]
+    [InlineData("2.0")]
+    [InlineData("0.9")]
+    public void Newer_contract_wins_over_unknown_fields(string contract)
+    {
+        var error = Assert.Throws<PackageException>(
+            () => Parse(With($$$"""{"contract": "{{{contract}}}", "future": {"a": 1}}""")));
+
+        Assert.Equal($"Das Modul braucht Vertrag {contract}, dieser Kern hat 1.0.", error.Message);
+    }
+
+    [Theory]
+    [InlineData("1.0", true)]
+    [InlineData("1.2", true)]
+    [InlineData("1.3", false)]
+    [InlineData("2.0", false)]
+    [InlineData("0.9", false)]
+    public void Contract_is_supported(string needed, bool expected)
+    {
+        Assert.True(ContractVersion.TryParse(needed, out var version));
+        Assert.Equal(expected, new ContractVersion(1, 2).Supports(version));
+    }
+
+    [Theory]
+    [InlineData("contract", """{"contract": "1"}""")]
+    [InlineData("contract", """{"contract": 1.0}""")]
+    [InlineData("contract", """{"contract": "01.0"}""")]
+    [InlineData("contract", """{"contract": null}""")]
+    [InlineData("id", """{"id": "core"}""")]
+    [InlineData("id", """{"id": "Snippets"}""")]
+    [InlineData("id", """{"id": "1a"}""")]
+    [InlineData("id", """{"id": "a-b"}""")]
+    [InlineData("id", """{"id": "abcdefghijklmnopqrstuvwxyzabcdefg"}""")]
+    [InlineData("id", """{"id": null}""")]
+    [InlineData("name", """{"name": ""}""")]
+    [InlineData("name", """{"name": "  "}""")]
+    [InlineData("name", """{"name": "a\nb"}""")]
+    [InlineData("name", """{"name": "12345678901234567890123456789012345678901"}""")]
+    [InlineData("name", """{"name": null}""")]
+    [InlineData("description", """{"description": ""}""")]
+    [InlineData("version", """{"version": "1.0"}""")]
+    [InlineData("version", """{"version": "1.0.0-beta"}""")]
+    [InlineData("version", """{"version": "1.0.01"}""")]
+    [InlineData("version", """{"version": "1.0.0.0"}""")]
+    [InlineData("version", """{"version": "1.0.1000000"}""")]
+    [InlineData("version", """{"version": "1.0.0\n"}""")]
+    [InlineData("arch", """{"arch": "x64"}""")]
+    [InlineData("run", """{"run": "../x.dll"}""")]
+    [InlineData("run", """{"run": "sub/x.dll"}""")]
+    [InlineData("run", """{"run": "sub\\x.dll"}""")]
+    [InlineData("run", """{"run": "x.exe"}""")]
+    [InlineData("run", """{"run": ".dll"}""")]
+    [InlineData("run", """{"run": "--x.dll"}""")]
+    [InlineData("page", """{"page": "index.html"}""")]
+    [InlineData("page", """{"page": "bin/index.html"}""")]
+    [InlineData("page", """{"page": "BIN/index.html"}""")]
+    [InlineData("page", """{"page": "../x.html"}""")]
+    [InlineData("page", """{"page": "web/../../x.html"}""")]
+    [InlineData("page", """{"page": "/web/index.html"}""")]
+    [InlineData("page", """{"page": "web/index.js"}""")]
+    [InlineData("dataVersion", """{"dataVersion": 0}""")]
+    [InlineData("cleanupHours", """{"cleanupHours": 0}""")]
+    [InlineData("cleanupHours", """{"cleanupHours": 169}""")]
+    [InlineData("rights", """{"rights": ["public"]}""")]
+    [InlineData("rights", """{"rights": ["network", "network"]}""")]
+    [InlineData("rights", """{"rights": null}""")]
+    [InlineData("roles", """{"roles": [{"id": "a", "name": "A", "description": "A"}, {"id": "a", "name": "B", "description": "B"}]}""")]
+    [InlineData("roles", """{"roles": [{"id": "a,b", "name": "A", "description": "A"}]}""")]
+    [InlineData("roles", """{"roles": [null]}""")]
+    [InlineData("downloads", """{"downloads": [{"name": "../x", "arch": "amd64", "url": "https://example.com/a", "sha256": "HASH", "size": 1}]}""")]
+    [InlineData("downloads", """{"downloads": [{"name": "x", "arch": "mips", "url": "https://example.com/a", "sha256": "HASH", "size": 1}]}""")]
+    [InlineData("downloads", """{"downloads": [{"name": "x", "arch": "amd64", "url": "http://example.com/a", "sha256": "HASH", "size": 1}]}""")]
+    [InlineData("downloads", """{"downloads": [{"name": "x", "arch": "amd64", "url": "/a", "sha256": "HASH", "size": 1}]}""")]
+    [InlineData("downloads", """{"downloads": [{"name": "x", "arch": "amd64", "url": "https://example.com/a", "sha256": "abc", "size": 1}]}""")]
+    [InlineData("downloads", """{"downloads": [{"name": "x", "arch": "amd64", "url": "https://example.com/a", "sha256": "HASH", "size": 0}]}""")]
+    [InlineData("downloads", """{"downloads": [{"name": "x", "arch": "amd64", "url": "https://example.com/a", "sha256": "HASH", "size": 209715201}]}""")]
+    [InlineData("downloads", """{"downloads": [{"name": "x", "arch": "amd64", "url": "https://example.com/a", "sha256": "HASH", "size": 1}, {"name": "x", "arch": "amd64", "url": "https://example.com/b", "sha256": "HASH", "size": 1}]}""")]
+    [InlineData("future", """{"future": 1}""")]
+    [InlineData("name", """{"name": 5}""")]
+    public void Invalid_manifest_is_rejected(string field, string changes)
+    {
+        var error = Assert.Throws<PackageException>(() => Parse(With(changes.Replace("HASH", Hash))));
+
+        Assert.Contains($"\"{field}\"", error.Message);
+    }
+
+    [Fact]
+    public void Missing_required_fields_are_named()
+    {
+        foreach (var field in (string[])["contract", "id", "name", "description", "version"])
+        {
+            var json = JsonNode.Parse(Example)!.AsObject();
+            json.Remove(field);
+            Assert.Contains($"\"{field}\"", Assert.Throws<PackageException>(() => Parse(json.ToJsonString())).Message);
+        }
+    }
+
+    [Fact]
+    public void Module_without_process_and_page_is_rejected()
+    {
+        var error = Assert.Throws<PackageException>(() => Parse("""
+            {"contract":"1.0","id":"qr","name":"QR","description":"QR-Codes","version":"0.1.0"}
+            """));
+        Assert.Contains("\"run\"", error.Message);
+        Assert.Contains("\"page\"", error.Message);
+    }
+
+    [Theory]
+    [InlineData("dataVersion")]
+    [InlineData("cleanupHours")]
+    public void Fields_of_the_process_need_a_process(string field)
+    {
+        var error = Assert.Throws<PackageException>(() => Parse($$"""
+            {"contract":"1.0","id":"qr","name":"QR","description":"QR-Codes","version":"0.1.0","page":"web/index.html","{{field}}":1}
+            """));
+        Assert.Contains($"\"{field}\"", error.Message);
+    }
+
+    [Fact]
+    public void More_than_twenty_roles_are_rejected()
+    {
+        var roles = new JsonArray([.. Enumerable.Range(0, 21).Select(i =>
+            (JsonNode)new JsonObject { ["id"] = $"r{i}", ["name"] = "R", ["description"] = "R" })]);
+        var changes = new JsonObject { ["roles"] = roles };
+        Assert.Contains("\"roles\"", Assert.Throws<PackageException>(() => Parse(With(changes.ToJsonString()))).Message);
+    }
+
+    [Theory]
+    [InlineData("kein json")]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("")]
+    public void Broken_file_is_rejected(string json)
+        => Assert.Contains("module.json", Assert.Throws<PackageException>(() => Parse(json)).Message);
+
+    [Fact]
+    public void Duplicate_field_is_rejected()
+        => Assert.Throws<PackageException>(() => Parse(Example.Replace(
+            "\"id\": \"snippets\",", "\"id\": \"snippets\", \"id\": \"other\",")));
+
+    [Fact]
+    public void Too_large_file_is_rejected()
+        => Assert.Contains("256 KB", Assert.Throws<PackageException>(
+            () => Parse(Example + new string(' ', 256 * 1024))).Message);
+
+    /// <summary>Das Beispiel mit geänderten oder zusätzlichen Feldern.</summary>
+    private static string With(string changes)
+    {
+        var json = JsonNode.Parse(Example)!.AsObject();
+        foreach (var (name, value) in JsonNode.Parse(changes)!.AsObject())
+            json[name] = value?.DeepClone();
+        return json.ToJsonString();
+    }
+
+    private static ModuleManifest Parse(string json) => ModuleManifest.Parse(Encoding.UTF8.GetBytes(json));
+}
