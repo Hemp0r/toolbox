@@ -53,9 +53,6 @@ public class ImageQueue(IJSRuntime js) : IPageState
     public const int MaxImages = 50;
     public const long MaxBytes = 30_000_000;
 
-    private const string SignedOut =
-        "Die Anmeldung ist abgelaufen. Melde dich in einem neuen Tab an und klicke dann hier wieder auf „Start“.";
-
     private readonly List<ImageItem> _items = [];
     private bool _stripMetadata;
     private bool _stop;
@@ -108,7 +105,7 @@ public class ImageQueue(IJSRuntime js) : IPageState
             _items.Add(new ImageItem(file.Id, file.Name, file.Size)
             {
                 State = tooLarge ? ImageState.Failed : ImageState.Ready,
-                Error = tooLarge ? $"Zu groß: {Megabytes(file.Size)}, erlaubt sind 30 MB je Bild." : null,
+                Error = tooLarge ? ImageErrors.TooLarge(file.Size) : null,
             });
         }
         Error = files.Length > free
@@ -212,22 +209,13 @@ public class ImageQueue(IJSRuntime js) : IPageState
                 break;
             case 401:
                 item.State = ImageState.Ready;
-                Error = SignedOut;
+                Error = ImageErrors.SignedOut("Start");
                 _stop = true;
                 break;
             default:
                 item.State = ImageState.Failed;
-                // So antworten nginx und Cloudflare, wenn die Toolbox dahinter nicht rechtzeitig antwortet.
-                item.CanRetry = result.Status is 0 or 502 or 503 or 504 or (>= 520 and <= 530);
-                item.Error = result.Detail ?? (item.CanRetry
-                    ? "Die Toolbox ist gerade nicht erreichbar. „Start“ versucht es noch einmal."
-                    : result.Status switch
-                    {
-                        403 => "Dafür fehlt die Berechtigung.",
-                        404 => "Das Modul „bilder“ ist nicht aktiv.",
-                        413 => "Der Reverse Proxy lässt so große Dateien nicht durch (client_max_body_size).",
-                        _ => $"Unerwartete Antwort (Status {result.Status}).",
-                    });
+                item.CanRetry = ImageErrors.CanRetry(result.Status);
+                item.Error = ImageErrors.Describe(result.Status, result.Detail, "Start");
                 break;
         }
     }
@@ -258,8 +246,11 @@ public class ImageQueue(IJSRuntime js) : IPageState
             await CallAsync("forgetResult", item.Id);
     }
 
-    private static string ResultName(ImageItem item)
-        => $"{Path.GetFileNameWithoutExtension(item.Name)}.{(item.ResultFormat == "jpeg" ? "jpg" : item.ResultFormat)}";
+    /// <summary>Der alte Name mit der Endung, die zum neuen Format passt.</summary>
+    internal static string NameFor(string name, string format)
+        => $"{Path.GetFileNameWithoutExtension(name)}.{(format == "jpeg" ? "jpg" : format)}";
+
+    private static string ResultName(ImageItem item) => NameFor(item.Name, item.ResultFormat!);
 
     // Windows und macOS unterscheiden Groß- und Kleinschreibung nicht, gleiche Namen überschrieben sich.
     private List<ZipEntry> ZipEntries()

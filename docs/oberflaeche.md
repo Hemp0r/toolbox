@@ -1,8 +1,8 @@
 # Webseite und Desktop-App benutzen
 
 Die **Webseite** ist die Adresse der Toolbox, zum Beispiel `https://toolbox.example.com`. Dort
-liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren und verkleinern, PDFs ordnen und
-Metadaten aus Dokumenten entfernen, und es ist nichts einzurichten.
+liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren, verkleinern und auf Metadaten prüfen, PDFs
+ordnen und Metadaten aus Dokumenten entfernen, und es ist nichts einzurichten.
 Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
@@ -37,6 +37,19 @@ Unter „Bilder“, Reiter „Größe“. Bedienung, Formate und Grenzen wie bei
 - Für Skripte: `POST /api/bilder/convert?to=jpeg&width=1920&height=1080&fit=inside`, das Bild als Body. `fit=cover`
   schneidet zu.
 
+## Metadaten von Bildern
+
+Unter „Bilder“, Reiter „Metadaten“: ein Bild auswählen oder hineinziehen. Die Seite zeigt GPS-Ort, Aufnahmedatum, Kamera,
+Objektiv, Belichtung, Software, Urheber und Beschreibung, darunter aufklappbar alles Übrige mit technischem Namen.
+
+- Gelesen werden EXIF, XMP, IPTC, Kommentare und Text in PNG. Formate und Grenzen wie beim Konvertieren. Was hinter dem
+  Ende eines JPEG hängt, etwa das Video eines Bewegtfotos, und weitere Seiten eines TIFF sieht die Seite nicht.
+- Den GPS-Ort gibt es nur zum Kopieren. Ein Link zu einer Karte verriete ihn dem Anbieter.
+- Werte über 500 Zeichen sind gekürzt, von Binärem steht nur die Größe da, und nach 300 Angaben ist Schluss.
+- **Ohne Metadaten herunterladen** speichert das Bild neu: JPEG, PNG und WebP bleiben, alles andere wird JPEG. Von
+  Animationen bleibt nur das erste Bild.
+- Für Skripte: `POST /api/bilder/metadata`, das Bild als Body. Die Antwort ist JSON.
+
 ## PDFs ordnen
 
 Auf der Webseite unter „Dokumente“: PDFs auswählen oder hineinziehen, Aufgabe wählen, „Start“, dann „Herunterladen“.
@@ -66,6 +79,8 @@ und eigene Felder. „Alle entfernen“ lädt eine bereinigte Kopie herunter, da
   Die Seite nennt sie mit Anzahl, auch dort stehen oft Namen. Metadaten von Bildern im Dokument prüft sie nicht.
 - Die Toolbox liest die Kopie vor dem Ausliefern noch einmal. Ist etwas übrig, gibt es eine Fehlermeldung statt einer Datei.
 - Geschützte Dokumente, DOCM und das alte DOC gehen nicht.
+- Für Skripte: `POST /api/dokumente/metadata` antwortet mit JSON, `POST /api/dokumente/metadata/remove?type=pdf` (oder
+  `docx`) mit der Kopie, jeweils das Dokument als Body.
 
 ## Dateien ablegen
 
