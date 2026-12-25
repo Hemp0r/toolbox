@@ -1,7 +1,8 @@
 # Webseite und Desktop-App benutzen
 
 Die **Webseite** ist die Adresse der Toolbox, zum Beispiel `https://toolbox.example.com`. Dort
-liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren und verkleinern, und es ist nichts einzurichten.
+liegen Snippets, Dateien und Tokens, dort lassen sich Bilder konvertieren und verkleinern und PDFs ordnen, und es ist
+nichts einzurichten.
 Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
@@ -35,6 +36,23 @@ Unter „Bilder“, Reiter „Größe“. Bedienung, Formate und Grenzen wie bei
 - Die Grenze von WebP gilt für das verkleinerte Bild.
 - Für Skripte: `POST /api/bilder/convert?to=jpeg&width=1920&height=1080&fit=inside`, das Bild als Body. `fit=cover`
   schneidet zu.
+
+## PDFs ordnen
+
+Auf der Webseite unter „Dokumente“: PDFs auswählen oder hineinziehen, Aufgabe wählen, „Start“, dann „Herunterladen“.
+
+- **Zusammenfügen:** in der Reihenfolge der Liste. Zeilen lassen sich mit der Maus ziehen oder mit den Pfeilen verschieben.
+  Titel, Lesezeichen und Links aus einem Inhaltsverzeichnis bleiben nur vom ersten PDF sicher erhalten.
+- **Trennen:** jede Seite einzeln als ZIP, höchstens 500, oder bestimmte Seiten wie `1-3, 7` als ein PDF. Lesezeichen
+  fallen dabei weg, manche Links im Dokument auch. Formularfelder werden zu festem Text, und Eingaben anderer Seiten
+  sind nicht enthalten. Ließe sich eine Eingabe nicht richtig darstellen, lehnt die Toolbox das PDF ab; dann hilft es,
+  das Formular vorher über „Drucken“ als neues PDF zu speichern.
+- **Drehen:** alle oder bestimmte Seiten.
+- **Komprimieren:** ohne sichtbaren Verlust. Bei Scans spart es kaum etwas.
+- **Grenzen:** zusammen 30 MB und 50 PDFs. Geschützte gehen nicht, auch wenn nur das Bearbeiten gesperrt ist.
+  Leicht beschädigte repariert die Toolbox. Fehlen Seiten oder das Ende der Datei, lehnt sie ab.
+- Eine digitale Unterschrift wird durch jede Änderung ungültig.
+- Die Toolbox speichert keine PDFs. Wer die Seite verlässt, verliert auch das Ergebnis.
 
 ## Dateien ablegen
 

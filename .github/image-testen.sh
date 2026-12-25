@@ -38,13 +38,18 @@ if [ "$expected" != "$found" ]; then
   echo "Module im Image:          $found" >&2
   exit 1
 fi
-for request in "GET /api/snippets" "POST /api/bilder/convert" "GET /api/dateien"; do
+for request in "GET /api/snippets" "POST /api/bilder/convert" "GET /api/dateien" "POST /api/dokumente/pdf/merge"; do
   status=$(curl -s -o /dev/null -w '%{http_code}' -X "${request% *}" "$url${request#* }")
   if [ "$status" != 401 ]; then
     echo "$request antwortet ohne Anmeldung mit $status statt 401." >&2
     exit 1
   fi
 done
+# Hier und nicht beim Bauen, weil es ohne Schreibrecht und mit den Rechten der Toolbox laufen muss.
+if ! docker exec "$name" qpdf --version >/dev/null; then
+  echo "qpdf läuft im Image nicht." >&2
+  exit 1
+fi
 # Ohne Mcp__AllowedNetworks darf an 8081 nichts antworten. Den Port selbst nimmt Docker trotzdem an.
 if curl -s -o /dev/null --max-time 2 "http://$(docker port "$name" 8081/tcp | head -n 1)/"; then
   echo "Port 8081 ist offen, obwohl Mcp__AllowedNetworks fehlt." >&2
