@@ -62,9 +62,10 @@
     [Parameter]
     public EventCallback<ModuleRules> ValueChanged { get; set; }
 
-    /// <summary>Ob das Modul läuft, aber niemand hineinkommt. Ausgeschaltete Gruppen zählen nicht.</summary>
+    /// <summary>Ob das Modul läuft, aber niemand hineinkommt. Ausgeschaltete Gruppen und Gesperrte zählen nicht.</summary>
     public static bool IsForNobody(ModuleRules rules, ModuleOverview overview)
-        => rules is { Enabled: true, Everyone: false, Users.Count: 0 }
+        => rules is { Enabled: true, Everyone: false }
+            && !overview.Users.Any(user => !user.Disabled && rules.Users.Contains(user.Id))
             && (rules.Groups.Count == 0 || !overview.GroupsEnabled);
 
     private string NameId => $"modul-{Module.Id}";

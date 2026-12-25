@@ -88,6 +88,8 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
         }
         catch (ToolboxException ex) when (ex.Error == ToolboxError.NotFound)
         {
+            // Läuft das Modul nicht, kommt dieselbe Antwort. Dann scheitert auch das hier.
+            await toolbox.ListSnippetsAsync(1, 1, ct);
             throw new ActionException("Das Snippet gibt es nicht mehr.");
         }
     }, ct);

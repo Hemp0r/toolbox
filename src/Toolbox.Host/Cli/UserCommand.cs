@@ -84,10 +84,13 @@ public static class UserCommand
     {
         user.IsAdmin = admin;
         await db.SaveChangesAsync();
-        await output.WriteLineAsync(admin
-            ? $"\"{user.Name}\" ist Admin."
-            : $"\"{user.Name}\" ist kein ernannter Admin mehr. "
-                + "Wer in der Gruppe aus \"Auth:AdminGroup\" steht, bleibt es trotzdem.");
+        await output.WriteLineAsync((admin, user.Disabled) switch
+        {
+            (true, false) => $"\"{user.Name}\" ist Admin.",
+            (true, true) => $"\"{user.Name}\" ist Admin, aber gesperrt. Es gilt erst nach \"toolbox user enable\".",
+            _ => $"\"{user.Name}\" ist kein ernannter Admin mehr. "
+                + "Wer in der Gruppe aus \"Auth:AdminGroup\" steht, bleibt es trotzdem.",
+        });
         return 0;
     }
 

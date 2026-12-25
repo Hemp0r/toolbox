@@ -161,6 +161,20 @@ public sealed class ModulesPageTests : WebTest
         page.WaitForAssertion(() => Assert.Single(Writes));
     }
 
+    /// <summary>Gesperrte kommen nirgends hinein, auch mit Freigabe nicht.</summary>
+    [Fact]
+    public void Selecting_only_disabled_users_asks_first()
+    {
+        Api.Overview = Api.Overview with { Users = [Anna with { Disabled = true }, Bert] };
+        var page = OpenPage();
+        Choice(Row(page, "Bilder"), "familie").Change(false);
+
+        Button(Row(page, "Bilder"), "Speichern").Click();
+
+        Assert.Empty(Writes);
+        Assert.Contains("Dann kann niemand das Modul benutzen.", Row(page, "Bilder").TextContent);
+    }
+
     [Fact]
     public void Switching_off_names_the_effect()
     {

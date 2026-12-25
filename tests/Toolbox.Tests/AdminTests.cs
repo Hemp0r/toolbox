@@ -197,6 +197,19 @@ public sealed class AdminTests : IDisposable
         return await scope.ServiceProvider.GetRequiredService<Admins>().IsAdminAsync(await _factory.UserId(name), Ct);
     }
 
+    /// <summary>Wer sich den Zugang zurückholen will, soll nicht glauben, das reiche schon.</summary>
+    [Fact]
+    public async Task Appointing_a_disabled_user_says_what_is_missing()
+    {
+        await _factory.CreateSessionClient("anna");
+        await Run("disable", "anna");
+
+        var (exitCode, output, _) = await Run("admin", "anna");
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal("\"anna\" ist Admin, aber gesperrt. Es gilt erst nach \"toolbox user enable\".", output.Trim());
+    }
+
     private async Task<(int ExitCode, string Output, string Error)> Run(params string[] args)
     {
         var config = new ConfigurationBuilder()

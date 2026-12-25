@@ -105,6 +105,16 @@ public sealed class ActionsTests
         Assert.Equal("Vorher", _clipboard.Text);
     }
 
+    [Fact]
+    public async Task Switched_off_module_is_not_a_deleted_snippet()
+    {
+        _api.Answer = () => FakeToolbox.Problem(HttpStatusCode.NotFound);
+
+        Assert.Equal(
+            new Notice("Nichts geholt", "Auf der Toolbox läuft das Modul „snippets“ nicht.", true),
+            await _actions.FetchAsync(Guid.NewGuid(), Ct));
+    }
+
     public static readonly TheoryData<string, string> Failures = new()
     {
         { "netz", "Die Toolbox ist nicht erreichbar. Besteht eine Verbindung zum Netz?" },

@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using Toolbox.Client;
+using Toolbox.Web.Components;
 
 namespace Toolbox.Web;
 
@@ -209,10 +210,18 @@ public sealed class UploadQueue(IJSRuntime js, ToolboxClient toolbox, TimeProvid
         }
         catch (ToolboxException ex)
         {
-            // Der Server hat den angefangenen Upload nicht mehr, ein neuer Versuch beginnt von vorn.
+            var message = ex.Message;
             if (ex.Error == ToolboxError.NotFound)
-                (item.FileId, item.Received, item.Sent) = (null, 0, 0);
-            (item.State, item.Error) = (UploadState.Failed, ex.Message);
+            {
+                // Bei einem abgeschalteten Modul liegt dort noch alles. Sonst hat der Server den angefangenen Upload
+                // nicht mehr, und ein neuer Versuch beginnt von vorn.
+                if (await IsModuleActiveAsync())
+                    (item.FileId, item.Received, item.Sent) = (null, 0, 0);
+                else
+                    message = "Das Modul „dateien“ ist nicht verfügbar. "
+                        + "Sobald es wieder da ist, geht es mit „Erneut versuchen“ weiter.";
+            }
+            (item.State, item.Error) = (UploadState.Failed, message);
             return true;
         }
 
@@ -222,6 +231,19 @@ public sealed class UploadQueue(IJSRuntime js, ToolboxClient toolbox, TimeProvid
             Completed?.Invoke(item);
         }
         return true;
+    }
+
+    /// <summary>Im Zweifel false: Ein neuer Versuch fragt ohnehin nach, was schon oben ist.</summary>
+    private async Task<bool> IsModuleActiveAsync()
+    {
+        try
+        {
+            return await ModuleHint.LoadAsync(toolbox, "dateien") is { Active: true };
+        }
+        catch (ToolboxException)
+        {
+            return false;
+        }
     }
 
     private async Task SynchronizeAsync(UploadItem item, CancellationToken ct)
