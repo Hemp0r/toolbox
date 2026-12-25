@@ -155,6 +155,9 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
     public static TheoryData<string, byte[]> UnclearForms => new()
     {
         { "nicht gezeichnet", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(BERLIN)")) },
+        { "nicht gezeichnet, ohne Verzeichnis", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(BERLIN)"), acroForm: "Weg") },
+        { "Kästchen ohne Zustand, ohne Verzeichnis",
+            TestPdf.CreateSharedForm(new("X", "/FT/Btn/V/Ja/AP<</N<</Ja 9 0 R/Off 12 0 R>>>>"), acroForm: "Weg") },
         { "fremde Zeichen", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V<FEFF0141006F0064017A>"), Draw) },
         { "Umlaut, eigene Kodierung", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(Ärger)"), Draw,
             "/Subtype/Type1/BaseFont/Helvetica/Encoding<</Type/Encoding/Differences[196/Adieresis]>>") },

@@ -71,8 +71,11 @@ internal static partial class FormFields
     private static bool IsShown(Form form, Widget widget, bool drawn)
     {
         // Vorher nicht zu sehen, also fehlt auch nachher nichts.
-        if (!widget.IsVisible || form.Directory.ValueKind != JsonValueKind.Object)
+        if (!widget.IsVisible)
             return true;
+        // Ohne Verzeichnis, so speichert PDFKit von Apple, nennt qpdf keine Felder.
+        if (form.Directory.ValueKind != JsonValueKind.Object)
+            return widget.Picture is not null || !(IsFilled(widget.Value) || IsFilled(form.Objects.Follow(widget.Value, "/Parent")));
         // Steht das Feld ohne Verweis auf der Seite, kennt qpdf seinen Inhalt nicht.
         if (!form.Fields.TryGetValue(widget.Id, out var field))
             return widget.Picture is not null && !drawn;
@@ -90,6 +93,8 @@ internal static partial class FormFields
                 return true;
         }
     }
+
+    private static bool IsFilled(JsonElement field) => field.Get("/V") is var value && !IsEmpty(value) && field.Text("/V") != "/Off";
 
     private static bool IsEmpty(JsonElement value) => value.ValueKind switch
     {
