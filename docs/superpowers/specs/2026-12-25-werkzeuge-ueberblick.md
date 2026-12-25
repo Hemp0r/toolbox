@@ -29,6 +29,7 @@ oder 90 Sekunden.
 - **Kurzlinks und Secret Drop:** „Ohne Login erreichbar“ ist je Eintrag wählbar und standardmäßig aus. Anlegen und
   Verwalten geht nur mit Login.
 - **Verpixeln** geht nur von Hand, ohne automatische Erkennung.
+- **DOCX nach PDF** entfällt.
 
 ## Vorgaben für D, von Claude vorgeschlagen
 
@@ -39,7 +40,3 @@ oder 90 Sekunden.
 - Öffentliche Aufrufe haben ein Anfragelimit.
 - Secret Drop liegt unter `/teilen`, Kurzlinks unter `/teilen/links`. Jeder Bereich braucht eine Seite unter seiner eigenen
   Adresse, deshalb kommt D2 vor D1 in `main`.
-
-## Noch offen, jeweils im Entwurf des Pakets
-
-- **C:** Reicht DOCX nach PDF in einfacher Qualität, oder darf das Image für LibreOffice deutlich wachsen?
