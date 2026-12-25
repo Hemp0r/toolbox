@@ -1,5 +1,7 @@
 using System.Net;
+using AngleSharp.Dom;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Web.Layout;
 
@@ -85,6 +87,149 @@ public sealed class MainLayoutTests : WebTest
         Assert.Single(images.Items);
         Assert.Equal(2, uploads.Items.Count);
         return (images, uploads);
+    }
+
+    [Route("/bilder"), ToolPage("bilder", "Konvertieren")]
+    private sealed class Convert;
+
+    [Route("/bilder/groesse"), ToolPage("bilder", "Größe", 1)]
+    private sealed class Resize;
+
+    private static string[] Links(IRenderedComponent<MainLayout> layout, string nav)
+        => [.. layout.FindAll($"nav[aria-label={nav}] a").Select(a => a.TextContent)];
+
+    private static IElement Link(IRenderedComponent<MainLayout> layout, string title)
+        => layout.FindAll("nav a").Single(a => a.TextContent == title);
+
+    private void GoTo(string path) => Services.GetRequiredService<NavigationManager>().NavigateTo(path);
+
+    private string? _menuButton;
+
+    private void AssertMenuButtonHasFocus()
+        => Assert.Equal(_menuButton, Assert.IsType<ElementReference>(JSInterop.VerifyFocusAsyncInvoke().Arguments[0]).Id);
+
+    private IRenderedComponent<MainLayout> OpenMenu()
+    {
+        var layout = Render<MainLayout>();
+        // Nach dem nächsten Zeichnen kennt bUnit die Kennung nicht mehr.
+        _menuButton = Button(layout, "Menü").GetAttribute("blazor:elementReference");
+        Assert.False(string.IsNullOrEmpty(_menuButton));
+        Button(layout, "Menü").Click();
+        Assert.True(HasButton(layout, "Schließen"));
+        return layout;
+    }
+
+    [Fact]
+    public void Sidebar_lists_the_areas()
+    {
+        GoTo("bilder/gibtsnicht");
+        var layout = Render<MainLayout>();
+
+        Assert.Equal(["Snippets", "Dateien", "Bilder", "Tokens"], Links(layout, "Bereiche"));
+        Assert.Equal("Bilder", layout.Find("a.active").TextContent);
+        // Am Handy sind die Links meist zu, dann sagt es nur die Kopfzeile.
+        Assert.Equal("Bilder", layout.Find(".aktuell").TextContent);
+    }
+
+    [Fact]
+    public void Menu_button_opens_and_closes()
+    {
+        var layout = Render<MainLayout>();
+        Assert.Equal("false", Button(layout, "Menü").GetAttribute("aria-expanded"));
+        Assert.Equal(layout.Find("nav").Id, Button(layout, "Menü").GetAttribute("aria-controls"));
+
+        Button(layout, "Menü").Click();
+        Assert.Equal("true", Button(layout, "Schließen").GetAttribute("aria-expanded"));
+
+        Button(layout, "Schließen").Click();
+        Assert.Equal("false", Button(layout, "Menü").GetAttribute("aria-expanded"));
+    }
+
+    [Theory]
+    [InlineData("Snippets")]
+    [InlineData("Dateien")]
+    [InlineData("Tokens")]
+    public void Menu_closes_after_choosing_even_the_current_area(string area)
+    {
+        var layout = OpenMenu();
+
+        Link(layout, area).Click();
+
+        Assert.True(HasButton(layout, "Menü"));
+        // Der angeklickte Link ist jetzt unsichtbar. Beim offenen Bereich setzt auch der Router keinen neuen Fokus.
+        AssertMenuButtonHasFocus();
+    }
+
+    [Fact]
+    public void Menu_closes_when_the_page_changes_otherwise()
+    {
+        var layout = OpenMenu();
+
+        // Wie der Router bei "Zurück" im Browser.
+        layout.Render(parameters => parameters.Add(l => l.Body, "<h1>Dateien</h1>"));
+
+        Assert.True(HasButton(layout, "Menü"));
+    }
+
+    [Fact]
+    public void Escape_closes_the_menu_and_focuses_the_button()
+    {
+        var layout = OpenMenu();
+
+        Link(layout, "Dateien").KeyDown(Key.Tab);
+        Assert.True(HasButton(layout, "Schließen"));
+        Link(layout, "Dateien").KeyDown(Key.Escape);
+
+        Assert.True(HasButton(layout, "Menü"));
+        AssertMenuButtonHasFocus();
+    }
+
+    [Fact]
+    public void Escape_without_an_open_menu_leaves_the_focus()
+    {
+        var layout = Render<MainLayout>();
+
+        Link(layout, "Dateien").KeyDown(Key.Escape);
+
+        JSInterop.VerifyNotInvoke("Blazor._internal.domWrapper.focus");
+    }
+
+    [Fact]
+    public void Signed_out_shows_no_areas()
+    {
+        var layout = OpenMenu();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
+        Assert.Empty(layout.FindAll("header a, header button, nav"));
+    }
+
+    [Fact]
+    public void Tabs_show_for_areas_with_several_pages()
+    {
+        Services.AddSingleton(new Navigation([typeof(Convert), typeof(Resize)]));
+        GoTo("bilder/groesse?a=b");
+
+        var layout = Render<MainLayout>();
+
+        Assert.Equal(["Konvertieren", "Größe"], Links(layout, "Werkzeuge"));
+        Assert.Equal(
+            "Größe", Assert.Single(layout.FindAll("nav[aria-label=Werkzeuge] a[aria-current=page]")).TextContent);
+        Assert.Equal("bilder/groesse", Link(layout, "Größe").GetAttribute("href"));
+    }
+
+    [Fact]
+    public void Tabs_follow_the_address()
+    {
+        Services.AddSingleton(new Navigation([typeof(Convert), typeof(Resize)]));
+        var layout = Render<MainLayout>();
+        Assert.Empty(Links(layout, "Werkzeuge"));
+
+        GoTo("bilder");
+        layout.Render(parameters => parameters.Add(l => l.Body, "<h1>Bilder</h1>"));
+
+        Assert.Equal(["Konvertieren", "Größe"], Links(layout, "Werkzeuge"));
     }
 
     [Fact]

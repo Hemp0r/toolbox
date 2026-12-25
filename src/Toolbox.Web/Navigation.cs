@@ -34,12 +34,16 @@ public sealed partial class Navigation
     /// <summary>Die Bereiche, die es schon gibt.</summary>
     public IReadOnlyList<Area> Areas { get; }
 
+    /// <summary>Der Bereich zu einer Adresse, null außerhalb aller Bereiche.</summary>
+    public Area? AreaAt(string relativePath)
+        => Areas.FirstOrDefault(area => area.Path.Equals(FirstPart(relativePath), StringComparison.OrdinalIgnoreCase));
+
     /// <summary>Die Reiter zu einer Adresse; leer, wenn der Bereich nur eine Seite hat.</summary>
     public IReadOnlyList<ToolLink> Tabs(string relativePath)
-    {
-        var area = relativePath[..(relativePath.IndexOfAny(['/', '?', '#']) is >= 0 and var end ? end : relativePath.Length)];
-        return _tools.TryGetValue(area, out var tools) && tools.Count > 1 ? tools : [];
-    }
+        => _tools.TryGetValue(FirstPart(relativePath), out var tools) && tools.Count > 1 ? tools : [];
+
+    private static string FirstPart(string relativePath)
+        => relativePath.IndexOfAny(['/', '?', '#']) is >= 0 and var end ? relativePath[..end] : relativePath;
 
     // Der Kern liefert nur "/bereich" und "/bereich/werkzeug" aus. Alles andere ginge per Klick, nach dem Neuladen
     // käme aber 404.

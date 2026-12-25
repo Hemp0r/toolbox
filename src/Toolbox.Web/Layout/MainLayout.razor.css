@@ -1,0 +1,71 @@
+/* Schmal steht die Leiste als Kopfzeile oben, die Bereiche klappen darunter auf. */
+.leiste { background: var(--text); color: #FFFFFF; }
+.leiste :focus-visible, .leiste ::deep :focus-visible { outline-color: #FFFFFF; outline-offset: -3px; }
+
+.kopf { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 20px; }
+.kopf strong { font-size: 18px; font-weight: 600; line-height: 44px; }
+.aktuell { flex: 1; color: #C9D6D2; }
+
+.menue {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: #3A4C48;
+    color: #FFFFFF;
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.menue svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+
+nav { display: none; flex-direction: column; gap: 4px; padding: 4px 8px 12px; }
+nav.offen { display: flex; }
+
+nav ::deep a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 8px;
+    color: #FFFFFF;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+nav ::deep a.active { background: #3A4C48; }
+
+.unten { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding-top: 8px; border-top: 1px solid #3A4C48; }
+
+.abmelden {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #C9D6D2;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+main { max-width: 1000px; min-width: 0; padding: 24px 20px 40px; }
+main > .fehler { margin-bottom: 20px; }
+
+@media (min-width: 800px) {
+    .rahmen { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+
+    /* Bleibt beim Scrollen stehen; ist das Fenster zu niedrig, scrollt sie für sich. */
+    .leiste { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; padding: 16px 12px; overflow-y: auto; }
+    .kopf { padding: 0 14px 6px; }
+    .aktuell, .menue { display: none; }
+
+    nav { display: flex; flex-grow: 1; padding: 0; }
+    .unten { margin-top: auto; padding-top: 12px; }
+
+    main { width: 100%; padding: 32px 40px 56px; }
+}

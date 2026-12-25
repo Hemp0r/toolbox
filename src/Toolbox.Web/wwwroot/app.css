@@ -22,52 +22,6 @@ h1:focus { outline: none; }
 a { color: var(--akzent); }
 :focus-visible { outline: 3px solid var(--akzent); outline-offset: 2px; }
 
-.kopf { background: var(--text); color: #FFFFFF; }
-.kopf :focus-visible { outline-color: #FFFFFF; outline-offset: -3px; }
-
-.kopf-inhalt {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-    max-width: 920px;
-    margin: 0 auto;
-    padding: 8px 20px;
-}
-
-.marke { font-size: 18px; font-weight: 600; }
-
-nav { display: flex; flex-grow: 1; gap: 4px; }
-
-nav a {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0 14px;
-    border-radius: 8px;
-    color: #FFFFFF;
-    font-weight: 500;
-    text-decoration: none;
-}
-
-nav a.active { background: #3A4C48; }
-
-.abmelden {
-    min-height: 44px;
-    padding: 0 4px;
-    border: 0;
-    background: transparent;
-    color: #C9D6D2;
-    font: inherit;
-    cursor: pointer;
-}
-
-/* Neben vier Bereichen hat "Abmelden" keinen Platz mehr, dann steht es oben rechts. */
-@media (max-width: 480px) {
-    nav { order: 1; flex-basis: 100%; margin: 0 -14px; }
-    .abmelden { margin-left: auto; }
-}
-
 .knopf {
     display: inline-flex;
     align-items: center;
@@ -107,8 +61,6 @@ nav a.active { background: #3A4C48; }
 .mehr { display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; }
 .mehr svg { fill: var(--text); }
 
-main { max-width: 920px; margin: 0 auto; padding: 28px 20px 56px; }
-
 .nebentext { color: var(--nebentext); font-size: 14px; }
 
 /* Unsichtbar, aber anders als mit "display: none" für Vorleser da. */
@@ -123,7 +75,6 @@ main { max-width: 920px; margin: 0 auto; padding: 28px 20px 56px; }
 }
 
 .fehler { margin: 0; color: var(--gefahr); }
-main > .fehler { margin-bottom: 20px; }
 .kasten > .fehler { padding: 28px 16px; }
 .zeile > .fehler { margin-top: 10px; }
 

@@ -1,0 +1,17 @@
+@inject Navigation Navigation
+
+@if (Navigation.Tabs(Path) is { Count: > 0 } tabs)
+{
+    <nav aria-label="Werkzeuge">
+        @foreach (var tab in tabs)
+        {
+            <NavLink @key="tab.Path" href="@tab.Path" Match="NavLinkMatch.All">@tab.Tab</NavLink>
+        }
+    </nav>
+}
+
+@code {
+    /// <summary>Die offene Adresse ab der Basisadresse. Als Parameter, damit die Reiter dem Seitenwechsel folgen.</summary>
+    [Parameter, EditorRequired]
+    public string Path { get; set; } = "";
+}

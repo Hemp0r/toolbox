@@ -54,6 +54,8 @@ public sealed partial class WebsiteTests : IDisposable
         Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
         Assert.Contains("<base href=\"/\">", html);
         Assert.Contains($"src=\"{Script[1..]}\"", html);
+        // Die gesammelten Stile neben den Seiten. Ohne sie fehlte auch der Leiste ihr Aussehen.
+        Assert.Contains("href=\"Toolbox.Web.styles.css\"", html);
         // Im Browser sperrt die Content Security Policy alles, was direkt in der Seite steht.
         Assert.DoesNotContain("<style", html);
         Assert.DoesNotContain("style=", html);
@@ -74,6 +76,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/connect")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]
+    [InlineData("/Toolbox.Web.styles.css")]
     [InlineData(Script)]
     public async Task Everything_has_the_security_headers(string path)
     {
