@@ -95,7 +95,7 @@ else
         {
             <div class="neu-fuss">
                 <span class="nebentext" id="neu-gespeichert">Das Bild wird dabei neu gespeichert.</span>
-                <button type="button" class="knopf" aria-describedby="neu-gespeichert" disabled="@_saving" @onclick="SaveAsync">@(_saving ? "Wird gespeichert …" : Strip)</button>
+                <button type="button" class="knopf" aria-describedby="neu-gespeichert" aria-disabled="@(_saving ? "true" : "false")" @onclick="SaveAsync">@(_saving ? "Wird gespeichert …" : Strip)</button>
             </div>
         }
     </section>
@@ -215,6 +215,9 @@ else
 
     private async Task SaveAsync()
     {
+        // Richtig gesperrt verlöre der Knopf den Fokus, und die Tastatur finge wieder oben an.
+        if (_saving)
+            return;
         var picture = _picture;
         (_saving, _error) = (true, null);
         var result = await CallAsync(

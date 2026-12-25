@@ -276,7 +276,7 @@ public sealed class ImageMetadataPageTests : WebTest
         Assert.Equal(expected, Error(page));
         Assert.Equal(8, Rows(page).Length);
         Assert.Empty(_script.Invocations["save"]);
-        Assert.False(Button(page, "Ohne Metadaten herunterladen").HasAttribute("disabled"));
+        Assert.Equal("false", Button(page, "Ohne Metadaten herunterladen").GetAttribute("aria-disabled"));
     }
 
     [Fact]
@@ -287,14 +287,18 @@ public sealed class ImageMetadataPageTests : WebTest
         var page = Open();
         await Pick(page, "alt.jpg");
         var click = Button(page, "Ohne Metadaten herunterladen").ClickAsync(new());
-        Assert.True(Button(page, "Wird gespeichert …").HasAttribute("disabled"));
+        // Gesperrt verlöre der Knopf den Fokus, und die Tastatur finge wieder oben an.
+        Assert.Equal("true", Button(page, "Wird gespeichert …").GetAttribute("aria-disabled"));
+        Assert.False(Button(page, "Wird gespeichert …").HasAttribute("disabled"));
+        Button(page, "Wird gespeichert …").Click();
+        Assert.Single(_script.Invocations["strip"]);
 
         await Pick(page, "neu.jpg");
         strip.SetResult(new ConvertResult(200, 1, null, "jpeg"));
         await click;
 
         Assert.Empty(_script.Invocations["save"]);
-        Assert.False(Button(page, "Ohne Metadaten herunterladen").HasAttribute("disabled"));
+        Assert.Equal("false", Button(page, "Ohne Metadaten herunterladen").GetAttribute("aria-disabled"));
     }
 
     [Fact]
