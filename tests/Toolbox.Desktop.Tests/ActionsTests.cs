@@ -114,7 +114,7 @@ public sealed class ActionsTests
         { "proxy", "Die Toolbox ist gerade nicht erreichbar." },
         { "token", "Das Token ist abgelaufen oder widerrufen. Verbinde die App neu." },
         { "gesperrt", "Zu viele Versuche. Bitte eine Minute warten." },
-        { "recht", "Das Token gilt nicht für Snippets. Erstelle eines mit dem Modul „snippets“." },
+        { "recht", "Snippets sind für dich nicht freigegeben, oder das Token gilt nicht für das Modul „snippets“." },
         { "modul", "Auf der Toolbox läuft das Modul „snippets“ nicht." },
         { "weiterleitung", "Statt der Toolbox antwortet eine Weiterleitung. Stimmt die Adresse?" },
         { "html", "Unerwartete Antwort (Status 200). Stimmt die Adresse der Toolbox?" },

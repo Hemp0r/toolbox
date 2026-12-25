@@ -76,7 +76,7 @@ else
         _me = await Toolbox.GetMeAsync(CancellationToken.None);
         if (!_me.Setup)
         {
-            _closed = true;
+            await CloseAsync();
             return;
         }
 
@@ -85,6 +85,14 @@ else
             _rules[module.Id] = module.Rules;
         _overview = overview;
     });
+
+    // Die Startseite kennt noch den alten Stand und führte sonst gleich wieder hierher.
+    private async Task CloseAsync()
+    {
+        _closed = true;
+        await Session.PostponeSetupAsync();
+        await Rights.LoadAsync();
+    }
 
     private async Task PostponeAsync()
     {
@@ -107,7 +115,7 @@ else
             catch (ToolboxException ex) when (ex.Error == ToolboxError.Forbidden)
             {
                 // Jemand war schneller, oder inzwischen gibt es einen Admin per Befehl.
-                _closed = true;
+                await CloseAsync();
                 return;
             }
 

@@ -44,6 +44,18 @@ public sealed class ModulesPageTests : WebTest
 
     private IEnumerable<string> Writes => Api.Requests.Where(r => !r.StartsWith("GET", StringComparison.Ordinal));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Says_when_groups_take_effect(bool groupsEnabled)
+    {
+        Api.Overview = Api.Overview with { GroupsEnabled = groupsEnabled };
+
+        var page = OpenPage();
+
+        Assert.Equal(groupsEnabled, Row(page, "Bilder").TextContent.Contains("Gruppen gelten erst ab der nächsten Anmeldung"));
+    }
+
     [Fact]
     public void Shows_rules_of_every_module()
     {

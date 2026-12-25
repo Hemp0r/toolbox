@@ -261,6 +261,22 @@ public sealed class SnippetsPageTests : WebTest
     }
 
     [Fact]
+    public void Switched_off_module_does_not_count_as_deleted()
+    {
+        Api.Add("eins");
+        var page = Open();
+        Expand(page);
+        // Ein abgeschaltetes Modul nennt der Server nicht mehr.
+        Api.Module = new("dateien", false);
+
+        Button(page, "Löschen").Click();
+        Button(page, "Löschen").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("Gelöscht wurde nichts.", page.Find("[role=alert]").TextContent));
+        Assert.True(HasButton(page, "Löschen"));
+    }
+
+    [Fact]
     public void Already_deleted_elsewhere_counts_as_deleted()
     {
         Api.Add("eins");

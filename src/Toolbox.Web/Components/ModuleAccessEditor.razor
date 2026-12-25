@@ -31,6 +31,7 @@
             <label class="feld schmal">Weitere Gruppe<input type="text" maxlength="200" autocomplete="off" autocapitalize="off" @bind="_group" @bind:event="oninput" /></label>
             <button type="submit" class="knopf-rand">Hinzufügen</button>
         </form>
+        <p class="nebentext">Gruppen gelten erst ab der nächsten Anmeldung. Wer in Authelia eine verliert, behält den Zugriff noch bis zu 7 Tage, mit einem Token bis zur nächsten Anmeldung.</p>
     }
     else
     {

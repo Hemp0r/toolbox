@@ -8,7 +8,8 @@ public static class Explanation
     public static string Of(ToolboxException error) => error.Error switch
     {
         ToolboxError.NotSignedIn => "Das Token ist abgelaufen oder widerrufen. Verbinde die App neu.",
-        ToolboxError.Forbidden => "Das Token gilt nicht für Snippets. Erstelle eines mit dem Modul „snippets“.",
+        ToolboxError.Forbidden =>
+            "Snippets sind für dich nicht freigegeben, oder das Token gilt nicht für das Modul „snippets“.",
         // Von einem einzelnen Snippet ist hier nie die Rede, das erklärt schon Actions.
         ToolboxError.NotFound => "Auf der Toolbox läuft das Modul „snippets“ nicht.",
         ToolboxError.Unreachable when error.InnerException is HttpRequestException http => http.HttpRequestError switch

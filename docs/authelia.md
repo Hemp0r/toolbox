@@ -396,7 +396,8 @@ docker compose up -d
 Wer selbst baut, nimmt `docker compose build --pull` statt `docker compose pull`; das holt die aktuellen
 Basis-Images. Vor Datenbankänderungen sichert die Toolbox selbst.
 
-Gibt es noch keinen Admin, sieht nach dem Update das älteste Konto einmal die [Einrichtung](#7-benutzen).
+Gibt es noch keinen Admin, sieht nach dem Update das älteste Konto die [Einrichtung](#7-benutzen), bis sie abgeschlossen
+ist. Mit `Auth__AdminGroup` sehen sie stattdessen die Mitglieder der Gruppe.
 
 ## Sicherung
 

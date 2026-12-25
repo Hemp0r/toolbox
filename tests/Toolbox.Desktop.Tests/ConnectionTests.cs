@@ -61,7 +61,7 @@ public sealed class ConnectionTests : IDisposable
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Forbidden, "Das Token gilt nicht für Snippets.")]
+    [InlineData(HttpStatusCode.Forbidden, "Snippets sind für dich nicht freigegeben, oder das Token gilt nicht für das Modul „snippets“.")]
     [InlineData(HttpStatusCode.NotFound, "Auf der Toolbox läuft das Modul „snippets“ nicht.")]
     [InlineData(HttpStatusCode.Found, "Statt der Toolbox antwortet eine Weiterleitung.")]
     public async Task Refusal_is_not_saved(HttpStatusCode status, string message)

@@ -4,6 +4,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Client;
+using Toolbox.Web.Layout;
 using Toolbox.Web.Pages;
 
 namespace Toolbox.Web.Tests;
@@ -120,6 +121,31 @@ public sealed class SetupPageTests : WebTest
         Button(page, "Einrichtung abschließen").Click();
 
         page.WaitForAssertion(() => AssertClosed(page));
+    }
+
+    /// <summary>Jemand war schneller: Von hier muss es zur Startseite gehen und nicht im Kreis.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Closed_setup_lets_go_of_the_start_page(bool reopened)
+    {
+        var layout = Render<MainLayout>(parameters => parameters.Add(l => l.Body, builder =>
+        {
+            builder.OpenComponent<Setup>(0);
+            builder.CloseComponent();
+        }));
+        layout.WaitForAssertion(() => Assert.True(Services.GetRequiredService<Rights>().Loaded && HasButton(layout, "Später")));
+        Api.User = Api.User with { Setup = false };
+        Api.WriteError = (HttpStatusCode.Forbidden, "");
+        if (reopened)
+            Render<Setup>();
+        else
+            Button(layout, "Einrichtung abschließen").Click();
+        layout.WaitForAssertion(() => Assert.False(Services.GetRequiredService<Rights>().Me!.Setup));
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo("");
+
+        Assert.Equal("http://localhost/", Address);
     }
 
     [Fact]
