@@ -54,17 +54,23 @@ internal static class TestPdf
     {
         var noise = new byte[size / 1000 * 1000];
         new Random(1).NextBytes(noise);
-        const string Draw = "101 0 0 500 0 0 cm /I Do";
-        return Build(
-        [
-            "<</Type/Catalog/Pages 2 0 R>>",
-            "<</Type/Pages/Kids[3 0 R]/Count 1>>",
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 101 500]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>",
-            Stream(Draw),
-            $"<</Type/XObject/Subtype/Image/Width 1000/Height {size / 1000}/ColorSpace/DeviceGray/BitsPerComponent 8"
-                + $"/Length {noise.Length}>>\nstream\n{Encoding.Latin1.GetString(noise)}\nendstream",
-        ]);
+        return Image(noise, 1000, "DeviceGray");
     }
+
+    /// <summary>300 mal 300 Punkte Farbverlauf. Als JPEG wären sie viel kleiner, aber nicht mehr dieselben.</summary>
+    public static byte[] Gradient()
+        => [.. Enumerable.Range(0, 300 * 300).SelectMany(i => new[] { (byte)(i % 300 / 2), (byte)(i / 300 / 2), (byte)(i % 7) })];
+
+    /// <summary>Eine Seite mit einem Bild.</summary>
+    public static byte[] Image(byte[] pixels, int width, string colors) => Build(
+    [
+        "<</Type/Catalog/Pages 2 0 R>>",
+        "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 101 500]/Resources<</XObject<</I 5 0 R>>>>/Contents 4 0 R>>",
+        Stream("101 0 0 500 0 0 cm /I Do"),
+        $"<</Type/XObject/Subtype/Image/Width {width}/Height {pixels.Length / width / (colors == "DeviceRGB" ? 3 : 1)}"
+            + $"/ColorSpace/{colors}/BitsPerComponent 8/Length {pixels.Length}>>\nstream\n{Encoding.Latin1.GetString(pixels)}\nendstream",
+    ]);
 
     /// <param name="password">Leer: Es öffnet sich ohne Passwort, nur Bearbeiten ist gesperrt.</param>
     public static byte[] Protect(byte[] pdf, string password)
@@ -76,6 +82,24 @@ internal static class TestPdf
         var text = Encoding.Latin1.GetString(pdf);
         return Encoding.Latin1.GetBytes(text.Replace("startxref\n", "startxref\n9"));
     }
+
+    /// <summary>Das Ende fehlt, wie nach einem abgebrochenen Download.</summary>
+    public static byte[] Truncate(byte[] pdf, int percent) => pdf[..(pdf.Length * percent / 100)];
+
+    /// <summary>Wie fürs Web gespeichert: Dann stehen die Querverweise vorne und überstehen ein fehlendes Ende.</summary>
+    public static byte[] Linearize(byte[] pdf) => Run(pdf, "--linearize");
+
+    /// <summary>Die zweite Seite ist nur noch dem Verzeichnis nach da.</summary>
+    public static byte[] LosePage(byte[] pdf)
+    {
+        var text = Encoding.Latin1.GetString(pdf);
+        Assert.Contains("\n6 0 obj\n<</Type/Page/", text);
+        return Encoding.Latin1.GetBytes(text.Replace("\n6 0 obj\n", "\nXXXXXXX\n"));
+    }
+
+    /// <summary>qpdf liest das noch, schreibt danach aber ein PDF, das kein Programm öffnet.</summary>
+    public static byte[] LoseSize(byte[] pdf)
+        => Encoding.Latin1.GetBytes(Encoding.Latin1.GetString(pdf).Replace("<</Size ", "<</Saiz "));
 
     /// <summary>Prüft das PDF und nennt seine Seiten in ihrer Reihenfolge.</summary>
     public static List<Page> Pages(byte[] pdf)
@@ -119,7 +143,7 @@ internal static class TestPdf
             start.ArgumentList.Add(file);
             foreach (var argument in arguments)
                 start.ArgumentList.Add(argument);
-            if (arguments is ["--qdf" or "--encrypt", ..])
+            if (arguments is ["--qdf" or "--encrypt" or "--linearize", ..])
                 start.ArgumentList.Add("-");
             using var process = Process.Start(start)!;
             var errors = process.StandardError.ReadToEndAsync();

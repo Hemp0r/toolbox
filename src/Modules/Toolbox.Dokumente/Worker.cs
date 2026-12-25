@@ -54,20 +54,16 @@ internal static class Worker
 
     private static void Extract(ArraySegment<byte> data, PageRange pages, Stream result)
     {
-        Check(pages, Save(data).Pages);
+        Check(pages, Save(data));
         Qpdf.Write(result, Only(pages));
     }
 
     private static void Split(ArraySegment<byte> data, Stream result)
     {
-        var (count, damaged) = Save(data);
+        var count = Save(data);
         if (count > PdfLimits.MaxSplitPages)
             throw new WorkerException(
                 $"Mehr als {PdfLimits.MaxSplitPages} Seiten lassen sich nicht einzeln trennen.");
-
-        // Sonst reparierte qpdf für jede Seite wieder das ganze PDF; bei 500 dauerte das Minuten.
-        if (damaged)
-            Repair();
 
         // Ohne "using": Nach einem Fehler schriebe es noch das Ende des ZIPs. Scheitert schon die erste Seite, bekäme
         // der Nutzer dann statt der Meldung eine abgebrochene Antwort.
@@ -84,18 +80,9 @@ internal static class Worker
         zip.Dispose();
     }
 
-    private static void Repair()
-    {
-        var repaired = FileName(2);
-        using (var target = File.Create(repaired))
-            Qpdf.Write(target, FileName(1));
-        // Beide zugleich haben in /tmp gerade noch Platz, mehr nicht.
-        File.Move(repaired, FileName(1), overwrite: true);
-    }
-
     private static void Rotate(ArraySegment<byte> data, string angle, PageRange? pages, Stream result)
     {
-        var (count, _) = Save(data);
+        var count = Save(data);
         if (pages is not null)
             Check(pages, count);
         // Mit "+" zählt es zur Drehung dazu, die eine Seite schon hat.
@@ -105,11 +92,9 @@ internal static class Worker
     private static void Compress(ArraySegment<byte> data, Stream result)
     {
         Save(data);
-        Qpdf.Write(
-            result, FileName(1), "--object-streams=generate", "--recompress-flate", "--compression-level=9",
-            // Betrifft nur Bilder, die noch nicht als JPEG gespeichert sind. Bei der Vorgabe von 75 sieht man an
-            // Bildschirmfotos einen Unterschied.
-            "--optimize-images", "--jpeg-quality=90");
+        // Ohne "--optimize-images": Das speichert Bilder als JPEG mit halber Auflösung der Farben, bei jeder Qualität. An
+        // dünner farbiger Schrift in Bildschirmfotos sieht man das.
+        Qpdf.Write(result, FileName(1), "--object-streams=generate", "--recompress-flate", "--compression-level=9");
     }
 
     /// <summary>
@@ -128,8 +113,8 @@ internal static class Worker
     /// danach sähe der Nutzer den Grund nicht mehr.
     /// </summary>
     /// <param name="single">Bei mehreren sagt die Meldung, welches gemeint ist.</param>
-    /// <returns>Die Zahl der Seiten, und ob qpdf das PDF erst reparieren muss.</returns>
-    private static (int Pages, bool Damaged) Save(ArraySegment<byte> data, int number = 1, bool single = true)
+    /// <returns>Die Zahl der Seiten.</returns>
+    private static int Save(ArraySegment<byte> data, int number = 1, bool single = true)
     {
         var (theFile, thePdf) = single ? ("Die Datei", "Das PDF") : ($"Die {number}. Datei", $"Das {number}. PDF");
         if (data.Count == 0)
@@ -149,15 +134,45 @@ internal static class Worker
         if (code != Qpdf.Failed)
             throw Qpdf.Unexpected(code);
 
-        var (counted, answer, errors) = Qpdf.Ask("--show-npages", file);
-        if (counted is 0 or Qpdf.Repaired && int.TryParse(answer, CultureInfo.InvariantCulture, out var pages) && pages > 0)
-            return (pages, counted == Qpdf.Repaired);
+        var (state, _, errors) = Qpdf.Ask("--show-npages", file);
         // Manche Arten von Schutz kennt qpdf nicht und meldet sie nur als Fehler.
-        if (errors.Contains("encrypt", StringComparison.OrdinalIgnoreCase))
+        if (state == Qpdf.Failed && errors.Contains("encrypt", StringComparison.OrdinalIgnoreCase))
             throw new WorkerException($"{thePdf} ist geschützt.");
-        if (counted is 0 or Qpdf.Repaired or Qpdf.Failed)
+        if (state is not (0 or Qpdf.Repaired or Qpdf.Failed))
+            throw Qpdf.Unexpected(state);
+
+        var pages = state == Qpdf.Failed ? 0 : CountPages(file);
+        if (pages == 0 || (state == Qpdf.Repaired && !(HasEnd(data) && Repair(file))))
             throw new WorkerException($"{thePdf} ist beschädigt.");
-        throw Qpdf.Unexpected(counted);
+        return pages;
+    }
+
+    /// <returns>0, wenn eine Seite fehlt: qpdf ließe sie sonst einfach weg.</returns>
+    private static int CountPages(string file)
+    {
+        var (code, answer, errors) = Qpdf.Ask("--show-pages", file);
+        return code is 0 or Qpdf.Repaired && !errors.Contains("Pages tree includes", StringComparison.Ordinal)
+            ? answer.Split('\n').Count(line => line.StartsWith("page ", StringComparison.Ordinal))
+            : 0;
+    }
+
+    /// <summary>Fehlt das Ende, etwa nach einem abgebrochenen Download, fehlt auch Inhalt. Das meldet qpdf nicht.</summary>
+    private static bool HasEnd(ReadOnlySpan<byte> data)
+        => data[Math.Max(0, data.Length - 1024)..].IndexOf("%%EOF"u8) >= 0;
+
+    /// <summary>
+    /// Ersetzt ein beschädigtes PDF durch ein heiles. Sonst reparierte qpdf es bei jedem Aufruf neu, beim Trennen für jede
+    /// Seite, und schriebe womöglich eines, das kein Programm öffnet.
+    /// </summary>
+    /// <returns>Ob es danach heil ist.</returns>
+    private static bool Repair(string file)
+    {
+        var repaired = $"{file}.neu";
+        using (var target = File.Create(repaired))
+            Qpdf.Write(target, file);
+        // Beide zugleich haben in /tmp gerade noch Platz, mehr nicht.
+        File.Move(repaired, file, overwrite: true);
+        return Qpdf.Ask("--show-npages", file).Code == 0;
     }
 
     /// <summary>Der Ordner gehört nur dieser Aufgabe und verschwindet mit ihr.</summary>

@@ -23,7 +23,7 @@ internal static class Qpdf
         => Array.Find(Places, File.Exists)
             ?? throw new InvalidOperationException("qpdf fehlt. Am Mac: brew install qpdf. Unter Ubuntu und Debian: apt install qpdf");
 
-    /// <summary>Stellt eine Frage zu einem PDF.</summary>
+    /// <summary>Stellt eine Frage zu einem PDF. Bei den Fehlern stehen auch Warnungen.</summary>
     public static (int Code, string Answer, string Errors) Ask(string question, string file)
     {
         var answer = new MemoryStream();
@@ -35,8 +35,8 @@ internal static class Qpdf
     /// <exception cref="InvalidOperationException">Es wurde nicht fertig; dann steht womöglich nur ein Teil da.</exception>
     public static void Write(Stream result, params IEnumerable<string> arguments)
     {
-        // Beschädigte repariert es dabei. Das zählt hier als gelungen.
-        var (code, _) = Run(result, ["--warning-exit-0", .. arguments, "-"]);
+        // Was es dabei repariert, zählt hier als gelungen.
+        var (code, _) = Run(result, ["--warning-exit-0", "--no-warn", .. arguments, "-"]);
         if (code != 0)
             throw Unexpected(code);
     }
@@ -51,7 +51,6 @@ internal static class Qpdf
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        start.ArgumentList.Add("--no-warn");
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
         using var process = Process.Start(start)!;

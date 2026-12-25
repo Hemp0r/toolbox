@@ -40,6 +40,7 @@ else
                     {
                         @PagesField("Seiten in dieser Reihenfolge")
                     }
+                    <span class="nebentext">Bei ausgefüllten Formularen können Eingaben von anderen Seiten unsichtbar enthalten bleiben.</span>
                     break;
                 case PdfTask.Rotate:
                     <fieldset class="auswahl" disabled="@_running">
@@ -317,8 +318,9 @@ else
         if (_error is not null)
             return;
 
-        await ForgetAsync();
+        // Vor dem ersten Warten, sonst startete ein zweiter Klick noch einmal.
         _running = true;
+        await ForgetAsync();
         var sent = _items.ToList();
         PdfResult result;
         try
@@ -330,6 +332,7 @@ else
             result = new PdfResult(0, 0, null);
         }
         _running = false;
+        _error = null;
         if (result.Status == 200)
             await FinishAsync(sent, result.Size);
         else

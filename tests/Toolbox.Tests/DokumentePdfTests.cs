@@ -86,9 +86,12 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         Assert.Equal(expected, TestPdf.Widths(pdf));
     }
 
-    /// <summary>Wer Seiten weitergibt, will nichts über die übrigen verraten.</summary>
+    /// <summary>
+    /// Wer Seiten weitergibt, will nichts über die übrigen verraten. Eine Ausnahme nennt die Seite: Formularfelder mit
+    /// gemeinsamem Oberfeld nimmt qpdf zusammen mit.
+    /// </summary>
     [Fact]
-    public async Task Nothing_of_the_other_pages_stays_in_the_extract()
+    public async Task Bookmarks_of_the_other_pages_are_not_in_the_extract()
     {
         Assert.Contains("Nur zu Seite 2", TestPdf.Unpacked(TestPdf.CreateForm()));
 
@@ -193,6 +196,18 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         Assert.Contains("(Breite 103) Tj", TestPdf.Unpacked(pdf));
     }
 
+    /// <summary>JPEG speichert Farben gröber; an dünner farbiger Schrift sieht man das bei jeder Qualität.</summary>
+    [Fact]
+    public async Task Compressing_leaves_images_as_they_are()
+    {
+        var pixels = TestPdf.Gradient();
+
+        var pdf = await Pdf("compress", TestPdf.Image(pixels, 300, "DeviceRGB"));
+
+        Assert.True(pdf.Length < pixels.Length, $"{pixels.Length} -> {pdf.Length}");
+        Assert.True(TestPdf.Unpacked(pdf).Contains(Encoding.Latin1.GetString(pixels), StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("pages?pages=1", "geheim")]
     [InlineData("pages?pages=1", "")]
@@ -263,6 +278,35 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         Assert.Equal([101, 102, 103, 104, 105], TestPdf.Widths(pdf));
     }
 
+    /// <summary>Lieber gar kein Ergebnis als eines, dem etwas fehlt oder das niemand öffnen kann.</summary>
+    [Theory]
+    [InlineData("compress")]
+    [InlineData("rotate?angle=90")]
+    [InlineData("pages?pages=1")]
+    [InlineData("split")]
+    public async Task Pdf_that_cannot_be_repaired_completely_is_rejected(string route)
+    {
+        byte[][] files =
+        [
+            TestPdf.Truncate(Five, 95), TestPdf.Truncate(Five, 50), TestPdf.Truncate(TestPdf.Linearize(Five), 95),
+            TestPdf.LosePage(Five), TestPdf.LosePage(TestPdf.Damage(Five)), TestPdf.LoseSize(Five),
+        ];
+        foreach (var file in files)
+            await Rejects(route, file, HttpStatusCode.BadRequest, "Das PDF ist beschädigt.");
+        if (route == "compress")
+            await RejectsMerge("Das 1. PDF ist beschädigt.", HttpStatusCode.BadRequest, files[0], Five);
+    }
+
+    [Fact]
+    public async Task Merge_repairs_too()
+    {
+        var damaged = TestPdf.Damage(Five);
+
+        var pdf = await Pdf($"merge?sizes={damaged.Length}-{damaged.Length}", [.. damaged, .. damaged]);
+
+        Assert.Equal([101, 102, 103, 104, 105, 101, 102, 103, 104, 105], TestPdf.Widths(pdf));
+    }
+
     /// <summary>Manche Programme setzen vor den Anfang noch etwas; Betrachter öffnen das trotzdem.</summary>
     [Fact]
     public async Task Something_before_the_start_does_not_matter()
@@ -285,7 +329,6 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
     [InlineData("split")]
     public async Task Half_a_result_never_counts_as_finished(string route)
     {
-        var before = DateTime.Now;
         // So groß, dass qpdf warten muss, bis jemand weiterliest.
         var source = TestPdf.CreateLarge(20_000_000);
         using var request = new HttpRequestMessage(HttpMethod.Post, Url(route))
@@ -295,13 +338,21 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         using var response = await (await Client()).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        var running = Process.GetProcessesByName("qpdf").Where(p => p.StartTime >= before).ToList();
+        // Nur das eigene: Auf dem Rechner kann noch ein anderes qpdf laufen.
+        var running = Children(Environment.ProcessId).SelectMany(Children)
+            .Select(Process.GetProcessById).Where(p => p.ProcessName == "qpdf").ToList();
         Assert.NotEmpty(running);
         running.ForEach(p => p.Kill());
 
         await Assert.ThrowsAsync<HttpRequestException>(() => response.Content.ReadAsByteArrayAsync(Ct));
         // Der Platz ist wieder frei.
         await Pdf("compress", Five);
+    }
+
+    private static int[] Children(int process)
+    {
+        using var search = Process.Start(new ProcessStartInfo("pgrep", ["-P", $"{process}"]) { RedirectStandardOutput = true })!;
+        return [.. search.StandardOutput.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse)];
     }
 
     [Fact]

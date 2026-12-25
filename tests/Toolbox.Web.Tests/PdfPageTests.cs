@@ -416,6 +416,49 @@ public sealed class PdfPageTests : WebTest
     }
 
     [Fact]
+    public void Second_click_does_not_start_again()
+    {
+        Answers();
+        var page = Open("a.pdf", "b.pdf");
+        Start(page);
+        var forget = _script.SetupVoid("forget", _ => true);
+
+        Button(page, "Start").Click();
+        Button(page, "Start").Click();
+        forget.SetVoidResult();
+
+        page.WaitForAssertion(() => Assert.True(HasButton(page, "Herunterladen")));
+        Assert.Equal(2, _script.Invocations["run"].Count);
+    }
+
+    [Fact]
+    public void Hint_from_while_it_ran_is_gone_when_it_is_done()
+    {
+        var run = _script.Setup<PdfResult>("run", _ => true);
+        var page = Open("a.pdf", "b.pdf");
+        Button(page, "Start").Click();
+        Add(page, new PickedFile(3, "c.pdf", 1));
+        Assert.Equal("Solange es läuft, kommt nichts dazu.", Alert(page));
+
+        run.SetResult(new PdfResult(200, 1000, null));
+
+        page.WaitForAssertion(() => Assert.True(HasButton(page, "Herunterladen")));
+        Assert.Empty(page.FindAll("[role=alert]"));
+    }
+
+    [Fact]
+    public void Splitting_warns_about_filled_forms()
+    {
+        const string Hint = "Bei ausgefüllten Formularen können Eingaben von anderen Seiten unsichtbar enthalten bleiben.";
+        var page = Open("a.pdf");
+        Assert.DoesNotContain(Hint, page.Markup);
+
+        Choose(page, "Trennen");
+
+        Assert.Contains(Hint, page.Markup);
+    }
+
+    [Fact]
     public void Signatures_are_mentioned()
         => Assert.Contains("Eine digitale Unterschrift wird durch jede Änderung ungültig.", Open().Markup);
 
