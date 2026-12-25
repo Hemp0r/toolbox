@@ -21,8 +21,8 @@ public abstract class WebTest : BunitContext
         Services.AddSingleton(new ToolboxClient(new HttpClient(Api) { BaseAddress = new Uri("http://localhost") }));
         Services.AddScoped<Session>();
         Services.AddScoped<BrowserPage>();
-        Services.AddScoped<ImageQueue>();
-        Services.AddScoped<UploadQueue>();
+        Services.AddPageStates(typeof(App).Assembly);
+        Services.AddSingleton(_ => new Navigation(typeof(App).Assembly.GetTypes()));
         JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult(null);
         JSInterop.SetupVoid("sessionStorage.setItem", _ => true).SetVoidResult();
         JSInterop.SetupVoid("sessionStorage.removeItem", DraftKey).SetVoidResult();

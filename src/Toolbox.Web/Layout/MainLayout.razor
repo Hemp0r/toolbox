@@ -1,9 +1,9 @@
 @inherits LayoutComponentBase
 @implements IDisposable
-@inject ImageQueue Images
+@inject IEnumerable<IPageState> States
+@inject ILogger<MainLayout> Logger
 @inject Session Session
 @inject ToolboxClient Toolbox
-@inject UploadQueue Uploads
 
 <header class="kopf">
     <div class="kopf-inhalt">
@@ -87,8 +87,21 @@
     private async Task SignedOutAsync()
     {
         _signedOut = true;
-        await Images.ClearAsync();
-        await Uploads.ClearAsync();
         await Session.ClearDraftAsync();
+        // Zugleich, damit keiner auf einen anderen wartet.
+        await Task.WhenAll(States.Select(ClearAsync));
+    }
+
+    private async Task ClearAsync(IPageState state)
+    {
+        try
+        {
+            await state.ClearAsync();
+        }
+        catch (Exception ex)
+        {
+            // Die übrigen müssen trotzdem weg.
+            Logger.LogError(ex, "{State} ließ sich beim Abmelden nicht leeren.", state.GetType().Name);
+        }
     }
 }

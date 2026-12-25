@@ -40,7 +40,7 @@ public sealed record PartResult(int Status, string? Detail);
 /// Lädt Dateien nacheinander in Teilen hoch und macht nach einer Störung dort weiter, wo der Server steht.
 /// Hier statt auf der Seite, damit Uploads einen Wechsel zu einer anderen Seite überstehen.
 /// </summary>
-public sealed class UploadQueue(IJSRuntime js, ToolboxClient toolbox, TimeProvider time) : IDisposable
+public sealed class UploadQueue(IJSRuntime js, ToolboxClient toolbox, TimeProvider time) : IPageState, IDisposable
 {
     /// <summary>Passt durch die 32 MB in unserer nginx-Anleitung und durch die 100 MB bei Cloudflare.</summary>
     public const int PartBytes = 20_000_000;

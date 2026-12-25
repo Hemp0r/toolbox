@@ -40,6 +40,54 @@ public sealed class MainLayoutTests : WebTest
     }
 
     [Fact]
+    public async Task Every_page_state_is_cleared_on_sign_out()
+    {
+        var (images, uploads) = await FillAsync();
+        var layout = Render<MainLayout>();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Empty(uploads.Items));
+        Assert.Empty(images.Items);
+    }
+
+    [Fact]
+    public async Task One_failing_state_does_not_keep_the_others()
+    {
+        Services.Insert(0, ServiceDescriptor.Scoped<IPageState, FailingState>());
+        var (images, uploads) = await FillAsync();
+        var session = Services.GetRequiredService<Session>();
+        session.Draft = "halb getippt";
+        var layout = Render<MainLayout>();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
+        Assert.Equal("", session.Draft);
+        Assert.Equal(1, Calls("sessionStorage.removeItem"));
+        Assert.Empty(images.Items);
+        Assert.Empty(uploads.Items);
+    }
+
+    private sealed class FailingState : IPageState
+    {
+        public Task ClearAsync() => throw new InvalidOperationException("Kaputt.");
+    }
+
+    private async Task<(ImageQueue Images, UploadQueue Uploads)> FillAsync()
+    {
+        JSInterop.Setup<PartResult>("toolbox.files.send", _ => true);
+        var images = Services.GetRequiredService<ImageQueue>();
+        await images.AddAsync([new PickedFile(1, "a.heic", 4_100_000)]);
+        var uploads = Services.GetRequiredService<UploadQueue>();
+        // Wartet auf die Antwort des Servers und läuft deshalb beim Abmelden noch.
+        _ = uploads.AddAsync([new PickedFile(1, "a.zip", 1_000), new PickedFile(2, "b.zip", 1_000)]);
+        Assert.Single(images.Items);
+        Assert.Equal(2, uploads.Items.Count);
+        return (images, uploads);
+    }
+
+    [Fact]
     public void One_hidden_element_announces_results_even_repeated_ones()
     {
         var session = Services.GetRequiredService<Session>();
