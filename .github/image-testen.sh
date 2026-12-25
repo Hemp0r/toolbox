@@ -28,6 +28,16 @@ if [ "$health" != "Healthy" ]; then
   docker logs "$name" >&2
   exit 1
 fi
+# Ein Modul, das im Image fehlt, fiele sonst nicht auf.
+expected=$(for project in "$(dirname "$0")"/../src/Modules/*/*.csproj; do
+  basename "$project" .csproj | sed 's/^Toolbox\.//' | tr '[:upper:]' '[:lower:]'
+done | LC_ALL=C sort | xargs)
+found=$(docker exec "$name" ls /app/modules | LC_ALL=C sort | xargs)
+if [ "$expected" != "$found" ]; then
+  echo "Module unter src/Modules: $expected" >&2
+  echo "Module im Image:          $found" >&2
+  exit 1
+fi
 for request in "GET /api/snippets" "POST /api/bilder/convert" "GET /api/dateien"; do
   status=$(curl -s -o /dev/null -w '%{http_code}' -X "${request% *}" "$url${request#* }")
   if [ "$status" != 401 ]; then
@@ -40,4 +50,4 @@ if curl -s -o /dev/null --max-time 2 "http://$(docker port "$name" 8081/tcp | he
   echo "Port 8081 ist offen, obwohl Mcp__AllowedNetworks fehlt." >&2
   exit 1
 fi
-echo "Läuft: Kern und Module sind bereit, ohne Anmeldung kommt 401."
+echo "Läuft: Kern und Module ($found) sind bereit, ohne Anmeldung kommt 401."
