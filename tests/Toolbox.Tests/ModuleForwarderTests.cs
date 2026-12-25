@@ -25,6 +25,7 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
 {
     private readonly string _folder = ShortTemp.Create();
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
+    private readonly ProbeCounts _counts = new();
     private readonly ModuleProcesses _processes;
     private readonly WebApplication _core;
     private HttpClient _http = null!;
@@ -36,7 +37,7 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
         var module = InstalledModules.Load(
             Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), NullLogger.Instance).Single();
         _processes = new ModuleProcesses(
-            new InProcessLauncher(id => new ProbeModule(id), _clock), _clock, NullLogger<ModuleProcesses>.Instance);
+            new InProcessLauncher(id => new ProbeModule(id, _counts), _clock), _clock, NullLogger<ModuleProcesses>.Instance);
         var forwarder = new ModuleForwarder(_processes, _clock, NullLogger<ModuleForwarder>.Instance);
 
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
@@ -168,9 +169,8 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
     [Fact]
     public async Task Slow_answer_is_504_after_90_seconds()
     {
-        var waiting = ProbeModule.Waiting;
         var call = _http.GetAsync("/api/probe/slow", Ct);
-        await Until(() => ProbeModule.Waiting > waiting);
+        await Until(() => _counts.Waiting > 0);
         _clock.Advance(TimeSpan.FromSeconds(89));
         await Task.Delay(100, Ct);
         Assert.False(call.IsCompleted);
@@ -178,7 +178,7 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
         using var response = await call;
         Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
         Assert.Contains("nicht rechtzeitig", await response.Content.ReadAsStringAsync(Ct));
-        await Until(() => ProbeModule.Waiting == waiting);
+        await Until(() => _counts.Waiting == 0);
     }
 
     [Fact]
@@ -214,20 +214,19 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
     [Fact]
     public async Task Stream_ends_after_ten_minutes()
     {
-        var waiting = ProbeModule.Waiting;
         using var response = await _http.GetAsync("/api/probe/stream", HttpCompletionOption.ResponseHeadersRead, Ct);
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(Ct));
         Assert.Equal("stück 1", await reader.ReadLineAsync(Ct));
-        await Until(() => ProbeModule.Waiting > waiting);
+        await Until(() => _counts.Waiting > 0);
 
         _clock.Advance(TimeSpan.FromMinutes(9) + TimeSpan.FromSeconds(59));
         await Task.Delay(100, Ct);
-        Assert.True(ProbeModule.Waiting > waiting);
+        Assert.True(_counts.Waiting > 0);
         Assert.Equal(ModuleState.Running, _processes.StateOf("probe"));
 
         _clock.Advance(TimeSpan.FromSeconds(1));
         await Assert.ThrowsAnyAsync<IOException>(() => reader.ReadLineAsync(Ct).AsTask());
-        await Until(() => ProbeModule.Waiting == waiting);
+        await Until(() => _counts.Waiting == 0);
     }
 
     [Fact]
@@ -249,13 +248,12 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
     [Fact]
     public async Task Client_leaving_cancels_the_request_in_the_module()
     {
-        var (waiting, cancelled) = (ProbeModule.Waiting, ProbeModule.Cancelled);
         using var leave = new CancellationTokenSource();
         var call = _http.GetAsync("/api/probe/slow", leave.Token);
-        await Until(() => ProbeModule.Waiting > waiting);
+        await Until(() => _counts.Waiting > 0);
         await leave.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
-        await Until(() => ProbeModule.Cancelled > cancelled);
+        await Until(() => _counts.Cancelled > 0);
     }
 
     [Fact]

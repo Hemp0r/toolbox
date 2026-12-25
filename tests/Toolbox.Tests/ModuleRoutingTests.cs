@@ -151,6 +151,7 @@ public sealed class ModuleRoutingTests : IDisposable
             var builder = WebApplication.CreateBuilder();
             builder.Services.AddAuthorization();
             builder.Services.AddToolboxMcp();
+            builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddModuleProcesses();
             builder.Services.AddSingleton<PublicRoutes>();
             using var app = builder.Build();

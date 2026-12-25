@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -35,11 +37,18 @@ public sealed class InitialMigration : Migration
         constraints: table => table.PrimaryKey("PK_probe_notes", x => x.Id));
 }
 
-public sealed class CleanupNote(NotesDbContext db, TimeProvider time) : ICleanupTask
+/// <summary>Hinterlässt eine Notiz mit den Namen aller Kopfzeilen des Kerns. Hängt, solange im Datenordner "hang" liegt.</summary>
+public sealed class CleanupNote(
+    NotesDbContext db, TimeProvider time, IHttpContextAccessor http, ToolboxDatabase database) : ICleanupTask
 {
     public async Task RunAsync(CancellationToken ct)
     {
-        db.Notes.Add(new Note { Text = "aufgeräumt", CreatedAt = time.GetUtcNow().UtcDateTime });
+        var data = Path.GetDirectoryName(new SqliteConnectionStringBuilder(database.ConnectionString).DataSource)!;
+        if (File.Exists(Path.Combine(data, "hang")))
+            await Task.Delay(Timeout.Infinite, ct);
+        var headers = http.HttpContext!.Request.Headers.Keys
+            .Where(name => name.StartsWith(ModuleProtocol.HeaderPrefix) && name != ModuleProtocol.Secret);
+        db.Notes.Add(new Note { Text = string.Join(' ', ["aufgeräumt", .. headers]), CreatedAt = time.GetUtcNow().UtcDateTime });
         await db.SaveChangesAsync(ct);
     }
 }

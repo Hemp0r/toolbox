@@ -9,6 +9,7 @@ public static class ProcessSetup
         services.AddSingleton<ModuleProcesses>();
         services.AddHostedService(provider => provider.GetRequiredService<ModuleProcesses>());
         services.AddSingleton<ModuleForwarder>();
+        services.AddSingleton<ModuleCalls>();
         return services;
     }
 }

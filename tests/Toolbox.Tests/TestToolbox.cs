@@ -7,6 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 using Toolbox.Abstractions;
 using Toolbox.Host.Data;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Tests;
 
@@ -46,6 +47,7 @@ internal sealed class TestToolbox : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<TimeProvider>(Clock);
+        services.AddModuleProcesses();
         services.AddSingleton(Catalog);
         services.AddToolboxDatabase(config);
         configure?.Invoke(services);

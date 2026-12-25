@@ -28,6 +28,7 @@ public static class ModuleMapper
         var policies = app.Services.GetRequiredService<ParameterPolicyFactory>();
 
         var forwarder = app.Services.GetRequiredService<ModuleForwarder>();
+        var calls = app.Services.GetRequiredService<ModuleCalls>();
 
         foreach (var entry in catalog.Entries.Where(e => e.IsActive))
         {
@@ -35,6 +36,17 @@ public static class ModuleMapper
             {
                 if (entry.Installed is { } installed)
                 {
+                    if (installed.Manifest?.Run is null)
+                        continue;
+                    // Hier darf es warten: Der Kern nimmt noch keine Anfragen an, und meist liegt die Antwort schon bereit.
+                    var info = calls.InfoAsync(installed, CancellationToken.None).GetAwaiter().GetResult();
+                    if (McpTools.FindError(entry.Id, info.Tools.Select(tool => tool?.Name)) is { } toolError)
+                    {
+                        app.Logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, toolError);
+                        entry.Fail(toolError);
+                        continue;
+                    }
+                    mcp.Add(installed, info.Tools);
                     sources.Add(new DefaultEndpointDataSource(BuildEndpoints(app, installed, forwarder)));
                     continue;
                 }
@@ -45,7 +57,7 @@ public static class ModuleMapper
                 entry.Module!.MapTools(tools);
                 var error = FindError(endpoints, publicEndpoints, names, policies)
                     ?? FindPublicError(publicEndpoints, publicPaths)
-                    ?? McpTools.FindError(entry.Id, tools);
+                    ?? McpTools.FindError(entry.Id, tools.All.Select(tool => tool.Name));
                 if (error is not null)
                 {
                     app.Logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
@@ -148,9 +160,6 @@ public static class ModuleMapper
     private static List<Endpoint> BuildEndpoints(
         IEndpointRouteBuilder app, InstalledModule module, ModuleForwarder forwarder)
     {
-        if (module.Manifest?.Run is null)
-            return [];
-
         var routes = new ModuleRoutes(app);
         MapGroup(routes, new ModuleRoute(module.Id, Isolated: true))
             .Map("/{**path}", http => forwarder.ForwardAsync(http, module));

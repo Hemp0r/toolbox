@@ -14,6 +14,11 @@ internal sealed class InProcessLauncher(Func<string, IModule> create, TimeProvid
     /// <summary>Wie oft ein Modul gestartet wurde, ohne "migrate".</summary>
     public int Starts;
 
+    /// <summary>Die größte Zahl zugleich laufender Module.</summary>
+    public int MostAtOnce;
+
+    private int _running;
+
     public IModuleProcess Start(ModuleLaunch launch, ModuleOutput output)
     {
         var module = launch.Module;
@@ -23,7 +28,10 @@ internal sealed class InProcessLauncher(Func<string, IModule> create, TimeProvid
         var app = ModuleHost.Build(create(module.Id), settings, services => services.AddSingleton(time));
         if (launch.Mode == ModuleProtocol.ModeServe)
             Interlocked.Increment(ref Starts);
-        return new InProcess(app, settings);
+        MostAtOnce = Math.Max(MostAtOnce, Interlocked.Increment(ref _running));
+        var process = new InProcess(app, settings);
+        process.Exited.ContinueWith(_ => Interlocked.Decrement(ref _running), TaskContinuationOptions.ExecuteSynchronously);
+        return process;
     }
 
     private sealed class InProcess : IModuleProcess

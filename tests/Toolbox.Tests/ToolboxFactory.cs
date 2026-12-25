@@ -40,7 +40,7 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     public ToolboxFactory(string[]? modules = null, string? dataDirectory = null)
     {
         _modules = modules ?? ["good"];
-        _launcher = new InProcessLauncher(id => new ProbeModule(id), Clock);
+        _launcher = new InProcessLauncher(id => new ProbeModule(id, Counts), Clock);
         DataDirectory = dataDirectory ?? Path.Combine(_temp, "data");
         ClientOptions.BaseAddress = new Uri("https://localhost");
         ClientOptions.AllowAutoRedirect = false;
@@ -73,7 +73,7 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>IDs, unter denen das Testpaket installiert ist.</summary>
     public string[] Packages { get; init; } = [];
 
-    /// <summary>Ändert module.json aller Testpakete.</summary>
+    /// <summary>Ändert module.json aller Testpakete. Aufgeräumt wird bei ihnen nicht, das weckte sie nebenbei.</summary>
     public Action<JsonObject>? Manifest { get; init; }
 
     /// <summary>Ob Module wirklich eigene Prozesse bekommen. Sonst laufen sie im Testprozess, mit der Testuhr.</summary>
@@ -83,6 +83,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
 
     /// <summary>Wie oft ein Modulprozess gestartet wurde.</summary>
     public int ModuleStarts => _launcher.Starts;
+
+    public ProbeCounts Counts { get; } = new();
 
     public bool ModuleIsRunning(string id)
         => Services.GetRequiredService<ModuleProcesses>().StateOf(id) == ModuleState.Running;
@@ -274,7 +276,11 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
 
         foreach (var id in Packages)
             if (!Directory.Exists(Path.Combine(ModulesDirectory, id)))
-                TestPackages.Install(ModulesDirectory, id, manifest: Manifest, complete: RealProcesses);
+                TestPackages.Install(ModulesDirectory, id, manifest: json =>
+                {
+                    json.Remove("cleanupHours");
+                    Manifest?.Invoke(json);
+                }, complete: RealProcesses);
 
         // UseSetting, weil Program die Werte schon vor Build() liest.
         foreach (var (key, value) in settings)

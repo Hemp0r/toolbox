@@ -104,10 +104,11 @@ public sealed class PackageModuleTests : IDisposable
     public async Task Foreign_origin_is_rejected_before_the_module()
     {
         var client = await _factory.CreateSessionClient("anna");
+        var starts = _factory.ModuleStarts;
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/probe/notes") { Content = new StringContent("x") };
         request.Headers.Add("Origin", "https://example.com");
         Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(request, Ct)).StatusCode);
-        Assert.Equal(0, _factory.ModuleStarts);
+        Assert.Equal(starts, _factory.ModuleStarts);
     }
 
     [Fact]
@@ -115,7 +116,7 @@ public sealed class PackageModuleTests : IDisposable
     {
         var client = await _factory.CreateSessionClient("anna");
         // Ein Stand, den das Paket nicht kennt.
-        var data = Directory.CreateDirectory(Path.Combine(_factory.ModulesDirectory, "probe", "data")).FullName;
+        var data = Path.Combine(_factory.ModulesDirectory, "probe", "data");
         FakeProcess.WriteVersion(data, 9);
 
         for (var i = 0; i < 3; i++)
@@ -142,7 +143,7 @@ public sealed class PackageModuleTests : IDisposable
     public async Task Admin_sees_why_a_module_is_broken()
     {
         var admin = await _factory.CreateAdminClient("anna");
-        var data = Directory.CreateDirectory(Path.Combine(_factory.ModulesDirectory, "probe", "data")).FullName;
+        var data = Path.Combine(_factory.ModulesDirectory, "probe", "data");
         FakeProcess.WriteVersion(data, 9);
         for (var i = 0; i < 3; i++)
             await admin.GetAsync("/api/probe/ping", Ct);

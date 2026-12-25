@@ -50,7 +50,7 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
             lock (slot)
             {
                 if (_shutdown.IsCancellationRequested)
-                    throw Unavailable(module);
+                    throw ModuleErrors.NotStarting(module);
                 if (slot.Alive is { } run)
                 {
                     run.Users++;
@@ -60,7 +60,7 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
                     return new ModuleLease(run, lease => Release(slot, lease.Run));
                 }
                 if (slot.Start is null && slot.Failures >= MaxFailures && time.GetUtcNow() < slot.NextAttempt)
-                    throw Unavailable(module);
+                    throw ModuleErrors.NotStarting(module);
                 // Task.Run: Der Start gehört keinem Aufrufer und überlebt, wenn der erste geht.
                 start = slot.Start ??= Task.Run(() => StartAsync(slot, module), CancellationToken.None);
             }
@@ -68,11 +68,11 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
             try
             {
                 if (!await start.WaitAsync(either.Token))
-                    throw Unavailable(module);
+                    throw ModuleErrors.NotStarting(module);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                throw Unavailable(module);
+                throw ModuleErrors.NotStarting(module);
             }
         }
     }
@@ -380,9 +380,6 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
     internal const long MaxInfoBytes = 1_000_000;
 
     private static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-
-    private static RejectedException Unavailable(InstalledModule module) => new(
-        $"„{module.Name}“ startet gerade nicht. Versuch es gleich noch einmal.", StatusCodes.Status503ServiceUnavailable);
 
     /// <summary>Alles zu einem Modul. Änderungen nur in der Sperre auf diesem Objekt.</summary>
     private sealed class Slot(ModuleOutput output)

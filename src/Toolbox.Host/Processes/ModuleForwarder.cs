@@ -62,7 +62,7 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         catch (RejectedException ex)
         {
             http.Response.Headers.RetryAfter = "5";
-            await ProblemAsync(http, ex.Status, ex.Message);
+            await ProblemAsync(http, ex);
             return;
         }
         using (lease)
@@ -107,15 +107,13 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         catch (OperationCanceledException)
         {
             logger.LogWarning("Modul {ModuleId} hat nicht rechtzeitig geantwortet", module.Id);
-            await ProblemAsync(
-                http, StatusCodes.Status504GatewayTimeout, $"„{module.Name}“ hat nicht rechtzeitig geantwortet.");
+            await ProblemAsync(http, ModuleErrors.TooSlow(module));
             return;
         }
         catch (HttpRequestException ex)
         {
             logger.LogWarning(ex, "Modul {ModuleId} hat die Anfrage abgebrochen", module.Id);
-            await ProblemAsync(
-                http, StatusCodes.Status502BadGateway, $"„{module.Name}“ ist abgestürzt. Versuch es noch einmal.");
+            await ProblemAsync(http, ModuleErrors.Crashed(module));
             return;
         }
 
@@ -134,14 +132,9 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         };
         CopyHeaders(http.Request.Headers, request);
 
-        var user = http.RequestServices.GetService<ICurrentUser>() ?? new CurrentUser(new HttpContextAccessor { HttpContext = http });
-        request.Headers.Add(ModuleProtocol.User, user.Id.ToString("D"));
-        request.Headers.Add(ModuleProtocol.UserName, Uri.EscapeDataString(user.Name));
-        request.Headers.Add(ModuleProtocol.Caller, http.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
+        request.AddCaller(http.User, http.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
             ? ModuleProtocol.CallerSession
             : ModuleProtocol.CallerToken);
-        // Zuordnen lassen sich Rollen noch nicht.
-        request.Headers.Add(ModuleProtocol.Roles, "");
         return request;
     }
 
@@ -207,6 +200,8 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
 
     private static Task TooLargeAsync(HttpContext http)
         => ProblemAsync(http, StatusCodes.Status413PayloadTooLarge, "Die Anfrage ist zu groß, erlaubt sind 30 MB.");
+
+    private static Task ProblemAsync(HttpContext http, RejectedException ex) => ProblemAsync(http, ex.Status, ex.Message);
 
     private static Task ProblemAsync(HttpContext http, int status, string detail)
         => Results.Problem(detail: detail, statusCode: status).ExecuteAsync(http);

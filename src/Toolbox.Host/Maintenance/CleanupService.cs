@@ -1,12 +1,17 @@
 using Toolbox.Abstractions;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Maintenance;
 
-/// <summary>Führt alle <see cref="ICleanupTask"/> beim Start und dann stündlich aus.</summary>
+/// <summary>
+/// Führt alle <see cref="ICleanupTask"/> beim Start und dann stündlich aus. Module im eigenen Prozess räumen nur so oft auf,
+/// wie sie es angeben, denn jedes Mal muss der Kern sie dafür wecken.
+/// </summary>
 public sealed class CleanupService(
     CleanupTasks tasks,
     ModuleCatalog catalog,
+    ModuleCalls calls,
     IServiceProvider services,
     TimeProvider time,
     ILogger<CleanupService> logger) : BackgroundService
@@ -17,7 +22,16 @@ public sealed class CleanupService(
     // Aufgaben, die ihr Zeitlimit überschritten haben.
     private readonly Dictionary<ServiceDescriptor, Task> _overdue = new(ReferenceEqualityComparer.Instance);
 
+    // Wann ein Modul im eigenen Prozess zuletzt an der Reihe war.
+    private readonly Dictionary<string, DateTimeOffset> _cleaned = [];
+
     public async Task RunOnceAsync(CancellationToken ct)
+    {
+        await RunTasksAsync(ct);
+        await CleanInstalledAsync(ct);
+    }
+
+    private async Task RunTasksAsync(CancellationToken ct)
     {
         foreach (var registration in tasks.Registrations)
         {
@@ -46,6 +60,31 @@ public sealed class CleanupService(
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 logger.LogError(ex, "Aufräumaufgabe {Task} von {Owner} fehlgeschlagen", name, owner);
+            }
+        }
+    }
+
+    /// <summary>Eines nach dem anderen, damit nie alle zugleich Speicher brauchen.</summary>
+    private async Task CleanInstalledAsync(CancellationToken ct)
+    {
+        foreach (var module in catalog.Entries.Where(entry => entry.IsActive).Select(entry => entry.Installed))
+        {
+            if (module?.Manifest?.CleanupHours is not { } hours)
+                continue;
+            var now = time.GetUtcNow();
+            // Etwas früher, sonst rutschte es wegen ein paar Sekunden eine ganze Stunde weiter.
+            if (_cleaned.TryGetValue(module.Id, out var last) && now - last < TimeSpan.FromHours(hours) - TimeSpan.FromMinutes(5))
+                continue;
+            try
+            {
+                if (await IsDisabledAsync(module.Id, ct))
+                    continue;
+                _cleaned[module.Id] = now;
+                await calls.CleanupAsync(module, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Aufräumen von Modul {ModuleId} fehlgeschlagen", module.Id);
             }
         }
     }

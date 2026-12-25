@@ -34,7 +34,7 @@ Für jede Funktion, auch wenn sie später zu einem bestehenden Modul dazukommt, 
 
 | Frage | Folge |
 |---|---|
-| Nützt sie einem Agenten? | Ja: Werkzeug und Test dazu. Nein: weglassen und am Ende mit Grund nennen. Mindestens ein Werkzeug braucht jedes Modul. |
+| Nützt sie einem Agenten? | Ja: Werkzeug und Test dazu. Nein: weglassen und am Ende mit Grund nennen. Ohne Werkzeug bleibt `MapTools` leer. |
 | Ändert sie etwas, auch außerhalb der Toolbox? | `tools.Write`, sonst `tools.Read`. Agenten mit Leserecht sehen nur `Read`. |
 | Geht dabei etwas verloren? | `destructive: true`, dann fragen viele Agenten erst nach. |
 | Darf ein KI-Anbieter das Ergebnis sehen? | Was ein Werkzeug liefert, geht dorthin. Geheimnisse wie Passwörter nicht zurückgeben. |
@@ -165,7 +165,7 @@ die eine schwere Aufgabe startet, trägt `[Collection("Schwere Aufgaben")]`: `Bi
 | Route antwortet 404 | Modul nicht aktiv. Grund steht im Log und unter `/api/modules` (Browser-Sitzung, im Test `CreateSessionClient`). Bei „konnte nicht migriert werden“ fehlt die Migration oder passt nicht mehr zu den Feldern. |
 | Test bekommt `pong` oder 404 trotz aktivem Modul | Die ID in `ToolboxFactory` passt zu keinem Projekt `src/Modules/Toolbox.<Modul>`, es läuft das Testmodul. |
 | 403 mit Token | Token nennt das Modul nicht. |
-| Modul inaktiv: „meldet keine MCP-Werkzeuge an“ oder „Werkzeugname … ungültig“ | `MapTools` fehlt oder ein Name beginnt nicht mit `<id>_`. |
+| Modul inaktiv: „Werkzeugname … ungültig“ | Ein Name beginnt nicht mit `<id>_`. |
 | `CreateTokenClient("anna")` scheitert mit 400 | Ein Token braucht ein aktives Modul; für „falsches Modul“ gibt es `good`. |
 | `Dns.…` oder ein anderer .NET-Typ wird nicht gefunden | Das Modul heißt genauso, gemeint ist sein Namensraum. Voll ausschreiben: `System.Net.Dns`. |
 | Antwort bricht mittendrin ab, im Log „endete mittendrin mit Code“ | Das Programm einer schweren Aufgabe scheiterte, nachdem schon Ergebnis geschrieben war. Vorher prüfen und ablehnen. |

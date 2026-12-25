@@ -111,7 +111,6 @@ public sealed class McpTests : IDisposable
     }
 
     [Theory]
-    [InlineData("notools", "keine MCP-Werkzeuge")]
     [InlineData("badtool", "falsch")]
     [InlineData("doubletool", "doubletool_a")]
     [InlineData("toolthrows", "Testfehler in MapTools")]

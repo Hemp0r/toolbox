@@ -16,17 +16,23 @@ public sealed record ProcessView(string[] Variables, string[] Arguments);
 
 public sealed record ToolAnswer(string Text, int Count);
 
-/// <summary>Ein Modul im eigenen Prozess, das für die Tests allerlei tut, auch Verbotenes.</summary>
-public sealed class ProbeModule(string id) : IModule
+/// <summary>Was ein Test im selben Prozess über laufende Anfragen erfährt.</summary>
+public sealed class ProbeCounts
 {
+    /// <summary>Wie viele Anfragen das Modul als abgebrochen gesehen hat.</summary>
+    public int Cancelled;
+
+    /// <summary>Wie viele gerade warten.</summary>
+    public int Waiting;
+}
+
+/// <summary>Ein Modul im eigenen Prozess, das für die Tests allerlei tut, auch Verbotenes.</summary>
+public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
+{
+    private readonly ProbeCounts _counts = counts ?? new ProbeCounts();
+
     /// <summary>Länger wartet auch ein vergessener Aufruf nicht.</summary>
     private static readonly TimeSpan Forever = TimeSpan.FromMinutes(30);
-
-    /// <summary>Wie viele Anfragen das Modul schon als abgebrochen gesehen hat; zählt nur im Testprozess.</summary>
-    public static int Cancelled;
-
-    /// <summary>Wie viele Anfragen gerade warten; zählt nur im Testprozess.</summary>
-    public static int Waiting;
 
     public string Id => id;
 
@@ -135,6 +141,18 @@ public sealed class ProbeModule(string id) : IModule
         tools.Read($"{id}_huge", "Antwortet mit elf Millionen Zeichen.", () => new string('x', 11_000_000));
         tools.Read($"{id}_caller", "Nennt den Aufrufer.",
             (IHttpContextAccessor http) => http.HttpContext!.Request.Headers[ModuleProtocol.Caller].ToString());
+        tools.Read($"{id}_slow", "Antwortet nie.", async (CancellationToken ct) =>
+        {
+            Interlocked.Increment(ref _counts.Waiting);
+            try
+            {
+                await Task.Delay(Timeout.Infinite, ct);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _counts.Waiting);
+            }
+        });
         tools.Read($"{id}_fail", "Scheitert.", string () => throw new InvalidOperationException("geheime Einzelheit"));
     }
 
@@ -145,9 +163,9 @@ public sealed class ProbeModule(string id) : IModule
     }
 
     /// <summary>Wartet, bis es die Datei gibt oder jemand abbricht.</summary>
-    private static async Task HoldAsync(string? file, CancellationToken ct)
+    private async Task HoldAsync(string? file, CancellationToken ct)
     {
-        Interlocked.Increment(ref Waiting);
+        Interlocked.Increment(ref _counts.Waiting);
         try
         {
             for (var waited = TimeSpan.Zero; waited < Forever && (file is null || !File.Exists(file)); waited += Step)
@@ -155,12 +173,12 @@ public sealed class ProbeModule(string id) : IModule
         }
         catch (OperationCanceledException)
         {
-            Interlocked.Increment(ref Cancelled);
+            Interlocked.Increment(ref _counts.Cancelled);
             throw;
         }
         finally
         {
-            Interlocked.Decrement(ref Waiting);
+            Interlocked.Decrement(ref _counts.Waiting);
         }
     }
 
