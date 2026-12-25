@@ -155,6 +155,12 @@ _factory.ReplaceServices = services => services.AddKeyedSingleton<Func<string, C
 Ein Zeitlimit für solche Aufrufe mit `WaitAsync(limit, time, ct)` und dem `TimeProvider` setzen, dann gilt im Test
 die Testuhr.
 
+**Schwere Aufgaben:** Braucht eine Funktion mehr als etwa 100 MB, rechnet länger als ein paar Sekunden oder gibt fremde
+Dateien an eine Bibliothek in C (Bilder, PDF, Video), läuft sie über `IHeavyWork` in einem eigenen Prozess. Nie im
+Prozess der Toolbox und nie mit eigener Sperre: Über alle Module darf nur eine zugleich laufen. Aufbau, Projektdatei und
+Regeln stehen in `docs/modul-schreiben.md` unter „Eigene Pakete“, das Beispiel ist `Toolbox.Bilder`. Tests dazu tragen
+`[Collection("Schwere Aufgaben")]`, wenn sie nach übrigen Ordnern `toolbox-aufgabe-*` sehen.
+
 ## Stolperstellen
 
 | Symptom | Ursache |
@@ -165,6 +171,8 @@ die Testuhr.
 | Modul inaktiv: „meldet keine MCP-Werkzeuge an“ oder „Werkzeugname … ungültig“ | `MapTools` fehlt oder ein Name beginnt nicht mit `<id>_`. |
 | `CreateTokenClient("anna")` scheitert mit 400 | Ein Token braucht ein aktives Modul; für „falsches Modul“ gibt es `good`. |
 | `Dns.…` oder ein anderer .NET-Typ wird nicht gefunden | Das Modul heißt genauso, gemeint ist sein Namensraum. Voll ausschreiben: `System.Net.Dns`. |
+| Antwort bricht mittendrin ab, im Log „endete mittendrin mit Code“ | Das Programm einer schweren Aufgabe scheiterte, nachdem schon Ergebnis geschrieben war. Vorher prüfen und ablehnen. |
+| Immer der Text aus `Failed` | Das Programm stürzt ab (Meldung im Log des Containers) oder schreibt mit `Console.Write` in das Ergebnis. |
 | Endpunktname schon vergeben | `WithName` gilt über alle Module: `links-liste`. |
 | Sortieren nach Zeit schlägt fehl | `DateTime` in UTC aus `TimeProvider`, nie `DateTimeOffset`. |
 | Nach `dotnet ef` von Hand liegen fremde DLLs im Modul | `dotnet restore src/Modules/Toolbox.Links`; das Skript macht das selbst. |

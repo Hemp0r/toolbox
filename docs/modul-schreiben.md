@@ -248,4 +248,62 @@ EF Core und SQLite kommen immer aus dem
 Kern, also keine neuere Version als er verlangen.
 
 Bringt ein Paket Bibliotheken in C mit, landen im Image nur die des Zielsystems. Stürzt so eine Bibliothek ab oder braucht viel Speicher, reißt sie die ganze
-Toolbox mit; dann gehört sie in einen eigenen Prozess, siehe `src/Modules/Toolbox.Bilder/ImageConverter.cs`.
+Toolbox mit; dann gehört sie in einen eigenen Prozess.
+
+**Schwere Aufgaben** nimmt der Kern dafür entgegen. Schwer ist eine, wenn sie mehr als etwa 100 MB braucht, länger als
+ein paar Sekunden rechnet oder fremde Dateien an eine Bibliothek in C gibt. Über alle Module läuft nur eine zugleich,
+denn der Container hat 768 MB. Das Modul ist dabei auch das Programm, das die Arbeit macht. In der Projektdatei:
+
+```xml
+<OutputType>Exe</OutputType>
+<UseAppHost>false</UseAppHost>
+<ServerGarbageCollection>false</ServerGarbageCollection>
+<ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+<InvariantGlobalization>true</InvariantGlobalization>
+```
+
+```xml
+<ProjectReference Include="..\..\Toolbox.Worker\Toolbox.Worker.csproj" />
+```
+
+Die Route gibt die Anfrage an `IHeavyWork` weiter. Der Body wird zur Eingabe, das Ergebnis zur Antwort:
+
+```csharp
+group.MapPost("/verkleinern", (HttpContext http, IHeavyWork heavy, CancellationToken ct) =>
+    heavy.RunAsync(http, new HeavyJob
+    {
+        Program = typeof(Verkleinern),
+        Arguments = ["1600"],
+        MediaType = "image/jpeg",
+        MaxInputBytes = 30_000_000,
+        TooLarge = "Die Datei ist zu groß. Erlaubt sind 30 MB.",
+        TooSlow = "Das Verkleinern dauert zu lange.",
+        Failed = "Das Bild ließ sich nicht verkleinern.",
+    }, ct));
+```
+
+Das Programm läuft im eigenen Prozess, ohne `Toolbox.Abstractions`, Dienste und Einstellungen:
+
+```csharp
+internal static class Verkleinern
+{
+    public static int Main(string[] args) => WorkerProgram.Run(args, (own, data, result) =>
+    {
+        if (data.Count == 0)
+            throw new WorkerException("Die Datei ist leer.");
+        // own ist ["1600"], data die ganze Eingabe, result nimmt das Ergebnis an.
+    });
+}
+```
+
+- Ablehnen mit `WorkerException`, bevor etwas in `result` steht. Danach bricht die Toolbox die Antwort nur noch ab,
+  damit kein halbes Ergebnis als fertig ankommt.
+- Nichts mit `Console.Write` ausgeben, die Standardausgabe gehört dem Ergebnis. Fehler gehen nach `Console.Error`.
+- Zwischendateien nach `Path.GetTempPath()`: Der Ordner gehört nur dieser Aufgabe und verschwindet danach. Er liegt im
+  Container im Arbeitsspeicher und fasst höchstens 64 MB.
+- Warten und Rechnen dauern zusammen höchstens 90 Sekunden. Wer nach 30 Sekunden noch wartet, bekommt 503.
+- Vor einem Schritt, der viel Speicher braucht, gibt `WorkerProgram.ReleaseMemory()` freien an das System zurück.
+- Kestrel nimmt höchstens 30 MB an. Für mehr braucht die Route `RequestSizeLimitAttribute`, etwas über
+  `MaxInputBytes`, damit der eigene Text ankommt.
+
+Vollständiges Beispiel: `ImageConverter.cs` und `Worker.cs` in `src/Modules/Toolbox.Bilder`.
