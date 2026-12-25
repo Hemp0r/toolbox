@@ -53,6 +53,9 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
         group.MapGet("/process", () => new ProcessView(
             [.. Environment.GetEnvironmentVariables().Keys.Cast<string>().Order(StringComparer.Ordinal)],
             Environment.GetCommandLineArgs()));
+        group.MapGet("/attempts", (string modules, string other) => Attempts.RunAsync(
+            Environment.GetEnvironmentVariable(ModuleProtocol.DataVariable)!,
+            Environment.GetEnvironmentVariable(ModuleProtocol.TempVariable)!, modules, other));
         group.MapGet("/child", () => Process.Start("/bin/sleep", "300").Id);
         group.MapGet("/crash", void () => Environment.Exit(3));
 

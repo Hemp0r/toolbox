@@ -152,7 +152,7 @@ public sealed class ModuleRoutingTests : IDisposable
             builder.Services.AddAuthorization();
             builder.Services.AddToolboxMcp();
             builder.Services.AddSingleton(TimeProvider.System);
-            builder.Services.AddModuleProcesses();
+            builder.Services.AddModuleProcesses(ProcessStarter.None);
             builder.Services.AddSingleton<PublicRoutes>();
             using var app = builder.Build();
             app.MapGet("/core", () => "core").WithName("Ping");

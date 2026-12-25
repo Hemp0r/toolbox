@@ -79,7 +79,7 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
 
     private sealed class RecordingLauncher : IModuleLauncher
     {
-        private readonly ProcessLauncher _inner = new();
+        private readonly ProcessLauncher _inner = new(ProcessStarter.None);
 
         public IModuleProcess? Last { get; private set; }
 

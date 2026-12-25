@@ -26,10 +26,14 @@ builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogL
 builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
 
 using var startupLogging = LoggerFactory.Create(logging => logging.AddJsonConsole());
+var starter = config["Modules:Starter"];
+var protection = Protection.Detect(starter, startupLogging.CreateLogger<Protection>());
 var installed = InstalledModules.Load(
     config["Modules:Directory"] ?? Path.Combine(config["Data:Directory"] ?? "/data", "modules"),
     // Kurz, denn ein Pfad zu einem Socket darf nur rund 100 Zeichen lang sein.
     config["Modules:TempDirectory"] ?? "/tmp/toolbox",
+    protection,
+    config.GetValue("Modules:AllowUnprotected", false),
     startupLogging.CreateLogger("Toolbox.Host.Packages.InstalledModules"));
 var catalog = ModuleCatalog.Load(
     config.GetSection("Modules:Paths").Get<string[]>() ?? [],
@@ -52,7 +56,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck<ModuleHealth>("modules");
 builder.Services.AddSingleton<IHeavyWork, HeavyWork>();
-builder.Services.AddModuleProcesses();
+builder.Services.AddModuleProcesses(new ProcessStarter(File.Exists(starter) ? starter : null, protection));
 // Zuletzt, damit TryAdd in einem Modul die Registrierungen des Kerns sieht.
 catalog.ConfigureServices(builder.Services, config);
 

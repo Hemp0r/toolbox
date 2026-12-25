@@ -47,7 +47,7 @@ internal sealed class TestToolbox : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<TimeProvider>(Clock);
-        services.AddModuleProcesses();
+        services.AddModuleProcesses(ProcessStarter.None);
         services.AddSingleton(Catalog);
         services.AddToolboxDatabase(config);
         configure?.Invoke(services);

@@ -1,16 +1,17 @@
 using System.Diagnostics;
 using Toolbox.Abstractions;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Packages;
 
 namespace Toolbox.Host.Processes;
 
-/// <summary>Startet Module mit <c>dotnet</c> als eigene Prozesse.</summary>
-public sealed class ProcessLauncher : IModuleLauncher
+/// <summary>Startet Module mit <c>dotnet</c> als eigene Prozesse, abgeschottet durch den Starter.</summary>
+public sealed class ProcessLauncher(ProcessStarter starter) : IModuleLauncher
 {
     public IModuleProcess Start(ModuleLaunch launch, ModuleOutput output)
     {
         var module = launch.Module;
-        var start = new ProcessStartInfo(DotnetHost.Path)
+        var start = new ProcessStartInfo(starter.Path ?? DotnetHost.Path)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -19,10 +20,27 @@ public sealed class ProcessLauncher : IModuleLauncher
             CreateNoWindow = true,
             WorkingDirectory = module.TempFolder,
         };
+        if (starter.Path is not null)
+            AddProtection(start.ArgumentList, module);
         // Nie ein Geheimnis: Argumente kann jeder andere Prozess lesen, auch ein abgeschottetes Modul.
         start.ArgumentList.Add(Path.Combine(module.PackageFolder, module.Manifest!.Run!));
         SetEnvironment(start.Environment, launch);
         return new ModuleProcess(Process.Start(start)!, output);
+    }
+
+    private void AddProtection(ICollection<string> arguments, InstalledModule module)
+    {
+        // Ob es dann überhaupt laufen darf, steht schon fest, siehe InstalledModules.
+        if (!starter.Protection.Files)
+            arguments.Add("--unprotected");
+        if (module.Manifest!.Network)
+            arguments.Add("--network");
+        foreach (var argument in (string[])
+            [
+                "--package", module.PackageFolder, "--write", module.DataFolder, "--write", module.TempFolder,
+                "--", DotnetHost.Path,
+            ])
+            arguments.Add(argument);
     }
 
     private static void SetEnvironment(IDictionary<string, string?> environment, ModuleLaunch launch)

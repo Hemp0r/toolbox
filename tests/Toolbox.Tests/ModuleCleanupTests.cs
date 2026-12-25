@@ -147,7 +147,7 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     }
 
     private IReadOnlyList<InstalledModule> Installed()
-        => InstalledModules.Load(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), NullLogger.Instance);
+        => InstalledModules.Load(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false, NullLogger.Instance);
 
     private int Cleanups(string id) => Notes(id).Count;
 

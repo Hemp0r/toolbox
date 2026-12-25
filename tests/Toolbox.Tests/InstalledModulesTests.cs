@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Tests;
 
@@ -128,7 +129,7 @@ public sealed class InstalledModulesTests : IDisposable
     }
 
     private IReadOnlyList<InstalledModule> Load()
-        => InstalledModules.Load(Modules, Path.Combine(_folder, "tmp"), NullLogger.Instance);
+        => InstalledModules.Load(Modules, Path.Combine(_folder, "tmp"), Protection.None, allowUnprotected: true, NullLogger.Instance);
 
     private List<string> Snapshot()
         => [.. Directory.GetFiles(Modules, "*", SearchOption.AllDirectories).Order()

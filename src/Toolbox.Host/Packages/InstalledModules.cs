@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Packages;
 
@@ -45,7 +46,10 @@ public static class InstalledModules
     /// <summary>Was nicht laufen kann, kommt mit Grund zurück und bleibt unverändert liegen.</summary>
     /// <param name="directory">Je Modul ein Ordner. Gibt es ihn nicht, ist nichts installiert.</param>
     /// <param name="tempDirectory">Darin bekommt jedes Modul seinen Ordner für Socket und Zwischendateien.</param>
-    public static IReadOnlyList<InstalledModule> Load(string directory, string tempDirectory, ILogger logger)
+    /// <param name="protection">Was der Server absperren kann.</param>
+    /// <param name="allowUnprotected">Ob hochgeladene Module auch ohne Schutz der Dateien laufen dürfen.</param>
+    public static IReadOnlyList<InstalledModule> Load(
+        string directory, string tempDirectory, Protection protection, bool allowUnprotected, ILogger logger)
     {
         string[] folders;
         try
@@ -73,12 +77,27 @@ public static class InstalledModules
             }
 
             var module = Read(id, folder, Path.Combine(Path.GetFullPath(tempDirectory), id));
+            // Was mit dem Image kam, ist so vertrauenswürdig wie der Kern selbst.
+            if (module is { Error: null, Source: PackageSource.Upload, Manifest.Run: not null }
+                && !protection.Files && !allowUnprotected)
+                module = module with
+                {
+                    Error = "Dieser Server kann Module nicht abschotten. Module aus fremden Quellen laufen nur mit "
+                        + "Modules__AllowUnprotected=true.",
+                };
             if (module.Error is not null)
                 logger.LogError("Modul {ModuleId} kann nicht laufen: {Error}", id, module.Error);
             else
                 logger.LogInformation("Modul {ModuleId} {Version} ist installiert", id, module.Manifest!.Version);
             modules.Add(module);
         }
+
+        var running = modules.Where(module => module is { Error: null, Manifest.Run: not null }).Select(module => module.Id).ToList();
+        if (running.Count > 0 && protection is not { Files: true, Network: true, Signals: true })
+            logger.LogWarning(
+                "Dieser Server schottet Module nur zum Teil ab. Dateien: {Files}, Netz: {Network}, Signale: {Signals}. "
+                    + "Betrifft: {Modules}",
+                protection.Files, protection.Network, protection.Signals, string.Join(", ", running));
         return modules;
     }
 
