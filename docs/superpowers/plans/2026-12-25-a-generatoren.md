@@ -118,7 +118,7 @@ public static class PasswordGenerator
 **Benutzt:** `PasswordGenerator`, vorhandener `CopyButton`. `@page "/generatoren/passwort"`,
 `[ToolPage("generatoren", "Passwort", 1)]`.
 
-- [ ] Tests:
+- [x] Tests:
   - Beim Öffnen steht sofort ein Passwort mit 20 Zeichen da. „Neu“ und jede geänderte Einstellung ergeben ein anderes.
   - Umschalten auf Passphrase zeigt 6 Wörter und deren Einstellungen (Trennzeichen `-`, Leerzeichen, `.`, `_`).
   - Eingaben außerhalb der Grenzen werden auf 8 bis 128 oder 4 bis 10 gesetzt, leere behalten den letzten Wert.
@@ -126,10 +126,10 @@ public static class PasswordGenerator
   - Stärke: „77 Bit. …“ mit einem Satz: unter 60 „Für Wichtiges zu schwach.“, bis 79 „Gut für Konten im Internet.“, ab 80
     „Stark, auch für Verschlüsselung.“
   - „Kopieren“ liest genau das angezeigte Passwort. Nach Verlassen und Wiederkommen steht ein anderes da.
-- [ ] Umsetzen: Schrift mit fester Breite, umbrechend. Ein neues Passwort wird nicht laut vorgelesen, angesagt wird nur „Neues
+- [x] Umsetzen: Schrift mit fester Breite, umbrechend. Ein neues Passwort wird nicht laut vorgelesen, angesagt wird nur „Neues
       Passwort“.
-- [ ] `docs/oberflaeche.md`: Abschnitt „QR-Codes und Passwörter“, höchstens zehn Zeilen, mit dem Hinweis auf die Zwischenablage.
-- [ ] Commit: `feat: Seite für Passwörter`.
+- [x] `docs/oberflaeche.md`: Abschnitt „QR-Codes und Passwörter“, höchstens zehn Zeilen, mit dem Hinweis auf die Zwischenablage.
+- [x] Commit: `feat: Seite für Passwörter`.
 
 ## Aufgabe 5: Im Browser prüfen und PR
 
