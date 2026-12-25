@@ -55,6 +55,7 @@ internal static class Worker
     private static void Extract(ArraySegment<byte> data, PageRange pages, Stream result)
     {
         Check(pages, Save(data));
+        Flatten(pages);
         Qpdf.Write(result, Only(pages));
     }
 
@@ -65,6 +66,7 @@ internal static class Worker
             throw new WorkerException(
                 $"Mehr als {PdfLimits.MaxSplitPages} Seiten lassen sich nicht einzeln trennen.");
 
+        Flatten(null);
         // Ohne "using": Nach einem Fehler schriebe es noch das Ende des ZIPs. Scheitert schon die erste Seite, bekäme
         // der Nutzer dann statt der Meldung eine abgebrochene Antwort.
         var zip = new ZipArchive(result, ZipArchiveMode.Create, leaveOpen: true);
@@ -101,6 +103,13 @@ internal static class Worker
     /// Beginnt mit einem leeren Dokument. Sonst blieben Lesezeichen und anderes, was zu den weggelassenen Seiten gehört.
     /// </summary>
     private static string[] Only(PageRange pages) => ["--empty", "--pages", FileName(1), pages.ToString(), "--"];
+
+    private static void Flatten(PageRange? pages)
+    {
+        if (!FormFields.Flatten(FileName(1), pages))
+            throw new WorkerException("Das Formular lässt sich nicht trennen, ohne dass Eingaben verloren gehen."
+                + " Speichere es vorher über „Drucken“ als neues PDF.");
+    }
 
     private static void Check(PageRange pages, int count)
     {
@@ -167,11 +176,7 @@ internal static class Worker
     /// <returns>Ob es danach heil ist.</returns>
     private static bool Repair(string file)
     {
-        var repaired = $"{file}.neu";
-        using (var target = File.Create(repaired))
-            Qpdf.Write(target, file);
-        // Beide zugleich haben in /tmp gerade noch Platz, mehr nicht.
-        File.Move(repaired, file, overwrite: true);
+        Qpdf.Rewrite(file);
         return Qpdf.Ask("--show-npages", file).Code == 0;
     }
 

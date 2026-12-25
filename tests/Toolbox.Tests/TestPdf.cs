@@ -43,11 +43,52 @@ internal static class TestPdf
         "<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R]/DA(/Helv 0 Tf)>>/Outlines 5 0 R>>",
         "<</Type/Pages/Kids[3 0 R 7 0 R]/Count 2>>",
         "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<<>>/Annots[4 0 R]>>",
-        "<</Type/Annot/Subtype/Widget/FT/Tx/T(name)/V(Anna)/Rect[10 10 90 30]/P 3 0 R>>",
+        "<</Type/Annot/Subtype/Widget/FT/Tx/T(name)/V(Anna)/Rect[10 10 90 30]/P 3 0 R/AP<</N 8 0 R>>>>",
         "<</Type/Outlines/First 6 0 R/Last 6 0 R/Count 1>>",
         "<</Title(Nur zu Seite 2)/Parent 5 0 R/Dest[7 0 R/Fit]>>",
         "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>>>",
+        "<</Type/XObject/Subtype/Form/BBox[0 0 80 20]/Length 0>>\nstream\n\nendstream",
     ]);
+
+    /// <summary>Ein Feld für <see cref="CreateSharedForm"/>.</summary>
+    /// <param name="Appearance">So steht es fertig auf der Seite; null, wenn das erst das Programm zeichnen soll.</param>
+    /// <param name="Rest">Alles Übrige, etwa "/FT/Tx/V(Text)".</param>
+    public sealed record Field(string? Appearance, string Rest);
+
+    /// <summary>
+    /// Zwei Seiten, 200 und 300 breit, mit Feldern unter einem gemeinsamen Oberfeld. Auf der zweiten steht
+    /// "GEHEIM4711". Auf der ersten steht <paramref name="field"/>, dazu ein Link und eine Notiz mit eigenem Bild.
+    /// </summary>
+    /// <param name="form">Kommt in das Verzeichnis des Formulars, etwa "/NeedAppearances true".</param>
+    /// <param name="font">Die Schrift der Felder.</param>
+    public static byte[] CreateSharedForm(
+        Field field, string form = "", string font = "/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding", string catalog = "",
+        Field? secret = null, string acroForm = "AcroForm")
+    {
+        static string Drawn(string text) => $"<</Type/XObject/Subtype/Form/BBox[0 0 160 20]/Resources<</Font<</Helv 5 0 R>>>>"
+            + $"/Length {text.Length}>>\nstream\n{text}\nendstream";
+        static string Text(string? text) => Drawn($"/Tx BMC q BT /Helv 10 Tf 2 5 Td ({text}) Tj ET Q EMC");
+        static string Widget(int page, Field value, int drawn) => $"<</Type/Annot/Subtype/Widget/T(feld{page})/Parent 6 0 R/P {page + 2} 0 R"
+            + $"{(value.Rest.Contains("/F ") ? "" : "/F 4")}/Rect[10 20 170 40]{(value.Appearance is null || value.Rest.Contains("/AP") ? "" : $"/AP<</N {drawn} 0 R>>")}{value.Rest}>>";
+
+        secret ??= new Field("GEHEIM4711", "/FT/Tx/V(GEHEIM4711)");
+        return Build(
+        [
+            $"<</Type/Catalog/Pages 2 0 R{catalog}/{acroForm}<</Fields[6 0 R]/DA(/Helv 10 Tf 0 g)/DR<</Font<</Helv 5 0 R>>>>{form}>>>>",
+            "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Resources<<>>/Annots[7 0 R 11 0 R"
+                + "<</Type/Annot/Subtype/Link/Rect[0 0 5 5]/A<</S/URI/URI(http://link.example)>>>>]>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]/Resources<<>>/Annots[8 0 R]>>",
+            $"<</Type/Font{font}>>",
+            "<</T(oben)/Kids[7 0 R 8 0 R]>>",
+            Widget(1, field, 9),
+            Widget(2, secret, 10),
+            Text(field.Appearance),
+            Text(secret.Appearance),
+            "<</Type/Annot/Subtype/Text/Rect[90 90 99 99]/Contents(Eine Notiz)/F 4/AP<</N 12 0 R>>>>",
+            Drawn("0 0 5 5 re f"),
+        ]);
+    }
 
     /// <summary>Eine Seite mit einem Bild aus Rauschen, das sich nicht komprimieren lässt.</summary>
     public static byte[] CreateLarge(int size)
@@ -124,6 +165,19 @@ internal static class TestPdf
         using var json = Json(pdf);
         return [.. json.RootElement.GetProperty("acroform").GetProperty("fields").EnumerateArray()
             .Select(f => $"{f.GetProperty("fullname").GetString()}={f.GetProperty("value").GetString()}")];
+    }
+
+    /// <summary>Was von den Anmerkungen der ersten Seite noch als solche da ist.</summary>
+    public static string[] Annotations(byte[] pdf)
+    {
+        using var json = Json(pdf);
+        var objects = json.RootElement.GetProperty("qpdf")[1];
+        JsonElement Object(JsonElement value) => value.ValueKind == JsonValueKind.String
+            ? objects.GetProperty($"obj:{value.GetString()}").GetProperty("value") : value;
+        var page = Object(json.RootElement.GetProperty("pages")[0].GetProperty("object"));
+        return page.TryGetProperty("/Annots", out var all)
+            ? [.. Object(all).EnumerateArray().Select(a => Object(a).GetProperty("/Subtype").GetString()!)]
+            : [];
     }
 
     /// <summary>Alles, was im PDF steht, lesbar und ohne Kompression.</summary>

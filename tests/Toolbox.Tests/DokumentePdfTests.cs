@@ -86,10 +86,7 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         Assert.Equal(expected, TestPdf.Widths(pdf));
     }
 
-    /// <summary>
-    /// Wer Seiten weitergibt, will nichts über die übrigen verraten. Eine Ausnahme nennt die Seite: Formularfelder mit
-    /// gemeinsamem Oberfeld nimmt qpdf zusammen mit.
-    /// </summary>
+    /// <summary>Wer Seiten weitergibt, will nichts über die übrigen verraten.</summary>
     [Fact]
     public async Task Bookmarks_of_the_other_pages_are_not_in_the_extract()
     {
@@ -98,7 +95,158 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         var pdf = await Pdf("pages?pages=1", TestPdf.CreateForm());
 
         Assert.DoesNotContain("Nur zu Seite 2", TestPdf.Unpacked(pdf));
-        Assert.Equal(["name=u:Anna"], TestPdf.Fields(pdf));
+    }
+
+    private const string Draw = "/NeedAppearances true";
+
+    /// <summary>Felder, wie Programme sie speichern, und was danach fest auf der Seite steht.</summary>
+    public static TheoryData<string, byte[], string?> Forms => new()
+    {
+        { "fertig gezeichnet", TestPdf.CreateSharedForm(new("BERLIN", "/FT/Tx/V(BERLIN)")), "(BERLIN) Tj" },
+        { "veraltet gezeichnet", TestPdf.CreateSharedForm(new("ALT", "/FT/Tx/V(BERLIN)"), Draw), "(BERLIN) Tj" },
+        { "nicht gezeichnet", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(BERLIN)"), Draw), "(BERLIN) Tj" },
+        { "Umlaute", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(Ärger \\(groß\\))"), Draw), @"(Ärger \(groß\)) Tj" },
+        { "Euro", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V<FEFF0035002020AC>"), Draw), "<352080> Tj" },
+        { "Auswahl", TestPdf.CreateSharedForm(new(null, "/FT/Ch/Ff 131072/Opt[(ROT)(BLAU)]/V(BLAU)"), Draw), "(BLAU) Tj" },
+        { "Liste", TestPdf.CreateSharedForm(new(null, "/FT/Ch/Opt[(ROT)(BLAU)]/V(BLAU)"), Draw), "(BLAU) Tj" },
+        { "Kästchen", TestPdf.CreateSharedForm(new("X", "/FT/Btn/V/Ja/AS/Ja/AP<</N<</Ja 9 0 R/Off 12 0 R>>>>")), "(X) Tj" },
+        { "Kästchen, neu zu zeichnen", TestPdf.CreateSharedForm(new("X", "/FT/Btn/V/Ja/AS/Ja/AP<</N<</Ja 9 0 R/Off 12 0 R>>>>"), Draw), "(X) Tj" },
+        { "leer", TestPdf.CreateSharedForm(new(null, "/FT/Tx")), null },
+        { "leer, neu zu zeichnen", TestPdf.CreateSharedForm(new(null, "/FT/Tx"), Draw), null },
+        { "unsichtbar", TestPdf.CreateSharedForm(new("BERLIN", "/FT/Tx/V(BERLIN)/F 2")), null },
+        { "unsichtbare Unterschrift", TestPdf.CreateSharedForm(new(null, "/FT/Sig/V<</Type/Sig>>")), null },
+        { "ohne Verzeichnis", TestPdf.CreateSharedForm(new("BERLIN", "/FT/Tx/V(BERLIN)"), acroForm: "Weg"), "(BERLIN) Tj" },
+        { "ohne Verzeichnis, nicht gezeichnet", TestPdf.CreateSharedForm(new(null, "/FT/Tx"), acroForm: "Weg"), null },
+        { "XFA", TestPdf.CreateSharedForm(new("BERLIN", "/FT/Tx/V(BERLIN)"), "/XFA(<a>GEHEIM4711</a>)"), "(BERLIN) Tj" },
+        { "beschädigt", TestPdf.Damage(TestPdf.CreateSharedForm(new("BERLIN", "/FT/Tx/V(BERLIN)"))), "(BERLIN) Tj" },
+    };
+
+    /// <summary>
+    /// Felder verschiedener Seiten hängen oft an einem gemeinsamen Oberfeld. Darüber kämen mit einer Seite auch die
+    /// Eingaben aller anderen mit, ohne dass man es sieht.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Forms), DisableDiscoveryEnumeration = true)]
+    public async Task Extract_shows_its_own_form_values_and_has_none_of_other_pages(string name, byte[] form, string? visible)
+    {
+        Assert.Contains("GEHEIM4711", Encoding.Latin1.GetString(form));
+        using var split = await Send("split", form);
+        Assert.True(split.IsSuccessStatusCode, name);
+        using var zip = new ZipArchive(await split.Content.ReadAsStreamAsync(Ct));
+
+        foreach (var pdf in new[] { await Pdf("pages?pages=1", form), Read(zip.Entries[0]) })
+        {
+            var text = TestPdf.Unpacked(pdf);
+            Assert.DoesNotContain("GEHEIM4711", text);
+            Assert.DoesNotContain("(ALT) Tj", text);
+            if (visible is not null)
+                Assert.Contains(visible, text);
+            else
+                Assert.DoesNotContain("BERLIN", text);
+            Assert.Equal([200], TestPdf.Widths(pdf));
+            Assert.Empty(TestPdf.Fields(pdf));
+            Assert.Equal(["/Text", "/Link"], TestPdf.Annotations(pdf));
+            Assert.Contains("Eine Notiz", text);
+        }
+        Assert.Contains("GEHEIM4711", TestPdf.Unpacked(Read(zip.Entries[1])));
+    }
+
+    /// <summary>Was qpdf falsch, nur halb oder gar nicht zeichnet. Ohne Meldung fiele es erst dem Empfänger auf.</summary>
+    public static TheoryData<string, byte[]> UnclearForms => new()
+    {
+        { "nicht gezeichnet", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(BERLIN)")) },
+        { "fremde Zeichen", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V<FEFF0141006F0064017A>"), Draw) },
+        { "Umlaut, eigene Kodierung", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(Ärger)"), Draw,
+            "/Subtype/Type1/BaseFont/Helvetica/Encoding<</Type/Encoding/Differences[196/Adieresis]>>") },
+        { "Schrift nur mit einem Teil der Zeichen", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(BERLIN)"), Draw,
+            "/Subtype/TrueType/BaseFont/ABCDEF+Arial/Encoding/WinAnsiEncoding") },
+        { "mehrere Zeilen", TestPdf.CreateSharedForm(new(null, @"/FT/Tx/Ff 4096/V(Eins\nZwei)"), Draw) },
+        { "zu lang", TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(Ein ziemlich langer Text, der nicht in das Feld passt)"), Draw) },
+        { "Passwort", TestPdf.CreateSharedForm(new(null, "/FT/Tx/Ff 8192/V(BERLIN)"), Draw) },
+        { "Auswahl mit anderem Text", TestPdf.CreateSharedForm(new(null, "/FT/Ch/Ff 131072/Opt[[(b)(BLAU)]]/V(b)"), Draw) },
+        { "mehrere ausgewählt", TestPdf.CreateSharedForm(new(null, "/FT/Ch/Ff 2097152/Opt[(ROT)(BLAU)]/V[(ROT)(BLAU)]"), Draw) },
+        { "Kästchen nicht gezeichnet", TestPdf.CreateSharedForm(new(null, "/FT/Btn/V/Ja/AS/Ja"), Draw) },
+        { "Kästchen ohne Zustand", TestPdf.CreateSharedForm(new("X", "/FT/Btn/V/Ja/AP<</N<</Ja 9 0 R/Off 12 0 R>>>>")) },
+        { "XFA, erst beim Öffnen aufgebaut", TestPdf.CreateSharedForm(new("BERLIN", "/FT/Tx/V(BERLIN)"), "/XFA(<a/>)", catalog: "/NeedsRendering true") },
+    };
+
+    private const string UnclearForm = "Das Formular lässt sich nicht trennen, ohne dass Eingaben verloren gehen."
+        + " Speichere es vorher über „Drucken“ als neues PDF.";
+
+    [Theory]
+    [MemberData(nameof(UnclearForms), DisableDiscoveryEnumeration = true)]
+    public async Task Form_that_would_lose_values_is_rejected(string name, byte[] form)
+    {
+        Assert.NotEmpty(name);
+        await Rejects("pages?pages=1", form, HttpStatusCode.BadRequest, UnclearForm);
+        await Rejects("split", form, HttpStatusCode.BadRequest, UnclearForm);
+    }
+
+    /// <summary>Auch ein Link kann auf Felder zeigen, um sie abzusenden, zu leeren oder zu verstecken.</summary>
+    [Theory]
+    [InlineData("/S/SubmitForm/F(http://link.example)/Fields[6 0 R]", 1)]
+    [InlineData("/S/ResetForm/Fields[8 0 R]", 1)]
+    [InlineData("/S/Hide/T 8 0 R", 1)]
+    [InlineData("/S/URI/URI(http://andere.example)", 2)]
+    public async Task Links_do_not_bring_the_fields_back(string action, int kept)
+    {
+        var form = Encoding.Latin1.GetString(TestPdf.CreateSharedForm(new("BERLIN", "/FT/Tx/V(BERLIN)")));
+        form = form.Replace("/S/URI/URI(http://link.example)", action).Replace("/Resources<<>>/Annots[7", "/AA<</O<</S/Hide/T 8 0 R>>>>/Resources<<>>/Annots[7");
+
+        var pdf = await Pdf("pages?pages=1", Repaired(form));
+
+        Assert.DoesNotContain("GEHEIM4711", TestPdf.Unpacked(pdf));
+        Assert.Equal(kept, TestPdf.Annotations(pdf).Length);
+    }
+
+    /// <summary>Statt als Verweis steht das Feld gleich in der Liste der Seite; qpdf ordnet es dann nicht zu.</summary>
+    [Fact]
+    public async Task Field_without_a_reference_is_never_lost()
+    {
+        var form = Encoding.Latin1.GetString(TestPdf.CreateSharedForm(new("BERLIN", "/FT/Tx/V(BERLIN)")));
+        const string Direct = "<</Type/Annot/Subtype/Widget/FT/Tx/T(x)/V(DIREKT)/Parent 6 0 R/F 4/Rect[10 20 170 40]";
+
+        var drawn = await Pdf("pages?pages=1", Repaired(form.Replace("/Annots[7 0 R", $"/Annots[{Direct}/AP<</N 9 0 R>>>>")));
+
+        Assert.Contains("(BERLIN) Tj", TestPdf.Unpacked(drawn));
+        Assert.DoesNotContain("GEHEIM4711", TestPdf.Unpacked(drawn));
+        await Rejects("pages?pages=1", Repaired(form.Replace("/Annots[7 0 R", $"/Annots[{Direct}>>")), HttpStatusCode.BadRequest, UnclearForm);
+    }
+
+    [Fact]
+    public async Task Without_a_form_annotations_stay_as_they_are()
+    {
+        var text = Encoding.Latin1.GetString(TestPdf.CreateSharedForm(new("BERLIN", ""), acroForm: "Weg"));
+
+        var pdf = await Pdf("pages?pages=1", Encoding.Latin1.GetBytes(text.Replace("/Subtype/Widget", "/Subtype/Square")));
+
+        Assert.Equal(["/Square", "/Text", "/Link"], TestPdf.Annotations(pdf));
+    }
+
+    /// <summary>Nach einer Änderung am Text stimmen die Querverweise nicht mehr; die Toolbox baut sie neu.</summary>
+    private static byte[] Repaired(string pdf) => TestPdf.Damage(Encoding.Latin1.GetBytes(pdf));
+
+    [Fact]
+    public async Task Only_the_pages_asked_for_have_to_be_clear()
+    {
+        var form = TestPdf.CreateSharedForm(new("BERLIN", "/FT/Tx/V(BERLIN)"), secret: new(null, "/FT/Tx/V(GEHEIM4711)"));
+
+        Assert.DoesNotContain("GEHEIM4711", TestPdf.Unpacked(await Pdf("pages?pages=1", form)));
+        await Rejects("pages?pages=2", form, HttpStatusCode.BadRequest, UnclearForm);
+        await Rejects("split", form, HttpStatusCode.BadRequest, UnclearForm);
+    }
+
+    [Theory]
+    [InlineData("rotate?angle=90")]
+    [InlineData("compress")]
+    [InlineData("merge")]
+    public async Task Elsewhere_a_form_stays_a_form(string route)
+    {
+        var form = TestPdf.CreateSharedForm(new(null, "/FT/Tx/V(BERLIN)"));
+
+        var pdf = route == "merge" ? await Pdf(route, form, Five) : await Pdf(route, form);
+
+        Assert.Equal(["oben.feld1=u:BERLIN", "oben.feld2=u:GEHEIM4711"], TestPdf.Fields(pdf));
     }
 
     [Theory]

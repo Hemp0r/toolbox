@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 
 namespace Toolbox.Dokumente;
 
@@ -29,6 +30,25 @@ internal static class Qpdf
         var answer = new MemoryStream();
         var (code, errors) = Run(answer, [file, question]);
         return (code, Encoding.UTF8.GetString(answer.ToArray()), errors);
+    }
+
+    /// <summary>Stellt eine Frage, auf die qpdf mit JSON antwortet.</summary>
+    /// <exception cref="InvalidOperationException">Es gab keine Antwort.</exception>
+    public static JsonElement AskJson(string file, params IEnumerable<string> arguments)
+    {
+        var answer = new MemoryStream();
+        var (code, _) = Run(answer, [file, "--json=2", .. arguments]);
+        return code is 0 or Repaired ? JsonElement.Parse(answer.GetBuffer().AsSpan(0, (int)answer.Length)) : throw Unexpected(code);
+    }
+
+    /// <summary>Ersetzt ein PDF durch das, was qpdf daraus macht.</summary>
+    public static void Rewrite(string file, params IEnumerable<string> arguments)
+    {
+        var changed = $"{file}.neu";
+        using (var target = File.Create(changed))
+            Write(target, [file, .. arguments]);
+        // Beide zugleich haben in /tmp gerade noch Platz, mehr nicht.
+        File.Move(changed, file, overwrite: true);
     }
 
     /// <summary>Schreibt das neue PDF Stück für Stück nach <paramref name="result"/>, ohne Umweg über eine Datei.</summary>

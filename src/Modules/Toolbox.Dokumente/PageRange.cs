@@ -15,6 +15,8 @@ internal sealed class PageRange
     /// <summary>Die höchste genannte Seite.</summary>
     public int Last => _parts.Max(p => p.To);
 
+    public bool Contains(int page) => _parts.Exists(p => p.From <= page && page <= p.To);
+
     /// <returns>null, wenn es kein gültiger Bereich ist.</returns>
     public static PageRange? Parse(string? text)
     {

@@ -447,9 +447,9 @@ public sealed class PdfPageTests : WebTest
     }
 
     [Fact]
-    public void Splitting_warns_about_filled_forms()
+    public void Splitting_turns_form_fields_into_text()
     {
-        const string Hint = "Bei ausgefüllten Formularen können Eingaben von anderen Seiten unsichtbar enthalten bleiben.";
+        const string Hint = "Formularfelder werden dabei zu festem Text.";
         var page = Open("a.pdf");
         Assert.DoesNotContain(Hint, page.Markup);
 

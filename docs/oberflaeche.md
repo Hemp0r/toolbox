@@ -31,8 +31,9 @@ Auf der Webseite unter „Dokumente“: PDFs auswählen oder hineinziehen, Aufga
 - **Zusammenfügen:** in der Reihenfolge der Liste. Zeilen lassen sich mit der Maus ziehen oder mit den Pfeilen verschieben.
   Titel, Lesezeichen und Links aus einem Inhaltsverzeichnis bleiben nur vom ersten PDF sicher erhalten.
 - **Trennen:** jede Seite einzeln als ZIP, höchstens 500, oder bestimmte Seiten wie `1-3, 7` als ein PDF. Lesezeichen
-  fallen dabei weg, manche Links im Dokument auch. Bei ausgefüllten Formularen können Eingaben von anderen Seiten
-  unsichtbar enthalten bleiben; dann besser die Seite drucken und als PDF sichern.
+  fallen dabei weg, manche Links im Dokument auch. Formularfelder werden zu festem Text, und Eingaben anderer Seiten
+  sind nicht enthalten. Ließe sich eine Eingabe nicht richtig darstellen, lehnt die Toolbox das PDF ab; dann hilft es,
+  das Formular vorher über „Drucken“ als neues PDF zu speichern.
 - **Drehen:** alle oder bestimmte Seiten.
 - **Komprimieren:** ohne sichtbaren Verlust. Bei Scans spart es kaum etwas.
 - **Grenzen:** zusammen 30 MB und 50 PDFs. Geschützte gehen nicht, auch wenn nur das Bearbeiten gesperrt ist.
