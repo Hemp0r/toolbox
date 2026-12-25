@@ -10,6 +10,8 @@ namespace Toolbox.Dokumente;
 /// </summary>
 internal static class Worker
 {
+    private const int PagesAtOnce = 25;
+
     /// <param name="args">Die Aufgabe, was sie braucht, und was <see cref="WorkerProgram"/> selbst braucht.</param>
     public static int Main(string[] args) => WorkerProgram.Run(args, (own, data, result) =>
     {
@@ -56,7 +58,7 @@ internal static class Worker
     {
         Check(pages, Save(data));
         Flatten(pages);
-        Qpdf.Write(result, Only(pages));
+        Qpdf.Write(result, Only(FileName(1), pages));
     }
 
     private static void Split(ArraySegment<byte> data, Stream result)
@@ -70,14 +72,23 @@ internal static class Worker
         // Ohne "using": Nach einem Fehler schriebe es noch das Ende des ZIPs. Scheitert schon die erste Seite, bekäme
         // der Nutzer dann statt der Meldung eine abgebrochene Antwort.
         var zip = new ZipArchive(result, ZipArchiveMode.Create, leaveOpen: true);
-        for (var number = 1; number <= count; number++)
+        for (var first = 1; first <= count; first += PagesAtOnce)
         {
-            // Unkomprimiert könnten manche Programme das ZIP nicht lesen, weil die Größe erst hinter der Seite steht.
-            var page = zip.CreateEntry(
-                string.Create(CultureInfo.InvariantCulture, $"seite-{number:000}.pdf"), CompressionLevel.Fastest).Open();
-            // Jede Seite einzeln und gleich weiter: Für alle zusammen reicht der Platz in /tmp nicht.
-            Qpdf.Write(page, Only(PageRange.Parse(number.ToString(CultureInfo.InvariantCulture))!));
-            page.Dispose();
+            // Erst ein Stück, daraus die Seiten: Sonst läse qpdf für jede Seite wieder das ganze PDF. Größer als das ganze
+            // wird ein Stück nicht, in /tmp haben beide Platz.
+            var last = Math.Min(first + PagesAtOnce - 1, count);
+            var part = FileName(2);
+            using (var target = File.Create(part))
+                Qpdf.Write(target, Only(FileName(1), Range(first, last)));
+            for (var number = first; number <= last; number++)
+            {
+                // Unkomprimiert könnten manche Programme das ZIP nicht lesen, weil die Größe erst hinter der Seite steht.
+                var page = zip.CreateEntry(
+                    string.Create(CultureInfo.InvariantCulture, $"seite-{number:000}.pdf"), CompressionLevel.Fastest).Open();
+                // Jede Seite einzeln und gleich weiter: Für alle zusammen reicht der Platz in /tmp nicht.
+                Qpdf.Write(page, Only(part, Range(number - first + 1, number - first + 1)));
+                page.Dispose();
+            }
         }
         zip.Dispose();
     }
@@ -102,7 +113,10 @@ internal static class Worker
     /// <summary>
     /// Beginnt mit einem leeren Dokument. Sonst blieben Lesezeichen und anderes, was zu den weggelassenen Seiten gehört.
     /// </summary>
-    private static string[] Only(PageRange pages) => ["--empty", "--pages", FileName(1), pages.ToString(), "--"];
+    private static string[] Only(string file, PageRange pages) => ["--empty", "--pages", file, pages.ToString(), "--"];
+
+    private static PageRange Range(int from, int to)
+        => PageRange.Parse(string.Create(CultureInfo.InvariantCulture, $"{from}-{to}"))!;
 
     private static void Flatten(PageRange? pages)
     {

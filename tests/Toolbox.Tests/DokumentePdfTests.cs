@@ -294,6 +294,20 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         => await Rejects("pages?pages=2", TestPdf.Create([100]), HttpStatusCode.BadRequest, "Das PDF hat nur 1 Seite.");
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(25)]
+    [InlineData(51)]
+    public async Task Split_keeps_the_order_of_many_pages(int count)
+    {
+        var widths = Enumerable.Range(101, count).ToArray();
+        using var response = await Send("split", TestPdf.Create(widths));
+        using var zip = new ZipArchive(await response.Content.ReadAsStreamAsync(Ct));
+
+        Assert.Equal(widths, zip.Entries.Select(e => Assert.Single(TestPdf.Widths(Read(e)))));
+        Assert.Equal($"seite-{count:000}.pdf", zip.Entries[^1].Name);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Split_gives_one_valid_pdf_per_page(bool damaged)
