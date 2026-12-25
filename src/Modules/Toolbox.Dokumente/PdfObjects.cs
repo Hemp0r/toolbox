@@ -23,7 +23,8 @@ internal sealed partial class PdfObjects(string file)
         if (missing.Count == 0)
             return default;
         // Über eine Datei: Bei großen Formularen wären es für die Befehlszeile zu viele.
-        var list = $"{file}.liste";
+        // ".json", obwohl es keines ist: Auf Ubuntu darf qpdf in /tmp nur Dateien mit bestimmten Endungen öffnen (AppArmor).
+        var list = $"{file}.liste.json";
         File.WriteAllLines(list, missing.Select(id => $"--json-object={id.Replace(" R", "").Replace(' ', ',')}"));
         var answer = Qpdf.AskJson(file, ["--json-key=qpdf", .. arguments, $"@{list}"]);
         File.Delete(list);
