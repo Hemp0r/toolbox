@@ -104,7 +104,7 @@ internal sealed record MetadataValue(string Name, string Value);   // Name wie i
 internal sealed record Remaining(string Kind, int Count);          // comments, changes, annotations, attachments
 ```
 
-- [ ] Tests:
+- [x] Tests:
   - PDF: Info-Verzeichnis samt eigener Felder und XMP. DOCX: `core.xml`, `app.xml`, `custom.xml`.
   - Nach dem Entfernen liefert `/metadata` keine Werte, und keiner der gesetzten Texte steht in der entpackten Datei. Auch Erstell- und Änderungsdatum
     und `docProps/thumbnail` sind weg. Alles andere ist gleich: jeder übrige Teil des DOCX Byte für Byte, Seitenzahl und Formular beim PDF.
@@ -113,9 +113,9 @@ internal sealed record Remaining(string Kind, int Count);          // comments, 
   - `type` passt nicht zum Inhalt, `.docm`, `.xlsx`, ein beliebiges ZIP: 415. Geschütztes DOCX: „Das Dokument ist geschützt.“
   - Über 200 MB entpackt oder 10.000 Einträge: „Das Dokument ist entpackt zu groß.“ Gezählt werden die wirklich gelesenen Bytes.
   - DTD und externe Verweise im XML werden nicht aufgelöst. Werte über 500 Zeichen gekürzt, höchstens 300.
-- [ ] PDF: `--remove-info` lässt das Änderungsdatum absichtlich stehen. Geprüft am 25.12.2026 mit qpdf 12.3.2: Das Info-Objekt mit
+- [x] PDF: `--remove-info` lässt das Änderungsdatum absichtlich stehen. Geprüft am 25.12.2026 mit qpdf 12.3.2: Das Info-Objekt mit
       `--update-from-json` durch `{}` ersetzen und dazu `--remove-metadata` entfernt alles. XMP an einzelnen Seiten und Bildern mit bedenken.
-- [ ] Commit: `feat: Metadaten von Dokumenten lesen und entfernen`.
+- [x] Commit: `feat: Metadaten von Dokumenten lesen und entfernen`.
 
 ## C2, Aufgabe 4: Seite „Metadaten“
 
@@ -124,22 +124,22 @@ internal sealed record Remaining(string Kind, int Count);          // comments, 
 
 **Benutzt:** `/dokumente/metadaten`, `[ToolPage("dokumente", "Metadaten", 1)]`.
 
-- [ ] Tests: bekannte Felder mit deutschem Namen, Datum lesbar, eigene Felder darunter; ohne alles „Dieses Dokument enthält keine Metadaten.“; „Alle entfernen“ lädt
+- [x] Tests: bekannte Felder mit deutschem Namen, Datum lesbar, eigene Felder darunter; ohne alles „Dieses Dokument enthält keine Metadaten.“; „Alle entfernen“ lädt
       unter dem alten Namen mit `-bereinigt` herunter; Übriges steht als „Nicht entfernt: 3 Kommentare, 1 Änderung. Darin können Namen stehen.“;
       ein neues Dokument ersetzt das alte, auch wenn dessen Antwort später kommt.
-- [ ] Hinweis: „Metadaten von Bildern im Dokument prüft die Toolbox nicht.“
-- [ ] Commit: `feat: Seite für Dokument-Metadaten`. Dann „Abschluss je PR“.
+- [x] Hinweis: „Metadaten von Bildern im Dokument prüft die Toolbox nicht.“
+- [x] Commit: `feat: Seite für Dokument-Metadaten`. Dann „Abschluss je PR“.
 
 ---
 
 ## Abschluss je PR
 
-C1: am 25.12.2026 alles erledigt. Offen für C2.
+C1 und C2: am 25.12.2026 alles erledigt.
 
-- [ ] Ganze Suite grün, die drei Testprojekte nach einem gemeinsamen Build gleichzeitig mit `--no-build`.
-- [ ] Image bauen, `image-testen.sh`, Zuwachs der Größe nennen. Im Container mit 768 MB: 30 MB PDF durch jede Funktion, bei C2 auch die ZIP-Bombe. Die
+- [x] Ganze Suite grün, die drei Testprojekte nach einem gemeinsamen Build gleichzeitig mit `--no-build`.
+- [x] Image bauen, `image-testen.sh`, Zuwachs der Größe nennen. Im Container mit 768 MB: 30 MB PDF durch jede Funktion, bei C2 auch die ZIP-Bombe. Die
       Toolbox läuft danach weiter, `/tmp` ist leer.
-- [ ] Ergebnisse in einem anderen Programm öffnen. PDFs verschiedener Herkunft, soweit ohne fremde private Dateien beschaffbar.
-- [ ] Veröffentlichte Fassung im Browser bei 1280 und 390 px und nur mit der Tastatur.
-- [ ] README und `docs/oberflaeche.md` nennen das Neue in wenigen Zeilen.
-- [ ] Unabhängiger Review des ganzen Branches, Befunde beheben, PR öffnen. Nicht mergen.
+- [x] Ergebnisse in einem anderen Programm öffnen. PDFs verschiedener Herkunft, soweit ohne fremde private Dateien beschaffbar.
+- [x] Veröffentlichte Fassung im Browser bei 1280 und 390 px und nur mit der Tastatur.
+- [x] README und `docs/oberflaeche.md` nennen das Neue in wenigen Zeilen.
+- [x] Unabhängiger Review des ganzen Branches, Befunde beheben, PR öffnen. Nicht mergen.

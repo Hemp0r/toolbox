@@ -10,7 +10,7 @@ using Toolbox.Abstractions;
 
 namespace Toolbox.Dokumente;
 
-/// <summary>Ordnet PDFs. Gespeichert wird nichts; gerechnet wird in einem eigenen Prozess (<see cref="Worker"/>).</summary>
+/// <summary>Ordnet PDFs und entfernt Metadaten aus PDF und DOCX. Gespeichert wird nichts; gerechnet wird in einem eigenen Prozess (<see cref="Worker"/>).</summary>
 public sealed class DokumenteModule : IModule
 {
     // Etwas mehr als erlaubt, damit die Ablehnung vom Modul kommt und einen verständlichen Text hat.
@@ -23,7 +23,7 @@ public sealed class DokumenteModule : IModule
 
     public void MapEndpoints(RouteGroupBuilder group)
     {
-        var pdf = group.MapGroup("/pdf")
+        var files = group.MapGroup("")
             .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             // Den Body liest der Kern selbst, deshalb steht er nur für die API-Beschreibung hier.
             .AddOpenApiOperationTransformer((operation, _, _) =>
@@ -41,6 +41,9 @@ public sealed class DokumenteModule : IModule
                 };
                 return Task.CompletedTask;
             });
+        files.MapPost("/metadata", MetadataAsync);
+        files.MapPost("/metadata/remove", RemoveMetadataAsync);
+        var pdf = files.MapGroup("/pdf");
         pdf.MapPost("/merge", MergeAsync);
         pdf.MapPost("/pages", PagesAsync);
         pdf.MapPost("/split", SplitAsync);
@@ -52,9 +55,9 @@ public sealed class DokumenteModule : IModule
     public void MapTools(ModuleTools tools)
         => tools.Read(
             "dokumente_formats",
-            "Nennt die Formate und Grenzen, mit denen die Toolbox PDFs zusammenfügt, trennt, dreht und komprimiert. Das "
-            + "kann der Nutzer selbst auf der Webseite der Toolbox unter „Dokumente“, ein Werkzeug dafür gibt es nicht.",
-            () => new FormatInfo(["PDF"], PdfLimits.MaxBytes, PdfLimits.MaxFiles, PdfLimits.MaxSplitPages));
+            "Nennt die Formate und Grenzen, mit denen die Toolbox PDFs zusammenfügt, trennt, dreht und komprimiert und Metadaten "
+            + "aus PDF und DOCX entfernt. Das kann der Nutzer selbst auf der Webseite der Toolbox unter „Dokumente“, ein Werkzeug dafür gibt es nicht.",
+            () => new FormatInfo(["PDF"], ["PDF", "DOCX"], PdfLimits.MaxBytes, PdfLimits.MaxFiles, PdfLimits.MaxSplitPages));
 
     private static Task MergeAsync(HttpContext http, IHeavyWork heavy, CancellationToken ct, string? sizes = null)
         => PdfLimits.ParseSizes(sizes) is null
@@ -81,6 +84,28 @@ public sealed class DokumenteModule : IModule
     private static Task CompressAsync(HttpContext http, IHeavyWork heavy, CancellationToken ct)
         => RunAsync(http, heavy, ct, "compress");
 
+    private static Task MetadataAsync(HttpContext http, IHeavyWork heavy, CancellationToken ct)
+        => heavy.RunAsync(http, DocumentJob("application/json", "metadata"), ct);
+
+    private static Task RemoveMetadataAsync(HttpContext http, IHeavyWork heavy, CancellationToken ct, string? type = null)
+        => heavy.RunAsync(http, type switch
+        {
+            "pdf" => DocumentJob("application/pdf", "remove", type),
+            "docx" => DocumentJob(DocxMetadata.MediaType, "remove", type),
+            _ => throw new RejectedException("Der Typ fehlt oder ist ungültig. Möglich sind: pdf, docx."),
+        }, ct);
+
+    private static HeavyJob DocumentJob(string mediaType, params string[] arguments) => new()
+    {
+        Program = typeof(Worker),
+        Arguments = arguments,
+        MediaType = mediaType,
+        MaxInputBytes = PdfLimits.MaxBytes,
+        TooLarge = "Das Dokument ist zu groß. Erlaubt sind 30 MB.",
+        TooSlow = "Das Dokument zu prüfen dauert zu lange.",
+        Failed = "Das Dokument ließ sich nicht bearbeiten. Es ist beschädigt oder braucht zu viel Speicher.",
+    };
+
     private static string Range(string? pages)
         => PageRange.Parse(pages)?.ToString()
             ?? throw new RejectedException("Der Bereich ist ungültig. Beispiel: 1-3, 7");
@@ -100,5 +125,6 @@ public sealed class DokumenteModule : IModule
             },
             ct);
 
-    private sealed record FormatInfo(IReadOnlyList<string> Input, int MaxBytes, int MaxFiles, int MaxSplitPages);
+    private sealed record FormatInfo(
+        IReadOnlyList<string> Input, IReadOnlyList<string> MetadataInput, int MaxBytes, int MaxFiles, int MaxSplitPages);
 }

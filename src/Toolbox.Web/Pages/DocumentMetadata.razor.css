@@ -1,0 +1,19 @@
+h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+h3 { margin: 16px 0 0; font-size: 16px; }
+p { margin: 8px 0 0; }
+p.zeile { margin: 0; }
+
+dl { margin: 0; }
+dl > div { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 2px 16px; padding: 8px 0; }
+dl > div + div { border-top: 1px solid #DCE4E1; }
+dt { color: var(--nebentext); overflow-wrap: anywhere; }
+dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+
+.uebrig { color: #8A4B00; font-weight: 600; }
+.ergebnis { background: #E0EEEA; }
+.knopf[aria-disabled=true] { cursor: default; opacity: 0.6; }
+
+/* Am Handy untereinander, sonst bliebe für lange Werte kaum Platz. */
+@media (max-width: 600px) {
+    dl > div { grid-template-columns: minmax(0, 1fr); }
+}

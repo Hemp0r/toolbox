@@ -540,6 +540,7 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         Assert.Equal("dokumente_formats", Assert.Single(tools).Name);
         using var json = JsonDocument.Parse(Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
         Assert.Equal(["PDF"], json.RootElement.GetProperty("input").EnumerateArray().Select(o => o.GetString()));
+        Assert.Equal(["PDF", "DOCX"], json.RootElement.GetProperty("metadataInput").EnumerateArray().Select(o => o.GetString()));
         Assert.Equal(30_000_000, json.RootElement.GetProperty("maxBytes").GetInt32());
         Assert.Equal(50, json.RootElement.GetProperty("maxFiles").GetInt32());
         Assert.Equal(500, json.RootElement.GetProperty("maxSplitPages").GetInt32());
