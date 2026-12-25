@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -64,6 +65,17 @@ public sealed class TestModule : IModule
 
         if (Id == "anonymous")
             ping.AllowAnonymous();
+        group.MapPost("/heavy", (HttpContext http, IHeavyWork heavy, CancellationToken ct, string mode, string path = "") =>
+            heavy.RunAsync(http, new HeavyJob
+            {
+                Program = typeof(TestProgram),
+                Arguments = [mode, path],
+                MediaType = "application/x-test",
+                MaxInputBytes = 10_000_000,
+                TooLarge = "Testgrenze",
+                TooSlow = "Testdauer",
+                Failed = "Testabsturz",
+            }, ct));
         // Passt auf jeden Namen, auch auf "mcp".
         group.MapDelete("/{name}", (string name) => $"{name} gelöscht {++_changes}");
         group.MapGet("/changes", () => $"{_changes}");

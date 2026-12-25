@@ -1,76 +1,29 @@
-using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using ImageMagick;
+using Toolbox.Worker;
 
 namespace Toolbox.Bilder;
 
-/// <summary>Eine Ablehnung, deren Text der Nutzer sieht. Der Vertrag der Toolbox fehlt in diesem Prozess.</summary>
-internal sealed class ImageException(string message, int status = 400) : Exception(message)
-{
-    public int Status { get; } = status;
-}
-
 /// <summary>
 /// Wandelt genau ein Bild um, von der Standardeingabe zur Standardausgabe, und endet. Läuft in einem eigenen Prozess,
-/// gestartet von <see cref="ImageConverter"/>. Hier nichts aus Toolbox.Abstractions verwenden.
+/// gestartet über <see cref="ImageConverter"/>. Hier nichts aus Toolbox.Abstractions verwenden.
 /// </summary>
 internal static partial class Worker
 {
-    /// <summary>Das erste Byte der Ausgabe: danach folgt das Bild.</summary>
-    public const byte Image = 0;
-
-    /// <summary>Das erste Byte der Ausgabe: danach folgen Status, Zeilenumbruch und Meldung.</summary>
-    public const byte Rejection = 1;
-
     private const int Quality = 90;
 
-    /// <param name="args">Zielformat, ob Metadaten weg sollen, und die Größe der Datei, 0 für unbekannt.</param>
+    /// <param name="args">Zielformat, ob Metadaten weg sollen, und was <see cref="WorkerProgram"/> selbst braucht.</param>
     public static int Main(string[] args)
-    {
-        if (args is not [var to, var strip, var length] || ImageFormats.FindOutput(to) is not { } output)
-        {
-            Console.Error.WriteLine("Dieses Programm startet nur die Toolbox.");
-            return 2;
-        }
-
-        PreferToDie();
-        using var stdout = Console.OpenStandardOutput();
-        try
-        {
-            var data = Read(int.Parse(length, CultureInfo.InvariantCulture));
-            Convert(data, output, bool.Parse(strip), new ImageOutput(stdout));
-        }
-        catch (ImageException ex)
-        {
-            stdout.WriteByte(Rejection);
-            stdout.Write(Encoding.UTF8.GetBytes($"{ex.Status}\n{ex.Message}"));
-        }
-        return 0;
-    }
-
-    /// <summary>Reicht der Speicher des Containers nicht, soll Linux diesen Prozess beenden und nicht die Toolbox.</summary>
-    private static void PreferToDie()
-    {
-        if (OperatingSystem.IsLinux())
-            File.WriteAllText("/proc/self/oom_score_adj", "1000");
-    }
-
-    private static ArraySegment<byte> Read(int length)
-    {
-        using var stdin = Console.OpenStandardInput();
-        // Mit bekannter Größe wächst der Puffer nicht, und es bleibt keine halb so große Kopie liegen.
-        var buffer = new MemoryStream(length);
-        stdin.CopyTo(buffer);
-        return new ArraySegment<byte>(buffer.GetBuffer(), 0, (int)buffer.Length);
-    }
+        => WorkerProgram.Run(args, (own, data, result)
+            => Convert(data, ImageFormats.FindOutput(own[0])!, bool.Parse(own[1]), result));
 
     private static void Convert(ArraySegment<byte> data, OutputFormat output, bool stripMetadata, Stream result)
     {
         if (data.Count == 0)
-            throw new ImageException("Die Datei ist leer.");
+            throw new WorkerException("Die Datei ist leer.");
         if (ImageFormats.Detect(data) is not { } format)
-            throw new ImageException(
+            throw new WorkerException(
                 $"Dieses Format geht nicht. Möglich sind: {string.Join(", ", ImageFormats.InputNames)}.", 415);
         if (format is MagickFormat.Heic or MagickFormat.Avif && !HeifFile.IsComplete(data))
             throw Damaged();
@@ -90,10 +43,10 @@ internal static partial class Worker
 
             image.Ping(data.Array!, 0, (uint)data.Count, settings);
             if ((long)image.Width * image.Height > ImageConverter.MaxPixels)
-                throw new ImageException(
+                throw new WorkerException(
                     $"Das Bild hat zu viele Pixel ({image.Width} × {image.Height}). Erlaubt sind 50 Megapixel.");
             if (Math.Max(image.Width, image.Height) > output.MaxSide)
-                throw new ImageException(
+                throw new WorkerException(
                     $"Für dieses Zielformat ist das Bild zu lang ({image.Width} × {image.Height}). "
                     + $"Erlaubt sind {output.MaxSide} Pixel je Seite; mit PNG geht es.");
 
@@ -103,12 +56,12 @@ internal static partial class Worker
 
             Prepare(image, output, stripMetadata);
             // Was das Lesen übrig lässt, fehlte sonst beim Schreiben.
-            FreeMemory.Release();
+            WorkerProgram.ReleaseMemory();
             image.Write(result, output.Format);
         }
         catch (MagickResourceLimitErrorException)
         {
-            throw new ImageException("Das Bild braucht zu viel Speicher.");
+            throw new WorkerException("Das Bild braucht zu viel Speicher.");
         }
         catch (MagickException)
         {
@@ -179,41 +132,5 @@ internal static partial class Worker
     [GeneratedRegex("""(?<before>tiff:Orientation(?:\s*=\s*["']|>\s*))[2-8]""")]
     private static partial Regex XmpOrientation();
 
-    private static ImageException Damaged() => new("Die Datei ist beschädigt oder unvollständig.");
-
-    /// <summary>
-    /// Reicht das Bild gleich weiter, statt es erst ganz zu sammeln. Scheitert danach noch etwas, endet der Prozess
-    /// mit einem Fehler, und die Toolbox bricht die Antwort ab.
-    /// </summary>
-    private sealed class ImageOutput(Stream stdout) : Stream
-    {
-        private bool _started;
-
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => throw new NotSupportedException();
-
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override void Write(byte[] buffer, int offset, int count)
-        {
-            if (!_started)
-                stdout.WriteByte(Image);
-            _started = true;
-            stdout.Write(buffer, offset, count);
-        }
-
-        public override void Flush() => stdout.Flush();
-
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-    }
+    private static WorkerException Damaged() => new("Die Datei ist beschädigt oder unvollständig.");
 }

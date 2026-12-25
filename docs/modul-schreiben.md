@@ -6,15 +6,15 @@ hängt ihre Routen unter `/api/<id>` ein, immer mit Anmeldepflicht. Das Beispiel
 **Module haben die vollen Rechte der Toolbox.** Sie können alle Daten lesen, auch die
 anderer Module. Nur Code einbinden, dem du vertraust.
 
-**Schneller mit Skript:** Es legt Projekt und Tests an und trägt das Modul überall ein. Mit Claude Code
+**Schneller mit Skript:** Es legt Projekt und Tests an und trägt das Modul in `Toolbox.slnx` ein. Mit Claude Code
 übernimmt das der Skill `/neues-modul`.
 
 ```bash
-dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link --image
+dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link
 ```
 
-Von Hand gehört außer den Schritten unten noch dazu: das Projekt in `Toolbox.slnx`, für Tests ein
-`ModuleProject` in `tests/Toolbox.Tests/Toolbox.Tests.csproj` und die ID in `tests/Toolbox.Tests/ModuleFolders.cs`.
+Von Hand gehört außer den Schritten unten nur das Projekt in `Toolbox.slnx` dazu. Tests und Image nehmen jedes Projekt
+unter `src/Modules`; die ID ist dabei der Projektname ohne `Toolbox.` in Kleinbuchstaben.
 
 ## Regeln
 
@@ -111,12 +111,10 @@ docker restart toolbox
 curl -H "Authorization: Bearer $TBX_TOKEN" https://toolbox.example.com/api/hallo/
 ```
 
-Soll das Modul fest ins Image, den `RUN`-Befehl der Build-Stufe im `Dockerfile` um eine Zeile
-ergänzen (und an die Zeile davor ` \` anhängen):
-
-```dockerfile
- && dotnet publish src/Modules/Toolbox.Hallo -c Release -o /out/app/modules/hallo
-```
+Das ist der Weg für eigene Module. Wer das Image selbst baut, braucht ihn nicht: Alles unter `src/Modules` ist darin
+schon enthalten. Ein eigenes Modul, das nicht ins Image soll, gehört deshalb in einen anderen Ordner der Toolbox, etwa
+`eigene/Toolbox.Hallo`; der Pfad zu `Toolbox.Abstractions` in der Projektdatei heißt dann
+`..\..\src\Toolbox.Abstractions\…`. Liegt dieselbe ID im Image und unter `/modules`, startet die Toolbox nicht.
 
 ## MCP-Werkzeuge
 
@@ -249,9 +247,67 @@ Ein Modul darf eigene NuGet-Pakete mitbringen; die Version steht in
 EF Core und SQLite kommen immer aus dem
 Kern, also keine neuere Version als er verlangen.
 
-Bringt ein Paket Bibliotheken in C mit, im `Dockerfile` nur die des Zielsystems ausliefern:
-`-a $TARGETARCH --no-self-contained`. Stürzt so eine Bibliothek ab oder braucht viel Speicher, reißt sie die ganze
-Toolbox mit; dann gehört sie in einen eigenen Prozess, siehe `src/Modules/Toolbox.Bilder/ImageConverter.cs`.
+Bringt ein Paket Bibliotheken in C mit, landen im Image nur die des Zielsystems. Stürzt so eine Bibliothek ab oder braucht viel Speicher, reißt sie die ganze
+Toolbox mit; dann gehört sie in einen eigenen Prozess.
+
+**Schwere Aufgaben** nimmt der Kern dafür entgegen. Schwer ist eine, wenn sie mehr als etwa 100 MB braucht, länger als
+ein paar Sekunden rechnet oder fremde Dateien an eine Bibliothek in C gibt. Über alle Module läuft nur eine zugleich,
+denn der Container hat 768 MB. Das Modul ist dabei auch das Programm, das die Arbeit macht. In der Projektdatei:
+
+```xml
+<OutputType>Exe</OutputType>
+<UseAppHost>false</UseAppHost>
+<ServerGarbageCollection>false</ServerGarbageCollection>
+<ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+<InvariantGlobalization>true</InvariantGlobalization>
+```
+
+```xml
+<ProjectReference Include="..\..\Toolbox.Worker\Toolbox.Worker.csproj" />
+```
+
+Die Route gibt die Anfrage an `IHeavyWork` weiter. Der Body wird zur Eingabe, das Ergebnis zur Antwort:
+
+```csharp
+group.MapPost("/verkleinern", (HttpContext http, IHeavyWork heavy, CancellationToken ct) =>
+    heavy.RunAsync(http, new HeavyJob
+    {
+        Program = typeof(Verkleinern),
+        Arguments = ["1600"],
+        MediaType = "image/jpeg",
+        MaxInputBytes = 30_000_000,
+        TooLarge = "Die Datei ist zu groß. Erlaubt sind 30 MB.",
+        TooSlow = "Das Verkleinern dauert zu lange.",
+        Failed = "Das Bild ließ sich nicht verkleinern.",
+    }, ct));
+```
+
+Das Programm läuft im eigenen Prozess, ohne `Toolbox.Abstractions`, Dienste und Einstellungen:
+
+```csharp
+internal static class Verkleinern
+{
+    public static int Main(string[] args) => WorkerProgram.Run(args, (own, data, result) =>
+    {
+        if (data.Count == 0)
+            throw new WorkerException("Die Datei ist leer.");
+        // own ist ["1600"], data die ganze Eingabe, result nimmt das Ergebnis an.
+    });
+}
+```
+
+- Ablehnen mit `WorkerException`, bevor etwas in `result` steht. Danach bricht die Toolbox die Antwort nur noch ab,
+  damit kein halbes Ergebnis als fertig ankommt.
+- Nichts mit `Console.Write` ausgeben, die Standardausgabe gehört dem Ergebnis. Fehler gehen nach `Console.Error`.
+- Zwischendateien nach `Path.GetTempPath()`: Der Ordner gehört nur dieser Aufgabe und verschwindet danach. Er liegt im
+  Container im Arbeitsspeicher und fasst höchstens 64 MB.
+- Bis das Ergebnis anfängt, dürfen Warten und Rechnen zusammen höchstens 90 Sekunden dauern. Wer nach 30 Sekunden noch
+  wartet, bekommt 503. Bleibt danach 90 Sekunden lang das nächste Stück aus, bricht die Toolbox die Antwort ab.
+- Vor einem Schritt, der viel Speicher braucht, gibt `WorkerProgram.ReleaseMemory()` freien an das System zurück.
+- Kestrel nimmt höchstens 30 MB an. Für mehr braucht die Route `RequestSizeLimitAttribute`, etwas über
+  `MaxInputBytes`, damit der eigene Text ankommt.
+
+Vollständiges Beispiel: `ImageConverter.cs` und `Worker.cs` in `src/Modules/Toolbox.Bilder`.
 
 ## Seite auf der Webseite
 

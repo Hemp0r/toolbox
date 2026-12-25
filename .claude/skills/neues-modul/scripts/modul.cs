@@ -6,11 +6,11 @@ using System.Text.RegularExpressions;
 const string help = """
     dotnet run .claude/skills/neues-modul/scripts/modul.cs -- <Befehl>
 
-      neu <Modul> [<Eintrag>] [--image]
-          Legt src/Modules/Toolbox.<Modul> samt Tests an und trägt es überall ein.
+      neu <Modul> [<Eintrag>]
+          Legt src/Modules/Toolbox.<Modul> samt Tests an und trägt es in Toolbox.slnx ein.
+          Tests und Image finden es von selbst.
           <Eintrag>  Einzahl der gespeicherten Sache; ohne sie bekommt das Modul keine Datenbank.
-          --image    Modul fest ins Image aufnehmen (Dockerfile).
-          Beispiel: neu Links Link --image
+          Beispiel: neu Links Link
 
       migration <Modul> <Name>
           Erzeugt eine EF-Migration und stellt danach den normalen Zustand wieder her.
@@ -23,19 +23,18 @@ string[] reserved = ["me", "modules", "tokens", "connect", "core"];
 try
 {
     var root = FindRoot();
-    var image = args.Contains("--image");
-    if (args.FirstOrDefault(a => a.StartsWith("--") && a != "--image") is { } unknown)
+    if (args.FirstOrDefault(a => a.StartsWith("--")) is { } unknown)
         throw new UserError($"Unbekannte Option {unknown}.\n\n{help}");
 
-    switch (args.Where(a => a != "--image").ToArray())
+    switch (args)
     {
         case ["neu", var module]:
-            Create(root, module, null, image);
+            Create(root, module, null);
             return 0;
         case ["neu", var module, var entity]:
-            Create(root, module, entity, image);
+            Create(root, module, entity);
             return 0;
-        case ["migration", var module, var name] when !image:
+        case ["migration", var module, var name]:
             return Migrate(root, module, name);
         default:
             Console.Error.WriteLine(help);
@@ -56,7 +55,7 @@ static string FindRoot()
     throw new UserError("Bitte im Repository der Toolbox aufrufen (Toolbox.slnx nicht gefunden).");
 }
 
-void Create(string root, string module, string? entity, bool image)
+void Create(string root, string module, string? entity)
 {
     if (!Regex.IsMatch(module, @"^[A-Z][A-Za-z0-9]*\z"))
         throw new UserError($"\"{module}\" geht nicht: nur A-Z, a-z und 0-9, beginnend mit einem Großbuchstaben, z. B. Links.");
@@ -75,19 +74,13 @@ void Create(string root, string module, string? entity, bool image)
     if (File.Exists(Path.Combine(root, tests)))
         throw new UserError($"{tests} gibt es schon.");
 
-    // Erst alles im Speicher: fehlt eine Stelle zum Eintragen, bleibt das Repository unverändert.
+    // Erst alles im Speicher: fehlt die Stelle zum Eintragen, bleibt das Repository unverändert.
     var files = new Dictionary<string, string>
     {
         [$"{project}/Toolbox.{module}.csproj"] = Fill(entity is null ? Templates.Project : Templates.DbProject),
         [$"{project}/{module}Module.cs"] = Fill(entity is null ? Templates.Module : Templates.DbModule),
         [tests] = Fill(entity is null ? Templates.Tests : Templates.DbTests),
-        ["Toolbox.slnx"] = InsertAfterLast("Toolbox.slnx", "<Project Path=\"src/Modules/",
-            $"    <Project Path=\"{project}/Toolbox.{module}.csproj\" />"),
-        ["tests/Toolbox.Tests/Toolbox.Tests.csproj"] = InsertAfterLast("tests/Toolbox.Tests/Toolbox.Tests.csproj",
-            "<ModuleProject Include=\"..\\..\\src\\Modules\\",
-            $"    <ModuleProject Include=\"..\\..\\src\\Modules\\Toolbox.{module}\\Toolbox.{module}.csproj\" />"),
-        ["tests/Toolbox.Tests/ModuleFolders.cs"] = InsertAfterLast("tests/Toolbox.Tests/ModuleFolders.cs",
-            "\" => \"Toolbox.", $"                \"{id}\" => \"Toolbox.{module}\","),
+        ["Toolbox.slnx"] = AddToSolution(),
     };
     if (entity is not null)
     {
@@ -97,9 +90,6 @@ void Create(string root, string module, string? entity, bool image)
         files[$"{project}/{entity}Endpoints.cs"] = Fill(Templates.Endpoints);
         files[$"{project}/{entity}Tools.cs"] = Fill(Templates.Tools);
     }
-    if (image)
-        files["Dockerfile"] = InsertAfterLast("Dockerfile", "dotnet publish src/Modules/",
-            $" && dotnet publish {project} -c Release -o /out/app/modules/{id}", continued: true);
 
     foreach (var (path, content) in files)
     {
@@ -115,23 +105,20 @@ void Create(string root, string module, string? entity, bool image)
     string Fill(string template) => template
         .Replace("__Module__", module).Replace("__id__", id).Replace("__Entity__", entity) + "\n";
 
-    string InsertAfterLast(string path, string marker, string line, bool continued = false)
+    // Nach dem Alphabet statt am Ende: so treffen sich zwei neue Module seltener in derselben Zeile.
+    string AddToSolution()
     {
-        var text = File.ReadAllText(Path.Combine(root, path));
+        const string marker = "<Project Path=\"src/Modules/";
+        var text = File.ReadAllText(Path.Combine(root, "Toolbox.slnx"));
         var newLine = text.Contains("\r\n") ? "\r\n" : "\n";
         var lines = text.Split(newLine).ToList();
-        var index = lines.FindLastIndex(l => l.Contains(marker));
-        if (index < 0)
-            throw new UserError($"In {path} fehlt die Zeile mit '{marker}', hinter der das Modul eingetragen wird. Nichts geändert.");
-        if (continued)
-        {
-            // Folgt schon ein weiterer Befehl, geht die Kette hinter der neuen Zeile weiter.
-            if (lines[index].EndsWith('\\'))
-                line += " \\";
-            else
-                lines[index] += " \\";
-        }
-        lines.Insert(index + 1, line);
+        var line = $"    <Project Path=\"{project}/Toolbox.{module}.csproj\" />";
+        var last = lines.FindLastIndex(l => l.Contains(marker));
+        if (last < 0)
+            throw new UserError($"In Toolbox.slnx fehlt eine Zeile mit '{marker}', bei der das Modul eingetragen wird. Nichts geändert.");
+        var next = lines.FindIndex(
+            l => l.Contains(marker) && string.Compare(l, line, StringComparison.OrdinalIgnoreCase) > 0);
+        lines.Insert(next < 0 ? last + 1 : next, line);
         return string.Join(newLine, lines);
     }
 }

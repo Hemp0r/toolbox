@@ -1,12 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- Modul und zugleich das Programm für schwere Aufgaben (TestProgram.cs). -->
+    <OutputType>Exe</OutputType>
+    <UseAppHost>false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
     <!-- Steht für ein Modul, das eine Bibliothek des Kerns selbst mitbringt. -->
     <PackageReference Include="Microsoft.OpenApi" />
     <!-- Vertrag, EF Core und SQLite kommen aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
     <ProjectReference Include="..\..\src\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
+    <ProjectReference Include="..\..\src\Toolbox.Worker\Toolbox.Worker.csproj" />
     <ProjectReference Include="..\Microsoft.Extensions.KernelShared\Microsoft.Extensions.KernelShared.csproj" />
     <ProjectReference Include="..\Microsoft.Extensions.ModuleOnly\Microsoft.Extensions.ModuleOnly.csproj" />
   </ItemGroup>
