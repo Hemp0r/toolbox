@@ -1,5 +1,7 @@
 using System.Net;
+using AngleSharp.Dom;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Web.Layout;
 
@@ -37,6 +39,229 @@ public sealed class MainLayoutTests : WebTest
 
         layout.WaitForAssertion(() => Assert.Equal("Gerade nicht.", layout.Find("[role=alert]").TextContent));
         Assert.Equal("halb getippt", session.Draft);
+    }
+
+    [Fact]
+    public async Task Every_page_state_is_cleared_on_sign_out()
+    {
+        var (images, uploads) = await FillAsync();
+        var layout = Render<MainLayout>();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Empty(uploads.Items));
+        Assert.Empty(images.Items);
+    }
+
+    [Fact]
+    public async Task One_failing_state_does_not_keep_the_others()
+    {
+        Services.Insert(0, ServiceDescriptor.Scoped<IPageState, FailingState>());
+        var (images, uploads) = await FillAsync();
+        var session = Services.GetRequiredService<Session>();
+        session.Draft = "halb getippt";
+        var layout = Render<MainLayout>();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
+        Assert.Equal("", session.Draft);
+        Assert.Equal(1, Calls("sessionStorage.removeItem"));
+        Assert.Empty(images.Items);
+        Assert.Empty(uploads.Items);
+    }
+
+    [Fact]
+    public async Task One_hanging_state_does_not_keep_the_others()
+    {
+        Services.Insert(0, ServiceDescriptor.Scoped<IPageState, HangingState>());
+        var (images, uploads) = await FillAsync();
+        var layout = Render<MainLayout>();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Empty(uploads.Items));
+        Assert.Empty(images.Items);
+        Assert.Equal("Abgemeldet", layout.Find("h1").TextContent);
+    }
+
+    private sealed class HangingState : IPageState
+    {
+        public Task ClearAsync() => new TaskCompletionSource().Task;
+    }
+
+    private sealed class FailingState : IPageState
+    {
+        public Task ClearAsync() => throw new InvalidOperationException("Kaputt.");
+    }
+
+    private async Task<(ImageQueue Images, UploadQueue Uploads)> FillAsync()
+    {
+        JSInterop.Setup<PartResult>("toolbox.files.send", _ => true);
+        var images = Services.GetRequiredService<ImageQueue>();
+        await images.AddAsync([new PickedFile(1, "a.heic", 4_100_000)]);
+        var uploads = Services.GetRequiredService<UploadQueue>();
+        // Wartet auf die Antwort des Servers und läuft deshalb beim Abmelden noch.
+        _ = uploads.AddAsync([new PickedFile(1, "a.zip", 1_000), new PickedFile(2, "b.zip", 1_000)]);
+        Assert.Single(images.Items);
+        Assert.Equal(2, uploads.Items.Count);
+        return (images, uploads);
+    }
+
+    [Route("/bilder"), ToolPage("bilder", "Konvertieren")]
+    private sealed class Convert;
+
+    [Route("/bilder/groesse"), ToolPage("bilder", "Größe", 1)]
+    private sealed class Resize;
+
+    private static string[] Links(IRenderedComponent<MainLayout> layout, string nav)
+        => [.. layout.FindAll($"nav[aria-label={nav}] a").Select(a => a.TextContent)];
+
+    private static IElement Link(IRenderedComponent<MainLayout> layout, string title)
+        => layout.FindAll("nav a").Single(a => a.TextContent == title);
+
+    private void GoTo(string path) => Services.GetRequiredService<NavigationManager>().NavigateTo(path);
+
+    private string? _menuButton;
+
+    /// <param name="calls">Einmal beim Öffnen, noch einmal beim Schließen.</param>
+    private void AssertMenuButtonHasFocus(int calls)
+        => Assert.Equal(_menuButton, Assert.IsType<ElementReference>(
+            JSInterop.VerifyFocusAsyncInvoke(calls)[^1].Arguments[0]).Id);
+
+    /// <summary>Safari gibt einem angeklickten Knopf keinen Fokus, dann käme Escape nicht im Menü an.</summary>
+    [Fact]
+    public void Opened_menu_has_the_focus()
+    {
+        OpenMenu();
+
+        AssertMenuButtonHasFocus(1);
+    }
+
+    private IRenderedComponent<MainLayout> OpenMenu()
+    {
+        var layout = Render<MainLayout>();
+        // Nach dem nächsten Zeichnen kennt bUnit die Kennung nicht mehr.
+        _menuButton = Button(layout, "Menü").GetAttribute("blazor:elementReference");
+        Assert.False(string.IsNullOrEmpty(_menuButton));
+        Button(layout, "Menü").Click();
+        Assert.True(HasButton(layout, "Schließen"));
+        return layout;
+    }
+
+    [Fact]
+    public void Sidebar_lists_the_areas()
+    {
+        GoTo("bilder/gibtsnicht");
+        var layout = Render<MainLayout>();
+
+        // Nur diese vier, damit neue Bereiche hier nichts ändern müssen.
+        string[] first = ["Snippets", "Dateien", "Bilder", "Tokens"];
+        Assert.Equal(first, Links(layout, "Bereiche").Intersect(first));
+        Assert.Equal("Bilder", layout.Find("a.active").TextContent);
+        // Am Handy sind die Links meist zu, dann sagt es nur die Kopfzeile.
+        Assert.Equal("Bilder", layout.Find(".aktuell").TextContent);
+    }
+
+    [Fact]
+    public void Menu_button_opens_and_closes()
+    {
+        var layout = Render<MainLayout>();
+        Assert.Equal("false", Button(layout, "Menü").GetAttribute("aria-expanded"));
+        Assert.Equal(layout.Find("nav").Id, Button(layout, "Menü").GetAttribute("aria-controls"));
+
+        Button(layout, "Menü").Click();
+        Assert.Equal("true", Button(layout, "Schließen").GetAttribute("aria-expanded"));
+
+        Button(layout, "Schließen").Click();
+        Assert.Equal("false", Button(layout, "Menü").GetAttribute("aria-expanded"));
+    }
+
+    [Theory]
+    [InlineData("Snippets")]
+    [InlineData("Dateien")]
+    [InlineData("Tokens")]
+    public void Menu_closes_after_choosing_even_the_current_area(string area)
+    {
+        var layout = OpenMenu();
+
+        Link(layout, area).Click();
+
+        Assert.True(HasButton(layout, "Menü"));
+        // Der angeklickte Link ist jetzt unsichtbar. Beim offenen Bereich setzt auch der Router keinen neuen Fokus.
+        AssertMenuButtonHasFocus(2);
+    }
+
+    [Fact]
+    public void Menu_closes_when_the_page_changes_otherwise()
+    {
+        var layout = OpenMenu();
+
+        // Wie der Router bei "Zurück" im Browser.
+        layout.Render(parameters => parameters.Add(l => l.Body, "<h1>Dateien</h1>"));
+
+        Assert.True(HasButton(layout, "Menü"));
+    }
+
+    [Fact]
+    public void Escape_closes_the_menu_and_focuses_the_button()
+    {
+        var layout = OpenMenu();
+
+        Link(layout, "Dateien").KeyDown(Key.Tab);
+        Assert.True(HasButton(layout, "Schließen"));
+        Link(layout, "Dateien").KeyDown(Key.Escape);
+
+        Assert.True(HasButton(layout, "Menü"));
+        AssertMenuButtonHasFocus(2);
+    }
+
+    [Fact]
+    public void Escape_without_an_open_menu_leaves_the_focus()
+    {
+        var layout = Render<MainLayout>();
+
+        Link(layout, "Dateien").KeyDown(Key.Escape);
+
+        JSInterop.VerifyNotInvoke("Blazor._internal.domWrapper.focus");
+    }
+
+    [Fact]
+    public void Signed_out_shows_no_areas()
+    {
+        var layout = OpenMenu();
+
+        Button(layout, "Abmelden").Click();
+
+        layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
+        Assert.Empty(layout.FindAll("header a, header button, nav"));
+    }
+
+    [Fact]
+    public void Tabs_show_for_areas_with_several_pages()
+    {
+        Services.AddSingleton(new Navigation([typeof(Convert), typeof(Resize)]));
+        GoTo("bilder/groesse?a=b");
+
+        var layout = Render<MainLayout>();
+
+        Assert.Equal(["Konvertieren", "Größe"], Links(layout, "Werkzeuge"));
+        Assert.Equal(
+            "Größe", Assert.Single(layout.FindAll("nav[aria-label=Werkzeuge] a[aria-current=page]")).TextContent);
+        Assert.Equal("bilder/groesse", Link(layout, "Größe").GetAttribute("href"));
+    }
+
+    [Fact]
+    public void Tabs_follow_the_address()
+    {
+        Services.AddSingleton(new Navigation([typeof(Convert), typeof(Resize)]));
+        var layout = Render<MainLayout>();
+        Assert.Empty(Links(layout, "Werkzeuge"));
+
+        GoTo("bilder");
+        layout.Render(parameters => parameters.Add(l => l.Body, "<h1>Bilder</h1>"));
+
+        Assert.Equal(["Konvertieren", "Größe"], Links(layout, "Werkzeuge"));
     }
 
     [Fact]

@@ -12,8 +12,8 @@ builder.Services.AddScoped(_ => new ToolboxClient(
 
 builder.Services.AddScoped<Session>();
 builder.Services.AddScoped<BrowserPage>();
-builder.Services.AddScoped<ImageQueue>();
-builder.Services.AddScoped<UploadQueue>();
+builder.Services.AddPageStates(typeof(App).Assembly);
+builder.Services.AddSingleton(_ => new Navigation(typeof(App).Assembly.GetTypes()));
 builder.Services.AddSingleton(TimeProvider.System);
 
 await builder.Build().RunAsync();

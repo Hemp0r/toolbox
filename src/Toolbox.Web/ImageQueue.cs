@@ -39,7 +39,7 @@ public sealed record ZipEntry(int Id, string Name);
 /// Die Bilder der Seite "Bilder" und ihr Durchgang, eines nach dem anderen. Hier statt auf der Seite, damit beides
 /// einen Wechsel zu den Snippets übersteht.
 /// </summary>
-public sealed class ImageQueue(IJSRuntime js)
+public sealed class ImageQueue(IJSRuntime js) : IPageState
 {
     public const int MaxImages = 50;
     public const long MaxBytes = 30_000_000;

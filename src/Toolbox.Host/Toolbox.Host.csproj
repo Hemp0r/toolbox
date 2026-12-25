@@ -12,5 +12,6 @@
     <!-- Nur die fertigen Dateien der Webseite. Ihre Bibliotheken gehören nicht in den Kern, sonst
          bekämen Module sie als gemeinsame Bibliotheken. -->
     <ProjectReference Include="..\Toolbox.Web\Toolbox.Web.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" ExcludeAssets="all" />
+    <Compile Include="..\Toolbox.Web\Areas.cs" Link="Endpoints\Areas.cs" />
   </ItemGroup>
 </Project>

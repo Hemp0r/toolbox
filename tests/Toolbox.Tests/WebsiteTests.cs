@@ -24,6 +24,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/", "%2F")]
     [InlineData("/tokens", "%2Ftokens")]
     [InlineData("/tokens?a=b", "%2Ftokens%3Fa%3Db")]
+    [InlineData("/bilder/groesse", "%2Fbilder%2Fgroesse")]
     [InlineData("/connect?port=54321&name=a%20b", "%2Fconnect%3Fport%3D54321%26name%3Da%2520b")]
     public async Task Page_without_session_redirects_to_login_and_back(string path, string returnUrl)
     {
@@ -37,7 +38,9 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/bilder")]
+    [InlineData("/bilder/groesse")]
     [InlineData("/dateien")]
+    [InlineData("/teilen")]
     [InlineData("/tokens")]
     [InlineData("/connect")]
     public async Task Page_with_session_is_html(string path)
@@ -51,6 +54,8 @@ public sealed partial class WebsiteTests : IDisposable
         Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
         Assert.Contains("<base href=\"/\">", html);
         Assert.Contains($"src=\"{Script[1..]}\"", html);
+        // Die gesammelten Stile neben den Seiten. Ohne sie fehlte auch der Leiste ihr Aussehen.
+        Assert.Contains("href=\"Toolbox.Web.styles.css\"", html);
         // Im Browser sperrt die Content Security Policy alles, was direkt in der Seite steht.
         Assert.DoesNotContain("<style", html);
         Assert.DoesNotContain("style=", html);
@@ -64,11 +69,14 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/bilder")]
+    [InlineData("/bilder/groesse")]
     [InlineData("/dateien")]
+    [InlineData("/teilen")]
     [InlineData("/tokens")]
     [InlineData("/connect")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]
+    [InlineData("/Toolbox.Web.styles.css")]
     [InlineData(Script)]
     public async Task Everything_has_the_security_headers(string path)
     {
@@ -132,6 +140,9 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/api/gibtsnicht")]
     [InlineData("/gibtsnicht")]
     [InlineData("/gibtsnicht.js")]
+    [InlineData("/bilder/x.js")]
+    [InlineData("/bilder/a/b")]
+    [InlineData("/connect/a")]
     [InlineData("/_framework/gibtsnicht.js")]
     [InlineData("/_framework/..%2F..%2Fappsettings.json")]
     public async Task Unknown_path_stays_404(string path)
@@ -221,7 +232,9 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/bilder")]
+    [InlineData("/bilder/groesse")]
     [InlineData("/dateien")]
+    [InlineData("/teilen")]
     [InlineData("/tokens")]
     [InlineData("/connect")]
     public async Task Pages_answer_head_requests(string path)
@@ -251,7 +264,9 @@ public sealed partial class WebsiteTests : IDisposable
     [Theory]
     [InlineData("/")]
     [InlineData("/bilder")]
+    [InlineData("/bilder/groesse")]
     [InlineData("/dateien")]
+    [InlineData("/teilen")]
     [InlineData("/tokens")]
     [InlineData("/connect")]
     [InlineData("/index.html")]
