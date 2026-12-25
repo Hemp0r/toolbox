@@ -16,3 +16,5 @@ dl { margin: 12px 0 0; }
 dl div + div { margin-top: 10px; }
 dt { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 dd { margin: 0; overflow-wrap: anywhere; }
+
+.knopf[aria-disabled=true] { opacity: .6; cursor: default; }

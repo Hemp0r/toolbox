@@ -143,7 +143,7 @@ public sealed class ImageMetadataPageTests : WebTest
         await Pick(page);
 
         Assert.Contains("Dieses Bild enthält keine Metadaten.", page.Markup);
-        Assert.Equal(["Dieses Bild enthält keine Metadaten."], said);
+        Assert.Equal(["Dieses Bild enthält keine Metadaten"], said);
         Assert.False(HasButton(page, "Ohne Metadaten herunterladen"));
     }
 
@@ -197,10 +197,12 @@ public sealed class ImageMetadataPageTests : WebTest
     public async Task Of_several_files_only_the_first_counts()
     {
         Reads(Photo);
+        var said = Announcements();
         var page = Open();
 
         await Pick(page, count: 3);
 
+        Assert.Equal(["Metadaten gelesen. Hier geht nur ein Bild auf einmal, gezeigt wird das erste."], said);
         Assert.Contains("Hier geht nur ein Bild auf einmal, gezeigt wird das erste.", page.Markup);
         Assert.Equal(8, Rows(page).Length);
     }
@@ -251,12 +253,14 @@ public sealed class ImageMetadataPageTests : WebTest
         var page = Open();
         await Pick(page, name);
         Assert.Contains("Das Bild wird dabei neu gespeichert.", page.Markup);
+        var said = Announcements();
 
         await Button(page, "Ohne Metadaten herunterladen").ClickAsync(new());
 
         Assert.Equal(
             "api/bilder/convert?to=keep&stripMetadata=true", Assert.Single(_script.Invocations["strip"]).Arguments[0]);
         Assert.Equal(expected, Assert.Single(_script.Invocations["save"]).Arguments[0]);
+        Assert.Equal(["Heruntergeladen"], said);
         Assert.Empty(page.FindAll("[role=alert]"));
         Assert.Equal(8, Rows(page).Length);
     }

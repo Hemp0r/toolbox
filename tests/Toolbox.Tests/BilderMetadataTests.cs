@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -228,17 +229,24 @@ public sealed class BilderMetadataTests(BilderTests.Toolbox toolbox) : IClassFix
     [InlineData(false)]
     public async Task Comment_and_xmp_in_gif_are_found(bool behindThePixels)
     {
-        var gif = Picture(MagickFormat.Gif, image => image.Comment = "nur für dich");
+        var gif = Picture(MagickFormat.Gif);
         var at = behindThePixels ? gif.Length - 1 : 13 + ((gif[10] & 0x80) == 0 ? 0 : 3 << ((gif[10] & 7) + 1));
-        byte[] xmp =
+        byte[] text = [.. "nur für dich"u8];
+        byte[] blocks =
         [
+            0x21, 0xFE, (byte)text.Length, .. text, 0,
+            // Wie oft sich eine Animation wiederholt, ist keine Angabe über das Bild.
+            0x21, 0xFF, 11, .. "NETSCAPE2.0"u8, 3, 1, 0, 0, 0,
+            0x21, 0xFF, 11, .. "GEHEIM  1.0"u8, 2, 1, 2, 0,
             0x21, 0xFF, 11, .. "XMP DataXMP"u8, .. Xmp("photoshop:City=\"Berlin\"", "").ToByteArray()!,
             1, .. Enumerable.Range(0, 256).Select(value => (byte)(255 - value)), 0,
         ];
 
-        var other = Other(await Read([.. gif[..at], .. xmp, .. gif[at..]]));
+        var other = Other(await Read([.. gif[..at], .. blocks, .. gif[at..]]));
 
-        Assert.Equal(["Berlin", "nur für dich"], other.Values.Order());
+        Assert.Equal(["GIF:GEHEIM  1.0", "comment", "photoshop:City"], other.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal("nur für dich", other["comment"]);
+        Assert.Equal("2 Byte", other["GIF:GEHEIM  1.0"]);
         Assert.Equal("Berlin", other["photoshop:City"]);
     }
 
@@ -272,6 +280,161 @@ public sealed class BilderMetadataTests(BilderTests.Toolbox toolbox) : IClassFix
 
         Assert.Equal("Anna", other["Author"]);
         Assert.Equal("file:///home/anna/geheim.png", other["Thumb::URI"]);
+    }
+
+    /// <summary>ImageMagick benutzt solche Namen auch selbst, hier stehen sie aber in der Datei.</summary>
+    [Fact]
+    public async Task Everything_in_png_is_found()
+    {
+        byte[] packed;
+        using (var stream = new MemoryStream())
+        {
+            using (var zip = new ZLibStream(stream, CompressionLevel.Optimal))
+                zip.Write(new byte[2_000].Select(_ => (byte)'a').ToArray());
+            packed = stream.ToArray();
+        }
+        var other = Other(await Read(With(
+            Picture(MagickFormat.Png), true,
+            [.. "tIME"u8, 0x07, 0xEA, 8, 14, 18, 42, 5], [.. "tEXtdate:create\02026-08-14"u8], [.. "tEXticc:copyright\0Anna"u8],
+            [.. "tEXtComment\0eins"u8], [.. "tEXtComment\0zwei"u8], [.. "zTXtLang\0\0"u8, .. packed],
+            [.. "iTXtTitel\0\0\0de\0Titel\0Tür"u8], [.. "caBX"u8, .. new byte[1234]])));
+
+        Assert.Equal("2026-08-14 18:42:05", other["tIME"]);
+        Assert.Equal("2026-08-14", other["date:create"]);
+        Assert.Equal("Anna", other["icc:copyright"]);
+        Assert.Equal("eins, zwei", other["Comment"]);
+        Assert.Equal(new string('a', 500) + "…", other["Lang"]);
+        Assert.Equal("Tür", other["Titel"]);
+        Assert.Equal("1.234 Byte", other["PNG:caBX"]);
+        Assert.Equal(7, other.Count);
+    }
+
+    [Fact]
+    public async Task Text_in_png_does_not_hide_behind_exif()
+    {
+        var found = await Read(WithText(
+            Picture(MagickFormat.Png, image => image.SetProfile(Photo())), false,
+            ("Software", "Editor B"), ("Model", "iPhone 17"), ("exif:Geheim", "Anna")));
+
+        Assert.Equal("27.1", Text(found, "software"));
+        Assert.Equal("Editor B", Other(found)["PNG:Software"]);
+        Assert.Equal("Anna", Other(found)["exif:Geheim"]);
+        Assert.DoesNotContain("PNG:Model", Other(found).Keys);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Comment_is_readable_in_both_byte_orders(bool bigEndian, bool mark)
+    {
+        var encoding = new UnicodeEncoding(bigEndian, mark);
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            var exif = new ExifProfile();
+            exif.SetValue(
+                ExifTag.UserComment,
+                [.. "UNICODE\0"u8, .. mark ? encoding.GetPreamble() : [], .. encoding.GetBytes("Tor im Regen")]);
+            image.SetProfile(exif);
+        }));
+
+        Assert.Equal("Tor im Regen", Other(found)["UserComment"]);
+    }
+
+    [Fact]
+    public async Task Unusual_xmp_is_not_kept_quiet()
+    {
+        var typed = """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:e="urn:e"><e:Foto rdf:about=""><e:Autor>Anna</e:Autor></e:Foto></rdf:RDF>
+            """u8.ToArray();
+        var foreign = "<e:Foto xmlns:e=\"urn:e\">Anna</e:Foto>"u8.ToArray();
+
+        Assert.Equal("Anna", Other(await Read(Picture(MagickFormat.Jpeg, i => i.SetProfile(new XmpProfile(typed)))))["e:Autor"]);
+        Assert.Equal(
+            $"{foreign.Length} Byte",
+            Other(await Read(Picture(MagickFormat.Jpeg, i => i.SetProfile(new XmpProfile(foreign)))))["XMP"]);
+    }
+
+    [Fact]
+    public async Task Broken_exif_is_not_kept_quiet()
+    {
+        var found = await Read(Picture(
+            MagickFormat.Jpeg, image => image.SetProfile(new ImageProfile("exif", [.. "Exif\0\0kaputt, aber da"u8]))));
+
+        Assert.Equal("21 Byte", Other(found)["EXIF"]);
+    }
+
+    /// <summary>Beim Scan eines alten Fotos zählt nicht der Tag, an dem der Scanner lief.</summary>
+    [Fact]
+    public async Task Scan_shows_the_date_of_the_photo()
+    {
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.DateTimeDigitized, "2024:01:02 03:04:05");
+            image.SetProfile(exif);
+            image.SetProfile(Xmp("photoshop:DateCreated=\"1985-06-01T12:00:00\"", ""));
+        }));
+
+        Assert.Equal("1985-06-01T12:00:00", Text(found, "taken"));
+        Assert.Equal("2024:01:02 03:04:05", Other(found)["DateTimeDigitized"]);
+    }
+
+    [Fact]
+    public async Task Tiff_says_nothing_twice()
+    {
+        var found = await Read(Picture(MagickFormat.Tiff, image =>
+        {
+            image.SetProfile(Xmp("photoshop:City=\"Berlin\"", ""));
+            image.Comment = "Am Tor";
+        }));
+
+        Assert.Equal("Am Tor", Text(found, "description"));
+        Assert.Equal(["photoshop:City"], Other(found).Keys);
+    }
+
+    [Fact]
+    public async Task Very_high_iso_and_very_open_apertures_are_right()
+    {
+        var found = await Read(Picture(MagickFormat.Jpeg, image =>
+        {
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.ISOSpeedRatings, [ushort.MaxValue]);
+            exif.SetValue(ExifTag.RecommendedExposureIndex, 102_400u);
+            exif.SetValue(ExifTag.FNumber, new Rational(95, 100));
+            image.SetProfile(exif);
+        }));
+
+        Assert.Equal("f/0,95, ISO 102400", Text(found, "exposure"));
+    }
+
+    [Fact]
+    public async Task Direction_beside_a_plain_number_counts()
+    {
+        var found = await Read(Picture(MagickFormat.Jpeg, image => image.SetProfile(Xmp(
+            """
+            exif:GPSLatitude="33.8568" exif:GPSLatitudeRef="S" exif:GPSLongitude="-70.5" exif:GPSLongitudeRef="W"
+            """, ""))));
+
+        Assert.Equal((-33.8568, -70.5), (found.GetProperty("latitude").GetDouble(), found.GetProperty("longitude").GetDouble()));
+        Assert.Empty(Other(found));
+    }
+
+    /// <summary>Darin steckt oft eine Vorschau, die das Bild noch vor dem Bearbeiten zeigt.</summary>
+    [Fact]
+    public async Task Photoshop_data_beside_iptc_is_listed()
+    {
+        byte[] preview = [.. "8BIM"u8, 0x04, 0x0C, 0, 0, 0, 0, 0, 4, 1, 2, 3, 4];
+        byte[] iptc = [.. "8BIM"u8, 0x04, 0x04, 0, 0, 0, 0, 0, 10, 0x1C, 2, 120, 0, 5, .. "Titel"u8];
+
+        var both = Other(await Read(Picture(
+            MagickFormat.Jpeg, image => image.SetProfile(new EightBimProfile([.. preview, .. iptc])))));
+        var single = Other(await Read(Picture(MagickFormat.Jpeg, image => image.SetProfile(new EightBimProfile(iptc)))));
+
+        Assert.Equal("Titel", both["IPTC:Caption"]);
+        Assert.Equal($"{preview.Length + iptc.Length} Byte", both["8BIM"]);
+        Assert.Equal(["IPTC:Caption"], single.Keys);
     }
 
     [Theory]
@@ -470,10 +633,13 @@ public sealed class BilderMetadataTests(BilderTests.Toolbox toolbox) : IClassFix
     }
 
     private static byte[] WithText(byte[] png, bool behindThePixels, params (string Key, string Text)[] texts)
+        => With(png, behindThePixels, [.. texts.Select(text => Encoding.Latin1.GetBytes($"tEXt{text.Key}\0{text.Text}"))]);
+
+    /// <param name="chunks">Je Abschnitt die vier Buchstaben und sein Inhalt.</param>
+    private static byte[] With(byte[] png, bool behindThePixels, params byte[][] chunks)
     {
-        var chunks = texts.SelectMany(text => Chunk(Encoding.Latin1.GetBytes($"tEXt{text.Key}\0{text.Text}"))).ToArray();
         var at = png.AsSpan().IndexOf(behindThePixels ? "IEND"u8 : "IDAT"u8) - 4;
-        return [.. png[..at], .. chunks, .. png[at..]];
+        return [.. png[..at], .. chunks.SelectMany(Chunk), .. png[at..]];
     }
 
     private static byte[] Chunk(byte[] content)

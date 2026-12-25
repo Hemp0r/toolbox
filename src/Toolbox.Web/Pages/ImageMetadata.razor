@@ -23,7 +23,7 @@ else
         </div>
         @if (_several)
         {
-            <p class="nebentext mehrere">Hier geht nur ein Bild auf einmal, gezeigt wird das erste.</p>
+            <p class="nebentext mehrere">@OnlyFirst</p>
         }
         @if (_name is null)
         {
@@ -76,7 +76,7 @@ else
                     }
                     @if (IsEmpty(found))
                     {
-                        <p class="leer">@Nothing</p>
+                        <p class="leer">@Nothing.</p>
                     }
                 }
             </section>
@@ -104,7 +104,8 @@ else
 @code {
     private const string Again = "Erneut lesen";
     private const string Strip = "Ohne Metadaten herunterladen";
-    private const string Nothing = "Dieses Bild enthält keine Metadaten.";
+    private const string OnlyFirst = "Hier geht nur ein Bild auf einmal, gezeigt wird das erste.";
+    private const string Nothing = "Dieses Bild enthält keine Metadaten";
 
     private DotNetObjectReference<ImageMetadata>? _self;
     private IJSObjectReference? _script;
@@ -209,7 +210,7 @@ else
             _canRetry = result.Status == 401 || ImageErrors.CanRetry(result.Status);
         }
         else
-            Session.Announce(IsEmpty(_found) ? Nothing : "Metadaten gelesen");
+            Session.Announce((IsEmpty(_found) ? Nothing : "Metadaten gelesen") + (_several ? $". {OnlyFirst}" : ""));
         StateHasChanged();
     }
 
@@ -234,6 +235,7 @@ else
         try
         {
             await _script!.InvokeVoidAsync("save", ImageQueue.NameFor(_name!, format));
+            Session.Announce("Heruntergeladen");
         }
         catch (JSException)
         {

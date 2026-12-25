@@ -26,6 +26,7 @@ internal sealed partial class MetadataReader
     private const int MaxLength = 500;
     private const int MaxValues = 300;
     private const int MaxDepth = 16;
+    private const int IptcInPhotoshop = 1028;
 
     private static readonly XNamespace Rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 
@@ -54,8 +55,21 @@ internal sealed partial class MetadataReader
         "CompressedBitsPerPixel", "ExifVersion", "FlashpixVersion", "ColorSpace", "GPSVersionID", "NativeDigest",
         "photoshop:ColorMode", "photoshop:ICCProfile", "IPTC:RecordVersion",
         // In TIFF: weitere Bilder, und als Ganzes noch einmal XMP, IPTC, Photoshop und Farbprofil.
-        "330", "700", "33723", "34377", "34675", "37724",
+        "330", "XMP", "33723", "34377", "34675", "37724",
     ];
+
+    /// <summary>Die Abschnitte eines PNG, die das Bild selbst beschreiben. "iDOT", "orNT", "caNv" und "vpAg" auch.</summary>
+    private static readonly HashSet<string> PngPicture =
+    [
+        "IHDR", "PLTE", "IDAT", "IEND", "tRNS", "cHRM", "gAMA", "iCCP", "sBIT", "sRGB", "cICP", "mDCV", "cLLI", "bKGD",
+        "hIST", "pHYs", "sPLT", "acTL", "fcTL", "fdAT", "iDOT", "CgBI", "orNT", "caNv", "vpAg",
+        // Liest ImageMagick.
+        "eXIf",
+    ];
+
+    /// <summary>Wiederholung, Farbprofil, und was ImageMagick liest oder unten eigens drankommt.</summary>
+    private static readonly HashSet<string> GifPicture =
+        ["NETSCAPE2.0", "ANIMEXTS1.0", "ICCRGBG1012", "MGKIPTC0000", "XMP DataXMP"];
 
     private static readonly NumberFormatInfo German = new()
     {
@@ -71,20 +85,29 @@ internal sealed partial class MetadataReader
     {
         // Bei TIFF stehen die Angaben in der Datei selbst, und ImageMagick gibt sie nicht als EXIF heraus.
         _exif = format == MagickFormat.Tiff ? new ExifProfile([.. "Exif\0\0"u8, .. data]) : image.GetExifProfile();
-        ReadExif(format);
+        ReadExif(format, image.GetProfile("exif")?.ToByteArray()?.Length ?? 0);
         ReadXmp(format == MagickFormat.Gif ? FindXmpInGif(data) : image.GetXmpProfile()?.ToByteArray());
         foreach (var value in image.GetIptcProfile()?.Values ?? [])
             Add($"IPTC:{value.Tag}", value.Value);
+        // IPTC steckt selbst darin und steht schon da, alles andere aber nicht, etwa eine alte Vorschau.
+        if (image.Get8BimProfile() is { } photoshop && photoshop.Values.Any(value => value.Id != IptcInPhotoshop))
+            Add("8BIM", Bytes(photoshop.ToByteArray()?.Length ?? 0));
         foreach (var name in image.ProfileNames)
-            if (name is not ("exif" or "xmp" or "iptc" or "icc" or "icm" or "gif:xmp dataxmp")
-                && !(name == "8bim" && image.HasProfile("iptc")))
+            if (name is not ("exif" or "xmp" or "iptc" or "icc" or "icm" or "8bim")
+                && !name.StartsWith("gif:", StringComparison.Ordinal))
                 Add(name.ToUpperInvariant(), Bytes(image.GetProfile(name)?.ToByteArray()?.Length ?? 0));
-        ReadText(image, format);
+        if (format == MagickFormat.Png)
+            ReadPng(data);
+        else if (format == MagickFormat.Gif)
+            ReadGif(data);
+        // In TIFF ist der Kommentar nur noch einmal die Beschreibung.
+        else if (format != MagickFormat.Tiff)
+            Add("comment", image.GetAttribute("comment"));
     }
 
     /// <summary>
-    /// Beim Überfliegen liefert ImageMagick diese Angaben nicht: bei WebP und GIF gar nicht, bei PNG nur, was vor den
-    /// Bilddaten steht.
+    /// Beim Überfliegen liefert ImageMagick EXIF, XMP und IPTC nicht: bei WebP und GIF gar nicht, bei PNG nur, was vor
+    /// den Bilddaten steht.
     /// </summary>
     public static bool NeedsPixels(MagickFormat format)
         => format is MagickFormat.Png or MagickFormat.WebP or MagickFormat.Gif;
@@ -104,9 +127,10 @@ internal sealed partial class MetadataReader
             height,
             Pick(
                 (ExifDate(ExifTag.DateTimeOriginal, ExifTag.OffsetTimeOriginal), ["DateTimeOriginal", "OffsetTimeOriginal"]),
-                (ExifDate(ExifTag.DateTimeDigitized, ExifTag.OffsetTimeDigitized), ["DateTimeDigitized", "OffsetTimeDigitized"]),
                 (XmpDate("exif:DateTimeOriginal"), ["exif:DateTimeOriginal"]),
                 (XmpDate("photoshop:DateCreated"), ["photoshop:DateCreated"]),
+                // Bei Scans nur der Tag, an dem der Scanner lief.
+                (ExifDate(ExifTag.DateTimeDigitized, ExifTag.OffsetTimeDigitized), ["DateTimeDigitized", "OffsetTimeDigitized"]),
                 (XmpDate("xmp:CreateDate"), ["xmp:CreateDate"])),
             Pick(
                 (Camera("Make", "Model"), ["Make", "Model"]),
@@ -161,7 +185,7 @@ internal sealed partial class MetadataReader
                 (Aperture(ExifNumber(ExifTag.FNumber)), ["FNumber"]),
                 (Aperture(XmpNumber("exif:FNumber")), ["exif:FNumber"])),
             Pick(
-                (Iso(_exif?.GetValue(ExifTag.ISOSpeedRatings)?.Value is [var iso, ..] ? iso : null), ["ISOSpeedRatings"]),
+                (Iso(ExifIso()), ["ISOSpeedRatings", "RecommendedExposureIndex"]),
                 (Iso(XmpNumber("exif:ISOSpeedRatings")), ["exif:ISOSpeedRatings"]),
                 (Iso(XmpNumber("exifEX:PhotographicSensitivity")), ["exifEX:PhotographicSensitivity"])),
             Pick(
@@ -177,7 +201,9 @@ internal sealed partial class MetadataReader
             < 0.3 => $"1/{Math.Round(1 / seconds.Value).ToString("0", German)} s",
             _ => $"{seconds.Value.ToString("0.#", German)} s",
         };
-        static string? Aperture(double? number) => number is null ? null : $"f/{number.Value.ToString("0.#", German)}";
+        static string? Aperture(double? number) => number is null
+            ? null
+            : $"f/{number.Value.ToString(number < 1 ? "0.##" : "0.#", German)}";
         static string? Iso(double? speed) => speed > 0 ? $"ISO {speed.Value.ToString("0", German)}" : null;
         static string? Focal(double? length) => length is null ? null : $"{length.Value.ToString("0.#", German)} mm";
     }
@@ -192,7 +218,8 @@ internal sealed partial class MetadataReader
         // Beide sind verschieden gerundet. Meinen sie wirklich zwei Orte, muss der zweite sichtbar bleiben.
         if (xmp is not null && (exif is null || Near(exif.Value.Latitude, xmp.Value.Latitude)
             && Near(exif.Value.Longitude, xmp.Value.Longitude)))
-            _used.UnionWith(["exif:GPSLatitude", "exif:GPSLongitude"]);
+            _used.UnionWith(
+                ["exif:GPSLatitude", "exif:GPSLatitudeRef", "exif:GPSLongitude", "exif:GPSLongitudeRef"]);
         return exif ?? xmp;
 
         static bool Near(double a, double b) => Math.Abs(a - b) < 0.0001;
@@ -202,7 +229,7 @@ internal sealed partial class MetadataReader
                 : null;
     }
 
-    private void ReadExif(MagickFormat format)
+    private void ReadExif(MagickFormat format, int length)
     {
         if (_exif is null)
             return;
@@ -216,7 +243,7 @@ internal sealed partial class MetadataReader
         if (_exif.ThumbnailLength > 0)
             Add("Thumbnail", Bytes(_exif.ThumbnailLength));
         if (values.Count == 0 && unreadable.Count == 0 && format != MagickFormat.Tiff)
-            Add("EXIF", Bytes(_exif.ToByteArray()?.Length ?? 0));
+            Add("EXIF", Bytes(length));
     }
 
     private static string ExifText(IExifValue value)
@@ -255,9 +282,20 @@ internal sealed partial class MetadataReader
         if (bytes.AsSpan().StartsWith("ASCII"u8))
             return Encoding.UTF8.GetString(bytes.AsSpan(8));
         if (bytes.AsSpan().StartsWith("UNICODE"u8))
-            return Encoding.Unicode.GetString(bytes.AsSpan(8));
+            return Utf16(bytes.AsSpan(8));
         // Viele Kameras füllen das Feld nur mit Nullen oder Leerzeichen auf.
         return bytes.AsSpan().ContainsAnyExcept((byte)0, (byte)' ') ? Bytes(bytes.Length) : "";
+    }
+
+    /// <summary>Welches Byte zuerst kommt, sagt EXIF nicht verlässlich, die Nullen in lateinischem Text aber schon.</summary>
+    private static string Utf16(ReadOnlySpan<byte> text)
+    {
+        if (text is [0xFE, 0xFF, ..] or [0xFF, 0xFE, ..])
+            return (text[0] == 0xFE ? Encoding.BigEndianUnicode : Encoding.Unicode).GetString(text[2..]);
+        var balance = 0;
+        for (var at = 0; at + 1 < text.Length; at += 2)
+            balance += (text[at] == 0 ? 1 : 0) - (text[at + 1] == 0 ? 1 : 0);
+        return (balance > 0 ? Encoding.BigEndianUnicode : Encoding.Unicode).GetString(text);
     }
 
     private void ReadXmp(byte[]? xmp)
@@ -271,28 +309,63 @@ internal sealed partial class MetadataReader
             // Ohne DTD und ohne Verweise nach außen: Sonst läse das Bild Dateien des Servers oder bliese sich auf.
             using var reader = XmlReader.Create(
                 stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-            foreach (var description in XDocument.Load(reader).Descendants(Rdf + "RDF").Elements(Rdf + "Description"))
+            var rdf = XDocument.Load(reader).Descendants(Rdf + "RDF").ToList();
+            // Meist "rdf:Description", erlaubt ist aber jeder Name.
+            foreach (var description in rdf.Elements())
                 ReadXmp(description, "", 0);
+            if (rdf.Count == 0)
+                Add("XMP", Bytes(xmp.Length), always: true);
         }
         catch (XmlException)
         {
             // Lesen lässt es sich nicht, da ist aber etwas.
-            Add("XMP", Bytes(xmp.Length));
+            Add("XMP", Bytes(xmp.Length), always: true);
         }
     }
 
-    /// <summary>
-    /// ImageMagick zerlegt es in Blöcke, in GIF steht es aber am Stück. Dahinter folgen eine Eins und alle Byte von 255
-    /// abwärts.
-    /// </summary>
-    private static byte[]? FindXmpInGif(ReadOnlySpan<byte> data)
+    /// <summary>In GIF steht XMP am Stück. Dahinter folgen eine Eins und alle Byte von 255 abwärts.</summary>
+    private static byte[]? FindXmpInGif(ArraySegment<byte> data)
     {
-        var start = data.IndexOf((ReadOnlySpan<byte>)[0x21, 0xFF, 0x0B, .. "XMP DataXMP"u8]);
-        if (start < 0)
-            return null;
-        var xmp = data[(start + 14)..];
-        var end = xmp.IndexOf((ReadOnlySpan<byte>)[1, 0xFF, 0xFE, 0xFD]);
-        return (end < 0 ? xmp : xmp[..end]).ToArray();
+        foreach (var (name, content) in FileParts.Gif(data))
+        {
+            if (name != "XMP DataXMP")
+                continue;
+            var end = content.AsSpan().IndexOf((ReadOnlySpan<byte>)[1, 0xFF, 0xFE, 0xFD]);
+            return [.. end < 0 ? content : content[..end]];
+        }
+        return null;
+    }
+
+    private void ReadGif(ArraySegment<byte> data)
+    {
+        foreach (var (name, content) in FileParts.Gif(data))
+            if (name is "comment" or "text")
+                Add(name, FileParts.Text(FileParts.Join(content)));
+            else if (!GifPicture.Contains(name))
+                Add($"GIF:{name}", Bytes(FileParts.Join(content).Length));
+    }
+
+    private void ReadPng(ArraySegment<byte> data)
+    {
+        // Was unter demselben Namen etwas anderes sagt, darf nicht verschwinden.
+        var before = new Dictionary<string, string>(_values);
+        foreach (var (type, content) in FileParts.Png(data))
+            if (type == "tIME" && content.Count == 7)
+                Add(type, string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{content[0] << 8 | content[1]:0000}-{content[2]:00}-{content[3]:00} {content[4]:00}:{content[5]:00}:{content[6]:00}"));
+            else if (type is "tEXt" or "zTXt" or "iTXt" && FileParts.PngText(type, content) is var (name, text))
+            {
+                // Beides liest ImageMagick, es steht schon da.
+                if (name == "XML:com.adobe.xmp" || name.StartsWith("Raw profile type ", StringComparison.Ordinal))
+                    continue;
+                if (!before.TryGetValue(name, out var known))
+                    Add(name, text, always: true);
+                else if (known != Shorten(text))
+                    Add($"PNG:{name}", text);
+            }
+            else if (!PngPicture.Contains(type))
+                Add($"PNG:{type}", Bytes(content.Count));
     }
 
     private void ReadXmp(XElement element, string path, int depth)
@@ -327,26 +400,14 @@ internal sealed partial class MetadataReader
         return path.Length == 0 ? own : $"{path}/{own}";
     }
 
-    /// <summary>Kommentar und Text. Bei allen anderen Namen wiederholt ImageMagick nur, was schon oben steht.</summary>
-    private void ReadText(MagickImage image, MagickFormat format)
-    {
-        foreach (var name in image.AttributeNames)
-            if (name == "comment" || format == MagickFormat.Png && !IsOwn(name) && !_values.ContainsKey(name))
-                Add(name, image.GetAttribute(name));
-
-        bool IsOwn(string name)
-            => name.StartsWith("png:", StringComparison.Ordinal) || name.StartsWith("date:", StringComparison.Ordinal)
-                || name.StartsWith("icc:", StringComparison.Ordinal)
-                || _exif is not null && name.StartsWith("exif:", StringComparison.Ordinal);
-    }
-
-    private void Add(string name, string? value)
+    /// <param name="always">Auch, wenn der Name sonst nur den Aufbau der Datei beschreibt.</param>
+    private void Add(string name, string? value, bool always = false)
     {
         var text = value?.Trim('\0', ' ', '\r', '\n', '\t');
         var plain = name.StartsWith("tiff:", StringComparison.Ordinal) || name.StartsWith("exif:", StringComparison.Ordinal)
             ? name[5..]
             : name;
-        if (string.IsNullOrEmpty(text) || Structure.Contains(plain))
+        if (string.IsNullOrEmpty(text) || !always && Structure.Contains(plain))
             return;
         name = Shorten(name);
         if (!_values.TryGetValue(name, out var before))
@@ -407,6 +468,13 @@ internal sealed partial class MetadataReader
         return number > 0 ? number : null;
     }
 
+    private double? ExifIso()
+    {
+        double? iso = _exif?.GetValue(ExifTag.ISOSpeedRatings)?.Value is [var first, ..] ? first : null;
+        // Mehr passt in das Feld nicht hinein, der richtige Wert steht dann daneben.
+        return iso == ushort.MaxValue ? _exif!.GetValue(ExifTag.RecommendedExposureIndex)?.Value ?? iso : iso;
+    }
+
     private double? ExifDegrees(ExifTag<Rational[]> tag, ExifTag<string> direction)
     {
         if (_exif?.GetValue(tag)?.Value is not { Length: 3 } parts || parts.Any(part => part.Denominator == 0))
@@ -419,8 +487,9 @@ internal sealed partial class MetadataReader
     {
         var text = _values.GetValueOrDefault(name, "");
         if (XmpAngle().Match(text) is not { Success: true } match)
-            // Manche Programme schreiben gleich eine Zahl mit Vorzeichen.
-            return Parse(text, out var plain) ? plain : null;
+            // Manche Programme schreiben gleich eine Zahl, mit Vorzeichen oder der Richtung daneben.
+            return !Parse(text, out var plain) ? null
+                : Signed(Math.Abs(plain), _values.GetValueOrDefault(name + "Ref")) ?? plain;
         Parse(match.Groups["degrees"].Value, out var degrees);
         Parse(match.Groups["minutes"].Value, out var minutes);
         if (match.Groups["seconds"].Success && Parse(match.Groups["seconds"].Value, out var seconds))
