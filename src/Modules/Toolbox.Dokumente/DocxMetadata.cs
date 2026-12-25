@@ -26,7 +26,9 @@ internal sealed class DocxMetadata : IDisposable
 
     // Jeweils die übliche und die strenge Fassung von Office Open XML.
     private static readonly string[] MetadataRelations =
-        ["/core-properties", "/extended-properties", "/extendedProperties", "/custom-properties", "/customProperties", "/metadata/thumbnail"];
+        ["/core-properties", "/extended-properties", "/extendedProperties", "/custom-properties", "/customProperties", "/metadata/thumbnail",
+            // Vertraulichkeitsstufe von Microsoft 365, darin steht die Kennung der Firma.
+            "/classificationlabels"];
 
     private static readonly string[] MetadataRoots =
     [
@@ -35,7 +37,11 @@ internal sealed class DocxMetadata : IDisposable
         "{http://purl.oclc.org/ooxml/officeDocument/extendedProperties}Properties",
         "{http://schemas.openxmlformats.org/officeDocument/2006/custom-properties}Properties",
         "{http://purl.oclc.org/ooxml/officeDocument/customProperties}Properties",
+        "{http://schemas.microsoft.com/office/2020/mipLabelMetadata}labelList",
     ];
+
+    /// <summary>Was sonst ganz oben verwiesen sein darf. Alles andere kennt die Toolbox nicht.</summary>
+    private static readonly string[] KnownRelations = ["/officeDocument", "/digital-signature/origin", "/customXml"];
 
     private static readonly string[] WordNamespaces =
         ["http://schemas.openxmlformats.org/wordprocessingml/2006/main", "http://purl.oclc.org/ooxml/wordprocessingml/main"];
@@ -106,9 +112,10 @@ internal sealed class DocxMetadata : IDisposable
 
     private DocumentMetadata Read()
     {
+        var values = Values();
         var remaining = new Counts();
-        Count(remaining);
-        return DocumentMetadata.Create("docx", Values(), remaining);
+        Count(remaining, Needles(values));
+        return DocumentMetadata.Create("docx", values, remaining);
     }
 
     public void Dispose() => _zip.Dispose();
@@ -123,10 +130,14 @@ internal sealed class DocxMetadata : IDisposable
     private bool IsDocx()
     {
         var main = RelationElements().FirstOrDefault(r => HasType(r, "/officeDocument")) is { } relation ? Target(relation) : null;
-        return main is not null && _parts.ContainsKey(main)
-            && _types.Root!.Elements().Any(t => t.Name.LocalName == "Override"
-                && string.Equals(Normalize((string?)t.Attribute("PartName") ?? ""), main, StringComparison.OrdinalIgnoreCase)
-                && (string?)t.Attribute("ContentType") == $"{MediaType}.main+xml");
+        if (main is null || !_parts.ContainsKey(main))
+            return false;
+        var types = _types.Root!.Elements().ToList();
+        var type = types.Find(t => t.Name.LocalName == "Override"
+                && string.Equals(Normalize((string?)t.Attribute("PartName") ?? ""), main, StringComparison.OrdinalIgnoreCase))
+            ?? types.Find(t => t.Name.LocalName == "Default"
+                && string.Equals($".{(string?)t.Attribute("Extension")}", Path.GetExtension(main), StringComparison.OrdinalIgnoreCase));
+        return (string?)type?.Attribute("ContentType") == $"{MediaType}.main+xml";
     }
 
     private IEnumerable<XElement> RelationElements() => _relations.Root!.Elements().Where(e => e.Name.LocalName == "Relationship");
@@ -194,7 +205,7 @@ internal sealed class DocxMetadata : IDisposable
     private HashSet<string> MetadataParts()
     {
         var parts = RelationElements().Where(r => HasType(r, MetadataRelations)).Select(Target)
-            .Concat(_parts.Keys.Where(IsDocProps)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Concat(_parts.Keys.Where(IsMetadataFolder)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var part in parts.ToList())
         {
             var folder = part.LastIndexOf('/') + 1;
@@ -204,7 +215,8 @@ internal sealed class DocxMetadata : IDisposable
         return parts;
     }
 
-    private static bool IsDocProps(string part) => part.StartsWith("docProps/", StringComparison.OrdinalIgnoreCase);
+    private static bool IsMetadataFolder(string part)
+        => part.StartsWith("docProps/", StringComparison.OrdinalIgnoreCase) || part.StartsWith("docMetadata/", StringComparison.OrdinalIgnoreCase);
 
     private List<MetadataValue> Values()
     {
@@ -219,6 +231,9 @@ internal sealed class DocxMetadata : IDisposable
             var root = Load(part).Root!;
             if (root.Name.LocalName == "coreProperties")
                 values.AddRange(root.Elements().Select(e => new MetadataValue(MetadataXml.Name(e), MetadataXml.Text(e))).Where(HasText));
+            else if (root.Name.LocalName == "labelList")
+                values.AddRange(root.Elements().SelectMany(e => e.Attributes().Where(a => !a.IsNamespaceDeclaration)
+                    .Select(a => new MetadataValue($"clbl:{a.Name.LocalName}", a.Value))).Where(HasText));
             else if (root.Elements().Any(e => e.Name.LocalName == "property"))
                 values.AddRange(root.Elements().Select(e => new MetadataValue((string?)e.Attribute("name") ?? "", MetadataXml.Text(e))));
             else
@@ -242,18 +257,26 @@ internal sealed class DocxMetadata : IDisposable
     private static bool IsXml(string part)
         => part.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) || part.EndsWith(".psmdcp", StringComparison.OrdinalIgnoreCase);
 
-    private void Count(Counts remaining)
+    /// <summary>Wonach es sich im übrigen Dokument zu suchen lohnt. Kürzeres fände sich zufällig auch in anderem.</summary>
+    private static string[] Needles(List<MetadataValue> values)
+        => [.. values.Where(v => v.Name is "dc:creator" or "cp:lastModifiedBy" or "Company" or "Manager" && v.Value.Length >= 5).Select(v => v.Value).Distinct()];
+
+    private void Count(Counts remaining, string[] needles)
     {
+        foreach (var _ in RelationElements().Where(r => !HasType(r, KnownRelations) && !HasType(r, MetadataRelations) && !IsMetadataFolder(Target(r))))
+            remaining.Add(Counts.Other);
         foreach (var part in _parts.Keys.Except(MetadataParts(), StringComparer.OrdinalIgnoreCase))
         {
             if (part.StartsWith("word/embeddings/", StringComparison.OrdinalIgnoreCase) && !part.EndsWith('/') && !part.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
                 remaining.Add(Counts.Attachments);
+            else if (part.Contains("/printerSettings", StringComparison.OrdinalIgnoreCase))
+                remaining.Add(Counts.Printers);
             else if (IsXml(part) || part.EndsWith(".rels", StringComparison.OrdinalIgnoreCase))
-                CountElements(part, remaining);
+                CountElements(part, remaining, needles);
         }
     }
 
-    private void CountElements(string part, Counts remaining)
+    private void CountElements(string part, Counts remaining, string[] needles)
     {
         try
         {
@@ -268,6 +291,8 @@ internal sealed class DocxMetadata : IDisposable
                 isEmpty &= reader.Depth == 0 && reader.LocalName == "Sources";
                 if (KindOf(reader) is { } kind)
                     remaining.Add(kind);
+                else if (needles.Length > 0 && HasNeedle(reader, needles))
+                    remaining.Add(Counts.Other);
             }
             if (!isEmpty && part.StartsWith("customXml/item", StringComparison.OrdinalIgnoreCase)
                 && !part.StartsWith("customXml/itemProps", StringComparison.OrdinalIgnoreCase))
@@ -279,6 +304,19 @@ internal sealed class DocxMetadata : IDisposable
         }
     }
 
+    /// <summary>Ob ein gefundener Name in einem Attribut steht, wo ihn niemand sieht.</summary>
+    private static bool HasNeedle(XmlReader element, string[] needles)
+    {
+        // Ziele von Links gehören zum Text.
+        if (element.LocalName == "Relationship")
+            return false;
+        var found = false;
+        while (element.MoveToNextAttribute())
+            found |= needles.Any(n => element.Value.Contains(n, StringComparison.OrdinalIgnoreCase));
+        element.MoveToElement();
+        return found;
+    }
+
     private static string? KindOf(XmlReader element)
     {
         if (WordNamespaces.Contains(element.NamespaceURI))
@@ -287,6 +325,10 @@ internal sealed class DocxMetadata : IDisposable
             {
                 "comment" => Counts.Comments,
                 "docVar" => Counts.Variables,
+                // Ein ganzes Dokument, mit eigenen Metadaten.
+                "altChunk" => Counts.Attachments,
+                "mailMerge" => Counts.MailMerge,
+                "permStart" when element.GetAttribute("ed", element.NamespaceURI) is { Length: > 0 } => Counts.Editors,
                 // Eine Verschiebung zählt einmal, am Ziel.
                 "moveFrom" => null,
                 var name when name.EndsWith("RangeStart", StringComparison.Ordinal) => null,
@@ -297,12 +339,20 @@ internal sealed class DocxMetadata : IDisposable
         {
             "person" when element.NamespaceURI == "http://schemas.microsoft.com/office/word/2012/wordml" => Counts.People,
             "Signature" when element.NamespaceURI == "http://www.w3.org/2000/09/xmldsig#" => Counts.Signatures,
-            // Der Pfad zur Vorlage nennt oft den Benutzer des Rechners.
+            "Task" when element.NamespaceURI == "http://schemas.microsoft.com/office/tasks/2019/documenttasks" => Counts.Tasks,
             "Relationship" when element.GetAttribute("TargetMode") == "External"
-                && element.GetAttribute("Type")?.EndsWith("/attachedTemplate", StringComparison.Ordinal) == true => Counts.Templates,
+                => KindOfPath(element.GetAttribute("Type") ?? "", element.GetAttribute("Target") ?? ""),
             _ => null,
         };
     }
+
+    /// <summary>Pfade nennen oft den Benutzer oder den Server. Links ins Netz stehen dagegen sichtbar im Text.</summary>
+    private static string? KindOfPath(string type, string target)
+        => type.EndsWith("/attachedTemplate", StringComparison.Ordinal) ? Counts.Templates
+            : !type.EndsWith("/hyperlink", StringComparison.Ordinal) ? Counts.Paths
+            : target.StartsWith("file:", StringComparison.OrdinalIgnoreCase) || target.StartsWith(@"\\", StringComparison.Ordinal)
+                || target is [_, ':', '\\' or '/', ..] ? Counts.Paths
+            : null;
 
     private void Write(Stream result)
     {
@@ -310,9 +360,9 @@ internal sealed class DocxMetadata : IDisposable
         var types = new XDocument(_types);
         types.Root!.Elements().Where(t => t.Name.LocalName == "Override"
             && Normalize(Uri.UnescapeDataString((string?)t.Attribute("PartName") ?? "")) is var part
-            && (remove.Contains(part) || IsDocProps(part))).Remove();
+            && (remove.Contains(part) || IsMetadataFolder(part))).Remove();
         var relations = new XDocument(_relations);
-        relations.Root!.Elements().Where(r => HasType(r, MetadataRelations) || IsDocProps(Target(r))).Remove();
+        relations.Root!.Elements().Where(r => HasType(r, MetadataRelations) || IsMetadataFolder(Target(r))).Remove();
 
         using var zip = new ZipArchive(result, ZipArchiveMode.Create, leaveOpen: true);
         foreach (var entry in _zip.Entries)

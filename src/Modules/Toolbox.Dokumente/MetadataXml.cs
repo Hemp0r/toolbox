@@ -23,6 +23,7 @@ internal static class MetadataXml
         ["http://ns.adobe.com/pdf/1.3/"] = "pdf",
         ["http://ns.adobe.com/photoshop/1.0/"] = "photoshop",
         ["http://www.aiim.org/pdfa/ns/id/"] = "pdfaid",
+        ["http://schemas.microsoft.com/office/2020/mipLabelMetadata"] = "clbl",
     };
 
     public static XmlReader Reader(Stream content) => XmlReader.Create(content, Settings);

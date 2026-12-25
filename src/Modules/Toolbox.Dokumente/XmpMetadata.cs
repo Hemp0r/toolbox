@@ -1,10 +1,11 @@
+using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
 namespace Toolbox.Dokumente;
 
 /// <summary>XMP: Metadaten als XML, im PDF am ganzen Dokument, an Seiten, Bildern und anderem.</summary>
-internal static class XmpMetadata
+internal static partial class XmpMetadata
 {
     public const string Rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 
@@ -34,4 +35,17 @@ internal static class XmpMetadata
         }
         return values.Count > 0 ? values : [new MetadataValue("XMP", "")];
     }
+
+    /// <summary>Ob in einem fremden Text ein Stück XMP steckt.</summary>
+    public static bool IsIn(string text) => Beginning().IsMatch(text);
+
+    public static IEnumerable<string> FindIn(string text) => Packet().Matches(text).Select(m => m.Value);
+
+    public static string CutFrom(string text) => Packet().Replace(text, "");
+
+    [GeneratedRegex(@"<(?:[A-Za-z_][\w.-]*:)?(?:xmpmeta|xapmeta|RDF)[\s>]")]
+    private static partial Regex Beginning();
+
+    [GeneratedRegex(@"(?:<\?xpacket[^>]*>\s*)?<((?:[A-Za-z_][\w.-]*:)?(?:xmpmeta|xapmeta|RDF))[\s>].*?</\1\s*>(?:\s*<\?xpacket[^>]*>)?", RegexOptions.Singleline)]
+    private static partial Regex Packet();
 }

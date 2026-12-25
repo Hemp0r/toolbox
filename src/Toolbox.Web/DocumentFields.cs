@@ -32,9 +32,12 @@ public static class DocumentFields
         ("Vorlage", ["Template"], false),
         ("Vorschaubild", ["Thumbnail", "Thumb"], false),
         ("Frühere Speicherstände", ["EarlierVersions"], false),
+        ("Reste gelöschter Inhalte", ["Leftovers"], false),
         ("Daten einzelner Programme", ["PieceInfo"], false),
         ("Seite oder Element geändert", ["LastModified", "M"], true),
         ("Unlesbare Metadaten (XMP)", ["XMP"], false),
+        ("Kennung der Firma (Microsoft 365)", ["clbl:siteId"], false),
+        ("Kennung der Vertraulichkeitsstufe", ["clbl:id"], false),
         ("Dateien im DOCX geändert", ["zip:modified"], true),
         ("Kommentar im DOCX", ["zip:comment"], false),
     ];
@@ -78,6 +81,19 @@ public static class DocumentFields
             ("templates", _) => $"{r.Count} Pfade zu Vorlagen",
             ("customData", true) => "1 Zusatzdatei (customXml)",
             ("customData", _) => $"{r.Count} Zusatzdateien (customXml)",
+            ("paths", true) => "1 Pfad zu einer anderen Datei",
+            ("paths", _) => $"{r.Count} Pfade zu anderen Dateien",
+            ("mailMerge", true) => "1 Datenquelle für Serienbriefe",
+            ("mailMerge", _) => $"{r.Count} Datenquellen für Serienbriefe",
+            ("editors", true) => "1 Bearbeitungsrecht",
+            ("editors", _) => $"{r.Count} Bearbeitungsrechte",
+            ("tasks", true) => "1 Aufgabe",
+            ("tasks", _) => $"{r.Count} Aufgaben",
+            ("printers", true) => "1 Druckereinstellung",
+            ("printers", _) => $"{r.Count} Druckereinstellungen",
+            // Gefundene Namen, wo die Toolbox nichts entfernt, und Teile, die sie nicht kennt.
+            ("other", true) => "1 weitere Stelle",
+            ("other", _) => $"{r.Count} weitere Stellen",
             _ => $"{r.Count} × {r.Kind}",
         }));
 }

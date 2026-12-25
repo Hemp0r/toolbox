@@ -154,6 +154,115 @@ public sealed class DokumenteMetadataTests(DokumentePdfTests.Toolbox toolbox) : 
         Assert.Contains(stays, unpacked);
     }
 
+    private const string Xmp = "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+        + "<rdf:Description xmlns:dc='http://purl.org/dc/elements/1.1/' dc:creator='XMP4711'/></rdf:RDF></x:xmpmeta>";
+
+    /// <summary>Weitere Stellen, an denen Programme Namen und Zeiten ablegen: gezeigt, danach weg, der Rest bleibt.</summary>
+    public static TheoryData<string, byte[], string> OtherPlaces => new()
+    {
+        {
+            "Ebenen", TestPdf.With("/OCProperties<</OCGs[4 0 R]/D<</Creator(EINS4711)/Order[4 0 R]>>/Configs[<</Creator(ZWEI4711)/Name(Druck)>>]>>",
+                objects: "<</Type/OCG/Name(Ebene)/Usage<</CreatorInfo<</Creator(Illustrator4711)/Subtype/Artwork>>>>>>"), "Ebene"
+        },
+        {
+            "Artikel", TestPdf.With("/Threads[4 0 R]", "/B[5 0 R]", "", "<</F 5 0 R/I<</Title(TITEL4711)/Author(AUTOR4711)/CreationDate(D:20204711)>>>>",
+                "<</T 4 0 R/N 5 0 R/V 5 0 R/P 3 0 R/R[0 0 9 9]>>"), "/R ["
+        },
+        { "Verzeichnis statt XMP", TestPdf.With("/Metadata 4 0 R", objects: "<</Type/Irgendwas/A(AUTOR4711)>>"), "" },
+        { "Verzeichnis direkt", TestPdf.With("/Metadata<</A(AUTOR4711)>>"), "" },
+        { "Text statt XMP", TestPdf.With("/Metadata(AUTOR4711)"), "" },
+        { "XMP mit falschem Typ", TestPdf.With("/Metadata 4 0 R", objects: TestPdf.Data("/Subtype/Form", Xmp)), "" },
+        { "XMP ohne Typ", TestPdf.With("/Eigenes 4 0 R", objects: TestPdf.Data("/Zweck/Test", Xmp)), "/Zweck /Test" },
+        {
+            "Zeiten als Verweis", TestPdf.With(page: "/LastModified 4 0 R/Annots[<</Type/Annot/Subtype/Link/Rect[0 0 5 5]/M 4 0 R>>]", objects: "(D:20204711)"),
+            "/Link"
+        },
+        { "Autor an einem Link", TestPdf.With(page: "/Annots[<</Type/Annot/Subtype/Link/Rect[0 0 5 5]/T(AUTOR4711)>>]"), "/Link" },
+        { "Autor in eigenem Verzeichnis", TestPdf.With("/Eigenes<</Author(AUTOR4711)/Title(TITEL4711)/Zahl 7>>"), "/Zahl 7" },
+        { "am Ende der Datei", TestPdf.With(trailer: "/DocChecksum/SUMME4711/Producer(PROGRAMM4711)"), "" },
+        {
+            "Formular in Teilen", TestPdf.With("/AcroForm<</Fields[]/XFA[(datasets)4 0 R(xmpmeta)5 0 R]>>", "", "",
+                TestPdf.Data("", "<xfa:datasets>Eingabe</xfa:datasets>"), TestPdf.Data("", Xmp)), "Eingabe"
+        },
+        {
+            "Formular am Stück", TestPdf.With("/AcroForm<</Fields[]/XFA 4 0 R>>", objects: TestPdf.Data("", $"<xdp:xdp><a>Eingabe</a>{Xmp}</xdp:xdp>")), "Eingabe"
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(OtherPlaces), DisableDiscoveryEnumeration = true)]
+    public async Task Pdf_metadata_is_found_in_other_places(string name, byte[] pdf, string stays)
+    {
+        foreach (var file in new[] { pdf, TestPdf.Pack(pdf) })
+        {
+            Assert.True((await Read(file)).Values.Any(v => v.Value.Contains("4711") || v.Value == ""), name);
+
+            var clean = await Remove("pdf", file);
+
+            Assert.DoesNotContain("4711", TestPdf.Unpacked(clean));
+            Assert.Contains(stays, TestPdf.Unpacked(clean));
+            Assert.Equal([100], TestPdf.Widths(clean));
+            Assert.Empty((await Read(clean)).Values);
+        }
+    }
+
+    /// <summary>Was nur so heißt oder so aussieht, gehört zum Dokument.</summary>
+    [Fact]
+    public async Task What_only_looks_like_metadata_stays()
+    {
+        var pdf = TestPdf.With("/Dests<</Metadata[3 0 R/Fit]>>/Names<</EmbeddedFiles<</Names[(r.xml)5 0 R]>>>>/AcroForm<</Fields[7 0 R]>>",
+            "/Resources<</Font<</Metadata 4 0 R/PieceInfo 4 0 R>>>>/Annots[7 0 R]", "",
+            "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+            "<</Type/Filespec/F(r.xml)/EF<</F 6 0 R>>>>",
+            TestPdf.Data("/Type/EmbeddedFile/Subtype/XML", $"<rechnung>{Xmp}</rechnung>"),
+            "<</Type/Annot/Subtype/Widget/FT/Btn/T(Author)/Rect[0 0 5 5]/AP<</N<</Metadata 8 0 R/Off 8 0 R>>>>/AS/Metadata>>",
+            TestPdf.Data("/Type/XObject/Subtype/Form/BBox[0 0 9 9]", "0 0 5 5 re f"));
+
+        var metadata = await Read(pdf);
+        var unpacked = TestPdf.Unpacked(await Remove("pdf", pdf));
+
+        Assert.Empty(metadata.Values);
+        Assert.Equal("attachments=1", metadata.Left);
+        Assert.Contains($"<rechnung>{Xmp}</rechnung>", unpacked);
+        Assert.Contains("/T (Author)", unpacked);
+        // Ziel, zwei Schriften, Zustand des Felds und seine Darstellung.
+        Assert.Equal(4, unpacked.Split("/Metadata").Length - 1);
+        Assert.Equal(1, unpacked.Split("/PieceInfo").Length - 1);
+    }
+
+    /// <summary>Darauf verweist nichts mehr, kein Programm zeigt es, aber es steht in der Datei.</summary>
+    [Fact]
+    public async Task Leftovers_of_deleted_content_are_shown_and_removed()
+    {
+        var pdf = TestPdf.With(objects: ["<</Type/Annot/Subtype/Text/Rect[0 0 5 5]/Contents(NOTIZ4711)/T(NAME4711)>>", "<</Zahl 1>>"]);
+        foreach (var file in new[] { pdf, TestPdf.Damage(pdf) })
+        {
+            var metadata = await Read(file);
+
+            Assert.Equal("1", metadata["Leftovers"]);
+            Assert.Empty(metadata.Remaining);
+            Assert.DoesNotContain("4711", TestPdf.Unpacked(await Remove("pdf", file)));
+        }
+        Assert.Empty((await Read(TestPdf.Pack(TestPdf.Create([100])))).Values);
+    }
+
+    /// <summary>Steht ein gefundener Name auch dort, wo die Toolbox nichts entfernt, erfährt es der Nutzer.</summary>
+    [Fact]
+    public async Task Found_names_in_unknown_places_are_counted()
+    {
+        var pdf = TestPdf.With("/Firma<</Bearbeiter(von Anna Muster)>>/Outlines<</First 4 0 R/Last 4 0 R/Count 1>>", "/Eigenes 5 0 R", "/Info 6 0 R",
+            "<</Title(Anna Muster)/Parent 4 0 R>>", TestPdf.Data("", "Vorlage von Anna Muster"), "<</Author(Anna Muster)>>");
+        var parts = TestDocx.Parts();
+        parts["word/settings.xml"] = "<e:x xmlns:e=\"urn:e\" e:wer=\"von LETZTER4711\"/>";
+
+        Assert.Equal("other=2", (await Read(pdf)).Left);
+        Assert.Equal("other=1", (await Read(TestDocx.Zip(parts))).Left);
+    }
+
+    [Fact]
+    public async Task Deeply_nested_pdf_is_read()
+        => Assert.Empty((await Read(TestPdf.With($"/Tief {new string('[', 200)}{new string(']', 200)}"))).Values);
+
     [Fact]
     public async Task Docx_shows_its_metadata()
     {
@@ -231,6 +340,64 @@ public sealed class DokumenteMetadataTests(DokumentePdfTests.Toolbox toolbox) : 
 
         Assert.Equal([TestDocx.ContentTypes, TestDocx.Relations, "word/document.xml", "word/styles.xml"], after.Keys.Order(StringComparer.Ordinal));
         Assert.DoesNotContain("4711", string.Concat(after.Values));
+    }
+
+    /// <summary>Microsoft 365 legt die Kennung der Firma in einen eigenen Teil.</summary>
+    [Fact]
+    public async Task Docx_sensitivity_label_is_removed()
+    {
+        var parts = TestDocx.Parts();
+        parts["docMetadata/LabelInfo.xml"] = "<clbl:labelList xmlns:clbl=\"http://schemas.microsoft.com/office/2020/mipLabelMetadata\">"
+            + "<clbl:label id=\"{STUFE4711}\" enabled=\"1\" method=\"Standard\" siteId=\"{MANDANT4711}\" removed=\"0\"/></clbl:labelList>";
+        parts[TestDocx.Relations] = parts[TestDocx.Relations].Replace("</Relationships>", "<Relationship Id=\"rId9\" "
+            + "Type=\"http://schemas.microsoft.com/office/2020/02/relationships/classificationlabels\" Target=\"docMetadata/LabelInfo.xml\"/></Relationships>");
+        parts[TestDocx.ContentTypes] = parts[TestDocx.ContentTypes].Replace("</Types>",
+            "<Override PartName=\"/docMetadata/LabelInfo.xml\" ContentType=\"application/vnd.ms-office.classificationlabels+xml\"/></Types>");
+
+        var metadata = await Read(TestDocx.Zip(parts));
+        var after = TestDocx.Unzip(await Remove("docx", TestDocx.Zip(parts)));
+
+        Assert.Equal("{MANDANT4711}", metadata["clbl:siteId"]);
+        Assert.Equal("{STUFE4711}", metadata["clbl:id"]);
+        Assert.Empty(metadata.Remaining);
+        Assert.DoesNotContain("4711", string.Concat(after.Values));
+        Assert.DoesNotContain("LabelInfo", string.Concat(after.Keys) + string.Concat(after.Values));
+    }
+
+    [Fact]
+    public async Task Everything_else_that_may_contain_names_is_counted()
+    {
+        const string External = "TargetMode=\"External\"";
+        const string Type = "Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        var parts = TestDocx.Parts();
+        parts["word/document.xml"] = TestDocx.Body("<w:permStart w:id=\"1\" w:ed=\"anna@example.com\"/><w:permStart w:id=\"2\" w:edGrp=\"everyone\"/><w:altChunk/>");
+        parts["word/settings.xml"] = parts["word/styles.xml"].Replace("w:styles", "w:settings").Replace("/>", "><w:mailMerge/></w:settings>");
+        parts["word/_rels/document.xml.rels"] = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+            + $"<Relationship Id=\"a\" {Type}/image\" Target=\"file:///C:\\Users\\anna\\bild.png\" {External}/>"
+            + $"<Relationship Id=\"b\" {Type}/hyperlink\" Target=\"\\\\server\\anna\\plan.docx\" {External}/>"
+            + $"<Relationship Id=\"c\" {Type}/hyperlink\" Target=\"https://example.com/\" {External}/>"
+            + $"<Relationship Id=\"d\" {Type}/hyperlink\" Target=\"mailto:anna@example.com\" {External}/>"
+            + $"<Relationship Id=\"e\" {Type}/styles\" Target=\"styles.xml\"/></Relationships>";
+        parts["word/documentTasks/documenttasks1.xml"] = "<t:Tasks xmlns:t=\"http://schemas.microsoft.com/office/tasks/2019/documenttasks\"><t:Task id=\"1\"/><t:Task id=\"2\"/></t:Tasks>";
+        parts["word/printerSettings/printerSettings1.bin"] = "Drucker";
+        parts["neu/unbekannt.bin"] = "x";
+        parts[TestDocx.Relations] = parts[TestDocx.Relations].Replace("</Relationships>",
+            "<Relationship Id=\"rId9\" Type=\"urn:irgendwas/neues\" Target=\"neu/unbekannt.bin\"/></Relationships>");
+
+        Assert.Equal("attachments=1 paths=2 mailMerge=1 editors=1 tasks=2 printers=1 other=1", (await Read(TestDocx.Zip(parts))).Left);
+    }
+
+    /// <summary>Der Standard erlaubt, den Typ des Hauptteils für alle XML-Dateien anzugeben.</summary>
+    [Fact]
+    public async Task Docx_type_may_be_the_default()
+    {
+        const string Main = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+        var parts = TestDocx.Parts();
+        parts[TestDocx.ContentTypes] = parts[TestDocx.ContentTypes].Replace($"<Override PartName=\"/word/document.xml\" ContentType=\"{Main}\"/>", "")
+            .Replace("ContentType=\"application/xml\"", $"ContentType=\"{Main}\"");
+
+        Assert.Equal("TITEL4711", (await Read(TestDocx.Zip(parts)))["dc:title"]);
+        await Remove("docx", TestDocx.Zip(parts));
     }
 
     /// <summary>Ein Teil mit Metadaten, auf den nichts verweist: Die Prüfung danach findet ihn an seinem Inhalt.</summary>

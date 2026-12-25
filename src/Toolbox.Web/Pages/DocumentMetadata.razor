@@ -43,7 +43,7 @@ else
                 @if (_found is { Values.Length: > 0 })
                 {
                     <p class="nebentext">
-                        @(_removing ? "Wird bereinigt …" : "Du bekommst eine bereinigte Kopie. Eine digitale Unterschrift wird dadurch ungültig.")
+                        @(_removing ? "Wird bereinigt …" : "Du bekommst eine bereinigte Kopie. Eine digitale Unterschrift wird dadurch ungültig.")@(!_removing && _found.Type == "pdf" ? " Aus einem PDF/A wird ein normales PDF." : "")
                     </p>
                 }
                 @if (_found is { Remaining.Length: > 0 })

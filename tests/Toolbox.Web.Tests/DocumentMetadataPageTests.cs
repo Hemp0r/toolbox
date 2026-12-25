@@ -78,6 +78,8 @@ public sealed class DocumentMetadataPageTests : WebTest
     [InlineData("pdf", "dc:description", "Thema")]
     [InlineData("docx", "cp:lastModifiedBy", "Zuletzt geändert von")]
     [InlineData("docx", "Company", "Firma")]
+    [InlineData("pdf", "Leftovers", "Reste gelöschter Inhalte")]
+    [InlineData("docx", "clbl:siteId", "Kennung der Firma (Microsoft 365)")]
     public void Same_name_can_mean_something_else(string type, string name, string expected)
     {
         Reading().SetResult(Found(type, [(name, "x")]));
@@ -135,6 +137,8 @@ public sealed class DocumentMetadataPageTests : WebTest
     [InlineData("comments=3 changes=1", "Nicht entfernt: 3 Kommentare, 1 Änderung. Darin können Namen stehen.")]
     [InlineData("annotations=1 attachments=2 signatures=1", "Nicht entfernt: 1 Anmerkung, 2 Anhänge, 1 Unterschrift. Darin können Namen stehen.")]
     [InlineData("people=2 variables=2 templates=1 customData=1", "Nicht entfernt: 2 Einträge im Personenverzeichnis, 2 Dokumentvariablen, 1 Pfad zur Vorlage, 1 Zusatzdatei (customXml). Darin können Namen stehen.")]
+    [InlineData("paths=2 mailMerge=1 editors=2 tasks=1 printers=1 other=3", "Nicht entfernt: 2 Pfade zu anderen Dateien, 1 Datenquelle für Serienbriefe, 2 Bearbeitungsrechte, 1 Aufgabe, 1 Druckereinstellung, 3 weitere Stellen. Darin können Namen stehen.")]
+    [InlineData("paths=1 mailMerge=2 editors=1 tasks=2 printers=2 other=1", "Nicht entfernt: 1 Pfad zu einer anderen Datei, 2 Datenquellen für Serienbriefe, 1 Bearbeitungsrecht, 2 Aufgaben, 2 Druckereinstellungen, 1 weitere Stelle. Darin können Namen stehen.")]
     [InlineData("neues=4", "Nicht entfernt: 4 × neues. Darin können Namen stehen.")]
     public void What_stays_is_named_with_its_count(string rest, string expected)
     {
@@ -296,6 +300,20 @@ public sealed class DocumentMetadataPageTests : WebTest
         page.WaitForAssertion(() => Assert.Equal(expected, Alert(page)));
         Assert.DoesNotContain("enthält keine Metadaten", page.Markup);
         Assert.False(HasButton(page, "Alle entfernen"));
+    }
+
+    [Theory]
+    [InlineData("pdf", true)]
+    [InlineData("docx", false)]
+    public void Only_a_pdf_can_lose_its_archive_format(string type, bool expected)
+    {
+        Reading().SetResult(Found(type, [("Author", "Anna")]));
+        var page = Open();
+
+        Pick(page, $"a.{type}");
+
+        page.WaitForAssertion(() => Assert.True(HasButton(page, "Alle entfernen")));
+        Assert.Equal(expected, page.Markup.Contains("Aus einem PDF/A wird ein normales PDF.", StringComparison.Ordinal));
     }
 
     [Fact]

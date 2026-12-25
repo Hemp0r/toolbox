@@ -91,7 +91,7 @@ internal static class TestPdf
     }
 
     /// <summary>
-    /// Zwei Seiten mit Metadaten an jeder Stelle, an der sie stehen können. Jeder Text, der verschwinden muss, endet auf
+    /// Zwei Seiten mit Metadaten an vielen Stellen; seltenere stehen einzeln in den Tests. Jeder Text, der verschwinden muss, endet auf
     /// 4711. Dazu zwei Notizen, ein Link, ein Formularfeld, zwei Anhänge und eine Unterschrift.
     /// </summary>
     /// <param name="earlier">Mit einem früheren Speicherstand, den die Datei noch enthält.</param>
@@ -104,8 +104,6 @@ internal static class TestPdf
                 + $" {content}</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end='w'?>";
             return $"<<{dictionary}/Length {xml.Length}>>\nstream\n{xml}\nendstream";
         }
-        static string Data(string dictionary, string content) => $"<<{dictionary}/Length {content.Length}>>\nstream\n{content}\nendstream";
-
         var pdf = Build(
         [
             "<</Type/Catalog/Pages 2 0 R/Metadata 6 0 R/AcroForm<</Fields[15 0 R 19 0 R]/DA(/Helv 0 Tf)>>/Names<</EmbeddedFiles<</Names[(a.txt)17 0 R]>>>>"
@@ -140,6 +138,13 @@ internal static class TestPdf
         ], "/Info 22 0 R/ID[<4B454E4E554E47343731315F5F5F5F5F><4B454E4E554E47343731315F5F5F5F5F>]");
         return earlier ? Append(pdf, 22, "<</Title(TITEL4711)/Author 23 0 R/KUNDE4711(NEUER4711)>>", "/Info 22 0 R") : pdf;
     }
+
+    /// <summary>Eine Seite, 100 breit, mit eigenen Einträgen. Die Objekte beginnen bei Nummer 4.</summary>
+    public static byte[] With(string catalog = "", string page = "", string trailer = "", params string[] objects) => Build(
+        [$"<</Type/Catalog/Pages 2 0 R{catalog}>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", $"<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]{(page.Contains("/Resources") ? "" : "/Resources<<>>")}{page}>>", .. objects],
+        trailer);
+
+    public static string Data(string dictionary, string content) => $"<<{dictionary}/Length {content.Length}>>\nstream\n{content}\nendstream";
 
     /// <summary>Hängt einen neuen Speicherstand an, wie Programme beim schnellen Speichern. Der alte bleibt lesbar.</summary>
     public static byte[] Append(byte[] pdf, int number, string content, string trailer)

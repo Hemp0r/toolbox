@@ -122,8 +122,10 @@ internal static class Worker
         DocumentMetadata metadata;
         if (IsPdf(data))
         {
-            Save(data);
-            metadata = PdfMetadata.Read(FileName(1), data);
+            // Beim Reparieren fallen Reste schon weg, die in der Datei des Nutzers noch stehen.
+            var leftovers = 0;
+            Save(data, beforeRepair: () => leftovers = PdfScan.Run(FileName(1)).Leftovers);
+            metadata = PdfMetadata.Read(FileName(1), data, leftovers);
         }
         else if (data.Count == 0 || IsZip(data) || DocxMetadata.IsProtected(data))
         {
@@ -202,7 +204,7 @@ internal static class Worker
     /// </summary>
     /// <param name="single">Bei mehreren sagt die Meldung, welches gemeint ist.</param>
     /// <returns>Die Zahl der Seiten.</returns>
-    private static int Save(ArraySegment<byte> data, int number = 1, bool single = true)
+    private static int Save(ArraySegment<byte> data, int number = 1, bool single = true, Action? beforeRepair = null)
     {
         var (theFile, thePdf) = single ? ("Die Datei", "Das PDF") : ($"Die {number}. Datei", $"Das {number}. PDF");
         if (data.Count == 0)
@@ -229,6 +231,8 @@ internal static class Worker
             throw Qpdf.Unexpected(state);
 
         var pages = state == Qpdf.Failed ? 0 : CountPages(file);
+        if (pages > 0 && state == Qpdf.Repaired)
+            beforeRepair?.Invoke();
         if (pages == 0 || (state == Qpdf.Repaired && !(HasEnd(data) && Repair(file))))
             throw new WorkerException($"{thePdf} ist beschädigt.");
         return pages;

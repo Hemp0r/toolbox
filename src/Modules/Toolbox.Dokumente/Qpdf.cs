@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -16,6 +17,9 @@ internal static class Qpdf
 
     /// <summary>So endet eine Frage, wenn das PDF beschädigt ist, aber lesbar.</summary>
     public const int Repaired = 3;
+
+    /// <summary>So viele Ebenen darf ein Objekt haben. Bei mehr als etwa 500 gibt qpdf selbst auf.</summary>
+    private const int MaxDepth = 1000;
 
     // Fest, damit nichts anderes mit diesem Namen startet.
     private static readonly string[] Places = ["/usr/bin/qpdf", "/opt/homebrew/bin/qpdf", "/usr/local/bin/qpdf"];
@@ -39,7 +43,8 @@ internal static class Qpdf
     {
         var answer = new MemoryStream();
         var (code, _) = Run(output => output.CopyTo(answer), [file, "--json=2", .. arguments]);
-        return code is 0 or Repaired ? JsonElement.Parse(answer.GetBuffer().AsSpan(0, (int)answer.Length)) : throw Unexpected(code);
+        return code is 0 or Repaired ? JsonElement.Parse(
+            answer.GetBuffer().AsSpan(0, (int)answer.Length), new JsonDocumentOptions { MaxDepth = MaxDepth }) : throw Unexpected(code);
     }
 
     /// <summary>
@@ -60,7 +65,9 @@ internal static class Qpdf
     {
         var buffer = new byte[1 << 16];
         var filled = 0;
-        var state = new JsonReaderState();
+        // Ein großes Objekt immer wieder von vorne zu lesen, dauerte bei jedem Stück länger.
+        var enough = 0;
+        var state = new JsonReaderState(new JsonReaderOptions { MaxDepth = MaxDepth });
         for (var end = false; !end;)
         {
             if (filled == buffer.Length)
@@ -68,7 +75,10 @@ internal static class Qpdf
             var read = source.Read(buffer, filled, buffer.Length - filled);
             filled += read;
             end = read == 0;
+            if (filled < enough && !end)
+                continue;
 
+            enough = 0;
             var reader = new Utf8JsonReader(buffer.AsSpan(0, filled), end, state);
             while (true)
             {
@@ -83,6 +93,7 @@ internal static class Qpdf
                 {
                     // Noch nicht ganz angekommen.
                     reader = before;
+                    enough = filled * 2;
                     break;
                 }
                 using (item)
@@ -103,7 +114,9 @@ internal static class Qpdf
     public static void Update(string file, IEnumerable<KeyValuePair<string, JsonObject>> changes, params string[] arguments)
     {
         var update = $"{file}.json";
-        using (var writer = new Utf8JsonWriter(File.Create(update)))
+        // Den Inhalt von Streams liest qpdf, wie er dasteht: Aus "+" in Base64 darf nicht "\u002B" werden.
+        var plain = new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        using (var writer = new Utf8JsonWriter(File.Create(update), plain))
         {
             writer.WriteStartObject();
             writer.WriteNumber("version", 2);

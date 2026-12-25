@@ -33,11 +33,14 @@ internal sealed record Remaining(string Kind, int Count);
 internal sealed class Counts
 {
     public const string Comments = "comments", Changes = "changes", People = "people", Annotations = "annotations",
-        Attachments = "attachments", Signatures = "signatures", Variables = "variables", Templates = "templates", CustomData = "customData";
+        Attachments = "attachments", Signatures = "signatures", Variables = "variables",
+        Templates = "templates", CustomData = "customData",
+        Paths = "paths", MailMerge = "mailMerge", Editors = "editors", Tasks = "tasks", Printers = "printers", Other = "other";
 
     // In dieser Reihenfolge kommen sie auf die Seite.
     private static readonly string[] Kinds =
-        [Comments, Changes, People, Annotations, Attachments, Signatures, Variables, Templates, CustomData];
+        [Comments, Changes, People, Annotations, Attachments, Signatures, Variables, Templates, CustomData, Paths, MailMerge, Editors, Tasks,
+            Printers, Other];
 
     private readonly Dictionary<string, int> _counts = [];
 
