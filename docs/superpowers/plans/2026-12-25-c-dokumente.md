@@ -66,7 +66,8 @@ Seiten:** `docs/modul-schreiben.md` · **Mockup:** [Variante A](https://claude.a
   - Ohne Anmeldung 401. `dokumente_formats` nennt Formate und Grenzen.
 - [x] Umsetzen: Eingaben als Dateien nach `Path.GetTempPath()`, Ergebnis von `qpdf` über die Standardausgabe direkt weiterreichen. Endet es nicht mit 0, eine
       Ausnahme werfen. Alles, was sich vorher prüfen lässt (Schutz, Seitenzahl, Bereich), vor dem ersten Byte prüfen.
-      `--warning-exit-0 --no-warn` für reparierte; Komprimieren mit `--object-streams=generate --recompress-flate --compression-level=9 --optimize-images`.
+      `--warning-exit-0 --no-warn` für reparierte; Komprimieren mit `--object-streams=generate --recompress-flate --compression-level=9`. Ohne
+      `--optimize-images`: Das halbiert die Farbauflösung von Bildern bei jeder Qualität, an dünner farbiger Schrift sieht man es.
 - [x] `split` Seite für Seite, damit `/tmp` reicht. Mit 500 Seiten und 30 MB im Container messen; über 60 Sekunden mehrere Seiten je Aufruf erzeugen.
 - [x] `image-testen.sh`: `POST /api/dokumente/pdf/merge` ohne Anmeldung 401, und `qpdf --version` läuft im Container.
 - [x] Commit: `feat: PDFs zusammenfügen, trennen, drehen und komprimieren`.
@@ -132,6 +133,8 @@ internal sealed record Remaining(string Kind, int Count);          // comments, 
 ---
 
 ## Abschluss je PR
+
+C1: am 25.12.2026 alles erledigt. Offen für C2.
 
 - [ ] Ganze Suite grün, die drei Testprojekte nach einem gemeinsamen Build gleichzeitig mit `--no-build`.
 - [ ] Image bauen, `image-testen.sh`, Zuwachs der Größe nennen. Im Container mit 768 MB: 30 MB PDF durch jede Funktion, bei C2 auch die ZIP-Bombe. Die
