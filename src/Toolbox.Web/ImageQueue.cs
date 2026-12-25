@@ -247,8 +247,9 @@ public class ImageQueue(IJSRuntime js) : IPageState
     }
 
     /// <summary>Der alte Name mit der Endung, die zum neuen Format passt.</summary>
-    internal static string NameFor(string name, string format)
-        => $"{Path.GetFileNameWithoutExtension(name)}.{(format == "jpeg" ? "jpg" : format)}";
+    /// <param name="suffix">Kommt vor die Endung.</param>
+    internal static string NameFor(string name, string format, string suffix = "")
+        => $"{Path.GetFileNameWithoutExtension(name)}{suffix}.{(format == "jpeg" ? "jpg" : format)}";
 
     private static string ResultName(ImageItem item) => NameFor(item.Name, item.ResultFormat!);
 
