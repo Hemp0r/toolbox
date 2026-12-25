@@ -20,11 +20,12 @@ svg {
 }
 svg.gesperrt { pointer-events: none; opacity: .6; }
 
-rect { fill: #000000; fill-opacity: .7; stroke: #FFFFFF; stroke-width: 2px; vector-effect: non-scaling-stroke; }
+/* Der Rand liegt ganz innen, sonst sähe etwas verdeckt aus, das es in der Datei nicht ist. Deshalb doppelt so breit. */
+rect { fill: #000000; fill-opacity: .7; stroke: #FFFFFF; stroke-width: 4px; vector-effect: non-scaling-stroke; clip-path: inset(0) fill-box; }
 .verpixeln rect { fill: #5B6B86; fill-opacity: .6; }
 rect[tabindex] { cursor: move; outline: none; }
-rect.gewaehlt { stroke-width: 3px; }
-rect:focus-visible { stroke: #FFD54A; stroke-width: 5px; }
+rect.gewaehlt { stroke-width: 6px; }
+rect:focus-visible { stroke: #FFD54A; stroke-width: 10px; }
 
 .griff, .griff-rand { fill: none; stroke: #FFFFFF; stroke-width: 12px; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
 .griff-rand { stroke: var(--akzent); stroke-width: 18px; }

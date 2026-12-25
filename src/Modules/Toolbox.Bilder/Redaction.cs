@@ -69,58 +69,120 @@ internal static class Redaction
 
         using var pixels = image.GetPixels();
         var alpha = (int?)pixels.GetChannelIndex(PixelChannel.Alpha);
-        foreach (var area in areas)
+        var boxes = areas.Select(area =>
         {
             var (left, top, right, bottom) = area.In((int)image.Width, (int)image.Height);
-            // Kleine Stellen bekommen weniger Blöcke, sonst bliebe Text lesbar.
-            var edge = mode == RedactMode.Black
-                ? int.MaxValue
-                : Math.Max(MinBlock, (Math.Min(right - left, bottom - top) + MaxBlocks - 1) / MaxBlocks);
-            for (var y = top; y < bottom;)
-            {
-                // Der Rest gehört zum letzten Block, ein schmaler eigener verriete mehr.
-                var end = bottom - y < 2L * edge ? bottom : y + edge;
-                Cover(pixels, alpha, mode, left, y, right, end, edge);
-                y = end;
-            }
+            return new Box(left, top, right, bottom);
+        }).ToList();
+        if (mode == RedactMode.Black)
+            foreach (var box in boxes)
+                Blacken(pixels, alpha, box);
+        else
+            foreach (var group in Group(boxes))
+                Pixelate(pixels, alpha, group);
+    }
+
+    private static void Blacken(IPixelCollection<byte> pixels, int? alpha, Box box)
+    {
+        var row = new byte[(box.Right - box.Left) * (int)pixels.Channels];
+        MakeOpaque(row, alpha, (int)pixels.Channels);
+        for (var y = box.Top; y < box.Bottom; y++)
+            pixels.SetArea(box.Left, y, (uint)(box.Right - box.Left), 1, row);
+    }
+
+    /// <summary>
+    /// Stellen, die sich berühren oder fast berühren, gehören zusammen: Aus lauter schmalen Streifen mit je eigenen,
+    /// feinen Blöcken ließe sich Text darunter wieder lesen.
+    /// </summary>
+    private static List<List<Box>> Group(List<Box> boxes)
+    {
+        var groups = new List<List<Box>>();
+        foreach (var box in boxes)
+        {
+            var near = groups.Where(group => group.Any(box.IsNear)).ToList();
+            groups.RemoveAll(near.Contains);
+            groups.Add([box, .. near.SelectMany(group => group)]);
+        }
+        return groups;
+    }
+
+    /// <summary>Legt ein Raster über alle Stellen zusammen. Verdeckt wird davon nur, was in einer Stelle liegt.</summary>
+    private static void Pixelate(IPixelCollection<byte> pixels, int? alpha, List<Box> group)
+    {
+        var all = new Box(group.Min(b => b.Left), group.Min(b => b.Top), group.Max(b => b.Right), group.Max(b => b.Bottom));
+        var edge = all.Edge;
+        var channels = (int)pixels.Channels;
+        // Der Rest gehört zum letzten Block, ein schmaler eigener verriete mehr.
+        var columns = Math.Max(1, (all.Right - all.Left) / edge);
+        int Column(int x) => Math.Min((x - all.Left) / edge, columns - 1);
+
+        for (var top = all.Top; top < all.Bottom;)
+        {
+            var bottom = all.Bottom - top < 2L * edge ? all.Bottom : top + edge;
+            var sums = new long[columns * channels];
+            var counts = new long[columns];
+            for (var y = top; y < bottom; y++)
+                foreach (var (left, right) in Spans(group, y))
+                {
+                    var before = pixels.GetArea(left, y, (uint)(right - left), 1)!;
+                    for (var x = left; x < right; x++)
+                    {
+                        var at = (x - left) * channels;
+                        var column = Column(x);
+                        // Durchsichtiges zählt so, wie man es sieht: auf Weiß.
+                        var visible = alpha is null ? 255 : before[at + alpha.Value];
+                        for (var channel = 0; channel < channels; channel++)
+                            sums[column * channels + channel] += before[at + channel] * visible + 255 * (255 - visible);
+                        counts[column] += 255;
+                    }
+                }
+
+            var colors = new byte[sums.Length];
+            for (var i = 0; i < colors.Length; i++)
+                if (counts[i / channels] is > 0 and var count)
+                    colors[i] = (byte)((sums[i] + count / 2) / count);
+            MakeOpaque(colors, alpha, channels);
+
+            for (var y = top; y < bottom; y++)
+                foreach (var (left, right) in Spans(group, y))
+                {
+                    var row = new byte[(right - left) * channels];
+                    for (var x = left; x < right; x++)
+                        colors.AsSpan(Column(x) * channels, channels).CopyTo(row.AsSpan((x - left) * channels));
+                    pixels.SetArea(left, y, (uint)(right - left), 1, row);
+                }
+            top = bottom;
         }
     }
 
-    /// <summary>Verdeckt eine Reihe von Blöcken.</summary>
-    private static void Cover(
-        IPixelCollection<byte> pixels, int? alpha, RedactMode mode, int left, int top, int right, int bottom, int edge)
+    /// <summary>Was in dieser Zeile in einer Stelle liegt, jedes Pixel nur einmal.</summary>
+    private static List<(int Left, int Right)> Spans(List<Box> group, int y)
     {
-        var channels = (int)pixels.Channels;
-        var width = right - left;
-        var blocks = Math.Max(1, width / edge);
-        var row = new byte[width * channels];
-        if (mode == RedactMode.Pixelate)
-        {
-            var sums = new long[blocks * channels];
-            for (var y = top; y < bottom; y++)
-            {
-                var before = pixels.GetArea(left, y, (uint)width, 1)!;
-                for (var x = 0; x < width; x++)
-                {
-                    var block = Math.Min(x / edge, blocks - 1) * channels;
-                    // Durchsichtiges zählt so, wie man es sieht: auf Weiß.
-                    var visible = alpha is null ? 255 : before[x * channels + alpha.Value];
-                    for (var channel = 0; channel < channels; channel++)
-                        sums[block + channel] += before[x * channels + channel] * visible + 255 * (255 - visible);
-                }
-            }
-            for (var x = 0; x < width; x++)
-            {
-                var block = Math.Min(x / edge, blocks - 1);
-                var count = 255L * (bottom - top) * ((block == blocks - 1 ? width : (block + 1) * edge) - block * edge);
-                for (var channel = 0; channel < channels; channel++)
-                    row[x * channels + channel] = (byte)((sums[block * channels + channel] + count / 2) / count);
-            }
-        }
+        var spans = new List<(int Left, int Right)>();
+        foreach (var box in group.Where(box => box.Top <= y && y < box.Bottom).OrderBy(box => box.Left))
+            if (spans.Count > 0 && box.Left <= spans[^1].Right)
+                spans[^1] = (spans[^1].Left, Math.Max(spans[^1].Right, box.Right));
+            else
+                spans.Add((box.Left, box.Right));
+        return spans;
+    }
+
+    private static void MakeOpaque(byte[] row, int? alpha, int channels)
+    {
         if (alpha is not null)
             for (var at = alpha.Value; at < row.Length; at += channels)
                 row[at] = 255;
-        for (var y = top; y < bottom; y++)
-            pixels.SetArea(left, y, (uint)width, 1, row);
+    }
+
+    /// <summary>Eine Stelle in Pixeln, rechts und unten nicht mehr dabei.</summary>
+    private readonly record struct Box(int Left, int Top, int Right, int Bottom)
+    {
+        /// <summary>Kante eines Blocks. Kleine Stellen bekommen weniger Blöcke, sonst bliebe Text lesbar.</summary>
+        public int Edge => Math.Max(MinBlock, (Math.Min(Right - Left, Bottom - Top) + MaxBlocks - 1) / MaxBlocks);
+
+        public bool IsNear(Box other)
+            => Math.Max(
+                Math.Max(Left - other.Right, other.Left - Right), Math.Max(Top - other.Bottom, other.Top - Bottom))
+                <= Math.Min(Edge, other.Edge);
     }
 }

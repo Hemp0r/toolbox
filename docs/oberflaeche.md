@@ -43,7 +43,7 @@ Unter „Bilder“, Reiter „Verpixeln“: ein Bild auswählen, mit Maus oder F
 „Herunterladen“. Höchstens 100 Stellen. Formate und Grenzen wie beim Konvertieren.
 
 - **Schwärzen** ist voreingestellt und für Text und Nummern die richtige Wahl. **Verpixelt** lassen sie sich manchmal
-  erraten.
+  erraten. Stellen, die sich fast oder ganz berühren, werden zusammen verpixelt, damit die Blöcke grob bleiben.
 - Gerechnet wird am Original in voller Größe. Unter den Stellen bleibt nichts davon übrig, und Metadaten samt
   Vorschaubildern sind in der neuen Datei immer weg. Das Original auf dem Gerät ändert sich nicht.
 - **Tastatur:** „Stelle hinzufügen“ setzt ein Rechteck in die Mitte. Pfeile verschieben es, mit Umschalttaste ändern sie
@@ -58,7 +58,8 @@ Unter „Bilder“, Reiter „Metadaten“: ein Bild auswählen oder hineinziehe
 Objektiv, Belichtung, Software, Urheber und Beschreibung, darunter aufklappbar alles Übrige mit technischem Namen.
 
 - Gelesen werden EXIF, XMP, IPTC, Kommentare und Text in PNG. Formate und Grenzen wie beim Konvertieren. Was hinter dem
-  Bild hängt, etwa das Video eines Bewegtfotos, und weitere Seiten eines TIFF nennt die Seite nur mit Größe oder Anzahl.
+  Bild hängt, etwa das Video eines Bewegtfotos, nennt die Seite nur mit Größe, weitere Seiten eines TIFF und Vorschau-
+  oder Zusatzbilder in HEIC (`HEIC:thmb`, `HEIC:auxl`) nur mit Anzahl.
 - Den GPS-Ort gibt es nur zum Kopieren. Ein Link zu einer Karte verriete ihn dem Anbieter.
 - Werte über 500 Zeichen sind gekürzt, von Binärem steht nur die Größe da, und nach 300 Angaben ist Schluss.
 - **Ohne Metadaten herunterladen** speichert das Bild neu: JPEG, PNG und WebP bleiben, alles andere wird JPEG. Von

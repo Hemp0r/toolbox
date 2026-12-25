@@ -506,6 +506,108 @@ public sealed class BilderMetadataTests(BilderTests.Toolbox toolbox) : IClassFix
         Assert.Equal("6 Byte", Other(await Read([.. File("ort.heic"), .. "geheim"u8]))["Hinter dem Bild"]);
     }
 
+    /// <summary>Beide Dateien hat macOS geschrieben.</summary>
+    [Theory]
+    [InlineData("vorschau.heic", "HEIC:thmb")]
+    [InlineData("hdr.heic", "HEIC:auxl")]
+    public async Task Small_versions_and_extra_channels_in_heic_are_listed(string file, string name)
+    {
+        var found = await Read(File(file));
+
+        Assert.Equal((name, "1"), Assert.Single(Other(found).Select(v => (v.Key, v.Value))));
+        // Als Bild fehlt danach nichts.
+        Assert.False(found.GetProperty("onlyFirstStays").GetBoolean());
+        AssertNothing(await Read(await Stripped(File(file))));
+    }
+
+    [Fact]
+    public async Task Second_picture_in_heic_is_listed()
+    {
+        var found = await Read(File("zwei.heic"));
+
+        Assert.True(found.GetProperty("onlyFirstStays").GetBoolean());
+        Assert.Equal(("Weitere Bilder", "1"), Assert.Single(Other(found).Select(v => (v.Key, v.Value))));
+    }
+
+    /// <summary>Den Alphakanal speichert AVIF als eigenes Bild, er gehört aber dazu.</summary>
+    [Fact]
+    public async Task Transparency_in_avif_is_part_of_the_picture()
+    {
+        using var image = new MagickImage(new MagickColor(255, 0, 0, 100), 64, 48);
+
+        AssertNothing(await Read(image.ToByteArray(MagickFormat.Avif)));
+    }
+
+    [Theory]
+    [InlineData("free")]
+    [InlineData("skip")]
+    [InlineData("mdat")]
+    public async Task Unused_blocks_in_heic_are_listed(string type)
+    {
+        byte[] block = [0, 0, 0, 14, .. Encoding.ASCII.GetBytes(type), .. "geheim"u8];
+        byte[] empty = [0, 0, 0, 14, .. Encoding.ASCII.GetBytes(type), 0, 0, 0, 0, 0, 0];
+
+        Assert.Equal("14 Byte", Other(await Read([.. File("gedreht.heic"), .. block]))[$"HEIC:{type}"]);
+        Assert.DoesNotContain($"HEIC:{type}", Other(await Read([.. File("gedreht.heic"), .. empty])).Keys);
+    }
+
+    [Fact]
+    public async Task Broken_heic_directory_does_no_harm()
+    {
+        var picture = File("zwei.heic");
+        var random = new Random(3);
+        for (var i = 0; i < 60; i++)
+        {
+            var broken = picture.ToArray();
+            broken[random.Next(24, 300)] = (byte)random.Next(256);
+            using var response = await (await Client()).PostAsync(Url, new ByteArrayContent(broken), Ct);
+            // Entweder die Angaben oder eine Absage mit Begründung
+            Assert.True((int)response.StatusCode < 500, await response.Content.ReadAsStringAsync(Ct));
+        }
+    }
+
+    /// <summary>In jedem dieser Abschnitte kann etwas stehen, und ImageMagick nennt nur manche.</summary>
+    [Fact]
+    public async Task Every_application_segment_in_jpeg_is_listed()
+    {
+        var plain = Picture(MagickFormat.Jpeg);
+        for (byte marker = 0xE0; marker <= 0xEF; marker++)
+        {
+            byte[] picture = [0xFF, 0xD8, 0xFF, marker, 0, 14, .. "geheim123456"u8, .. plain[2..]];
+
+            Assert.True(Other(await Read(picture)).Count == 1, $"APP{marker - 0xE0} fehlt.");
+            AssertNothing(await Read(await Stripped(picture)));
+        }
+    }
+
+    [Theory]
+    [InlineData("GEHM", "WEBP:GEHM")]
+    [InlineData("EXIF", "WEBP:EXIF")]
+    [InlineData("XMP ", "WEBP:XMP")]
+    public async Task Chunks_that_programs_skip_in_webp_are_listed(string type, string name)
+    {
+        byte[] picture = [.. Picture(MagickFormat.WebP), .. Encoding.ASCII.GetBytes(type), 6, 0, 0, 0, .. "geheim"u8];
+        BinaryPrimitives.WriteInt32LittleEndian(picture.AsSpan(4), picture.Length - 8);
+
+        Assert.Equal((name, "6 Byte"), Assert.Single(Other(await Read(picture)).Select(v => (v.Key, v.Value))));
+        AssertNothing(await Read(await Stripped(picture)));
+    }
+
+    /// <summary>Ein Eintrag darf Milliarden weitere Bilder behaupten.</summary>
+    [Fact]
+    public async Task Invented_number_of_pictures_in_tiff_is_limited()
+    {
+        var picture = Picture(MagickFormat.Tiff);
+        // Hinten ein zweites Verzeichnis: 300-mal "SubIFD" mit der größten Anzahl
+        var next = BitConverter.ToInt32(picture, 4);
+        next += 2 + BitConverter.ToUInt16(picture, next) * 12;
+        BitConverter.GetBytes(picture.Length).CopyTo(picture, next);
+        byte[] entry = [0x4A, 1, 4, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0];
+        picture = [.. picture, 0x2C, 1, .. Enumerable.Repeat(entry, 300).SelectMany(e => e), 0, 0, 0, 0];
+
+        Assert.Equal("10.000", Other(await Read(picture))["Weitere Bilder"]);
+    }
+
     [Theory]
     [InlineData(MagickFormat.Tiff)]
     [InlineData(MagickFormat.Gif)]

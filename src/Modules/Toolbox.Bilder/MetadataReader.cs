@@ -81,11 +81,12 @@ internal sealed partial class MetadataReader
     private readonly OrderedDictionary<string, string> _values = [];
     private readonly HashSet<string> _used = [];
     private readonly IExifProfile? _exif;
-    private readonly int _morePictures;
+    private readonly bool _onlyFirstStays;
 
     private MetadataReader(MagickImage image, MagickFormat format, ArraySegment<byte> data)
     {
-        _morePictures = HiddenParts.CountMorePictures(format, data);
+        var morePictures = HiddenParts.CountMorePictures(format, data);
+        _onlyFirstStays = morePictures > 0 || HiddenParts.HasFilm(format, data);
         // Bei TIFF stehen die Angaben in der Datei selbst, und ImageMagick gibt sie nicht als EXIF heraus.
         _exif = format == MagickFormat.Tiff ? new ExifProfile([.. "Exif\0\0"u8, .. data]) : image.GetExifProfile();
         ReadExif(format, image.GetProfile("exif")?.ToByteArray()?.Length ?? 0);
@@ -109,8 +110,13 @@ internal sealed partial class MetadataReader
         foreach (var (name, length) in HiddenParts.Find(format, data))
             Add(name, Bytes(length));
         // Eine Animation sieht man. Weitere Seiten zeigt dagegen kaum ein Programm.
-        if (format == MagickFormat.Tiff && _morePictures > 0)
-            Add("Weitere Bilder", _morePictures.ToString(German));
+        if (format is MagickFormat.Tiff or MagickFormat.Heic or MagickFormat.Avif && morePictures > 0)
+            Add("Weitere Bilder", morePictures.ToString("#,##0", German));
+        if (format is MagickFormat.Heic or MagickFormat.Avif)
+            foreach (var (name, count) in HeifFile.ReadDirectory(data).Extras)
+                // Durchsicht ist auch ein Zusatzkanal, gehört aber zum Bild.
+                if (count - (name == "auxl" && image.HasAlpha ? 1 : 0) is > 0 and var extra)
+                    Add($"{format.ToString().ToUpperInvariant()}:{name}", extra.ToString("#,##0", German));
     }
 
     /// <summary>
@@ -151,7 +157,7 @@ internal sealed partial class MetadataReader
             PickText("Artist", "dc:creator", "tiff:Artist"),
             PickText("ImageDescription", "dc:description", "tiff:ImageDescription"),
             [],
-            _morePictures > 0);
+            _onlyFirstStays);
         return result with
         {
             Other =

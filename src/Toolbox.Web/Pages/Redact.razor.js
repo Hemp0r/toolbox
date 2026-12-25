@@ -4,6 +4,8 @@ let file = null;
 let covered = null;
 let running = new AbortController();
 let stop = () => { };
+// Bricht ab, was gerade gezogen wird.
+let drop = () => { };
 
 // Wie in Redact.razor: Hunderttausendstel von Breite und Höhe.
 const whole = 100_000;
@@ -59,6 +61,8 @@ export async function show(url, canvas) {
 }
 
 export async function redact(url) {
+    // Eine Stelle, die noch unter dem Finger ist, kommt nicht mit in die Datei. Dann darf sie auch nicht so aussehen.
+    drop();
     const { signal } = running;
     const format = await toolbox.formatOf(file);
     const { status, detail, blob } = await toolbox.postImage(file, url.replace('to=keep', `to=${format}`), signal);
@@ -162,6 +166,7 @@ function draw(svg, page) {
         place([0, 0, 0, 0]);
         drag = null;
     }
+    drop = end;
 
     on('pointerdown', event => {
         // Ein zweiter Finger zieht nichts.

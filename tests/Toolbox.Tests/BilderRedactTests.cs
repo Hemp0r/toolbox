@@ -101,6 +101,51 @@ public sealed class BilderRedactTests(BilderTests.Toolbox toolbox) : IClassFixtu
                 Assert.Equal(before[at], after[at]);
     }
 
+    /// <summary>
+    /// Jede Stelle für sich gerechnet, hätten schmale Streifen feine Blöcke, und Text darunter bliebe lesbar.
+    /// </summary>
+    [Theory]
+    [InlineData("0-0-100000-20000_0-20000-100000-20000_0-40000-100000-20000_0-60000-100000-20000_0-80000-100000-20000")]
+    [InlineData("0-0-100000-30000_0-20000-100000-30000_0-40000-100000-40000_0-75000-100000-25000")]
+    [InlineData("75000-0-25000-100000_0-0-25000-100000_50000-0-25000-100000_25000-0-25000-100000")]
+    public async Task Touching_areas_are_pixelated_like_a_single_one(string areas)
+    {
+        var picture = Noise(400, 200);
+        using var expected = await Redact(picture, "pixelate", "0-0-100000-100000");
+
+        using var image = await Redact(picture, "pixelate", areas);
+
+        Assert.Equal(Pixels(expected), Pixels(image));
+    }
+
+    [Fact]
+    public async Task Small_gaps_do_not_make_the_blocks_finer()
+    {
+        var picture = Noise(400, 200);
+
+        // Fünf Streifen von je 32 Pixeln, dazwischen 8
+        using var image = await Redact(
+            picture, "pixelate", string.Join('_', Enumerable.Range(0, 5).Select(i => $"0-{i * 20_000}-100000-16000")));
+
+        var (before, after) = (Pixels(Decode(picture)), Pixels(image));
+        var column = Enumerable.Range(0, 200).Where(y => y % 40 < 32).Select(y => after[y * 400]).Distinct();
+        Assert.InRange(column.Count(), 1, 4);
+        foreach (var y in Enumerable.Range(0, 200).Where(y => y % 40 >= 32))
+            Assert.Equal(before[(y * 400)..((y + 1) * 400)], after[(y * 400)..((y + 1) * 400)]);
+    }
+
+    [Fact]
+    public async Task Distant_areas_keep_their_own_blocks()
+    {
+        var picture = Noise(400, 200);
+        using var first = await Redact(picture, "pixelate", "0-0-25000-50000");
+        using var second = await Redact(first.ToByteArray(MagickFormat.Png), "pixelate", "75000-0-25000-100000");
+
+        using var image = await Redact(picture, "pixelate", "0-0-25000-50000_75000-0-25000-100000");
+
+        Assert.Equal(Pixels(second), Pixels(image));
+    }
+
     /// <summary>In durchsichtigen Pixeln kann noch das alte Bild stehen, man sieht es nur nicht.</summary>
     [Theory]
     [InlineData("black", 0)]

@@ -220,7 +220,11 @@ internal static partial class Worker
             // Bei bis zu 256 Farben baut ImageMagick eine Farbtabelle und hält dafür drei Kopien, zwei davon mit einem
             // Byte mehr je Pixel. Passt das nicht, geht es ohne Tabelle; Graustufen kommen nie so weit.
             if ((long)image.Width * image.Height * (3 * image.ChannelCount + 2) > MaxMemory)
+            {
+                // Eine Farbtabelle aus der Vorlage hielte noch einen Kanal mehr.
+                image.ClassType = ClassType.Direct;
                 image.Settings.SetDefine(MagickFormat.Png, "color-type", image.HasAlpha ? "6" : "2");
+            }
         }
     }
 

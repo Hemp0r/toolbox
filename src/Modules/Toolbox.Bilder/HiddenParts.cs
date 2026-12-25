@@ -10,7 +10,7 @@ namespace Toolbox.Bilder;
 /// </summary>
 internal static class HiddenParts
 {
-    private const int MaxDirectories = 10_000;
+    private const int MaxPictures = 10_000;
 
     /// <returns>Name und Größe in Byte. Auffüllung aus lauter Nullen zählt nicht.</returns>
     public static IEnumerable<(string Name, int Length)> Find(MagickFormat format, ArraySegment<byte> data)
@@ -25,8 +25,13 @@ internal static class HiddenParts
                     else if (marker == 0xE0 && content.AsSpan().StartsWith("JFXX\0"u8))
                         yield return ("JFXX", content.Count);
                     // Mehr als 14 Byte hat der Abschnitt nur mit einer Vorschau.
-                    else if (marker == 0xE0 && content.AsSpan().StartsWith("JFIF\0"u8) && content.Count > 14)
-                        yield return ("JFIF", content.Count - 14);
+                    else if (marker == 0xE0 && content.AsSpan().StartsWith("JFIF\0"u8))
+                    {
+                        if (content.Count > 14)
+                            yield return ("JFIF", content.Count - 14);
+                    }
+                    else if (marker is 0xE0 or 0xE2 or 0xED or 0xEE && !IsRead(marker, content))
+                        yield return ($"APP{marker - 0xE0}", content.Count);
                 break;
             case MagickFormat.Png:
                 foreach (var (type, content) in FileParts.Png(data))
@@ -42,13 +47,24 @@ internal static class HiddenParts
                 break;
             case MagickFormat.WebP:
                 end = (int)Math.Min(8L + BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4)), data.Count);
+                var flags = data.Count > 20 && data.AsSpan(12).StartsWith("VP8X"u8) ? data[20] : 0;
+                foreach (var (type, size) in WebP(data[..end]))
+                    // EXIF und XMP liest ImageMagick nur, wenn der Kopf sie ankündigt.
+                    if (type is not ("VP8 " or "VP8L" or "VP8X" or "ALPH" or "ANIM" or "ANMF" or "ICCP")
+                        && !(type == "EXIF" && (flags & 8) != 0) && !(type == "XMP " && (flags & 4) != 0))
+                        yield return ($"WEBP:{type.Trim()}", size);
                 break;
             case MagickFormat.Heic or MagickFormat.Avif:
                 end = 0;
+                var pixels = false;
                 foreach (var (type, box) in HeifFile.Boxes(data))
                 {
                     end = End(data, box);
-                    if (type is not ("ftyp" or "meta" or "mdat" or "free" or "skip"))
+                    // Ein zweiter Block mit Bilddaten ist unüblich, und Lücken sollten leer sein.
+                    var known = type is "ftyp" or "meta" || type == "mdat" && !pixels
+                        || type is "mdat" or "free" or "skip" && box.AsSpan(8).IndexOfAnyExcept((byte)0) < 0;
+                    pixels |= type == "mdat";
+                    if (!known)
                         yield return ($"{format.ToString().ToUpperInvariant()}:{type}", box.Count);
                 }
                 break;
@@ -62,13 +78,25 @@ internal static class HiddenParts
     {
         MagickFormat.Tiff => CountTiff(data),
         MagickFormat.Gif => FileParts.Gif(data).Count(part => part.Name == FileParts.GifPicture),
-        MagickFormat.WebP => WebP(data).Count(type => type == "ANMF"),
+        MagickFormat.WebP => WebP(data).Count(chunk => chunk.Type == "ANMF"),
         MagickFormat.Png => FileParts.Png(data).Where(part => part.Type == "acTL" && part.Content.Count >= 4)
             .Select(part => BinaryPrimitives.ReadInt32BigEndian(part.Content)).FirstOrDefault(),
-        // Der Block beschreibt eine Bildfolge oder ein Video; wie viele Bilder es sind, ist hier egal.
-        MagickFormat.Heic or MagickFormat.Avif => HeifFile.Boxes(data).Any(box => box.Type == "moov") ? 2 : 1,
+        MagickFormat.Heic or MagickFormat.Avif => HeifFile.ReadDirectory(data).Pictures,
         _ => 1,
     } - 1);
+
+    /// <summary>Ob ein Video oder eine Bildfolge darin steckt.</summary>
+    public static bool HasFilm(MagickFormat format, ArraySegment<byte> data)
+        => format is MagickFormat.Heic or MagickFormat.Avif && HeifFile.Boxes(data).Any(box => box.Type == "moov");
+
+    /// <summary>Farbprofil und Photoshop liest ImageMagick, und der kurze Abschnitt von Adobe nennt nur die Farben.</summary>
+    private static bool IsRead(byte marker, ArraySegment<byte> content) => marker switch
+    {
+        0xE2 => content.AsSpan().StartsWith("ICC_PROFILE\0"u8),
+        0xED => content.AsSpan().StartsWith("Photoshop 3.0\0"u8),
+        0xEE => content.AsSpan().StartsWith("Adobe"u8) && content.Count <= 12,
+        _ => false,
+    };
 
     private static int End(ArraySegment<byte> data, ArraySegment<byte> part) => part.Offset - data.Offset + part.Count;
 
@@ -104,12 +132,12 @@ internal static class HiddenParts
         }
     }
 
-    private static IEnumerable<string> WebP(ArraySegment<byte> data)
+    private static IEnumerable<(string Type, int Length)> WebP(ArraySegment<byte> data)
     {
         for (var at = 12L; at + 8 <= data.Count;)
         {
-            yield return Encoding.Latin1.GetString(data.AsSpan((int)at, 4));
             var length = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan((int)at + 4));
+            yield return (Encoding.Latin1.GetString(data.AsSpan((int)at, 4)), (int)Math.Min(length, data.Count - at - 8));
             at += 8L + length + (length & 1);
         }
     }
@@ -119,19 +147,19 @@ internal static class HiddenParts
         var little = data[0] == 'I';
         var seen = new HashSet<uint>();
         var extra = 0;
-        for (var at = Read32(4); at != 0 && at + 2L <= data.Count && seen.Count < MaxDirectories && seen.Add(at);)
+        for (var at = Read32(4); at != 0 && at + 2L <= data.Count && seen.Count + extra < MaxPictures && seen.Add(at);)
         {
             var entries = Read16(at);
             var next = at + 2L + entries * 12L;
             if (next + 4 > data.Count)
                 break;
-            for (var entry = at + 2L; entry < next; entry += 12)
+            for (var entry = at + 2L; entry < next && extra < MaxPictures; entry += 12)
                 // Verzeichnisse mit weiteren Fassungen desselben Bildes
                 if (Read16(entry) == 330)
-                    extra += (int)Math.Min(Read32(entry + 4), MaxDirectories);
+                    extra += (int)Math.Min(Read32(entry + 4), MaxPictures);
             at = Read32(next);
         }
-        return seen.Count + extra;
+        return Math.Min(seen.Count + extra, MaxPictures + 1);
 
         ushort Read16(long at) => little
             ? BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan((int)at))
