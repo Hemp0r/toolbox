@@ -213,7 +213,8 @@ public sealed class ModuleRoutingTests : IDisposable
             .Select(e => ((RouteEndpoint)e).RoutePattern.RawText)
             .Order();
 
-        Assert.Equal(["/api/connect/token", "/health", "/login"], anonymous);
+        // Bei "/m-files" ersetzt ein Ticket die Anmeldung, siehe ModulePageTests.
+        Assert.Equal(["/api/connect/token", "/health", "/login", "/m-files/{ticket}/{**path}"], anonymous);
     }
 
     private static Task<JsonElement> Json(HttpResponseMessage response)

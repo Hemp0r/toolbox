@@ -117,9 +117,9 @@ public sealed class PackageEndpointsTests : IDisposable
             .Select(endpoint => $"{endpoint.Methods.Single()} {endpoint.Route}")
             .Distinct().Order(StringComparer.Ordinal);
 
-        // Für diese beiden gelten eigene Regeln, siehe ModuleAdministrationTests und SetupTests.
+        // Für diese drei gelten eigene Regeln, siehe ModuleAdministrationTests, SetupTests und ModulePageTests.
         var expected = Routes.Select(row => $"{row.Data.Item1} {row.Data.Item2}")
-            .Concat(["GET /api/modules/admin", "POST /api/modules/setup"]);
+            .Concat(["GET /api/modules/admin", "POST /api/modules/setup", "GET /api/modules/{id}/page"]);
         Assert.Equal(expected.Order(StringComparer.Ordinal), found);
     }
 

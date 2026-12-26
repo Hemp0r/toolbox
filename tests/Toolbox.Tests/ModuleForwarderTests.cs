@@ -308,6 +308,26 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
         Assert.DoesNotContain("Z?rich", answer);
     }
 
+    /// <summary>
+    /// Beim Hochladen folgt der Browser immer, bei 307 sogar mit Methode, Body und Cookie. Ein Modul löste damit auf seiner
+    /// Seite Anfragen an den Kern aus.
+    /// </summary>
+    [Theory]
+    [InlineData(301)]
+    [InlineData(307)]
+    public async Task Module_page_never_gets_a_redirect(int status)
+    {
+        var path = $"/api/probe/redirect?to=%2Fapi%2Ftokens&status={status}";
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = _address };
+        Assert.Equal(status, (int)(await http.GetAsync(path, Ct)).StatusCode);
+
+        var request = new HttpRequestMessage(HttpMethod.Post, path);
+        request.Headers.Add(ModuleForwarder.PageHeader, "1");
+        var response = await http.SendAsync(request, Ct);
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
     [Fact]
     public async Task Upgrade_is_not_forwarded()
     {
