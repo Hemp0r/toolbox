@@ -1,7 +1,8 @@
 # Vertrag für Module im eigenen Prozess
 
 **Vorläufig.** Das ist Vertrag 1.0, so weit er steht. Es fehlt noch das JavaScript-SDK für die Webseite eines Moduls, und
-Pakete lassen sich noch nicht hochladen. Bis beides da ist, kann sich hier noch etwas ändern.
+`page` zeigt die Toolbox noch nicht an: Ein Modul hat bisher nur API und Werkzeuge. Bis beides da ist, kann sich hier noch
+etwas ändern.
 
 Ein Modul im eigenen Prozess ist ein Paket: ein Programm für .NET 11 und eine Datei `module.json`. Der Kern startet es, wenn
 jemand es braucht, spricht mit ihm HTTP über einen Unix-Socket und schottet es ab. Mit `Toolbox.Module` und
@@ -22,6 +23,19 @@ web/index.html       "page", in einem Unterordner, nicht in bin/
 
 Höchstens 200 MB gepackt, 1 GB entpackt und 10.000 Dateien. Pfade nach außen, Verknüpfungen und ein Ordner `_toolbox` sind
 nicht erlaubt, ebenso wenig zwei Namen, die sich nur in Groß- und Kleinschreibung unterscheiden.
+
+### Bauen und hochladen
+
+Ein Paket ist eine ZIP-Datei, `module.json` liegt darin ganz oben, nicht in einem Ordner:
+
+```bash
+dotnet publish Mein.Wetter -c Release -o paket
+(cd paket && zip -r ../wetter-1.4.0.zip .)
+```
+
+Admins laden sie auf der Seite „Module“ hoch, wenn der Betreiber das
+[erlaubt hat](authelia.md#module-installieren). Vor dem Installieren sehen sie Name, Beschreibung, Rechte, Downloads und
+Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte oder Downloads mit, fragt die Toolbox erneut.
 
 ### module.json
 
@@ -52,7 +66,7 @@ nicht erlaubt, ebenso wenig zwei Namen, die sich nur in Groß- und Kleinschreibu
 | `dataVersion` | | Stand der Daten, ganze Zahl ab 1. Ohne sie speichert das Modul nichts |
 | `cleanupHours` | | so oft räumt das Modul auf, 1 bis 168 |
 | `rights` | | nur `network`: Verbindungen nach außen |
-| `roles` | | höchstens 20, je `id`, `name` und `description` |
+| `roles` | | höchstens 20, je `id`, `name` und `description`, siehe [Rollen](#rollen) |
 | `downloads` | | Programme zum Nachladen, je `name`, `arch`, `url` (https), `sha256` und `size` (höchstens 200 MB) |
 
 Die Datei ist höchstens 256 KB groß. Der Kern liest sie streng: Ein unbekanntes Feld ist ein Fehler.
@@ -77,6 +91,10 @@ begrenzt.
   `module.db`, und `PRAGMA user_version` darin ist die `dataVersion`. Sie muss in der Datei selbst stehen, nicht nur in einer
   `-wal` daneben, und die Datei darf keine Verknüpfung sein. Trag den Stand zuletzt ein: Solange er 0 ist, ruft der Kern
   `migrate` erneut auf, etwa nach einem Abbruch. Dafür sind 10 Minuten Zeit.
+
+  Bei einem Update findet `migrate` die Daten **irgendeiner** früheren Version vor, nicht nur der letzten. Vorher sichert der
+  Kern `module.db`, sonst nichts, und spielt sie zurück, wenn etwas schiefgeht. Deshalb darf `migrate` andere Dateien in
+  `TOOLBOX_DATA` nicht ändern oder löschen, nur neue anlegen. Aufräumen gehört in den normalen Betrieb danach.
 - **Ende:** Schließt sich die Standardeingabe, beendet sich das Modul. Nach 10 Sekunden beendet es der Kern hart. Das passiert
   nach 10 Minuten ohne Anfrage, beim Abschalten und beim Ende des Kerns. Mit dem Modul enden im Image auch alle Programme,
   die es gestartet hat.
@@ -101,7 +119,7 @@ Socket auch.
 | `Toolbox-User` | ID des Nutzers (GUID). Danach trennst du die Daten der Nutzer |
 | `Toolbox-User-Name` | sein Name in Prozentschreibweise, nur zum Anzeigen |
 | `Toolbox-Caller` | `session` (Browser), `token` (API) oder `agent` (KI-Agent) |
-| `Toolbox-Roles` | seine Rollen, mit Komma getrennt. Noch immer leer |
+| `Toolbox-Roles` | IDs seiner [Rollen](#rollen), mit Komma getrennt; leer, wenn er keine hat |
 
 Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `Authorization` und `Host`.
 
@@ -118,6 +136,17 @@ Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `A
   eine HTML-Antwort nichts ausführen kann.
 - WebSockets gibt es nicht.
 - **Fehler** sind [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) mit einem `detail`, das der Nutzer versteht.
+
+## Rollen
+
+Mit `roles` in `module.json` sagt ein Modul, welche Unterschiede es zwischen Nutzern kennt, etwa „Bearbeiten“. Wer sie hat,
+legen Admins für Nutzer und Gruppen fest. **Durchsetzen muss sie das Modul selbst**, bei jeder Anfrage und jedem Werkzeug: mit
+dem SDK `user.HasRole("bearbeiten")`, sonst aus `Toolbox-Roles`.
+
+- Zugriff auf das Modul gibt eine Rolle nicht. Ohne ihn kommt gar keine Anfrage an.
+- Nach dem Installieren hat sie niemand, auch kein Admin. Das Modul muss auch ohne sie verständlich antworten.
+- Sie gelten im Browser, mit Token und für KI-Agenten, ab der nächsten Anfrage.
+- Fällt eine Rolle mit einer neuen Version weg, vergisst die Toolbox, wer sie hatte.
 
 ## Interne Aufrufe
 
@@ -179,7 +208,9 @@ Vor dem Start sperrt ein kleines Programm das Modul mit Landlock ein, einer Funk
 | TCP | nichts; mit dem Recht `network` Verbindungen nach außen, nie einen Port öffnen |
 | Signale | nur an eigene Prozesse |
 
-Was davon wirkt, hängt vom Kernel ab: Dateien ab 6.2, TCP ab 6.7, Signale ab 6.12. Der Kern probiert es beim Start aus. Fehlt
+Was davon wirkt, hängt vom Kernel ab: Dateien ab 6.2, TCP ab 6.7, Signale ab 6.12. Dazu muss Landlock im Kernel eingeschaltet
+sein, und das ist es nicht überall, vermutlich auch nicht bei Unraid. Der Kern probiert es beim Start aus, und auf der Seite
+„Module“ steht unten, was geht. Fehlt
 der Schutz der Dateien, laufen nur Module, die mit dem Image kamen, mit einer Warnung im Log. Alle anderen brauchen
 `Modules__AllowUnprotected=true`, siehe [Einstellungen](authelia.md).
 

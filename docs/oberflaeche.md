@@ -15,13 +15,23 @@ Fehlt ein Bereich, ist sein Modul abgeschaltet oder für dich nicht freigegeben.
 Unten in der Leiste unter „Module“, nur für Admins. Wie man Admin wird, steht in
 [authelia.md](authelia.md#admins-und-gruppen).
 
-- **An:** Abgeschaltet ist ein Modul für alle weg, auf der Webseite, an der API und für KI-Agenten. Daten, Freigaben und
+- **Abschalten:** Danach ist ein Modul für alle weg, auf der Webseite, an der API und für KI-Agenten. Daten, Freigaben und
   Tokens bleiben und gelten nach dem Einschalten wieder. Aufgeräumt wird solange nicht, abgelaufene Dateien bleiben also
   liegen.
 - **Zugriff:** „Alle“ oder ausgewählte Gruppen und Nutzer. Das gilt auch für vorhandene Tokens und verbundene Agenten, ab
   der nächsten Anfrage. Es gilt auch für dich: Admins brauchen den Zugriff wie jeder andere.
 - Zur Auswahl steht, wer sich schon einmal angemeldet hat. Gruppen lassen sich auch vorher eintippen, genau so geschrieben
   wie in Authelia.
+- **Rollen:** Manche Module unterscheiden, wer darin was darf. Wer welche Rolle hat, steht unter „Rechte“. Zugriff auf das
+  Modul gibt eine Rolle nicht.
+- **Installieren, aktualisieren, entfernen:** geht mit Modulen, die nicht fest zur Toolbox gehören. Vorher steht da, was ein
+  Paket will. Den Fortschritt zeigt die Seite oben; sie darf man dabei schließen. Scheitert ein Update, läuft die alte Version
+  mit ihren Daten weiter, und der Grund steht da.
+- **Entfernen** lässt Daten, Sicherungen und Rechte für eine spätere Installation liegen, außer mit dem Haken „Auch alle Daten
+  löschen“. Was liegen blieb, steht unter „Reste entfernter Module“.
+- **Ausgabe** zeigt die letzten 50 Zeilen, die ein Modul seit dem Start der Toolbox ausgegeben hat.
+
+Was der Betreiber dafür einstellt, steht in [authelia.md](authelia.md#module-installieren).
 
 ## Bilder konvertieren
 

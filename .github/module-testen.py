@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Prüft im echten Image, ob Module im eigenen Prozess wirklich abgeschottet sind: Ein Testmodul versucht auszubrechen.
+Danach dasselbe Modul als Paket: hochladen, installieren, und ein Update, bei dem mittendrin der Strom ausfällt.
 
 Aufruf: python3 .github/module-testen.py <toolbox-image>
 Braucht Docker und das .NET-SDK. Gelöscht wird nur, was das Skript selbst angelegt hat.
@@ -19,6 +20,9 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
+
+import anmeldung
 
 IMAGE = sys.argv[1]
 HERE = pathlib.Path(__file__).resolve().parent
@@ -26,6 +30,7 @@ PREFIX = f"toolbox-module-{os.getpid()}"
 TOKEN = "tbx_nur-fuer-diesen-test"
 WITHOUT_LANDLOCK = ["--security-opt", f"seccomp={HERE / 'ohne-landlock.json'}"]
 MODULES = "/data/modules"
+PART = 8_000_000
 # Die Prüfsumme prüft der Kern beim Start nicht.
 CONTENT = "0" * 64
 FOLDER = "1.0.0-" + CONTENT[:12]
@@ -65,6 +70,10 @@ class Toolbox:
                "-p", "127.0.0.1::8080",
                "-e", "Auth__Authority=https://auth.example.com", "-e", "Auth__ClientId=toolbox",
                "-e", "Auth__ClientSecret=nicht-weitergeben", *options, IMAGE)
+        self.ready()
+
+    def ready(self):
+        # Nach jedem Start ein anderer Port.
         self.url = "http://" + docker("port", self.name, "8080/tcp").splitlines()[0]
         self.health = self.wait()
 
@@ -179,6 +188,110 @@ def image_packages_run(data):
     return "mitgelieferte Module laufen ohne Landlock mit Warnung, und dieselben Versuche gelingen"
 
 
+class Admin:
+    """Die Seite „Module“, so wie der Browser sie bedient."""
+
+    def __init__(self, toolbox, login):
+        self.toolbox = toolbox
+        self.cookie = login.cookie(toolbox.url.removeprefix("http://"), "anna")
+        toolbox.shell("toolbox user admin anna")
+
+    def call(self, method, path, body=None):
+        data = json.dumps(body).encode() if isinstance(body, dict) else body
+        request = urllib.request.Request(self.toolbox.url + "/api/" + path, data, method=method, headers={
+            "Cookie": self.cookie, "Origin": self.toolbox.url,
+            "Content-Type": "application/json" if isinstance(body, dict) else "application/octet-stream"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.loads(response.read() or b"null")
+        except urllib.error.HTTPError as error:
+            raise AssertionError(f"{method} {path}: {error.code} {error.read().decode()}\n{self.toolbox.logs()}")
+
+    def upload(self, file):
+        """Lädt in Teilen hoch und gibt die Prüfsumme zurück, die der Admin bestätigt."""
+        data = file.read_bytes()
+        path = f"modules/uploads/{self.call('POST', 'modules/uploads', {'size': len(data)})['id']}"
+        for offset in range(0, len(data), PART):
+            self.call("PUT", f"{path}?offset={offset}", data[offset:offset + PART])
+        preview = self.call("POST", f"{path}/check")
+        expect(preview["error"] is None, f"{file.name}: {preview['error']}")
+        return preview["content"]
+
+    def job(self, reached):
+        for _ in range(1200):
+            job = self.call("GET", "modules/admin")["job"]
+            if job and (reached(job) or job["done"]):
+                return job
+            time.sleep(0.05)
+        raise AssertionError(f"Der Auftrag wird nicht fertig: {job}\n{self.toolbox.logs()}")
+
+    def finish(self):
+        job = self.job(lambda job: job["done"])
+        expect(job["error"] is None, f"{job}\n{self.toolbox.logs()}")
+
+    def version(self):
+        return next(module for module in self.call("GET", "modules/admin")["modules"] if module["id"] == "probe")["package"]["version"]
+
+    def notes(self):
+        return [note["text"] for note in self.call("GET", "probe/notes")]
+
+
+def update_survives_power_cut(work, login):
+    toolbox = Toolbox("installiert", work / "leer", ["-e", "Modules__AllowUpload=true", *login.options()])
+    admin = Admin(toolbox, login)
+    rules = {"enabled": True, "everyone": True, "users": [], "groups": []}
+    admin.call("POST", "modules/probe/install", {"content": admin.upload(work / "probe-1.0.0.zip"), "rules": rules})
+    admin.finish()
+    admin.call("POST", "probe/notes", "Bleibt da".encode())
+
+    # Damit löscht die Migration alle Notizen und hält dann an. Zurück kommen sie nur aus der Sicherung.
+    slow = f"{MODULES}/probe/data/langsam"
+    toolbox.shell(f"touch {slow}")
+    admin.call("POST", "modules/probe/update", {"content": admin.upload(work / "probe-1.1.0.zip")})
+    job = admin.job(lambda job: job["step"] == "migrating")
+    expect(job["step"] == "migrating" and not job["done"], f"Der Auftrag war zu schnell: {job}")
+    damaged = f"{MODULES}/probe/data/beschaedigt"
+    for _ in range(100):
+        if "ja" in toolbox.shell(f"test -e {damaged} && echo ja; true"):
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("Die Migration kam nicht bis zur Pause.")
+    docker("kill", "-s", "KILL", toolbox.name)
+    docker("start", toolbox.name)
+    toolbox.ready()
+    expect(toolbox.health == "Healthy", f"Nach dem Abbruch {toolbox.health}\n{toolbox.logs()}")
+    expect((admin.version(), admin.notes()) == ("1.0.0", ["Bleibt da"]),
+           f"Nach dem Abbruch: {admin.version()} {admin.notes()}\n{toolbox.logs()}")
+
+    toolbox.shell(f"rm {slow}")
+    admin.call("POST", "modules/probe/update", {"content": admin.upload(work / "probe-1.1.0.zip")})
+    admin.finish()
+    expect((admin.version(), admin.notes()) == ("1.1.0", ["Bleibt da"]), f"Danach: {admin.version()} {admin.notes()}")
+    expect("probe" in toolbox.shell("ls -A /data/backups").split(), "Vor dem Update wurde nicht gesichert.")
+    admin.call("POST", "modules/probe/remove", {"deleteData": True})
+    admin.finish()
+    left = toolbox.shell(f"ls -A {MODULES}; ls -A /data/backups").split()
+    expect("probe" not in left, f"Nach dem Entfernen liegt noch da: {left}")
+    return "ein Update übersteht SIGKILL während der Migration, und nach dem Entfernen bleibt nichts übrig"
+
+
+def write_zip(package, version, data_version):
+    file = package.parent / f"probe-{version}.zip"
+    manifest = json.loads((package / "module.json").read_text())
+    manifest.update(version=version, dataVersion=data_version)
+    # Das Aufräumen beim Start legt selbst eine Notiz an.
+    manifest.pop("cleanupHours")
+    with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("module.json", json.dumps(manifest))
+        for path in package.rglob("*"):
+            name = path.relative_to(package)
+            # Bibliotheken für andere Systeme machen das Paket nur groß.
+            other = name.parts[0] == "runtimes" and len(name.parts) > 1 and not name.parts[1].startswith("linux")
+            if path.is_file() and str(name) != "module.json" and not other:
+                archive.write(path, name.as_posix())
+
+
 def write_modules(folder, package, source):
     for name, rights in (("probe", []), ("probe2", ["network"])):
         target = folder / "modules" / name
@@ -220,6 +333,8 @@ def prepare(work):
     package = work / "paket"
     subprocess.run(["dotnet", "publish", str(HERE.parent / "tests" / "Toolbox.TestPackage"), "-c", "Release",
                     "-o", str(package), "-v", "quiet", "--nologo"], check=True)
+    write_zip(package, "1.0.0", 1)
+    write_zip(package, "1.1.0", 2)
     (work / "leer").mkdir()
     # Ein leeres Volume bekäme beim Start wieder den Besitzer aus dem Image.
     (work / "leer" / "test").touch()
@@ -248,9 +363,11 @@ def main():
         with tempfile.TemporaryDirectory(prefix="toolbox-module-") as folder:
             work = pathlib.Path(folder)
             prepare(work)
+            login = anmeldung.Login(work)
             with concurrent.futures.ThreadPoolExecutor() as pool:
                 runs = [pool.submit(protected, work / "upload"), pool.submit(uploads_stay_off, work / "upload"),
-                        pool.submit(image_packages_run, work / "image")]
+                        pool.submit(image_packages_run, work / "image"),
+                        pool.submit(update_survives_power_cut, work, login)]
                 for run in runs:
                     try:
                         print("Läuft:", run.result())

@@ -48,6 +48,9 @@ services:
       Proxy__KnownNetworks__0: "<subnetz-dieses-netzes>"
       # Nur diese Module laden; ohne Eintrag alle.
       # Modules__Enabled__0: "snippets"
+      # Admins dürfen eigene Module hochladen. Damit führt der Server Programme aus, die ein Admin hochlädt
+      # (docs/authelia.md).
+      # Modules__AllowUpload: "true"
       # Fremde Module auch ohne Abschottung laufen lassen, falls der Kernel kein Landlock kann. Sie dürfen dann alles
       # lesen und ändern, was die Toolbox darf (docs/modul-vertrag.md).
       # Modules__AllowUnprotected: "true"

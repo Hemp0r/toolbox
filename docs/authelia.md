@@ -238,6 +238,7 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
 | `Modules__Enabled__0`, `__1`, … | nur diese Module laden; ohne Eintrag alle. Gilt nicht für Module im [eigenen Prozess](modul-vertrag.md) |
 | `Modules__Directory` | Ordner für Module im eigenen Prozess, Vorgabe `/data/modules`. Er muss auf einer lokalen Platte liegen, und Programme darin müssen starten dürfen (kein `noexec`) |
+| `Modules__AllowUpload` | `true` lässt Admins eigene [Module hochladen](#module-installieren); Vorgabe `false` |
 | `Modules__AllowUnprotected` | `true` lässt hochgeladene Module auch laufen, wenn der Server sie nicht [abschotten](modul-vertrag.md#schutz) kann. Sie können dann alles lesen und ändern, was die Toolbox kann; Vorgabe `false` |
 | `Mcp__AllowedNetworks__0`, `__1`, … | Rechner, von denen KI-Agenten zugreifen dürfen; ohne Eintrag aus, siehe [mcp.md](mcp.md) |
 | `Dateien__MaxFileMegabytes` | größte Datei unter „Dateien“, Vorgabe 1024 |
@@ -421,6 +422,26 @@ Bei der nächsten Anmeldung fragt Authelia einmal neu, ob die Toolbox zugreifen 
 in einer offenen Sitzung noch bis zu 7 Tage und mit einem Token, bis er sich wieder anmeldet. Sofort wirken Änderungen auf
 der Seite „Module“ und `user disable`.
 
+## Module installieren
+
+Module, die nicht fest zur Toolbox gehören, laufen im [eigenen Prozess](modul-vertrag.md). Admins verwalten sie auf der Seite
+„Module“, siehe [oberflaeche.md](oberflaeche.md#module-verwalten). Bringt ein neues Image eine neuere Version eines
+installierten Moduls mit, spielt die Toolbox sie nach dem Start selbst ein, außer sie will mehr Rechte oder Downloads: Dann
+wartet sie auf einen Admin.
+
+Eigene Pakete hochladen geht erst mit `Modules__AllowUpload: "true"`. **Damit führt der Server Programme aus, die ein Admin
+hochlädt.** Wer eine Admin-Sitzung stiehlt, kann es dann auch. Deshalb am besten nur zum Installieren einschalten und danach
+wieder aus; installierte Module laufen weiter. Installiere nur, wem du vertraust.
+
+- **Schutz:** Was der Server absperren kann, steht unten auf der Seite „Module“. Ohne Schutz der Dateien startet ein
+  hochgeladenes Modul nur mit `Modules__AllowUnprotected: "true"`, und dann kann es alles lesen und ändern, was die Toolbox
+  kann.
+- **Platz:** Pakete und Daten liegen in `/data/modules`, je Modul die laufende und die vorige Version. Beim Installieren braucht
+  es kurz mehr, bei großen Paketen gut 1 GB.
+- **Reverse Proxy:** Er muss wie in [Schritt 6](#6-reverse-proxy) 32 MB durchlassen, Pakete kommen in Teilen von 20 MB an.
+- **Downloads:** Manche Pakete laden beim Installieren Programme nach, etwa von GitHub. Dafür braucht der Container
+  Verbindung nach außen.
+
 ## Nutzer sperren
 
 Eine Sperre **nur in Authelia** reicht nicht: Sie verhindert neue Anmeldungen, aber Tokens
@@ -492,6 +513,36 @@ Erscheint am Ende nicht `toolbox`, ist ein Schritt fehlgeschlagen: Ursache beheb
 Block wiederholen. Danach mit `docker exec toolbox toolbox user list` prüfen, wer wieder
 gesperrt werden muss und wer Admin ist. Die Ordner `data-vorher-…` löschen, wenn alles läuft.
 
+### Ein Modul im eigenen Prozess
+
+Seine Daten sind eine eigene Datenbank, `modules/<id>/data/module.db`. Gesichert wird sie täglich und vor Updates, die sie
+ändern, unter `backups/<id>`. Sicherungen von vor einem Update passen auch zur neuen Version: Sie bringt sie beim
+nächsten Start auf den neuen Stand. Umgekehrt geht es nicht.
+
+```bash
+ls -l /mnt/cache/appdata/toolbox/data/backups/<id>
+```
+
+ID und Sicherung eintragen und den Block ausführen. Er hebt die bisherigen Daten des Moduls auf und hält beim ersten Fehler an:
+
+```bash
+MODUL=<id>
+SICHERUNG=daily-JJJJMMTT-HHMMSS.db
+cd /mnt/cache/appdata/toolbox/data &&
+test -f "backups/$MODUL/$SICHERUNG" &&
+docker stop toolbox &&
+cp -a "modules/$MODUL/data" "../$MODUL-vorher-$(date +%Y%m%d-%H%M%S)" &&
+rm -f "modules/$MODUL/data/module.db-wal" "modules/$MODUL/data/module.db-shm" "modules/$MODUL/data/module.db-journal" &&
+( for E in "" -wal -journal; do   # zu mancher Sicherung gehört eine zweite Datei
+    test ! -f "backups/$MODUL/$SICHERUNG$E" ||
+      cp "backups/$MODUL/$SICHERUNG$E" "modules/$MODUL/data/module.db$E" || exit 1
+  done ) &&
+chown 99:100 "modules/$MODUL/data/module.db"* &&
+docker start toolbox
+```
+
+Andere Dateien neben `module.db` sichert die Toolbox nicht.
+
 ## Wenn die Anmeldung nicht klappt
 
 `/login` antwortet mit 503, die Ursache steht in `docker logs toolbox` und oft genauer im
@@ -515,4 +566,5 @@ einer Minute: kurz warten. Trifft es mehrere Nutzer zugleich, `Proxy__KnownNetwo
 | `network ... declared as external, but could not be found` | Netzname in `compose.yml` falsch oder Netz noch nicht angelegt |
 | Container startet immer wieder neu, Log: `ist kein Netz in CIDR-Schreibweise` | `Proxy__KnownNetworks__0` ist kein Subnetz, etwa ein stehen gelassener Platzhalter |
 | Container startet immer wieder neu, Log: `"Share:Url" muss eine Adresse mit https und ohne Pfad sein` | `Share__Url` ist etwa `http://…`, hat einen Pfad oder ist ein stehen gelassener Platzhalter |
+| `/health` meldet `Degraded`, ein Modul „läuft nicht“ | Der Grund steht auf der Seite „Module“ und in `docker logs toolbox`; die übrigen Module laufen weiter |
 | Toolbox antwortet mit 502, nginx-Log: `toolbox could not be resolved` | Proxy und Toolbox nicht im selben Netz, etwa nach dem Neuerstellen des Proxys (Schritt 4), oder die Toolbox läuft nicht |
