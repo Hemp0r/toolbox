@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Tests;
 
@@ -50,5 +52,16 @@ internal static class TestPackages
             id, folder, Path.Combine(temp, id),
             ModuleManifest.Parse(File.ReadAllBytes(Path.Combine(folder, "packages", FolderName, "module.json"))),
             PackageState.Read(folder), null);
+    }
+}
+
+internal static class TestProcesses
+{
+    /// <summary>Nimmt das Modul in den Katalog auf und benutzt es.</summary>
+    public static Task<ModuleLease> AcquireAsync(
+        this ModuleProcesses processes, ModuleCatalog catalog, InstalledModule module, CancellationToken ct)
+    {
+        catalog.Set(new ModuleEntry { Id = module.Id, Installed = module });
+        return processes.AcquireAsync(module.Id, ct);
     }
 }

@@ -11,13 +11,17 @@ namespace Toolbox.Host.Processes;
 /// Reicht Anfragen an ein Modul im eigenen Prozess durch. Anmeldung und Zugriff sind vorher geprüft; hier geht es darum,
 /// dass weder der Nutzer das Modul noch das Modul den Browser des Nutzers über den Kern täuschen kann.
 /// </summary>
-public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time, ILogger<ModuleForwarder> logger)
+public sealed class ModuleForwarder(
+    ModuleProcesses processes, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<ModuleForwarder> logger)
 {
     // Cloudflare wartet nur 100 Sekunden auf den Anfang der Antwort.
     private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(90);
 
     // Danach fragt der Browser neu an und zeigt dabei, dass er noch darf.
     private static readonly TimeSpan MaxStream = TimeSpan.FromMinutes(10);
+
+    // Sonst hielte ein offener Stream das Ende der Toolbox 30 Sekunden auf. Kurze Antworten ohne Länge kommen noch durch.
+    private static readonly TimeSpan StreamEndsWithin = TimeSpan.FromSeconds(5);
 
     /// <summary>Gelten nur für die einzelne Verbindung.</summary>
     private static readonly HashSet<string> ConnectionHeaders = new(StringComparer.OrdinalIgnoreCase)
@@ -62,12 +66,11 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         ModuleLease lease;
         try
         {
-            lease = await processes.AcquireAsync(module, http.RequestAborted);
+            lease = await processes.AcquireAsync(module.Id, http.RequestAborted);
         }
         catch (RejectedException ex)
         {
-            http.Response.Headers.RetryAfter = "5";
-            await ProblemAsync(http, ex);
+            await RefuseAsync(http, ex);
             return;
         }
         using (lease)
@@ -77,7 +80,7 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
     private async Task ForwardAsync(HttpContext http, InstalledModule module, ModuleLease lease, string target)
     {
         using var limit = new CancellationTokenSource(Timeout.InfiniteTimeSpan, time);
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, http.RequestAborted);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, lease.Ending, http.RequestAborted);
         using var request = CreateRequest(http, target);
         var body = HasBody(http) ? new Body(http, limit) : null;
         if (body is not null)
@@ -97,6 +100,11 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         }
         catch (Exception) when (http.RequestAborted.IsCancellationRequested)
         {
+            return;
+        }
+        catch (Exception) when (lease.Refusal is not null)
+        {
+            await RefuseAsync(http, lease.Refusal!);
             return;
         }
         catch (Exception) when (body?.Failure is { } failure)
@@ -125,6 +133,13 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
 
         using (response)
             await AnswerAsync(http, module, lease, response, limit, either.Token);
+    }
+
+    private static Task RefuseAsync(HttpContext http, RejectedException reason)
+    {
+        if (reason.Status == StatusCodes.Status503ServiceUnavailable)
+            http.Response.Headers.RetryAfter = "5";
+        return ProblemAsync(http, reason);
     }
 
     private static HttpRequestMessage CreateRequest(HttpContext http, string target)
@@ -171,7 +186,10 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
                 http.Response.Headers[name] = new StringValues([.. values]);
 
         // Mit Länge ist es eine Datei und hat ein Ende. Ohne sie läse eine abgelaufene Sitzung sonst ewig mit.
-        limit.CancelAfter(response.Content.Headers.ContentLength is null ? MaxStream : Timeout.InfiniteTimeSpan);
+        var endless = response.Content.Headers.ContentLength is null;
+        limit.CancelAfter(endless ? MaxStream : Timeout.InfiniteTimeSpan);
+        using var stopping = endless
+            ? lifetime.ApplicationStopping.Register(() => limit.CancelAfter(StreamEndsWithin)) : default;
         try
         {
             // Sofort, denn bis zum ersten Stück kann es dauern.
@@ -187,7 +205,7 @@ public sealed class ModuleForwarder(ModuleProcesses processes, TimeProvider time
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
         {
-            if (ex is not OperationCanceledException && !http.RequestAborted.IsCancellationRequested)
+            if (ex is not OperationCanceledException && lease.Refusal is null && !http.RequestAborted.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Die Antwort von Modul {ModuleId} brach mittendrin ab", module.Id);
                 await lease.WaitForEndAsync(http.RequestAborted);

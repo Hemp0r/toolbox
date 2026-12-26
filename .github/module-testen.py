@@ -199,6 +199,9 @@ def write_token(database):
     insert(connection, "core_tokens", Id=str(uuid.uuid4()).upper(), UserId=user, Name="test", Access="Api",
            Hash=hashlib.sha256(TOKEN.encode()).hexdigest().upper(), Modules='["probe","probe2"]',
            CreatedAt=now.isoformat(" "), ExpiresAt=(now + datetime.timedelta(days=1)).isoformat(" "))
+    for module in ("probe", "probe2"):
+        # Ohne Eintrag dürfte sie niemand benutzen.
+        insert(connection, "core_modules", ModuleId=module, Disabled=0, Restricted=0)
     connection.commit()
     connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     connection.close()

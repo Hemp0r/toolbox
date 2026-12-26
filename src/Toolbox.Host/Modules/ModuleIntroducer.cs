@@ -1,35 +1,73 @@
 using Toolbox.Abstractions;
 using Toolbox.Host.Mcp;
+using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Modules;
 
 /// <summary>
-/// Richtet neue Module im eigenen Prozess ein: startet sie einmal, fragt nach ihren Werkzeugen und gibt diese den Agenten.
+/// Nimmt installierte Module in Betrieb und richtet neue im eigenen Prozess ein: startet sie einmal, fragt nach ihren Werkzeugen und gibt diese den Agenten.
 /// Im Hintergrund, damit der Kern darauf nicht wartet, und eines nach dem anderen, damit nie alle zugleich Speicher brauchen.
 /// </summary>
 public sealed class ModuleIntroducer(
-    ModuleCatalog catalog, ModuleCalls calls, ModuleProcesses processes, McpTools mcp, IServiceProvider services,
+    ModuleCatalog catalog, ModuleCalls calls, ModuleProcesses processes, McpTools mcp, ModuleEndpointSource endpoints,
+    IServiceProvider services,
     TimeProvider time, ILogger<ModuleIntroducer> logger) : BackgroundService
 {
     private static readonly TimeSpan FirstRetry = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan LongestRetry = TimeSpan.FromHours(1);
 
+    private readonly Lock _changing = new();
     private readonly SemaphoreSlim _wake = new(0);
     private readonly Dictionary<string, (TimeSpan Wait, DateTimeOffset At)> _retries = [];
 
     /// <summary>Sieht gleich nach, etwa weil ein Modul eingeschaltet wurde.</summary>
     public void Wake() => _wake.Release();
 
+    /// <summary>Ab jetzt antwortet dieses Modul unter seiner ID, mit Routen und Werkzeugen. Das bisherige ersetzt es.</summary>
+    /// <param name="info">Was es über sich sagt; null, wenn der Kern es erst noch fragen muss. Dafür braucht es <see cref="Wake"/>.</param>
+    /// <exception cref="InvalidOperationException">Ein Modul im Kern heißt schon so.</exception>
+    public void Show(InstalledModule module, ModuleInfo? info)
+    {
+        var entry = new ModuleEntry { Id = module.Id, Installed = module };
+        var runs = module is { Error: null, Manifest.Run: not null };
+        if (module.Error is { } error)
+            entry.Fail(error);
+        entry.Pending = runs && info is null;
+        lock (_changing)
+        {
+            catalog.Set(entry);
+            if (runs && info is not null)
+                Accept(entry, info);
+            else
+                mcp.Remove(module.Id);
+            if (runs)
+                endpoints.Add(module.Id);
+            else
+                endpoints.Remove(module.Id);
+        }
+    }
+
+    /// <summary>Das Modul gibt es nicht mehr. Seinen Prozess beendet der Aufrufer.</summary>
+    public void Hide(string moduleId)
+    {
+        lock (_changing)
+        {
+            catalog.Remove(moduleId);
+            endpoints.Remove(moduleId);
+            mcp.Remove(moduleId);
+        }
+    }
+
     /// <summary>Übernimmt die Werkzeuge eines Moduls. Stimmt daran etwas nicht, läuft das ganze Modul nicht.</summary>
-    public void Accept(ModuleEntry entry, ModuleInfo info)
+    private void Accept(ModuleEntry entry, ModuleInfo info)
     {
         string? error;
         try
         {
             error = McpTools.FindError(entry.Id, info.Tools.Select(tool => tool?.Name));
             if (error is null)
-                mcp.Add(entry.Installed!, info.Tools);
+                mcp.Set(entry.Installed!, info.Tools);
         }
         catch (Exception ex)
         {
@@ -38,6 +76,7 @@ public sealed class ModuleIntroducer(
         if (error is not null)
         {
             logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
+            mcp.Remove(entry.Id);
             entry.Fail(error);
         }
         entry.SetupError = null;
@@ -46,7 +85,7 @@ public sealed class ModuleIntroducer(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (catalog.Entries.Any(entry => entry.Pending))
+        while (!stoppingToken.IsCancellationRequested)
         {
             var wait = FirstRetry;
             // Keine Ausnahme darf hinaus: sie würde den ganzen Host beenden.
@@ -84,7 +123,14 @@ public sealed class ModuleIntroducer(
                 continue;
             try
             {
-                Accept(entry, await DescribeAsync(entry, ct));
+                var info = await DescribeAsync(entry, ct);
+                lock (_changing)
+                {
+                    // Inzwischen aktualisiert oder entfernt.
+                    if (catalog.Find(entry.Id) != entry)
+                        continue;
+                    Accept(entry, info);
+                }
                 if (!entry.IsActive)
                     await processes.StopAsync(entry.Id, ct);
             }

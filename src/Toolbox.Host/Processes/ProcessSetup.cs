@@ -13,6 +13,7 @@ public static class ProcessSetup
         services.AddHostedService(provider => provider.GetRequiredService<ModuleProcesses>());
         services.AddSingleton<ModuleForwarder>();
         services.AddSingleton<ModuleCalls>();
+        services.AddSingleton<ModuleEndpointSource>();
         services.AddSingleton<ModuleIntroducer>();
         services.AddHostedService(provider => provider.GetRequiredService<ModuleIntroducer>());
         return services;

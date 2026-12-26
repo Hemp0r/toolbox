@@ -29,7 +29,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
         ModuleLease lease;
         try
         {
-            lease = await processes.AcquireAsync(module, ct);
+            lease = await processes.AcquireAsync(module.Id, ct);
         }
         catch (RejectedException ex)
         {
@@ -56,7 +56,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
     public async Task<JsonElement?> ToolAsync(
         InstalledModule module, string tool, JsonElement arguments, ClaimsPrincipal agent, CancellationToken ct)
     {
-        using var lease = await processes.AcquireAsync(module, ct);
+        using var lease = await processes.AcquireAsync(module.Id, ct);
         using var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost" + ModuleProtocol.ToolsPath + tool);
         request.Content = JsonContent.Create(arguments);
         request.AddCaller(agent, ModuleProtocol.CallerAgent);
@@ -70,7 +70,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
     /// <summary>Lässt das Modul aufräumen. Musste der Kern es dafür wecken, schläft es danach gleich wieder.</summary>
     public async Task CleanupAsync(InstalledModule module, CancellationToken ct)
     {
-        var lease = await processes.AcquireAsync(module, ct);
+        var lease = await processes.AcquireAsync(module.Id, ct);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost" + ModuleProtocol.CleanupPath);
@@ -87,7 +87,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
         InstalledModule module, ModuleLease lease, HttpRequestMessage request, TimeSpan within, long maxBytes, CancellationToken ct)
     {
         using var limit = new CancellationTokenSource(within, time);
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, ct);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, lease.Ending, ct);
         HttpResponseMessage? response = null;
         try
         {
@@ -99,6 +99,8 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
             response?.Dispose();
             if (ct.IsCancellationRequested)
                 throw;
+            if (lease.Refusal is { } refusal)
+                throw refusal;
             if (ex is OperationCanceledException)
                 throw ModuleErrors.TooSlow(module);
             if (ex is HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded })
@@ -151,7 +153,8 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
         }
     }
 
-    private static async Task WriteDescriptionAsync(InstalledModule module, ModuleInfo info, CancellationToken ct)
+    /// <summary>Hebt auf, was das Modul über sich sagt.</summary>
+    public static async Task WriteDescriptionAsync(InstalledModule module, ModuleInfo info, CancellationToken ct)
     {
         // Erst daneben, damit nach einem Absturz keine halbe Datei gilt.
         var temporary = module.DescriptionFile + ".tmp";

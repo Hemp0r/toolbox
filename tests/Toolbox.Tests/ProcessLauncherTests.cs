@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Http.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
 using Toolbox.TestPackage;
@@ -12,10 +13,11 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
 {
     private readonly string _folder = ShortTemp.Create();
     private readonly RecordingLauncher _launcher = new();
+    private readonly ModuleCatalog _catalog = ModuleCatalog.Load([], [], [], NullLogger.Instance);
     private readonly ModuleProcesses _processes;
 
     public ProcessLauncherTests()
-        => _processes = new ModuleProcesses(_launcher, TimeProvider.System, NullLogger<ModuleProcesses>.Instance);
+        => _processes = new ModuleProcesses(_catalog, _launcher, TimeProvider.System, NullLogger<ModuleProcesses>.Instance);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -33,7 +35,7 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
         Environment.SetEnvironmentVariable("AUTH__CLIENTSECRET_TEST", "geheim");
         var module = TestPackages.InstallComplete(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), "probe");
 
-        using var lease = await _processes.AcquireAsync(module, Ct);
+        using var lease = await _processes.AcquireAsync(_catalog, module, Ct);
         var view = (await GetAsync<ProcessView>(lease, "/api/probe/process"))!;
 
         string[] expected =
@@ -50,13 +52,13 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
     public async Task Stop_is_orderly_and_kill_takes_children_along()
     {
         var module = TestPackages.InstallComplete(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), "probe");
-        (await _processes.AcquireAsync(module, Ct)).Dispose();
+        (await _processes.AcquireAsync(_catalog, module, Ct)).Dispose();
         await _processes.StopAsync("probe", Ct);
         Assert.Equal(0, await _launcher.Last!.Exited);
         // Aufgeräumt beendet: SQLite hat nichts neben der Datenbank liegen lassen.
         Assert.Equal(["module.db"], Directory.GetFiles(module.DataFolder).Select(Path.GetFileName));
 
-        using var lease = await _processes.AcquireAsync(module, Ct);
+        using var lease = await _processes.AcquireAsync(_catalog, module, Ct);
         var child = await GetAsync<int>(lease, "/api/probe/child");
         _launcher.Last.Kill();
         Assert.NotEqual(0, await _launcher.Last.Exited);
@@ -69,7 +71,7 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
     public async Task Output_is_kept()
     {
         var module = TestPackages.InstallComplete(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), "probe");
-        using var lease = await _processes.AcquireAsync(module, Ct);
+        using var lease = await _processes.AcquireAsync(_catalog, module, Ct);
         using var request = new HttpRequestMessage(HttpMethod.Get, "http://localhost/api/probe/fail");
         (await lease.Http.SendAsync(request, Ct)).Dispose();
         for (var i = 0; i < 100 && _processes.OutputOf("probe").Count == 0; i++)

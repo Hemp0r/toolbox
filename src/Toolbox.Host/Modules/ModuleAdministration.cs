@@ -51,7 +51,8 @@ public sealed class ModuleAdministration(
             var module = changed.GetValueOrDefault(id);
             return new ModuleRules(
                 module is not { Disabled: true },
-                module is not { Restricted: true },
+                // Ein Paket ohne Eintrag gehört niemandem, siehe ModuleAccess.
+                module is { Restricted: false } || module is null && catalog.Find(id) is not { Installed: not null },
                 [.. own[GrantKind.User].Select(Guid.Parse).Order()],
                 [.. own[GrantKind.Group].Order(StringComparer.CurrentCultureIgnoreCase)]);
         }
@@ -94,10 +95,9 @@ public sealed class ModuleAdministration(
             "Modul {ModuleId} geändert von {UserName} ({UserId}), an: {Enabled}, alle: {Everyone}, "
                 + "Nutzer: {Users}, Gruppen: {Groups}",
             moduleId, user.Name, user.Id, rules.Enabled, rules.Everyone, rules.Users, rules.Groups);
-        // Ohne zu warten: Neue Anfragen weist der Kern schon ab, und ein hängendes Modul bräuchte 10 Sekunden.
+        // Auch für die, die gerade auf den Start warten: Sie weckten es sonst wieder.
+        processes.SetEnabled(moduleId, rules.Enabled);
         if (rules.Enabled)
             introducer.Wake();
-        else
-            _ = processes.StopAsync(moduleId, CancellationToken.None);
     }
 }

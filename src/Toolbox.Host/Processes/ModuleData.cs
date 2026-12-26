@@ -8,7 +8,7 @@ namespace Toolbox.Host.Processes;
 /// Liest den Stand der Daten eines Moduls direkt aus dem Kopf der SQLite-Datei. Die Datei gehört dem Modul, deshalb öffnet
 /// der Kern sie dafür nicht als Datenbank und folgt keiner Verknüpfung.
 /// </summary>
-internal static class ModuleData
+public static class ModuleData
 {
     // "SQLite format 3" und ein Nullbyte; bei 60 steht "PRAGMA user_version".
     private static ReadOnlySpan<byte> Magic => "SQLite format 3\0"u8;
@@ -43,4 +43,4 @@ internal static class ModuleData
 }
 
 /// <summary>Warum ein Modul nicht startet, als Text für den Admin.</summary>
-internal sealed class ModuleStartException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class ModuleStartException(string message, Exception? inner = null) : Exception(message, inner);
