@@ -41,7 +41,8 @@ document.getElementById('neu').addEventListener('submit', async event => {
 });
 input.addEventListener('input', () => draft.set(input.value));
 draft.get().then(text => input.value ||= text);
-load();
+// Darauf warten die Tests.
+window.loaded = load();
 
 // Für jede Funktion ein Knopf mit Ergebnis, zum Ausprobieren in jedem Browser.
 let path = '';
