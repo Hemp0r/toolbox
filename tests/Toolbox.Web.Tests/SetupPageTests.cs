@@ -17,12 +17,16 @@ public sealed class SetupPageTests : WebTest
     {
         Services.GetRequiredService<NavigationManager>().NavigateTo("setup");
         Api.User = Api.User with { Setup = true };
-        Api.Overview = new(
+        Api.Overview = Api.Overview with
+        {
+            Modules =
             [
                 new("snippets", true, null, new(true, true, [], [])),
                 new("bilder", true, null, new(false, false, [Anna.Id], [])),
             ],
-            [Anna], ["familie"], true);
+            Users = [Anna],
+            Groups = ["familie"],
+        };
     }
 
     private IRenderedComponent<Setup> OpenPage()
@@ -48,6 +52,19 @@ public sealed class SetupPageTests : WebTest
 
         Assert.Equal("Richte die Toolbox ein", page.Find("h1").TextContent);
         Assert.Contains(expected, page.Find(".einleitung").TextContent);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Says_what_the_server_can_protect(bool files)
+    {
+        Api.Overview = Api.Overview with { Protection = new(files, false, true) };
+
+        var page = OpenPage();
+
+        Assert.Contains($"Schutz: Dateien {(files ? "ja" : "nein")} · Netz nein · Signale ja", page.Markup);
+        Assert.Equal(!files, page.Markup.Contains("Dieser Server kann Module nicht abschotten."));
     }
 
     [Fact]

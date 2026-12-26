@@ -110,8 +110,29 @@ textarea { padding: 14px; font: 15px/1.5 ui-monospace, monospace; resize: vertic
 .auswahl input, .schalter input { flex: none; width: 20px; min-height: 0; height: 20px; margin: 0; padding: 0; accent-color: var(--akzent); }
 
 /* Regeln eines Moduls: je Abschnitt eine Zeile. */
-.zeile > .auswahl, .zeile > .felder, .zeile > .speichern { margin-top: 10px; }
+.zeile > .auswahl, .zeile > .felder, .zeile > .speichern, .rechte > *, .paket > *, .rolle > * { margin: 10px 0 0; }
 .zeile > .nebentext { margin: 6px 0 0; }
+.rolle summary { min-height: 44px; padding: 10px 0; cursor: pointer; }
+.rechte, .paket { margin-top: 14px; border-top: 1px dashed #B9C6C2; }
+.paket:first-child { margin-top: 0; border-top: 0; }
+.paket h3 { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.paket h3:focus { outline: none; }
+.paket dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; }
+.paket dt { color: var(--nebentext); }
+.paket dd { margin: 0; overflow-wrap: anywhere; }
+.paket p { max-width: 60ch; overflow-wrap: anywhere; }
+.ausgabe { max-height: 320px; margin: 14px 0 0; padding: 12px; overflow: auto; border-radius: 8px; background: var(--grund); font: 13px/1.45 ui-monospace, monospace; }
+.fuss { display: flex; flex-direction: column; align-items: start; gap: 8px; margin-top: 20px; }
+.fuss p { max-width: 60ch; margin: 0; }
+.fuss .paket, .fuss .zeile-text { width: 100%; }
+.fuss > .zeile-text { flex: none; }
+.fuss progress { display: block; width: 100%; accent-color: var(--akzent); }
+/* Die Auswahl selbst ist unsichtbar, den Fokus zeigt ihr Knopf. */
+.datei { position: relative; }
+.datei:focus-within { outline: 3px solid var(--akzent); outline-offset: 2px; }
+.auftrag { overflow-wrap: anywhere; }
+.meldung:focus { outline: none; }
+.meldung:empty { display: none; }
 .speichern { align-items: center; }
 
 .auswahl .erklaerung { flex-basis: 100%; }

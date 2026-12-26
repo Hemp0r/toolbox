@@ -166,6 +166,58 @@ public sealed class PackageEndpointsTests : IDisposable
         Assert.All(Directory.GetDirectories(_factory.ModulesDirectory), folder => Assert.Equal(Staging, folder));
     }
 
+    /// <summary>Die Webseite versteht jede Antwort, und der Server jede ihrer Anfragen.</summary>
+    [Fact]
+    public async Task Client_of_the_page_speaks_the_same_language()
+    {
+        var client = new Toolbox.Client.ToolboxClient(await _factory.CreateAdminClient("anna"));
+        var user = await _factory.UserId("anna");
+        var zip = await File.ReadAllBytesAsync(TestPackages.Zip(_zips, "neu", "1.0.0", manifest: json => json["roles"] =
+            new JsonArray(new JsonObject { ["id"] = "editor", ["name"] = "Bearbeiten", ["description"] = "Darf ändern" })), Ct);
+
+        var upload = await client.CreatePackageUploadAsync(zip.Length, Ct);
+        Assert.Equal(300, await client.UploadPackagePartAsync(upload.Id, 0, zip.AsMemory(0, 300), Ct));
+        // Der Teil war schon da: Es geht dort weiter, wo der Server steht.
+        Assert.Equal(300, await client.UploadPackagePartAsync(upload.Id, 0, zip.AsMemory(0, 300), Ct));
+        Assert.Equal(zip.Length, await client.UploadPackagePartAsync(upload.Id, 300, zip.AsMemory(300), Ct));
+        var package = await client.CheckPackageAsync(upload.Id, Ct);
+        await client.InstallModuleAsync("neu", package.Content, new(true, false, [user], [],
+            new Dictionary<string, Toolbox.Client.RoleRules> { ["editor"] = new([user], []) }), Ct);
+        await Done();
+
+        var overview = await client.GetModuleOverviewAsync(Ct);
+        var module = overview.Modules.Single(m => m.Id == "neu");
+        Assert.Equal((true, "1.0.0", Toolbox.Client.PackageSource.Upload),
+            (overview.AllowUpload, module.Package!.Version, module.Package.Source));
+        Assert.Equal([user], module.Rules.Roles!["editor"].Users);
+        // So schaltet die Seite ab, ohne die Rollen zu kennen.
+        await client.SetModuleRulesAsync("neu", module.Rules with { Enabled = false, Roles = null }, Ct);
+        module = (await client.GetModuleOverviewAsync(Ct)).Modules.Single(m => m.Id == "neu");
+        Assert.False(module.Rules.Enabled);
+        Assert.Equal([user], module.Rules.Roles!["editor"].Users);
+        Assert.NotNull(await client.GetModuleOutputAsync("neu", Ct));
+
+        await client.RemoveModuleAsync("neu", deleteData: false, Ct);
+        await Done();
+        Assert.Equal("neu", Assert.Single((await client.GetModuleOverviewAsync(Ct)).Leftovers).Id);
+        await client.DeleteModuleDataAsync("neu", Ct);
+        Assert.Empty((await client.GetModuleOverviewAsync(Ct)).Leftovers);
+
+        async Task Done()
+        {
+            for (var i = 0; i < 1500; i++)
+            {
+                if ((await client.GetModuleOverviewAsync(Ct)).Job is { Done: true } job)
+                {
+                    Assert.Null(job.Error);
+                    return;
+                }
+                await Task.Delay(20, Ct);
+            }
+            Assert.Fail("Der Auftrag wird nicht fertig.");
+        }
+    }
+
     [Fact]
     public async Task Upload_continues_after_a_lost_answer()
     {

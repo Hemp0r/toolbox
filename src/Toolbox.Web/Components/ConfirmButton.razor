@@ -3,13 +3,13 @@
 {
     <div class="rueckfrage" role="group" aria-label="@Question">
         <span>@Question</span>
-        <button type="button" class="knopf-rand gefahr" aria-describedby="@DescribedBy" @onclick="ConfirmAsync">@Label</button>
+        <button type="button" class="@Style" aria-describedby="@DescribedBy" @onclick="ConfirmAsync">@Label</button>
         <button type="button" class="knopf-rand" @ref="_cancel" aria-describedby="@DescribedBy" @onclick="() => Ask(false)">Abbrechen</button>
     </div>
 }
 else
 {
-    <button type="button" class="knopf-rand gefahr" @ref="_button" aria-describedby="@DescribedBy" @onclick="() => Ask(true)">@Label</button>
+    <button type="button" class="@Style" @ref="_button" aria-describedby="@DescribedBy" @onclick="() => Ask(true)">@Label</button>
 }
 
 @code {
@@ -28,8 +28,14 @@ else
     [Parameter]
     public string? DescribedBy { get; set; }
 
+    /// <summary>Ob es sich nicht ohne Weiteres zurücknehmen lässt.</summary>
+    [Parameter]
+    public bool Danger { get; set; } = true;
+
     [Parameter]
     public EventCallback OnConfirm { get; set; }
+
+    private string Style => Danger ? "knopf-rand gefahr" : "knopf-rand";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

@@ -1,0 +1,157 @@
+@* Lädt ein Paket in Teilen hoch und lässt es prüfen. *@
+@using Microsoft.AspNetCore.Components.Forms
+@implements IDisposable
+@inject Session Session
+@inject TimeProvider Time
+@inject ToolboxClient Toolbox
+
+@if (_checked is { } package)
+{
+    <InstallDialog @key="package.Content" Package="package" Overview="Overview" Blocked="Blocked" OnStarted="StartedAsync" OnCancel="DiscardAsync" />
+}
+else if (_file is { } file)
+{
+    <div class="zeile-text">
+        <span><bdi>@file.Name</bdi>: @(_sent < file.Size ? $"{FileSize.Text(_sent)} von {FileSize.Text(file.Size)}" : "wird geprüft …")</span>
+        <progress max="@file.Size" value="@_sent" aria-label="Fortschritt"></progress>
+    </div>
+    <button type="button" class="knopf-rand" @onclick="DiscardAsync">Abbrechen</button>
+}
+@* Bleibt auch während des Uploads stehen, denn daraus liest der Browser die Datei. *@
+<div hidden="@(_file is not null || _checked is not null)">
+    <label class="knopf-rand datei">Paket hochladen<InputFile @key="_choice" class="nur-vorleser" accept=".zip" OnChange="e => UploadAsync(e.File)" /></label>
+</div>
+@if (_error is not null)
+{
+    <p class="fehler" role="alert">@_error</p>
+}
+
+@code {
+    /// <summary>Der Proxy lässt nach der Anleitung nur 32 MB durch.</summary>
+    public const int PartBytes = 20_000_000;
+
+    private const int MaxRetries = 5;
+
+    // Bei langsamer Leitung, denn für jeden Teil gilt das Zeitlimit des Proxys.
+    private const int MinPartBytes = 1_000_000;
+
+    private CancellationTokenSource _stop = new();
+    private IBrowserFile? _file;
+    private PackageUploadState? _upload;
+    private PackagePreview? _checked;
+    private long _sent;
+    // Ein neues Feld je Auswahl, sonst ließe sich dieselbe Datei kein zweites Mal wählen.
+    private int _choice;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public required ModuleOverview Overview { get; set; }
+
+    [Parameter]
+    public bool Blocked { get; set; }
+
+    [Parameter]
+    public EventCallback OnStarted { get; set; }
+
+    public void Dispose() => _stop.Cancel();
+
+    private async Task UploadAsync(IBrowserFile file)
+    {
+        var stop = _stop = new CancellationTokenSource();
+        (_file, _sent, _error) = (file, 0, null);
+        PackagePreview? package = null;
+        try
+        {
+            var error = await Session.TryAsync(async () =>
+            {
+                var upload = new PackageUploadState((await Toolbox.CreatePackageUploadAsync(file.Size, stop.Token)).Id);
+                _upload = upload;
+                await SendAsync(file, upload, stop.Token);
+                package = await RetryAsync(() => Toolbox.CheckPackageAsync(upload.Id, stop.Token), stop.Token);
+            });
+            if (stop.IsCancellationRequested)
+                return;
+            (_error, _checked) = (error, package);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            _error = "Die Datei lässt sich nicht lesen. Wurde sie inzwischen geändert?";
+        }
+        _file = null;
+        _choice++;
+    }
+
+    private async Task SendAsync(IBrowserFile file, PackageUploadState upload, CancellationToken ct)
+    {
+        await using var content = file.OpenReadStream(long.MaxValue, ct);
+        // Bleibt im Speicher, bis der Server ihn hat, denn zurück geht es in dieser Datei nicht.
+        var buffer = new byte[Math.Min(PartBytes, file.Size)];
+        for (long start = 0; start < file.Size;)
+        {
+            var length = await content.ReadAtLeastAsync(buffer, (int)Math.Min(buffer.Length, file.Size - start), cancellationToken: ct);
+            for (var end = start + length; _sent < end;)
+            {
+                var next = await RetryAsync(() =>
+                {
+                    var part = buffer.AsMemory((int)(_sent - start), (int)Math.Min(upload.PartBytes, end - _sent));
+                    return Toolbox.UploadPackagePartAsync(upload.Id, _sent, part, ct);
+                }, ct, () => upload.PartBytes = Math.Max(MinPartBytes, upload.PartBytes / 2));
+                if (next < start || next > end)
+                    throw new ToolboxException(ToolboxError.Rejected, "Der Upload passt nicht mehr zu dieser Datei. Fang noch einmal an.");
+                _sent = next;
+                StateHasChanged();
+            }
+            start += length;
+        }
+    }
+
+    /// <summary>Wiederholt, solange die Toolbox nur gerade nicht erreichbar ist.</summary>
+    private async Task<T> RetryAsync<T>(Func<Task<T>> action, CancellationToken ct, Action? onFailure = null)
+    {
+        for (var failures = 0; ; failures++)
+            try
+            {
+                return await action();
+            }
+            catch (ToolboxException ex) when (ex.Error == ToolboxError.Unreachable && failures < MaxRetries)
+            {
+                onFailure?.Invoke();
+                await Task.Delay(TimeSpan.FromSeconds(1 << failures), Time, ct);
+            }
+    }
+
+    private Task StartedAsync()
+    {
+        (_checked, _upload) = (null, null);
+        return OnStarted.InvokeAsync();
+    }
+
+    /// <summary>Auch auf dem Server. Klappt das nicht, verfällt das Paket dort nach einer Stunde.</summary>
+    private async Task DiscardAsync()
+    {
+        await _stop.CancelAsync();
+        var upload = _upload;
+        (_file, _checked, _upload) = (null, null, null);
+        _choice++;
+        if (upload is null)
+            return;
+        try
+        {
+            await Toolbox.DeletePackageUploadAsync(upload.Id, CancellationToken.None);
+        }
+        catch (ToolboxException)
+        {
+        }
+    }
+
+    private sealed class PackageUploadState(Guid id)
+    {
+        public Guid Id => id;
+
+        public int PartBytes { get; set; } = PackageUpload.PartBytes;
+    }
+}

@@ -1,0 +1,51 @@
+@* Wer ein Modul benutzen darf und wer darin welche Rolle hat. *@
+<fieldset class="auswahl" aria-describedby="@DescribedBy">
+    <legend>Zugriff</legend>
+    <label><input type="radio" name="@($"zugriff-{Id}")" checked="@Value.Everyone" @onchange="() => ChangeAsync(Value with { Everyone = true })" />Alle</label>
+    <label><input type="radio" name="@($"zugriff-{Id}")" checked="@(!Value.Everyone)" @onchange="() => ChangeAsync(Value with { Everyone = false })" />Auswählen</label>
+</fieldset>
+@if (!Value.Everyone)
+{
+    <SubjectPicker Overview="Overview" DescribedBy="@DescribedBy" Explain Value="new(Value.Users, Value.Groups)" ValueChanged="chosen => ChangeAsync(Value with { Users = chosen.Users, Groups = chosen.Groups })" />
+}
+@if (Roles.Count > 0)
+{
+    <p class="nebentext">Rollen gelten nur für die, die das Modul auch benutzen dürfen.</p>
+}
+@foreach (var role in Roles)
+{
+    var holders = HoldersOf(role);
+    <details class="rolle" @key="role.Id">
+        <summary><span id="@($"rolle-{Id}-{role.Id}")">Rolle „<bdi>@role.Name</bdi>“</span>: <bdi>@Overview.Summary(holders.Users, holders.Groups)</bdi></summary>
+        <p class="nebentext"><bdi>@role.Description</bdi></p>
+        <SubjectPicker Overview="Overview" DescribedBy="@($"rolle-{Id}-{role.Id}")" Value="holders" ValueChanged="chosen => ChangeRoleAsync(role, chosen)" />
+    </details>
+}
+
+@code {
+    /// <summary>Die ID des Moduls.</summary>
+    [Parameter, EditorRequired]
+    public required string Id { get; set; }
+
+    [Parameter, EditorRequired]
+    public required string DescribedBy { get; set; }
+
+    [Parameter, EditorRequired]
+    public required ModuleOverview Overview { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ModuleRole> Roles { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public required ModuleRules Value { get; set; }
+
+    [Parameter]
+    public EventCallback<ModuleRules> ValueChanged { get; set; }
+
+    private Task ChangeAsync(ModuleRules rules) => ValueChanged.InvokeAsync(rules);
+
+    private Task ChangeRoleAsync(ModuleRole role, RoleRules holders)
+        => ChangeAsync(Value with { Roles = Roles.ToDictionary(r => r.Id, r => r.Id == role.Id ? holders : HoldersOf(r)) });
+
+    private RoleRules HoldersOf(ModuleRole role) => Value.Roles?.GetValueOrDefault(role.Id) ?? new([], []);
+}

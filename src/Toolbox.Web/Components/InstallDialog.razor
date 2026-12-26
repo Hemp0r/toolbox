@@ -1,0 +1,133 @@
+@* Zeigt, was ein Paket will, bevor es jemand einspielt. Alle Texte daraus stammen von seinem Autor. *@
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+<div class="paket" role="group" aria-labelledby="@TitleId">
+    <h3 id="@TitleId" tabindex="-1" @ref="_title"><bdi>@Package.Name</bdi> @(IsUpdate ? $"von {Package.Installed} auf {Package.Version} aktualisieren?" : $"{Package.Version} installieren?")</h3>
+    <p><bdi>@Package.Description</bdi></p>
+    @if (Package.Error is not null)
+    {
+        <p class="fehler" role="alert"><bdi>@Package.Error</bdi></p>
+    }
+    else
+    {
+        <dl>
+            <dt>@(IsUpdate ? "Neue Rechte" : "Rechte")</dt>
+            <dd>@(Rights.Count == 0 ? "keine" : string.Join(", ", Rights.Select(ModuleTexts.Right)))</dd>
+            <dt>@(IsUpdate ? "Lädt neu nach" : "Lädt nach")</dt>
+            <dd>
+                @if (Downloads.Count == 0)
+                {
+                    @:nichts
+                }
+                @foreach (var download in Downloads)
+                {
+                    <div><bdi>@download.Name</bdi> von <bdi>@download.Host</bdi>, @FileSize.Text(download.Size)</div>
+                }
+            </dd>
+            @if (Package.Roles.Count > 0 && !IsUpdate)
+            {
+                <dt>Rollen</dt>
+                <dd>
+                    @foreach (var role in Package.Roles)
+                    {
+                        <div><bdi>@role.Name</bdi></div>
+                    }
+                </dd>
+            }
+        </dl>
+        @if (!IsUpdate)
+        {
+            <AccessRules Id="@Package.Id" DescribedBy="@TitleId" Overview="Overview" Roles="Package.Roles" @bind-Value="_rules" />
+        }
+        @if (Package.Source == PackageSource.Upload)
+        {
+            <p>Installiere nur, wem du vertraust. Der Schutz hilft gegen Fehler, nicht sicher gegen Böswillige.</p>
+            @if (!Overview.Protection.Files)
+            {
+                <p class="fehler">@ModuleTexts.Unprotected</p>
+            }
+        }
+    }
+    <div class="knoepfe">
+        <button type="button" class="knopf-rand" @onclick="OnCancel">Abbrechen</button>
+        @if (Package.Error is null)
+        {
+            if (!IsUpdate && _rules.IsForNobody(Overview))
+            {
+                <ConfirmButton Label="Installieren" Question="Dann kann niemand das Modul benutzen." DescribedBy="@TitleId" OnConfirm="ConfirmAsync" />
+            }
+            else
+            {
+                <button type="button" class="knopf" disabled="@(_busy || Blocked)" @onclick="ConfirmAsync">@(IsUpdate ? "Aktualisieren" : "Installieren")</button>
+            }
+        }
+    </div>
+    @if (_error is not null)
+    {
+        <p class="fehler" role="alert">@_error</p>
+    }
+</div>
+
+@code {
+    private ModuleRules _rules = new(true, true, [], []);
+    private ElementReference _title;
+    private bool _busy;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public required PackagePreview Package { get; set; }
+
+    [Parameter, EditorRequired]
+    public required ModuleOverview Overview { get; set; }
+
+    /// <summary>Gerade läuft ein anderer Auftrag.</summary>
+    [Parameter]
+    public bool Blocked { get; set; }
+
+    /// <summary>Der Auftrag hat begonnen.</summary>
+    [Parameter]
+    public EventCallback OnStarted { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private bool IsUpdate => Package.Installed is not null;
+
+    private IReadOnlyList<string> Rights => IsUpdate ? Package.NewRights : Package.Rights;
+
+    private IReadOnlyList<PackageDownload> Downloads => IsUpdate ? Package.NewDownloads : Package.Downloads;
+
+    private string TitleId => $"paket-{Package.Id}";
+
+    protected override void OnInitialized()
+    {
+        // War es schon einmal da, gelten die Regeln von damals weiter, auch wenn es abgeschaltet war.
+        if (Overview.Leftovers.FirstOrDefault(left => left.Id == Package.Id) is { } before)
+            _rules = before.Rules with
+            {
+                Enabled = true,
+                Roles = Package.Roles.Count == 0
+                    ? null : Package.Roles.ToDictionary(role => role.Id, role => before.Rules.Roles?.GetValueOrDefault(role.Id) ?? new([], [])),
+            };
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await _title.FocusAsync();
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        _error = await Session.TryAsync(() => IsUpdate
+            ? Toolbox.UpdateModuleAsync(Package.Id, Package.Content, CancellationToken.None)
+            : Toolbox.InstallModuleAsync(Package.Id, Package.Content, _rules, CancellationToken.None));
+        _busy = false;
+        if (_error is null)
+            await OnStarted.InvokeAsync();
+    }
+}

@@ -43,7 +43,16 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     public Me User { get; set; } = new(Guid.NewGuid(), "anna");
 
     /// <summary>Nur für Admins und in der Einrichtung.</summary>
-    public ModuleOverview Overview { get; set; } = new([], [], [], true);
+    public ModuleOverview Overview { get; set; } = new(
+        [], [], [], GroupsEnabled: true, "1.0", new(true, true, true), AllowUpload: false, [], [], Job: null);
+
+    /// <summary>Was die Prüfung eines hochgeladenen Pakets ergibt.</summary>
+    public PackagePreview? Checked { get; set; }
+
+    /// <summary>So viele Bytes des Pakets sind da.</summary>
+    public long PackageReceived { get; set; }
+
+    public List<string> Output { get; } = [];
 
     private DateTimeOffset Now => time.GetUtcNow() + ClockOffset;
 
@@ -80,7 +89,12 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
+        var body = request.Content switch
+        {
+            null => "",
+            ReadOnlyMemoryContent part => $"{(await part.ReadAsByteArrayAsync(ct)).Length} Bytes",
+            var content => await content.ReadAsStringAsync(ct),
+        };
         var line = $"{request.Method} {request.RequestUri!.PathAndQuery} {body}".TrimEnd();
         Requests.Add(line);
         var response = Answer(request, body);
@@ -107,7 +121,15 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("GET", ["api", "modules"]) => Json(OtherModules.Prepend(Module)),
             ("GET", ["api", "modules", "admin"]) => User.Admin || User.Setup ? Json(Overview) : Problem(HttpStatusCode.Forbidden),
             ("POST", ["api", "modules", "setup"]) => CompleteSetup(),
-            ("PUT", ["api", "modules", _, "access"]) => new HttpResponseMessage(HttpStatusCode.NoContent),
+            ("PUT", ["api", "modules", var module, "access"]) => SetRules(module, body),
+            ("POST", ["api", "modules", "uploads"]) => Json(new CreatedPackageUpload(PackageId), HttpStatusCode.Created),
+            ("PUT", ["api", "modules", "uploads", _]) => ReceivePackage(request, body),
+            ("POST", ["api", "modules", "uploads", _, "check"]) => Json(Checked!),
+            ("DELETE", ["api", "modules", "uploads", _]) => new HttpResponseMessage(HttpStatusCode.NoContent),
+            ("DELETE", ["api", "modules", _, "data"]) => new HttpResponseMessage(HttpStatusCode.NoContent),
+            ("GET", ["api", "modules", _, "output"]) => Json(Output),
+            ("POST", ["api", "modules", _, "install" or "update" or "back" or "remove"])
+                => new HttpResponseMessage(HttpStatusCode.Accepted),
             ("GET", ["api", "snippets"]) => List(HttpUtility.ParseQueryString(request.RequestUri.Query)),
             ("POST", ["api", "snippets"]) => Create(body),
             ("GET", ["api", "snippets", _, "raw"]) => Snippets.Find(s => s.Id == id) is { } snippet
@@ -129,6 +151,35 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("DELETE", ["api", "tokens", _]) => Deleted(Tokens.RemoveAll(t => t.Id == id)),
             _ => throw new InvalidOperationException(Requests[^1]),
         };
+    }
+
+    public static readonly Guid PackageId = Guid.Parse("0190a000-0000-7000-8000-0000000000ff");
+
+    private HttpResponseMessage SetRules(string id, string body)
+    {
+        var rules = JsonSerializer.Deserialize<ModuleRules>(body, JsonSerializerOptions.Web)!;
+        Overview = Overview with
+        {
+            Modules =
+            [
+                .. Overview.Modules.Select(module => module.Id == id
+                    ? module with { Rules = rules with { Roles = rules.Roles ?? module.Rules.Roles } } : module),
+            ],
+        };
+        return new HttpResponseMessage(HttpStatusCode.NoContent);
+    }
+
+    private HttpResponseMessage ReceivePackage(HttpRequestMessage request, string body)
+    {
+        var offset = long.Parse(HttpUtility.ParseQueryString(request.RequestUri!.Query)["offset"]!);
+        if (offset != PackageReceived)
+            return new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = new StringContent(
+                    $$"""{"detail":"Falsche Stelle.","offset":{{PackageReceived}}}""", Encoding.UTF8, "application/problem+json"),
+            };
+        PackageReceived += long.Parse(body.Split(' ')[0]);
+        return new HttpResponseMessage(HttpStatusCode.NoContent);
     }
 
     private HttpResponseMessage CompleteSetup()

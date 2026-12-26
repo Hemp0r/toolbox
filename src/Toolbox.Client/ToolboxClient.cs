@@ -46,6 +46,63 @@ public sealed class ToolboxClient(HttpClient http)
         => ExecuteAsync(HttpMethod.Post, $"{Modules}/setup",
             JsonBody(new CompleteSetupRequest(modules), Default.CompleteSetupRequest), ct);
 
+    /// <summary>Meldet ein Paket an. Ein anderes, das gerade hochgeladen wird, verfällt dabei.</summary>
+    public Task<CreatedPackageUpload> CreatePackageUploadAsync(long size, CancellationToken ct)
+        => ReadAsync(HttpMethod.Post, $"{Modules}/uploads",
+            JsonBody(new CreatePackageUploadRequest(size), Default.CreatePackageUploadRequest), Default.CreatedPackageUpload, ct);
+
+    /// <summary>Hängt höchstens 20 MB an.</summary>
+    /// <returns>Wo es weitergeht. Das muss nicht hinter diesem Teil sein: Vielleicht war er schon da.</returns>
+    public async Task<long> UploadPackagePartAsync(Guid id, long offset, ReadOnlyMemory<byte> part, CancellationToken ct)
+    {
+        using var response = await SendAsync(
+            HttpMethod.Put, $"{Modules}/uploads/{id}?offset={offset}", new ReadOnlyMemoryContent(part), ct);
+        if (response.StatusCode == HttpStatusCode.Conflict
+            && Parse(await response.Content.ReadAsByteArrayAsync(ct), Default.WrongOffset) is { } wrong)
+            return wrong.Offset;
+        if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge && MediaType(response) != ProblemJson)
+            throw new ToolboxException(
+                ToolboxError.Rejected, "Der Reverse Proxy lässt keine Teile von 20 MB durch (client_max_body_size).");
+        await EnsureAsync(response, response.StatusCode == HttpStatusCode.NoContent, ct);
+        return offset + part.Length;
+    }
+
+    /// <summary>Prüft das hochgeladene Paket. Eingespielt wird es dabei noch nicht.</summary>
+    public Task<PackagePreview> CheckPackageAsync(Guid id, CancellationToken ct)
+        => ReadAsync(HttpMethod.Post, $"{Modules}/uploads/{id}/check", null, Default.PackagePreview, ct);
+
+    public Task DeletePackageUploadAsync(Guid id, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Delete, $"{Modules}/uploads/{id}", ct);
+
+    /// <summary>Beginnt das Installieren. Wie es steht, sagt <see cref="ModuleOverview.Job"/>.</summary>
+    /// <param name="content">Aus der Vorschau, die der Admin bestätigt hat.</param>
+    public Task InstallModuleAsync(string id, string content, ModuleRules rules, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/{Uri.EscapeDataString(id)}/install",
+            JsonBody(new InstallModuleRequest(content, rules), Default.InstallModuleRequest), ct);
+
+    /// <inheritdoc cref="InstallModuleAsync"/>
+    public Task UpdateModuleAsync(string id, string content, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/{Uri.EscapeDataString(id)}/update",
+            JsonBody(new UpdateModuleRequest(content), Default.UpdateModuleRequest), ct);
+
+    /// <summary>Beginnt den Wechsel zur vorigen Version.</summary>
+    public Task GoBackAsync(string id, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/{Uri.EscapeDataString(id)}/back", ct);
+
+    /// <summary>Beginnt das Entfernen.</summary>
+    /// <param name="deleteData">Auch Daten, Sicherungen und Rechte. Das lässt sich nicht zurücknehmen.</param>
+    public Task RemoveModuleAsync(string id, bool deleteData, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/{Uri.EscapeDataString(id)}/remove",
+            JsonBody(new RemoveModuleRequest(deleteData), Default.RemoveModuleRequest), ct);
+
+    /// <summary>Löscht, was von einem entfernten Modul noch da ist.</summary>
+    public Task DeleteModuleDataAsync(string id, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Delete, $"{Modules}/{Uri.EscapeDataString(id)}/data", ct);
+
+    /// <summary>Die letzten Zeilen, die ein Modul ausgegeben hat.</summary>
+    public Task<IReadOnlyList<string>> GetModuleOutputAsync(string id, CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, $"{Modules}/{Uri.EscapeDataString(id)}/output", null, Default.IReadOnlyListString, ct);
+
     /// <param name="page">Die erste Seite ist 1.</param>
     public Task<SnippetPage> ListSnippetsAsync(int page, int pageSize, CancellationToken ct)
         => ReadAsync(HttpMethod.Get, $"{Snippets}?page={page}&pageSize={pageSize}", null, Default.SnippetPage, ct);
@@ -157,7 +214,7 @@ public sealed class ToolboxClient(HttpClient http)
     private async Task ExecuteAsync(HttpMethod method, string path, HttpContent? body, CancellationToken ct)
     {
         using var response = await SendAsync(method, path, body, ct);
-        await EnsureAsync(response, response.StatusCode == HttpStatusCode.NoContent, ct);
+        await EnsureAsync(response, response.StatusCode is HttpStatusCode.NoContent or HttpStatusCode.Accepted, ct);
     }
 
     private static async Task<string> TextAsync(HttpResponseMessage response, CancellationToken ct)

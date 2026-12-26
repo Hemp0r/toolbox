@@ -37,6 +37,7 @@ else
                 }
             </ul>
         </section>
+        <section class="fuss"><ProtectionLine Value="_overview.Protection" /></section>
         <div class="knoepfe abschluss">
             <button type="button" class="knopf-rand" @onclick="PostponeAsync">Später</button>
             @if (ForNobody is { Length: > 0 } names)
@@ -68,8 +69,8 @@ else
     private string? _error;
 
     private string ForNobody => string.Join(", ", _overview!.Modules
-        .Where(module => ModuleAccessEditor.IsForNobody(_rules[module.Id], _overview))
-        .Select(module => ModuleNames.Title(module.Id)));
+        .Where(module => _rules[module.Id].IsForNobody(_overview!))
+        .Select(module => module.Title()));
 
     protected override async Task OnInitializedAsync() => _error = await Session.TryAsync(async () =>
     {
