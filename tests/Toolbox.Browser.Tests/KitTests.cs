@@ -33,6 +33,18 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
     }
 
     [Theory, InBoth]
+    public async Task Empty_list_leaves_no_line(string browser)
+        => Assert.Equal("none block", await (await OpenKitAsync(browser)).EvaluateAsync<string>("""
+            () => {
+                const list = kit.el('ul', { class: 'kit-list' });
+                document.body.append(list);
+                const empty = getComputedStyle(list).display;
+                list.append(kit.el('li', null, 'Eins'));
+                return `${empty} ${getComputedStyle(list).display}`;
+            }
+            """));
+
+    [Theory, InBoth]
     public async Task Copy_button_shows_the_text_when_copying_fails(string browser)
     {
         var frame = await OpenKitAsync(browser);

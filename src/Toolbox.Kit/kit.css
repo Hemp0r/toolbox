@@ -39,6 +39,8 @@ a { color: var(--kit-accent); }
 .kit-field > textarea { padding: 12px; resize: vertical; }
 
 .kit-list { margin: 0; padding: 0; border: 1px solid var(--kit-line); border-radius: 10px; background: var(--kit-surface); list-style: none; }
+/* Sonst zeigt sie beim Laden einen Strich. */
+.kit-list:empty { display: none; }
 .kit-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; }
 .kit-list > li + li { border-top: 1px solid var(--kit-line); }
 .kit-text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
