@@ -54,11 +54,12 @@ public sealed class ImageUpdates(
     private async Task UpdateAsync(ImagePackage package, CancellationToken ct)
     {
         var prepared = await store.PrepareAsync(package.File, PackageSource.Image, ct);
+        Task job;
         while (true)
             try
             {
-                await installer.Update(prepared, JobOwner.Toolbox);
-                return;
+                job = installer.Update(prepared, JobOwner.Toolbox);
+                break;
             }
             catch (RejectedException) when (installer.Job is { Done: false } && !ct.IsCancellationRequested)
             {
@@ -70,5 +71,9 @@ public sealed class ImageUpdates(
                 PackageStore.Discard(prepared);
                 throw;
             }
+
+        // Ab hier gehört das Paket dem Auftrag. Beim Beenden bricht ihn der Installer selbst ab; hier auf ihn zu warten hielte
+        // genau das auf.
+        await job.WaitAsync(ct);
     }
 }

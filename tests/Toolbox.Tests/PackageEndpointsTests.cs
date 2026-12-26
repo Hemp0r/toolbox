@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Toolbox.Host.Endpoints;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
@@ -39,6 +40,29 @@ public sealed class PackageEndpointsTests : IDisposable
     {
         _factory.Dispose();
         Directory.Delete(_zips, recursive: true);
+    }
+
+    [Fact]
+    public async Task Dropped_upload_never_deletes_a_package_in_use()
+    {
+        await _factory.CreateSessionClient("anna");
+        var clock = new FakeTimeProvider();
+        using var uploads = new PackageUploads(
+            _factory.Services.GetRequiredService<ModuleStorage>(), _factory.Services.GetRequiredService<PackageStore>(), true, clock);
+        var zip = await File.ReadAllBytesAsync(TestPackages.Zip(_zips, "neu"), Ct);
+        var id = uploads.Create(zip.Length);
+        await uploads.AppendAsync(id, 0, new MemoryStream(zip), Ct);
+        var package = await uploads.CheckAsync(id, Ct);
+
+        // Der Upload verfällt genau dann, während der Auftrag das Paket übernimmt.
+        var expiry = Task.CompletedTask;
+        Assert.True(uploads.TryUse(package, _ =>
+        {
+            expiry = Task.Run(() => clock.Advance(TimeSpan.FromHours(2)), Ct);
+            Thread.Sleep(300);
+        }));
+        await expiry;
+        Assert.True(File.Exists(Path.Combine(package.Folder, "module.json")));
     }
 
     public static TheoryData<string, string> Routes => new()

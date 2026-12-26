@@ -208,6 +208,8 @@ else if (_loadError is null && _me is not { Admin: false })
         {
             null => "Die Toolbox wurde währenddessen neu gestartet. Sieh nach, welche Version läuft.",
             { Version: null } => $"{TitleOf(job)} ist entfernt.",
+            _ when _overview!.Modules.Any(m => m.Id == job.ModuleId && !m.Rules.Enabled)
+                => $"{TitleOf(job)} {job.Version} ist eingespielt und bleibt abgeschaltet.",
             _ => $"{TitleOf(job)} {job.Version} läuft.",
         };
         _runningTitle = null;

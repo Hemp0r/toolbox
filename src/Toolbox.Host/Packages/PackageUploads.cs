@@ -160,6 +160,8 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
                 return false;
             start(package);
             upload.Expiry!.Dispose();
+            // Die Uhr kann schon abgelaufen sein und auf das Schloss warten.
+            upload.Package = null;
             _current = null;
             return true;
         }

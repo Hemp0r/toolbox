@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using Toolbox.Abstractions;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 
@@ -131,6 +132,35 @@ public sealed class ImageUpdatesTests : IDisposable
         gate.SetResult();
         await Updates(factory);
         Assert.Equal("1.1.0", await client.GetStringAsync("/api/probe/version", Ct));
+    }
+
+    [Fact]
+    public async Task Shutdown_cancels_an_image_update()
+    {
+        using var factory = new ToolboxFactory
+        {
+            Packages = ["probe"], WaitForModules = false, Settings = { ["Modules:Packages"] = _image },
+        };
+        factory.ReplaceProcess = (launch, output) => launch.Mode == ModuleProtocol.ModeServe && launch.Module.Manifest!.Version == new Version(1, 1, 0)
+            ? new FakeLauncher { Behaviors = [Behavior.NeverReady] }.Start(launch, output) : null;
+        Add("1.1.0", dataVersion: 2);
+        await factory.CreateSessionClient("anna");
+        var installer = factory.Services.GetRequiredService<ModuleInstaller>();
+        for (var i = 0; i < 1000 && installer.Job?.Step != JobStep.Starting; i++)
+            await Task.Delay(10, Ct);
+        Assert.Equal(JobStep.Starting, installer.Job!.Step);
+
+        // Der Host beendet seine Dienste nacheinander, die zuletzt gestarteten zuerst.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(4));
+        await factory.Services.GetRequiredService<ImageUpdates>().StopAsync(limit.Token);
+        await installer.StopAsync(limit.Token);
+
+        Assert.False(limit.IsCancellationRequested);
+        Assert.Contains("beendet", installer.Job!.Error);
+        var state = PackageState.Read(Path.Combine(factory.ModulesDirectory, "probe"))!;
+        Assert.Equal("1.0.0", state.Current!.Version);
+        Assert.Null(state.Pending);
     }
 
     [Fact]
