@@ -28,7 +28,7 @@ bleiben dabei in JavaScript, nur Bedienung und Meldungen gehen an Blazor.
 
 Noch freizugeben. Aufgabe 1 trägt sie in den Entwurf ein.
 
-1. **Neues Testwerkzeug Playwright,** mit Chromium und WebKit, als eigenes Testprojekt und im CI. Die Sicherheit dieses PRs steckt in JavaScript, und bUnit führt keines aus. WebKit von Playwright ist nicht ganz Safari; Kopieren und das iPhone prüfst deshalb du, siehe Aufgabe 1 und 8.
+1. **Neues Testwerkzeug Playwright,** mit Chromium und WebKit, als eigenes Testprojekt und im CI. Die Sicherheit dieses PRs steckt in JavaScript, und bUnit führt keines aus. WebKit von Playwright ist nicht ganz Safari; deshalb kommen Safari im iPhone-Simulator und auf dem Mac dazu, siehe Aufgabe 1 und 8.
 2. **`worker(path)` kann nur klassische Worker** aus einer Datei, ohne `import`. Worker mit `import` aus `blob:` scheitern laut Fehlerberichten in Chrome, wenn die Seite keine eigene Herkunft hat. Bibliotheken bündelt das Modul in eine Datei.
 3. **CSP der Moduldateien nennt die Adresse der Toolbox ausgeschrieben,** zusätzlich zu `'self'`. Für abgeschottete iframes gab es in WebKit einen Fehler, bei dem `'self'` nichts erlaubte.
 4. **Die leere Startseite („noch kein Modul da“) kommt mit PR 5.** Heute hat jeder Nutzer mindestens „Teilen“ und „Generatoren“, der Fall tritt also nicht ein.
@@ -75,13 +75,14 @@ Testbefehl: `dotnet build && dotnet test --no-build --project tests/<Projekt> --
 
 ## Aufgabe 1: Ausprobieren, was Browser zulassen
 
-Wegwerfcode im Scratchpad, nichts davon kommt ins Repository. **Dafür brauche ich dich** für ein paar Minuten: Auf diesem Mac gibt es kein Xcode, also keinen iPhone-Simulator, und Safari darf ich nicht bedienen.
+Wegwerfcode im Scratchpad, nichts davon kommt ins Repository. Der Server lauscht nur auf `localhost`; das gilt in Safari als sicher und ist im Simulator erreichbar (ausprobiert mit iOS 27.3, samt Kopieren auf einer einfachen Seite ohne iframe). Xcode ist da, aber nicht ausgewählt: Befehle im Terminal brauchen
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
 
 **Dateien:** neu `docs/superpowers/specs/2026-12-26-modulseiten-versuch.md`; ändern der Entwurf
 
 - [ ] Einen kleinen Server schreiben, der Rahmen und iframe mit genau den Kopfzeilen aus Aufgabe 3 ausliefert. Je Zeile der Tabelle ein Knopf, das Ergebnis steht sofort darunter, ein Knopf kopiert alles als Text.
-- [ ] Selbst prüfen: Chrome, dazu WebKit von Playwright.
-- [ ] **Den Nutzer fragen,** ob der Server für den Versuch im Heimnetz erreichbar sein darf (HTTPS mit eigenem Zertifikat, Safari warnt einmal). Er drückt die Knöpfe in Safari auf Mac und iPhone und schickt den Text. Danach den Server beenden.
+- [ ] Selbst prüfen: Chrome, WebKit von Playwright und Safari im iPhone-Simulator.
+- [ ] **Der Nutzer** öffnet dieselbe Seite einmal in Safari auf dem Mac, drückt die Knöpfe und schickt den Text; Safari auf dem Mac kann der Agent nicht bedienen. Danach den Server beenden.
 
 | Frage | Geht es nicht, dann |
 |---|---|
@@ -279,7 +280,8 @@ export function message(text, { error })                    // sichtbar und übe
 - [ ] `module-testen.py`: Im echten Image die Seite des installierten Testmoduls über ihr Ticket laden, Kopfzeilen prüfen, nach dem Update ist das alte Ticket 404.
 - [ ] Ganze Suite in Release, `image-testen.sh`, `module-testen.py`, `startpaket-testen.py` grün.
 - [ ] **Messen:** Leerlauf ohne Pakete gegen das Image von `main`, je 24 Starts. Start der Webseite ohne Module: höchstens eine kleine Datei (`frame.js`) mehr.
-- [ ] **Von Hand:** in Chrome mit Tastatur, 1280 und 390 px. **Der Nutzer** drückt die Knöpfe der Testseite in Safari auf Mac und iPhone, wieder nach Rückfrage über das Heimnetz.
+- [ ] **Von Hand:** in Chrome mit Tastatur, 1280 und 390 px. Dasselbe in Safari im iPhone-Simulator, hoch und quer, mit Tastatur in einem Textfeld. Die Anmeldung braucht dort HTTPS: dafür einen eigenen Simulator anlegen, ihm das Testzertifikat geben und ihn danach löschen.
+- [ ] **Der Nutzer** drückt die Knöpfe der Testseite in Safari auf dem Mac. Ein echtes iPhone ist damit nicht geprüft; das steht im PR.
 - [ ] Commit: `docs: Webseite eines Moduls`. Pushen und PR gegen `main` öffnen. In der Beschreibung stehen Abweichungen, Messwerte und was nicht geprüft wurde. Nicht mergen.
 
 ## Was danach noch fehlt
