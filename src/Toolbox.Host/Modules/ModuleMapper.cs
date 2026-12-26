@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Routing.Patterns;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Mcp;
+using Toolbox.Host.Packages;
+using Toolbox.Host.Processes;
 using Toolbox.Host.Share;
 
 namespace Toolbox.Host.Modules;
@@ -25,17 +27,34 @@ public static class ModuleMapper
         var publicPaths = new Dictionary<string, string>();
         var policies = app.Services.GetRequiredService<ParameterPolicyFactory>();
 
+        var forwarder = app.Services.GetRequiredService<ModuleForwarder>();
+        var calls = app.Services.GetRequiredService<ModuleCalls>();
+        var introducer = app.Services.GetRequiredService<ModuleIntroducer>();
+
         foreach (var entry in catalog.Entries.Where(e => e.IsActive))
         {
             try
             {
+                if (entry.Installed is { } installed)
+                {
+                    if (installed.Manifest?.Run is null)
+                        continue;
+                    // Nur ein Blick in eine Datei. Fehlt sie, ist das Modul neu, und der Kern richtet es im Hintergrund ein.
+                    if (calls.KnownInfoAsync(installed, CancellationToken.None).GetAwaiter().GetResult() is { } info)
+                        introducer.Accept(entry, info);
+                    else
+                        entry.Pending = true;
+                    sources.Add(new DefaultEndpointDataSource(BuildEndpoints(app, entry, installed, forwarder)));
+                    continue;
+                }
+
                 var endpoints = BuildEndpoints(app, entry);
                 var publicEndpoints = BuildPublicEndpoints(app, entry);
                 var tools = new ModuleTools();
                 entry.Module!.MapTools(tools);
                 var error = FindError(endpoints, publicEndpoints, names, policies)
                     ?? FindPublicError(publicEndpoints, publicPaths)
-                    ?? McpTools.FindError(entry.Id, tools);
+                    ?? McpTools.FindError(entry.Id, tools.All.Select(tool => tool.Name));
                 if (error is not null)
                 {
                     app.Logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
@@ -125,17 +144,40 @@ public static class ModuleMapper
     private static List<Endpoint> BuildEndpoints(IEndpointRouteBuilder app, ModuleEntry entry)
     {
         var routes = new ModuleRoutes(app);
-        var group = routes.MapGroup($"/api/{entry.Id}");
-        group.WithMetadata(new ModuleRoute(entry.Id));
-        group.RequireAuthorization(policy => policy
-            .RequireAuthenticatedUser()
-            .AddRequirements(new ModuleAccessRequirement(entry.Id)));
-        AnswerRejections(group);
+        var group = MapGroup(routes, new ModuleRoute(entry.Id));
+        group.AnswerRejections();
 
         entry.Module!.MapEndpoints(group);
 
         // Erst hier entstehen die Endpunkte, deshalb gehören auch ihre Fehler zum Modul.
         return [.. routes.DataSources.SelectMany(source => source.Endpoints)];
+    }
+
+    /// <summary>Alles unter /api/&lt;id&gt; geht an den Prozess, mit derselben Zugriffsprüfung davor.</summary>
+    private static List<Endpoint> BuildEndpoints(
+        IEndpointRouteBuilder app, ModuleEntry entry, InstalledModule module, ModuleForwarder forwarder)
+    {
+        var routes = new ModuleRoutes(app);
+        MapGroup(routes, new ModuleRoute(module.Id, Isolated: true))
+            .Map("/{**path}", http =>
+            {
+                // Dass seine Werkzeuge nicht stimmen, zeigt sich manchmal erst nach dem Einhängen.
+                if (entry.IsActive)
+                    return forwarder.ForwardAsync(http, module);
+                http.Response.StatusCode = StatusCodes.Status404NotFound;
+                return Task.CompletedTask;
+            });
+        return [.. routes.DataSources.SelectMany(source => source.Endpoints)];
+    }
+
+    private static RouteGroupBuilder MapGroup(ModuleRoutes routes, ModuleRoute route)
+    {
+        var group = routes.MapGroup($"/api/{route.ModuleId}");
+        group.WithMetadata(route);
+        group.RequireAuthorization(policy => policy
+            .RequireAuthenticatedUser()
+            .AddRequirements(new ModuleAccessRequirement(route.ModuleId)));
+        return group;
     }
 
     private static List<RouteEndpoint> BuildPublicEndpoints(IEndpointRouteBuilder app, ModuleEntry entry)
@@ -148,27 +190,10 @@ public static class ModuleMapper
         // ASP.NET Core führt die Endpunkte aller Routentabellen in einer Liste, aus der auch /docs entsteht.
         group.ExcludeFromDescription();
         group.AddEndpointFilter(PublicSite.HideNotFound);
-        AnswerRejections(group);
+        group.AnswerRejections();
         module.MapPublicEndpoints(group);
         return [.. routes.DataSources.SelectMany(source => source.Endpoints).Cast<RouteEndpoint>()];
     }
-
-    private static void AnswerRejections(RouteGroupBuilder group)
-        => group.AddEndpointFilter(async (context, next) =>
-        {
-            try
-            {
-                return await next(context);
-            }
-            catch (RejectedException ex)
-            {
-                return ToProblem(ex);
-            }
-        });
-
-    private static IResult ToProblem(RejectedException ex) => ex.Field is { } field
-        ? Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [ex.Message] }, statusCode: ex.Status)
-        : Results.Problem(detail: ex.Message, statusCode: ex.Status);
 
     /// <summary>Sammelt die Routen eines Moduls, ohne sie schon in die Anwendung zu hängen.</summary>
     private sealed class ModuleRoutes(IEndpointRouteBuilder app) : IEndpointRouteBuilder

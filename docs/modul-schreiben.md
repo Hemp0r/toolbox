@@ -4,7 +4,8 @@ Ein Modul ist eine Bibliothek in einem eigenen Ordner. Die Toolbox lädt sie bei
 hängt ihre Routen unter `/api/<id>` ein, immer mit Anmeldepflicht. Das Beispiel heißt `hallo`.
 
 **Module haben die vollen Rechte der Toolbox.** Sie können alle Daten lesen, auch die
-anderer Module. Nur Code einbinden, dem du vertraust.
+anderer Module. Nur Code einbinden, dem du vertraust. Module können auch im eigenen Prozess laufen, abgeschottet vom Kern;
+das ist noch im Aufbau und steht in [modul-vertrag.md](modul-vertrag.md).
 
 **Schneller mit Skript:** Es legt Projekt und Tests an und trägt das Modul in `Toolbox.slnx` ein. Mit Claude Code
 übernimmt das der Skill `/neues-modul`.
@@ -24,8 +25,9 @@ unter `src/Modules`; die ID ist dabei der Projektname ohne `Toolbox.` in Kleinbu
 - Je Modul genau eine **öffentliche** Klasse mit `IModule` und **parameterlosem Konstruktor**.
 - Kein `AllowAnonymous`, sonst wird das Modul nicht eingehängt. Was ohne Anmeldung gehen soll, gehört in
   [öffentliche Routen](#öffentliche-routen).
-- Mindestens ein MCP-Werkzeug, siehe [MCP-Werkzeuge](#mcp-werkzeuge). **Ältere eigene Module** brauchen dafür
-  `MapTools` und einen neuen Build, sonst werden sie übersprungen.
+- MCP-Werkzeuge sind freiwillig, siehe [MCP-Werkzeuge](#mcp-werkzeuge). `MapTools` gehört aber immer dazu, ohne
+  Werkzeuge bleibt es leer. **Ältere eigene Module** ohne `MapTools` brauchen einen neuen Build, sonst werden sie
+  übersprungen.
 - Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein, am besten mit der
   Modul-ID beginnen: `hallo-gruss`. Bei einem doppelten Namen oder einem unbekannten
   Routen-Constraint wird das Modul nicht eingehängt.

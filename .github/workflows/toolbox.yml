@@ -78,6 +78,11 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
       - name: Image starten
         run: bash .github/image-testen.sh toolbox:test
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Module abschotten
+        run: python3 .github/module-testen.py toolbox:test
       - name: Startpaket durchspielen
         run: python3 .github/startpaket-testen.py toolbox:test
       # Erst jetzt, und genau das Image, das eben lief.

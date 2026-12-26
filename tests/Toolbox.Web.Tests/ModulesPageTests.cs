@@ -57,6 +57,30 @@ public sealed class ModulesPageTests : WebTest
     }
 
     [Fact]
+    public void Says_that_a_module_is_being_set_up()
+    {
+        const string note = "Wird eingerichtet";
+        Api.Overview = Api.Overview with
+        {
+            Modules =
+            [
+                new("snippets", true, null, Open, Pending: true),
+                new("bilder", true, "Kein Platz.", Open, Pending: true),
+                new("dateien", true, null, Open with { Enabled = false }, Pending: true),
+                new("dokumente", true, null, Open),
+            ],
+        };
+
+        var page = OpenPage();
+
+        Assert.Contains(note, Row(page, "Snippets").TextContent);
+        Assert.Contains("Der letzte Versuch ist gescheitert", Row(page, "Bilder").TextContent);
+        Assert.Contains("Kein Platz.", Row(page, "Bilder").TextContent);
+        Assert.DoesNotContain(note, Row(page, "Dateien").TextContent);
+        Assert.DoesNotContain(note, Row(page, "Dokumente").TextContent);
+    }
+
+    [Fact]
     public void Shows_rules_of_every_module()
     {
         Api.Overview = Api.Overview with

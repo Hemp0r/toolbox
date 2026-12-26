@@ -229,7 +229,7 @@ public sealed class ModuleCatalogTests : IDisposable
     private string Root(params string[] folders) => ModuleFolders.CreateRoot(_temp, folders);
 
     private static ModuleCatalog Load(string[] paths, string[]? enabled = null)
-        => ModuleCatalog.Load(paths, enabled ?? [], NullLogger.Instance);
+        => ModuleCatalog.Load(paths, enabled ?? [], [], NullLogger.Instance);
 
     private static ModuleEntry Entry(ModuleCatalog catalog, string id)
         => catalog.Entries.Single(e => e.Id == id);

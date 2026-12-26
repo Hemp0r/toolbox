@@ -9,6 +9,9 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 
     public string Name => Claim(ToolboxClaims.Name);
 
+    // Der Kern und die Module in ihm kennen keine Rollen.
+    public bool HasRole(string role) => false;
+
     private string Claim(string type) => accessor.HttpContext?.User.FindFirstValue(type)
         ?? throw new InvalidOperationException("Außerhalb einer angemeldeten Anfrage gibt es keinen Nutzer.");
 }

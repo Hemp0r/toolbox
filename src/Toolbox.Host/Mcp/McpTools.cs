@@ -7,6 +7,8 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Packages;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Mcp;
 
@@ -19,7 +21,10 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
 {
     public const string Path = "/mcp";
 
-    private readonly List<(string ModuleId, McpServerTool Tool, bool Writes)> _all = [];
+    private readonly Lock _adding = new();
+
+    // Wird beim Hinzufügen ersetzt, nie geändert: Zugleich lesen es Anfragen von Agenten.
+    private volatile (string ModuleId, McpServerTool Tool, bool Writes)[] _all = [];
 
     // Umlaute bleiben lesbar. Das Ergebnis landet nie in HTML, sondern als JSON beim Agenten.
     private static readonly JsonSerializerOptions Json = new(McpJsonUtilities.DefaultOptions)
@@ -27,21 +32,35 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    /// <summary>Übernimmt die geprüften Werkzeuge eines Moduls, alle oder keines. Nur vor dem Start.</summary>
+    /// <summary>Alle Werkzeuge, ohne Rücksicht auf Rechte.</summary>
+    public IEnumerable<McpServerTool> All => _all.Select(entry => entry.Tool);
+
+    /// <summary>Übernimmt die geprüften Werkzeuge eines Moduls, alle oder keines.</summary>
     public void Add(string moduleId, ModuleTools tools)
-        => _all.AddRange([.. tools.All.Select(tool => (moduleId, Create(tool), tool.Writes))]);
+        => Add([.. tools.All.Select(tool => (moduleId, Create(tool), tool.Writes))]);
+
+    /// <summary>Dasselbe für ein Modul im eigenen Prozess.</summary>
+    public void Add(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
+    {
+        var calls = services.GetRequiredService<ModuleCalls>();
+        Add([.. tools.Select(tool =>
+            (module.Id, (McpServerTool)new SafeTool(new ProcessTool(module, tool, calls), logger), tool.Writes))]);
+    }
+
+    private void Add((string, McpServerTool, bool)[] tools)
+    {
+        lock (_adding)
+            _all = [.. _all, .. tools];
+    }
 
     /// <returns>Warum die Werkzeuge so nicht gehen; null, wenn alles stimmt.</returns>
-    public static string? FindError(string moduleId, ModuleTools tools)
+    public static string? FindError(string moduleId, IEnumerable<string?> toolNames)
     {
-        if (tools.All.Count == 0)
-            return "Das Modul meldet keine MCP-Werkzeuge an (MapTools).";
-
         // Der Anfang mit der ID hält die Namen auch über alle Module eindeutig.
         var names = new HashSet<string>();
-        foreach (var name in tools.All.Select(tool => tool.Name))
+        foreach (var name in toolNames)
         {
-            if (!ValidName().IsMatch(name) || !name.StartsWith($"{moduleId}_", StringComparison.Ordinal))
+            if (name is null || !ValidName().IsMatch(name) || !name.StartsWith($"{moduleId}_", StringComparison.Ordinal))
                 return $"Der Werkzeugname \"{name}\" ist ungültig. Erlaubt sind a-z, 0-9 und \"_\", "
                     + $"beginnend mit \"{moduleId}_\".";
             if (!names.Add(name))
@@ -77,6 +96,45 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
                 SerializerOptions = Json,
             }),
             logger);
+
+    /// <summary>Ein Werkzeug, das im Prozess seines Moduls läuft.</summary>
+    private sealed class ProcessTool(InstalledModule module, ModuleToolInfo tool, ModuleCalls calls) : McpServerTool
+    {
+        public override Tool ProtocolTool { get; } = new()
+        {
+            Name = tool.Name,
+            Description = tool.Description,
+            InputSchema = tool.InputSchema,
+            Annotations = new ToolAnnotations
+            {
+                ReadOnlyHint = !tool.Writes,
+                DestructiveHint = tool.Destructive,
+                OpenWorldHint = false,
+            },
+        };
+
+        public override IReadOnlyList<object> Metadata => [];
+
+        public override async ValueTask<CallToolResult> InvokeAsync(
+            RequestContext<CallToolRequestParams> request, CancellationToken cancellationToken = default)
+        {
+            var arguments = JsonSerializer.SerializeToElement(
+                request.Params.Arguments ?? new Dictionary<string, JsonElement>(), Json);
+            var result = await calls.ToolAsync(module, tool.Name, arguments, request.User!, cancellationToken);
+            return new CallToolResult { Content = [.. Texts(result).Select(text => new TextContentBlock { Text = text })] };
+        }
+
+        // So teilt es auch die MCP-Bibliothek bei Werkzeugen im Kern auf.
+        private static IEnumerable<string> Texts(JsonElement? result) => result switch
+        {
+            null => [],
+            { ValueKind: JsonValueKind.String } text => [text.GetString()!],
+            { ValueKind: JsonValueKind.Array } list when list.GetArrayLength() > 0
+                && list.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String)
+                => list.EnumerateArray().Select(item => item.GetString()!),
+            { } other => [JsonSerializer.Serialize(other, Json)],
+        };
+    }
 
     // 64 Zeichen ist die Grenze vieler Agenten.
     [GeneratedRegex(@"^[a-z][a-z0-9_]{0,63}\z")]

@@ -276,6 +276,7 @@ Update her.
 ## Prozesse
 
 - **Start bei Bedarf** beim ersten Aufruf, gleichzeitige Aufrufe teilen sich einen Start. Nach 20 Sekunden ohne Bereitschaft gilt er als gescheitert: 503.
+- **Neue Module** richtet der Kern im Hintergrund ein, eines nach dem anderen, und startet selbst sofort. Die Routen sind gleich da, eine Anfrage wartet wie bei jedem Start bis zu 30 Sekunden, danach 503 mit `Retry-After`. Nie 200, das hielten Skripte und Agenten für das Ergebnis. Die Werkzeuge erscheinen, sobald das Modul sie genannt hat. Klappt es nicht, versucht es der Kern nach 1, 2, 4 … höchstens 60 Minuten wieder. Abgeschaltete Module richtet er erst nach dem Einschalten ein. Die Seite „Module“ zeigt „Wird eingerichtet“.
 - **Ende** nach 10 Minuten ohne Anfrage und beim Beenden des Kerns. Erst freundlich, nach 10 Sekunden hart.
 - **Absturz:** Der nächste Aufruf startet neu. Nach drei Fehlstarts in Folge ist das Modul „gestört“, dann versucht es der Kern höchstens einmal je Minute. `/health` meldet `Degraded`.
 - **Speicher voll:** Der Starter setzt `oom_score_adj` hoch, damit der Kernel zuerst Module beendet und nicht den Kern.

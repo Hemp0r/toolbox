@@ -1,14 +1,28 @@
 using System.Text.RegularExpressions;
 using Toolbox.Abstractions;
+using Toolbox.Host.Packages;
 
 namespace Toolbox.Host.Modules;
 
 public sealed class ModuleEntry
 {
     public required string Id { get; init; }
+
+    /// <summary>Gesetzt, wenn das Modul im Kern läuft.</summary>
     public IModule? Module { get; init; }
+
+    /// <summary>Gesetzt, wenn das Modul als Paket installiert ist und im eigenen Prozess läuft.</summary>
+    public InstalledModule? Installed { get; init; }
+
     public string? Error { get; private set; }
-    public bool IsActive => Module is not null && Error is null;
+
+    /// <summary>Der Kern kennt die Werkzeuge des Moduls noch nicht. Seine Routen gehen trotzdem schon.</summary>
+    public bool Pending { get; set; }
+
+    /// <summary>Warum das Einrichten zuletzt scheiterte. Es wird wiederholt, anders als nach <see cref="Error"/>.</summary>
+    public string? SetupError { get; set; }
+
+    public bool IsActive => (Module is not null || Installed is not null) && Error is null;
 
     public void Fail(string error) => Error = error;
 }
@@ -30,22 +44,39 @@ public sealed partial class ModuleCatalog
     public IReadOnlyList<ModuleEntry> Entries { get; }
 
     /// <param name="paths">Ordner, deren Unterordner je ein Modul enthalten.</param>
-    /// <param name="enabled">IDs der zu ladenden Module; leer bedeutet alle.</param>
-    public static ModuleCatalog Load(IReadOnlyList<string> paths, IReadOnlyList<string> enabled, ILogger logger)
+    /// <param name="enabled">IDs der Module, die im Kern laufen sollen; leer bedeutet alle. Pakete betrifft das nicht.</param>
+    /// <param name="installed">Module im eigenen Prozess.</param>
+    public static ModuleCatalog Load(
+        IReadOnlyList<string> paths, IReadOnlyList<string> enabled, IReadOnlyList<InstalledModule> installed, ILogger logger)
     {
         var entries = new List<ModuleEntry>();
         var folders = FindFolders(paths, enabled, entries, logger);
         entries.AddRange(folders.Select(folder => LoadEntry(folder.Key, folder.Value, logger)));
 
-        foreach (var id in enabled.Distinct().Where(id => !folders.ContainsKey(id)))
+        foreach (var id in enabled.Distinct()
+            .Where(id => !folders.ContainsKey(id) && installed.All(module => module.Id != id)))
             entries.Add(Failed(id, "Modul ist aktiviert, aber in keinem Modulpfad vorhanden.", logger));
+
+        foreach (var module in installed)
+        {
+            if (folders.ContainsKey(module.Id))
+            {
+                logger.LogError(
+                    "Das Paket {ModuleId} wird nicht geladen: Ein Modul mit dieser ID läuft schon im Kern", module.Id);
+                continue;
+            }
+            var entry = new ModuleEntry { Id = module.Id, Installed = module };
+            if (module.Error is { } error)
+                entry.Fail(error);
+            entries.Add(entry);
+        }
 
         return new ModuleCatalog(entries, logger);
     }
 
     public void ConfigureServices(IServiceCollection services, IConfiguration config)
     {
-        foreach (var entry in Entries.Where(e => e.IsActive))
+        foreach (var entry in Entries.Where(e => e is { IsActive: true, Module: not null }))
         {
             // Auf einer Kopie, damit ein Fehler nichts hinterlässt und TryAdd die Registrierungen des Kerns sieht.
             IServiceCollection staged = new ServiceCollection();
@@ -187,6 +218,9 @@ public sealed partial class ModuleCatalog
         entry.Fail(error);
         return entry;
     }
+
+    /// <summary>Ob ein Modul so heißen darf: richtig geschrieben und nicht für den Kern reserviert.</summary>
+    public static bool IsValidId(string id) => ValidId().IsMatch(id) && !ReservedIds.Contains(id);
 
     [GeneratedRegex(@"^[a-z][a-z0-9]*\z")]
     private static partial Regex ValidId();

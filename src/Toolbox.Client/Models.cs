@@ -10,7 +10,8 @@ public sealed record Me(Guid Id, string Name, bool Admin = false, bool Setup = f
 /// <param name="Everyone">Alle dürfen es benutzen; die Listen bleiben für später gespeichert.</param>
 public sealed record ModuleRules(bool Enabled, bool Everyone, IReadOnlyList<Guid> Users, IReadOnlyList<string> Groups);
 
-public sealed record ManagedModule(string Id, bool Active, string? Error, ModuleRules Rules);
+/// <param name="Pending">Neu und noch nicht eingerichtet. KI-Agenten sehen seine Werkzeuge noch nicht.</param>
+public sealed record ManagedModule(string Id, bool Active, string? Error, ModuleRules Rules, bool Pending = false);
 
 public sealed record KnownUser(Guid Id, string Name, bool Disabled);
 

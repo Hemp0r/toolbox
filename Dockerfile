@@ -12,6 +12,12 @@ RUN for project in src/Modules/*/*.csproj; do \
       dotnet publish "$project" -c Release -a $TARGETARCH --no-self-contained -o "/out/app/modules/$id" || exit 1; \
     done
 
+# Schottet Module ab, bevor sie starten. Läuft auf der Zielarchitektur, damit kein Cross-Compiler nötig ist.
+FROM alpine:3.23 AS starter
+RUN apk add --no-cache gcc musl-dev
+COPY src/Toolbox.Starter/starter.c /
+RUN gcc -static -Os -Wall -Wextra -Werror -o /module-starter /starter.c
+
 # Das Standard-Image (Ubuntu) statt Alpine, weil spätere Module native Bibliotheken mitbringen können.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
 # Das Modul "dokumente" bearbeitet damit PDFs.
@@ -20,6 +26,7 @@ RUN apt-get update -q \
  && rm -rf /var/lib/apt/lists/* /var/cache/apt /var/log/apt /var/log/dpkg.log
 WORKDIR /app
 COPY --from=build /out/app ./
+COPY --from=starter /module-starter /usr/local/bin/module-starter
 RUN printf '#!/bin/sh\nexec dotnet /app/Toolbox.Host.dll "$@"\n' > /usr/local/bin/toolbox \
  && chmod 755 /usr/local/bin/toolbox \
  && mkdir /data /modules \
@@ -27,6 +34,7 @@ RUN printf '#!/bin/sh\nexec dotnet /app/Toolbox.Host.dll "$@"\n' > /usr/local/bi
 # SQLite legt bei Datenbankänderungen Zwischendateien an, so groß wie die Daten. /tmp ist dafür zu klein.
 ENV Modules__Paths__0=/app/modules \
     Modules__Paths__1=/modules \
+    Modules__Starter=/usr/local/bin/module-starter \
     SQLITE_TMPDIR=/data
 USER app
 # 8081 ist für KI-Agenten und nur offen, wenn Mcp__AllowedNetworks gesetzt ist, 8082 für öffentliche Links und nur

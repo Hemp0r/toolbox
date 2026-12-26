@@ -46,7 +46,7 @@ public static class CoreEndpoints
             var usable = await access.UsableAsync(user.Id, ct);
             var entries = catalog.Entries.Where(e => usable.Contains(e.Id));
             return caller.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
-                ? Results.Ok(entries.Select(e => new { e.Id, Active = e.IsActive, e.Error }))
+                ? Results.Ok(entries.Select(e => new { e.Id, Active = e.IsActive, Error = e.Error ?? e.SetupError }))
                 : Results.Ok(entries.Select(e => new { e.Id, Active = e.IsActive }));
         });
     }

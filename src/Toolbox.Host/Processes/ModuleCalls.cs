@@ -1,0 +1,167 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Json;
+using Toolbox.Abstractions;
+using Toolbox.Host.Packages;
+
+namespace Toolbox.Host.Processes;
+
+/// <summary>Was der Kern von sich aus bei Modulen im eigenen Prozess aufruft.</summary>
+public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, ILogger<ModuleCalls> logger)
+{
+    private const int MaxResultBytes = 10_000_000;
+    private const int MaxProblemBytes = 100_000;
+
+    private static readonly TimeSpan ToolWithin = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan CleanupWithin = TimeSpan.FromMinutes(10);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Was das Modul über sich sagt. Der Kern hebt es neben dem Paket auf, deshalb weckt er das Modul dafür nur einmal.
+    /// </summary>
+    /// <exception cref="ModuleStartException">Das Modul startet nicht.</exception>
+    public async Task<ModuleInfo> InfoAsync(InstalledModule module, CancellationToken ct)
+    {
+        if (await KnownInfoAsync(module, ct) is { } known)
+            return known;
+
+        ModuleLease lease;
+        try
+        {
+            lease = await processes.AcquireAsync(module, ct);
+        }
+        catch (RejectedException ex)
+        {
+            throw new ModuleStartException(processes.ErrorOf(module.Id) ?? ex.Message, ex);
+        }
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "http://localhost" + ModuleProtocol.InfoPath);
+            using var response = await SendAsync(module, lease, request, ToolWithin, ModuleProcesses.MaxInfoBytes, ct);
+            var info = await response.Content.ReadFromJsonAsync<ModuleInfo>(Json, ct);
+            if (!Fits(info, module))
+                throw new ModuleStartException($"Die Antwort auf {ModuleProtocol.InfoPath} ist ungültig.");
+            await WriteDescriptionAsync(module, info!, ct);
+            return info!;
+        }
+        finally
+        {
+            await processes.SleepAgainAsync(lease);
+        }
+    }
+
+    /// <returns>null, wenn das Werkzeug nichts zurückgibt.</returns>
+    /// <exception cref="RejectedException">Mit dem Text für den Agenten.</exception>
+    public async Task<JsonElement?> ToolAsync(
+        InstalledModule module, string tool, JsonElement arguments, ClaimsPrincipal agent, CancellationToken ct)
+    {
+        using var lease = await processes.AcquireAsync(module, ct);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost" + ModuleProtocol.ToolsPath + tool);
+        request.Content = JsonContent.Create(arguments);
+        request.AddCaller(agent, ModuleProtocol.CallerAgent);
+        using var response = await SendAsync(module, lease, request, ToolWithin, MaxResultBytes, ct);
+        if (response.StatusCode == HttpStatusCode.NoContent)
+            return null;
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(Json, ct);
+        return result.ValueKind == JsonValueKind.Null ? null : result;
+    }
+
+    /// <summary>Lässt das Modul aufräumen. Musste der Kern es dafür wecken, schläft es danach gleich wieder.</summary>
+    public async Task CleanupAsync(InstalledModule module, CancellationToken ct)
+    {
+        var lease = await processes.AcquireAsync(module, ct);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost" + ModuleProtocol.CleanupPath);
+            using var response = await SendAsync(module, lease, request, CleanupWithin, MaxProblemBytes, ct);
+        }
+        finally
+        {
+            await processes.SleepAgainAsync(lease);
+        }
+    }
+
+    /// <returns>Eine erfolgreiche Antwort, ganz im Speicher.</returns>
+    private async Task<HttpResponseMessage> SendAsync(
+        InstalledModule module, ModuleLease lease, HttpRequestMessage request, TimeSpan within, long maxBytes, CancellationToken ct)
+    {
+        using var limit = new CancellationTokenSource(within, time);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, ct);
+        HttpResponseMessage? response = null;
+        try
+        {
+            response = await lease.Http.SendAsync(request, either.Token);
+            await response.Content.LoadIntoBufferAsync(maxBytes, either.Token);
+        }
+        catch (Exception ex)
+        {
+            response?.Dispose();
+            if (ct.IsCancellationRequested)
+                throw;
+            if (ex is OperationCanceledException)
+                throw ModuleErrors.TooSlow(module);
+            if (ex is HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded })
+                throw new RejectedException($"Das Ergebnis ist zu groß, erlaubt sind {maxBytes / 1_000_000} MB.");
+            logger.LogWarning(ex, "Modul {ModuleId} hat die Anfrage abgebrochen", module.Id);
+            await lease.WaitForEndAsync(ct);
+            throw ModuleErrors.Crashed(module);
+        }
+
+        if (response.IsSuccessStatusCode)
+            return response;
+        using (response)
+            throw await ReadDetailAsync(response, ct) is { Length: > 0 } detail
+                ? new RejectedException(detail, (int)response.StatusCode)
+                : new InvalidOperationException(
+                    $"Modul \"{module.Id}\" antwortet auf {request.RequestUri!.AbsolutePath} mit {(int)response.StatusCode}.");
+    }
+
+    private static async Task<string?> ReadDetailAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.Content.Headers.ContentType?.MediaType != "application/problem+json")
+            return null;
+        try
+        {
+            return (await response.Content.ReadFromJsonAsync<Problem>(Json, ct))?.Detail;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <returns>Was der Kern vom Modul schon weiß, ohne es zu wecken; null, wenn es neu ist.</returns>
+    public async Task<ModuleInfo?> KnownInfoAsync(InstalledModule module, CancellationToken ct)
+    {
+        try
+        {
+            await using var file = File.OpenRead(module.DescriptionFile);
+            var info = await JsonSerializer.DeserializeAsync<ModuleInfo>(file, Json, ct);
+            return Fits(info, module) ? info : null;
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (JsonException ex)
+        {
+            logger.LogWarning(ex, "Die Beschreibung von Modul {ModuleId} ist nicht lesbar und wird neu geholt", module.Id);
+            return null;
+        }
+    }
+
+    private static async Task WriteDescriptionAsync(InstalledModule module, ModuleInfo info, CancellationToken ct)
+    {
+        // Erst daneben, damit nach einem Absturz keine halbe Datei gilt.
+        var temporary = module.DescriptionFile + ".tmp";
+        await File.WriteAllBytesAsync(temporary, JsonSerializer.SerializeToUtf8Bytes(info, Json), ct);
+        File.Move(temporary, module.DescriptionFile, overwrite: true);
+    }
+
+    // Beim Lesen von JSON bleiben fehlende Felder null, trotz der Typen.
+    private static bool Fits(ModuleInfo? info, InstalledModule module)
+        => info is { Tools: not null } && info.Id == module.Id && info.Version == module.Manifest!.Version.ToString();
+
+    private sealed record Problem(string? Detail);
+}

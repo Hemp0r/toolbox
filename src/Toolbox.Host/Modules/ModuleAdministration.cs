@@ -2,13 +2,15 @@ using Microsoft.EntityFrameworkCore;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Data;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Modules;
 
 /// <param name="Everyone">Alle dürfen es benutzen; die Listen bleiben für später gespeichert.</param>
 public sealed record ModuleRules(bool Enabled, bool Everyone, IReadOnlyList<Guid> Users, IReadOnlyList<string> Groups);
 
-public sealed record ManagedModule(string Id, bool Active, string? Error, ModuleRules Rules);
+/// <param name="Pending">Neu und noch nicht eingerichtet. KI-Agenten sehen seine Werkzeuge noch nicht.</param>
+public sealed record ManagedModule(string Id, bool Active, string? Error, ModuleRules Rules, bool Pending = false);
 
 public sealed record KnownUser(Guid Id, string Name, bool Disabled);
 
@@ -17,7 +19,8 @@ public sealed record ModuleOverview(
 
 /// <summary>Liest und ändert, welche Module laufen und wer sie benutzen darf. Wer das darf, prüfen die Routen.</summary>
 public sealed class ModuleAdministration(
-    CoreDbContext db, ModuleCatalog catalog, GroupSettings settings, ICurrentUser user, ILogger<ModuleAdministration> logger)
+    CoreDbContext db, ModuleCatalog catalog, GroupSettings settings, ICurrentUser user, ModuleProcesses processes,
+    ModuleIntroducer introducer, ILogger<ModuleAdministration> logger)
 {
     // Ein nicht lesbarer Modulpfad steht auch im Katalog, ist aber kein Modul.
     private IEnumerable<ModuleEntry> Modules => catalog.Entries.Where(e => !Path.IsPathRooted(e.Id));
@@ -32,7 +35,9 @@ public sealed class ModuleAdministration(
 
         return new ModuleOverview(
             [.. Modules.OrderBy(e => e.Id, StringComparer.Ordinal)
-                .Select(e => new ManagedModule(e.Id, e.IsActive, e.Error, RulesOf(e.Id)))],
+                .Select(e => processes.StateOf(e.Id) == ModuleState.Broken
+                    ? new ManagedModule(e.Id, false, processes.ErrorOf(e.Id), RulesOf(e.Id), e.Pending)
+                    : new ManagedModule(e.Id, e.IsActive, e.Error ?? e.SetupError, RulesOf(e.Id), e.Pending))],
             [.. users.OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(u => u.Id)
                 .Select(u => new KnownUser(u.Id, u.Name, u.Disabled))],
             [.. users.SelectMany(u => u.Groups)
@@ -60,10 +65,10 @@ public sealed class ModuleAdministration(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await ApplyAsync(moduleId, rules, ct);
         await transaction.CommitAsync(ct);
-        Log(moduleId, rules);
+        Finish(moduleId, rules);
     }
 
-    /// <summary>Ersetzt die Regeln ganz. Erwartet eine offene Transaktion; danach gehört <see cref="Log"/> dazu.</summary>
+    /// <summary>Ersetzt die Regeln ganz. Erwartet eine offene Transaktion; danach gehört <see cref="Finish"/> dazu.</summary>
     public async Task ApplyAsync(string moduleId, ModuleRules rules, CancellationToken ct)
     {
         await db.Modules.Where(m => m.ModuleId == moduleId).ExecuteDeleteAsync(ct);
@@ -81,8 +86,18 @@ public sealed class ModuleAdministration(
         await db.SaveChangesAsync(ct);
     }
 
-    public void Log(string moduleId, ModuleRules rules) => logger.LogInformation(
-        "Modul {ModuleId} geändert von {UserName} ({UserId}), an: {Enabled}, alle: {Everyone}, "
-            + "Nutzer: {Users}, Gruppen: {Groups}",
-        moduleId, user.Name, user.Id, rules.Enabled, rules.Everyone, rules.Users, rules.Groups);
+    /// <summary>Was nach dem Speichern noch zu tun ist: ins Log schreiben den Prozess eines abgeschalteten Moduls beenden
+    /// und ein neues, eben eingeschaltetes einrichten.</summary>
+    public void Finish(string moduleId, ModuleRules rules)
+    {
+        logger.LogInformation(
+            "Modul {ModuleId} geändert von {UserName} ({UserId}), an: {Enabled}, alle: {Everyone}, "
+                + "Nutzer: {Users}, Gruppen: {Groups}",
+            moduleId, user.Name, user.Id, rules.Enabled, rules.Everyone, rules.Users, rules.Groups);
+        // Ohne zu warten: Neue Anfragen weist der Kern schon ab, und ein hängendes Modul bräuchte 10 Sekunden.
+        if (rules.Enabled)
+            introducer.Wake();
+        else
+            _ = processes.StopAsync(moduleId, CancellationToken.None);
+    }
 }

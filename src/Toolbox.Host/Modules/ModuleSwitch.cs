@@ -1,7 +1,8 @@
 namespace Toolbox.Host.Modules;
 
 /// <summary>Steht an jeder Route eines Moduls.</summary>
-public sealed record ModuleRoute(string ModuleId);
+/// <param name="Isolated">Das Modul läuft im eigenen Prozess. Seinen Antworten traut der Kern nicht.</param>
+public sealed record ModuleRoute(string ModuleId, bool Isolated = false);
 
 public static class ModuleSwitch
 {
