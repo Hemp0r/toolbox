@@ -264,9 +264,9 @@ public sealed class ModuleInstallerTests : IDisposable
         await AddNote(client, "weg");
         await Done(Installer.Update(await Prepare("1.1.0", 2), Anna));
         Assert.True(Directory.Exists(Backups));
+        await Done(Installer.Remove("neu", deleteData: atOnce, Anna));
         if (!atOnce)
-            await Done(Installer.Remove("neu", deleteData: false, Anna));
-        await Done(Installer.Remove("neu", deleteData: true, Anna));
+            await Done(Installer.DeleteData("neu", Anna));
 
         Assert.False(Directory.Exists(Folder));
         Assert.False(Directory.Exists(Backups));

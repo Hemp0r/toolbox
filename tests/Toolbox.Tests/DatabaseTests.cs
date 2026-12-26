@@ -124,7 +124,7 @@ public sealed class DatabaseTests : IDisposable
 
         Assert.True(_toolbox.Catalog.Entries.Single(e => e.Id == "good").IsActive);
         Assert.Equal(
-            ["__EFMigrationsLock", "core___EFMigrationsHistory", "core_module_grants", "core_modules", "core_setup",
+            ["__EFMigrationsLock", "core___EFMigrationsHistory", "core_module_grants", "core_module_roles", "core_modules", "core_setup",
              "core_tokens", "core_users",
              "good___EFMigrationsHistory", "good_items"],
             (await Tables()).Order(StringComparer.Ordinal));

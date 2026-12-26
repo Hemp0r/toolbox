@@ -46,7 +46,8 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
         builder.WebHost.UseKestrelCore().UseUrls("http://127.0.0.1:0");
         builder.Services.AddRouting().AddProblemDetails();
         _core = builder.Build();
-        var forwarder = new ModuleForwarder(_processes, _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
+        var forwarder = new ModuleForwarder(
+            _processes, new ModuleRoles(_core.Services.GetRequiredService<IServiceScopeFactory>(), new GroupSettings(false, null)), _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
         _core.Use((context, next) =>
         {
             context.User = new ClaimsPrincipal(new ClaimsIdentity(

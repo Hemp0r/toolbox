@@ -167,6 +167,7 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
         tools.Read($"{id}_huge", "Antwortet mit elf Millionen Zeichen.", () => new string('x', 11_000_000));
         tools.Read($"{id}_caller", "Nennt den Aufrufer.",
             (IHttpContextAccessor http) => http.HttpContext!.Request.Headers[ModuleProtocol.Caller].ToString());
+        tools.Read($"{id}_editor", "Ob der Aufrufer bearbeiten darf.", (ICurrentUser user) => user.HasRole("editor"));
         tools.Read($"{id}_slow", "Antwortet nie.", async (CancellationToken ct) =>
         {
             Interlocked.Increment(ref _counts.Waiting);

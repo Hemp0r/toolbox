@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Toolbox.Abstractions;
+using Toolbox.Host.Auth;
 using Toolbox.Host.Data;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Processes;
@@ -48,6 +49,7 @@ internal sealed class TestToolbox : IDisposable
         services.AddLogging();
         services.AddSingleton<TimeProvider>(Clock);
         services.AddSingleton<Toolbox.Host.Mcp.McpTools>();
+        services.AddSingleton(new GroupSettings(false, null));
         services.AddModuleProcesses(ProcessStarter.None);
         services.AddSingleton(Catalog);
         services.AddToolboxDatabase(config);

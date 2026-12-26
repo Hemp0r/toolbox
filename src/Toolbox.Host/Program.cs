@@ -61,7 +61,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck<ModuleHealth>("modules");
 builder.Services.AddSingleton<IHeavyWork, HeavyWork>();
 builder.Services.AddModuleProcesses(new ProcessStarter(File.Exists(starter) ? starter : null, protection));
-builder.Services.AddModulePackages(storage, config["Modules:Packages"]);
+builder.Services.AddModulePackages(
+    storage, config["Modules:Packages"], config.GetValue("Modules:AllowUpload", false));
 // Zuletzt, damit TryAdd in einem Modul die Registrierungen des Kerns sieht.
 catalog.ConfigureServices(builder.Services, config);
 
@@ -103,6 +104,7 @@ app.UseAuthorization();
 
 app.MapCoreEndpoints();
 app.MapModuleEndpoints();
+app.MapPackageEndpoints();
 app.MapTokenEndpoints();
 app.MapConnectEndpoints();
 app.MapToolboxMcp();

@@ -3,12 +3,13 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
 using Toolbox.Abstractions;
+using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 
 namespace Toolbox.Host.Processes;
 
 /// <summary>Was der Kern von sich aus bei Modulen im eigenen Prozess aufruft.</summary>
-public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, ILogger<ModuleCalls> logger)
+public sealed class ModuleCalls(ModuleProcesses processes, ModuleRoles roles, TimeProvider time, ILogger<ModuleCalls> logger)
 {
     private const int MaxResultBytes = 10_000_000;
     private const int MaxProblemBytes = 100_000;
@@ -59,7 +60,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, TimeProvider time, IL
         using var lease = await processes.AcquireAsync(module.Id, ct);
         using var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost" + ModuleProtocol.ToolsPath + tool);
         request.Content = JsonContent.Create(arguments);
-        request.AddCaller(agent, ModuleProtocol.CallerAgent);
+        request.AddCaller(agent, ModuleProtocol.CallerAgent, await roles.HeaderAsync(agent, lease.Module, ct));
         using var response = await SendAsync(module, lease, request, ToolWithin, MaxResultBytes, ct);
         if (response.StatusCode == HttpStatusCode.NoContent)
             return null;

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Primitives;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 
 namespace Toolbox.Host.Processes;
@@ -12,7 +13,7 @@ namespace Toolbox.Host.Processes;
 /// dass weder der Nutzer das Modul noch das Modul den Browser des Nutzers über den Kern täuschen kann.
 /// </summary>
 public sealed class ModuleForwarder(
-    ModuleProcesses processes, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<ModuleForwarder> logger)
+    ModuleProcesses processes, ModuleRoles roles, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<ModuleForwarder> logger)
 {
     // Cloudflare wartet nur 100 Sekunden auf den Anfang der Antwort.
     private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(90);
@@ -81,7 +82,8 @@ public sealed class ModuleForwarder(
     {
         using var limit = new CancellationTokenSource(Timeout.InfiniteTimeSpan, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, lease.Ending, http.RequestAborted);
-        using var request = CreateRequest(http, target);
+        using var request = CreateRequest(
+            http, target, await roles.HeaderAsync(http.User, lease.Module, http.RequestAborted));
         var body = HasBody(http) ? new Body(http, limit) : null;
         if (body is not null)
         {
@@ -142,7 +144,7 @@ public sealed class ModuleForwarder(
         return ProblemAsync(http, reason);
     }
 
-    private static HttpRequestMessage CreateRequest(HttpContext http, string target)
+    private static HttpRequestMessage CreateRequest(HttpContext http, string target, string roles)
     {
         var request = new HttpRequestMessage(
             new HttpMethod(http.Request.Method),
@@ -155,7 +157,7 @@ public sealed class ModuleForwarder(
 
         request.AddCaller(http.User, http.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
             ? ModuleProtocol.CallerSession
-            : ModuleProtocol.CallerToken);
+            : ModuleProtocol.CallerToken, roles);
         return request;
     }
 

@@ -61,6 +61,15 @@ public sealed partial record ModuleManifest
     /// <summary>Das Modul darf Verbindungen nach außen aufbauen.</summary>
     public bool Network => Rights.Contains("network");
 
+    /// <summary>Was auf diesem Server nachgeladen wird.</summary>
+    internal IEnumerable<ModuleDownload> OwnDownloads => Downloads.Where(download => download.Arch == InstalledModules.Arch);
+
+    /// <summary>Rechte, die <paramref name="before"/> noch nicht hatte.</summary>
+    internal IEnumerable<string> NewRights(ModuleManifest? before) => Rights.Except(before?.Rights ?? []);
+
+    /// <summary>Downloads, die <paramref name="before"/> noch nicht hatte, auch solche mit neuem Inhalt.</summary>
+    internal IEnumerable<ModuleDownload> NewDownloads(ModuleManifest? before) => OwnDownloads.Except(before?.Downloads ?? []);
+
     /// <exception cref="PackageException">Die Datei ist nicht in Ordnung oder braucht einen anderen Kern.</exception>
     public static ModuleManifest Parse(ReadOnlyMemory<byte> json)
     {

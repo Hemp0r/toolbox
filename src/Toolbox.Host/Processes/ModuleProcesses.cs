@@ -506,7 +506,7 @@ public sealed class ModuleProcesses(
     {
         var secret = NewSecret();
         var process = Launch(slot, module, ModuleProtocol.ModeServe, secret);
-        var run = new RunningModule(process, module.Socket, secret);
+        var run = new RunningModule(process, module, secret);
         try
         {
             return (run, await WaitUntilReadyAsync(run, module, ct));

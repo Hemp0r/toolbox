@@ -1,0 +1,119 @@
+using Toolbox.Host.Modules;
+using Toolbox.Host.Processes;
+
+namespace Toolbox.Host.Packages;
+
+/// <param name="Host">Von wo. Die ganze Adresse sagt einem Menschen nicht mehr.</param>
+public sealed record DownloadView(string Name, string Host, long Size);
+
+/// <summary>Was ein Paket will, bevor es jemand bestätigt.</summary>
+/// <param name="Content">Damit bestätigt der Admin genau dieses Paket.</param>
+/// <param name="Installed">Die Version, die es ersetzt; null, wenn das Modul noch nicht installiert ist.</param>
+/// <param name="NewRights">Davon neu gegenüber dem installierten.</param>
+/// <param name="Error">Warum es sich nicht einspielen lässt.</param>
+public sealed record PackagePreview(
+    string Id, string Name, string Description, string Version, PackageSource Source, string Content, string? Installed,
+    IReadOnlyList<string> Rights, IReadOnlyList<DownloadView> Downloads, IReadOnlyList<ModuleRole> Roles,
+    IReadOnlyList<string> NewRights, IReadOnlyList<DownloadView> NewDownloads, string? Error);
+
+/// <param name="Version">null, wenn state.json nicht lesbar ist.</param>
+/// <param name="Previous">Dahin geht es zurück.</param>
+/// <param name="Available">Eine neuere aus dem Image, die nicht von selbst kommt oder noch nicht dran war.</param>
+public sealed record PackageView(
+    string Name, string? Version, PackageSource Source, string? Previous, PackagePreview? Available,
+    IReadOnlyList<string> Rights, IReadOnlyList<ModuleRole> Roles);
+
+/// <summary>Was die Seite „Module“ über Pakete zeigt.</summary>
+public sealed class PackageViews(
+    ModuleStorage storage, ModuleCatalog catalog, PackageStore store, PackageUploads uploads, ModuleInstaller installer,
+    ModuleBackups backups)
+{
+    // Ein Modul kann in seinem Ordner Verknüpfungen anlegen, und ihnen folgt der Kern nie.
+    private static readonly EnumerationOptions OwnFiles = new()
+    {
+        RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true,
+    };
+
+    public Protection Protection => storage.Protection;
+
+    public bool AllowUpload => uploads.Allowed;
+
+    public InstallJob? Job => installer.Job;
+
+    public PackageView Describe(InstalledModule module)
+    {
+        var current = module.State?.Current;
+        var image = store.Image.FirstOrDefault(package => package.Manifest.Id == module.Id);
+        return new PackageView(
+            module.Name, current?.Version, module.Source, installer.FindPrevious(module),
+            image is not null && IsNews(image, module) ? Preview(image) : null,
+            module.Manifest?.Rights ?? [], module.Manifest?.Roles ?? []);
+    }
+
+    /// <summary>Pakete im Image, die noch nicht installiert sind.</summary>
+    public IReadOnlyList<PackagePreview> Installable()
+        => [.. store.Image.Where(package => catalog.Find(package.Manifest.Id) is null or { Missing: true }).Select(Preview)];
+
+    public PackagePreview Preview(PreparedPackage package) => Preview(package.Manifest, package.Source, package.Content);
+
+    /// <summary>Entfernte Module, deren Daten noch da sind.</summary>
+    public IReadOnlyList<(string Id, long Size)> Leftovers()
+    {
+        if (!Directory.Exists(storage.Root))
+            return [];
+        return [.. Directory.GetDirectories(storage.Root).Select(folder => Path.GetFileName(folder)!)
+            .Where(id => ModuleCatalog.IsValidId(id) && IsRemoved(id)).Order(StringComparer.Ordinal)
+            .Select(id => (id, SizeOf(storage.FolderOf(id)) + backups.SizeOf(id)))];
+    }
+
+    private PackagePreview Preview(ImagePackage package) => Preview(package.Manifest, PackageSource.Image, package.Content);
+
+    private PackagePreview Preview(ModuleManifest manifest, PackageSource source, string content)
+    {
+        var installed = catalog.Find(manifest.Id)?.Installed;
+        return new PackagePreview(
+            manifest.Id, manifest.Name, manifest.Description, manifest.Version.ToString(), source, content,
+            installed?.State?.Current?.Version,
+            manifest.Rights, Views(manifest.OwnDownloads), manifest.Roles,
+            [.. manifest.NewRights(installed?.Manifest)], Views(manifest.NewDownloads(installed?.Manifest)),
+            installer.FindRefusal(manifest, source, content));
+    }
+
+    private static List<DownloadView> Views(IEnumerable<ModuleDownload> downloads)
+        => [.. downloads.Select(download => new DownloadView(download.Name, download.Url.Host, download.Size))];
+
+    /// <summary>Auch dasselbe Paket, wenn das installierte beschädigt ist: Damit lässt es sich reparieren.</summary>
+    private static bool IsNews(ImagePackage image, InstalledModule module)
+    {
+        if (module.State?.Current is not { } current)
+            return false;
+        var version = Version.Parse(current.Version);
+        return image.Manifest.Version > version || image.Manifest.Version == version
+            && (module.Manifest is null || current.Source == PackageSource.Image && current.Content != image.Content);
+    }
+
+    private bool IsRemoved(string id)
+    {
+        try
+        {
+            return PackageState.Read(storage.FolderOf(id)) is { Removed: true };
+        }
+        catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static long SizeOf(string folder)
+    {
+        try
+        {
+            return new DirectoryInfo(folder).EnumerateFiles("*", OwnFiles).Sum(file => file.Length);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Gerade gelöscht.
+            return 0;
+        }
+    }
+}

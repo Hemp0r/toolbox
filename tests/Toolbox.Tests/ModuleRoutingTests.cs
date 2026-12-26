@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Toolbox.Host.Auth;
 using Toolbox.Host.Data;
 using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
@@ -154,6 +155,7 @@ public sealed class ModuleRoutingTests : IDisposable
             builder.Services.AddToolboxMcp();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton(new DataDirectory(temp));
+            builder.Services.AddSingleton(new GroupSettings(false, null));
             builder.Services.AddModuleProcesses(ProcessStarter.None);
             builder.Services.AddSingleton<PublicRoutes>();
             builder.Services.AddSingleton(catalog);

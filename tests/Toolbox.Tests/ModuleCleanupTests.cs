@@ -174,7 +174,7 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
             _catalog.Set(new ModuleEntry { Id = module.Id, Installed = module });
         return new CleanupService(
             new CleanupTasks(new ServiceCollection()), _catalog,
-            new ModuleCalls(_processes, _clock, NullLogger<ModuleCalls>.Instance),
+            new ModuleCalls(_processes, _factory.Services.GetRequiredService<ModuleRoles>(), _clock, NullLogger<ModuleCalls>.Instance),
             new DailyModuleBackup(_catalog, _processes, _backups, _clock, NullLogger<DailyModuleBackup>.Instance),
             _factory.Services, _clock, NullLogger<CleanupService>.Instance);
     }

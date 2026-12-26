@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
 using Toolbox.Abstractions;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Packages;
 
+[JsonConverter(typeof(CamelCaseEnum<JobStep>))]
 public enum JobStep
 {
     Preparing,
@@ -50,29 +52,74 @@ public sealed class ModuleInstaller(
 
     /// <param name="package">Gehört ab jetzt dem Auftrag, außer er wird abgelehnt.</param>
     /// <param name="rules">Gelten, bevor das Modul erreichbar ist.</param>
-    public Task Install(PreparedPackage package, ModuleRules rules, JobOwner by)
+    public Task<InstallJob> Install(PreparedPackage package, ModuleRules rules, JobOwner by)
         => Begin(package.Manifest.Id, package.Manifest.Version.ToString(), "installieren", by,
             () => Check(package, installed: false), ct => SwitchAsync(package.Manifest.Id, package, NextState(package), rules, ct));
 
-    public Task Update(PreparedPackage package, JobOwner by)
+    public Task<InstallJob> Update(PreparedPackage package, JobOwner by)
         => Begin(package.Manifest.Id, package.Manifest.Version.ToString(), "aktualisieren", by,
             () => Check(package, installed: true), ct => SwitchAsync(package.Manifest.Id, package, NextState(package), null, ct));
 
     /// <summary>Zurück zur vorigen Version. Die jetzige kommt danach nicht von selbst wieder.</summary>
-    public Task GoBack(string moduleId, JobOwner by)
+    public Task<InstallJob> GoBack(string moduleId, JobOwner by)
     {
         var state = StateOf(moduleId);
         return Begin(moduleId, state?.Previous?.Version, "zurück", by, () => CheckGoingBack(moduleId, state), ct => SwitchAsync(
             moduleId, null, new PackageState(state!.Previous, null, state.Current!.Version, false, null), null, ct));
     }
 
-    /// <param name="deleteData">Auch Daten, Sicherungen und Rechte. Geht noch, wenn das Modul schon entfernt ist.</param>
-    public Task Remove(string moduleId, bool deleteData, JobOwner by)
+    /// <param name="deleteData">Auch Daten, Sicherungen und Rechte.</param>
+    public Task<InstallJob> Remove(string moduleId, bool deleteData, JobOwner by)
         => Begin(moduleId, null, deleteData ? "mit allen Daten entfernen" : "entfernen", by, () =>
         {
-            if (catalog.Find(moduleId) is not { Installed: not null } && !(deleteData && StateOf(moduleId) is { Removed: true }))
+            if (catalog.Find(moduleId) is not { Installed: not null })
                 throw NotInstalled(moduleId, StatusCodes.Status404NotFound);
         }, ct => RemoveAsync(moduleId, deleteData, ct));
+
+    /// <summary>Löscht, was von einem entfernten Modul noch da ist.</summary>
+    public Task<InstallJob> DeleteData(string moduleId, JobOwner by)
+        => Begin(moduleId, null, "Daten löschen", by, () =>
+        {
+            if (catalog.Find(moduleId) is { Installed: { } installed })
+                throw Conflict($"„{installed.Name}“ ist noch installiert. Entferne es zuerst.");
+            if (StateOf(moduleId) is not { Removed: true })
+                throw new RejectedException($"Von „{moduleId}“ ist nichts mehr da.", StatusCodes.Status404NotFound);
+        }, ct => RemoveAsync(moduleId, deleteData: true, ct));
+
+    /// <exception cref="RejectedException">Gerade läuft ein anderer Auftrag.</exception>
+    public void RefuseIfBusy()
+    {
+        if (_job is { Done: false } other)
+            throw Conflict($"Gerade läuft schon ein Auftrag für „{other.ModuleId}“. Warte, bis er fertig ist.");
+    }
+
+    /// <returns>Warum sich dieses Paket jetzt nicht installieren oder einspielen ließe; null, wenn nichts dagegen spricht.</returns>
+    public string? FindRefusal(ModuleManifest manifest, PackageSource source, string content)
+    {
+        try
+        {
+            Check(new PreparedPackage("", manifest, source, content), catalog.Find(manifest.Id)?.Installed is not null);
+            return null;
+        }
+        catch (RejectedException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <returns>Die Version, zu der es zurückgeht; null, wenn es keine gibt oder sich die Daten seitdem geändert haben.</returns>
+    public string? FindPrevious(InstalledModule module)
+    {
+        try
+        {
+            CheckGoingBack(module.Id, module.State);
+            return module.State!.Previous!.Version;
+        }
+        catch (RejectedException)
+        {
+            return null;
+        }
+    }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -88,23 +135,24 @@ public sealed class ModuleInstaller(
         await running.WaitAsync(cancellationToken);
     }
 
-    private Task Begin(
+    private Task<InstallJob> Begin(
         string id, string? version, string action, JobOwner by, Action check, Func<CancellationToken, Task> work)
     {
         lock (_starting)
         {
             if (_stopping.IsCancellationRequested)
                 throw new RejectedException("Die Toolbox wird gerade beendet.", StatusCodes.Status503ServiceUnavailable);
-            if (_job is { Done: false } other)
-                throw Conflict($"Gerade läuft schon ein Auftrag für „{other.ModuleId}“. Warte, bis er fertig ist.");
+            RefuseIfBusy();
             check();
             _job = new InstallJob(id, version, JobStep.Preparing, null, false);
             logger.LogInformation("Modul {ModuleId} {Version} {Action}, von {UserName} ({UserId})", id, version, action, by.Name, by.Id);
-            return _running = Task.Run(() => RunAsync(id, version, action, work), CancellationToken.None);
+            var running = Task.Run(() => RunAsync(id, version, action, work), CancellationToken.None);
+            _running = running;
+            return running;
         }
     }
 
-    private async Task RunAsync(string id, string? version, string action, Func<CancellationToken, Task> work)
+    private async Task<InstallJob> RunAsync(string id, string? version, string action, Func<CancellationToken, Task> work)
     {
         string? error = null;
         try
@@ -123,7 +171,7 @@ public sealed class ModuleInstaller(
             };
             logger.LogError(ex, "Modul {ModuleId} {Version} {Action}: gescheitert", id, version, action);
         }
-        _job = _job! with { Error = error, Done = true };
+        return _job = _job! with { Error = error, Done = true };
     }
 
     private void Step(JobStep step) => _job = _job! with { Step = step };
@@ -254,6 +302,10 @@ public sealed class ModuleInstaller(
             if (module.Error is { } error)
                 throw new PackageException(error);
 
+            // Falls der Server beim letzten Mal starb, bevor er es tat: Sonst lebte eine alte Zuordnung wieder auf.
+            if (catalog.Find(id) is { Installed.Manifest: { } before })
+                await KeepRolesAsync(id, before, ct);
+
             Step(JobStep.Waiting);
             await using var hold = await processes.HoldAsync(id, ct);
             ModuleInfo? info;
@@ -275,6 +327,15 @@ public sealed class ModuleInstaller(
             if (rules is not null)
                 processes.SetEnabled(id, rules.Enabled);
             introducer.Show(module, info);
+            // Fehlt danach noch etwas, ist das Update trotzdem geschehen.
+            try
+            {
+                await KeepRolesAsync(id, module.Manifest!, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Weggefallene Rollen von Modul {ModuleId} sind noch zugeordnet", id);
+            }
         }
         finally
         {
@@ -396,6 +457,9 @@ public sealed class ModuleInstaller(
         Directory.Move(folder, trash);
         InstallRecovery.DeleteFolder(trash);
     }
+
+    private Task KeepRolesAsync(string id, ModuleManifest manifest, CancellationToken ct)
+        => WithAdministrationAsync(administration => administration.KeepRolesAsync(id, [.. manifest.Roles.Select(role => role.Id)], ct));
 
     private async Task WithAdministrationAsync(Func<ModuleAdministration, Task> action)
     {

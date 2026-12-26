@@ -1,6 +1,7 @@
 using System.Net.Sockets;
 using System.Text;
 using Toolbox.Abstractions;
+using Toolbox.Host.Packages;
 
 namespace Toolbox.Host.Processes;
 
@@ -18,6 +19,9 @@ public sealed class ModuleLease : IDisposable
 
     /// <summary>Führt zum Socket des Moduls und schickt das Geheimnis mit.</summary>
     public HttpMessageInvoker Http => Run.Http;
+
+    /// <summary>Die Version, die läuft. Wer auf ein Update gewartet hat, kennt vielleicht noch die davor.</summary>
+    public InstalledModule Module => Run.Module;
 
     /// <summary>Der Kern beendet das Modul, obwohl noch jemand damit arbeitet.</summary>
     public CancellationToken Ending => Run.Ending;
@@ -51,8 +55,10 @@ public sealed class ModuleLease : IDisposable
 }
 
 /// <summary>Ein gestarteter Prozess und die Verbindung zu ihm.</summary>
-internal sealed class RunningModule(IModuleProcess process, string socket, string secret) : IDisposable
+internal sealed class RunningModule(IModuleProcess process, InstalledModule module, string secret) : IDisposable
 {
+    public InstalledModule Module => module;
+
     public IModuleProcess Process => process;
 
     public HttpMessageInvoker Http { get; } = new(new SecretHandler(secret)
@@ -71,7 +77,7 @@ internal sealed class RunningModule(IModuleProcess process, string socket, strin
                 var connection = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                 try
                 {
-                    await connection.ConnectAsync(new UnixDomainSocketEndPoint(socket), ct);
+                    await connection.ConnectAsync(new UnixDomainSocketEndPoint(module.Socket), ct);
                     return new NetworkStream(connection, ownsSocket: true);
                 }
                 catch

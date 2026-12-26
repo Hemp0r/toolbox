@@ -1,9 +1,11 @@
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Packages;
 
+[JsonConverter(typeof(CamelCaseEnum<PackageSource>))]
 public enum PackageSource
 {
     /// <summary>Kam mit dem Image und ist so vertrauenswürdig wie der Kern.</summary>

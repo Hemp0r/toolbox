@@ -48,7 +48,7 @@ public sealed class ImageUpdates(
             || state.SkippedVersion is { } skipped && version <= Version.Parse(skipped))
             return false;
         // Mehr zu dürfen als bisher, entscheidet der Admin.
-        return package.Manifest.Rights.All(before.Rights.Contains) && package.Manifest.Downloads.All(before.Downloads.Contains);
+        return !package.Manifest.NewRights(before).Any() && !package.Manifest.NewDownloads(before).Any();
     }
 
     private async Task UpdateAsync(ImagePackage package, CancellationToken ct)
