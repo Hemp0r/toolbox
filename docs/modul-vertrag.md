@@ -174,7 +174,7 @@ Mit `page` bekommt ein Modul einen Eintrag in der Leiste und die Adresse `/m/<id
   <title>Zähler</title>
 </head>
 <body>
-  <button id="mehr" type="button">0</button>
+  <button id="mehr" type="button" disabled>0</button>
   <script type="module" src="zaehler.js"></script>
 </body>
 </html>
@@ -189,9 +189,11 @@ const button = document.getElementById('mehr');
 let count = await storage.get('anzahl') ?? 0;
 button.textContent = count;
 button.addEventListener('click', async () => {
-  button.textContent = ++count;
-  await storage.set('anzahl', count);
+  await storage.set('anzahl', ++count);
+  button.textContent = count;
 });
+// Erst jetzt, sonst ginge ein früher Klick verloren.
+button.disabled = false;
 ```
 
 Die Seite läuft in einem iframe ohne eigene Herkunft: Sie hat weder die Sitzung des Nutzers noch Zugriff auf den Rest der
