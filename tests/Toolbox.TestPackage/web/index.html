@@ -2,14 +2,24 @@
 <html lang="de">
 <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Probe</title>
+    <link rel="stylesheet" href="kit/kit.css">
     <link rel="stylesheet" href="stil.css">
     <script src="skript.js"></script>
     <script type="module" src="seite.js"></script>
+    <script type="module" src="probe.js"></script>
 </head>
 <body>
-    <h1>Probe</h1>
-    <p><span id="schrift">A</span></p>
-    <a href="zwei.html">Zweite Datei</a>
+    <h1>Notizen</h1>
+    <form class="kit-form" id="neu">
+        <label class="kit-field">Neue Notiz<input name="text" autocomplete="off" required maxlength="500"></label>
+        <button class="kit-button primary">Anlegen</button>
+    </form>
+    <ul class="kit-list" id="notizen"></ul>
+    <div id="meldung"></div>
+    <h2>Funktionen des SDK</h2>
+    <ul class="kit-list" id="funktionen"></ul>
+    <p>Schrift aus dem Paket: <span id="schrift">A</span> <a href="zwei.html">Zweite Datei</a></p>
 </body>
 </html>

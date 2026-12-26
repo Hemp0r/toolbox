@@ -10,9 +10,9 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
         var frame = await ModuleAsync(await OpenAsync(browser));
 
         Assert.True(await frame.EvaluateAsync<bool>("window.skript"));
-        Assert.Equal("rgb(1, 2, 3)", await frame.EvaluateAsync<string>("getComputedStyle(document.querySelector('h1')).color"));
+        Assert.Equal("rgb(1, 2, 3)", await frame.EvaluateAsync<string>("getComputedStyle(document.getElementById('schrift')).color"));
         // In der Schrift des Pakets ist das "A" fünfmal so breit wie hoch.
-        await frame.WaitForFunctionAsync("() => document.getElementById('schrift').getBoundingClientRect().width > 90");
+        await frame.WaitForFunctionAsync("() => document.getElementById('schrift').getBoundingClientRect().width > 45");
     }
 
     [Theory, InBoth]

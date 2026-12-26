@@ -148,6 +148,8 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
         });
 
         group.MapGet("/notes", (NotesDbContext db, CancellationToken ct) => db.Notes.OrderBy(n => n.Id).ToListAsync(ct));
+        group.MapDelete("/notes/{note:guid}", (Guid note, NotesDbContext db, CancellationToken ct)
+            => db.Notes.Where(n => n.Id == note).ExecuteDeleteAsync(ct));
         group.MapPost("/notes", async (HttpRequest request, NotesDbContext db, TimeProvider time, CancellationToken ct) =>
         {
             using var reader = new StreamReader(request.Body);

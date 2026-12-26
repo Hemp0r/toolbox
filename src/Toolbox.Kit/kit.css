@@ -1,0 +1,51 @@
+/* Baukasten für die Webseite eines Moduls. Das Paket nimmt eine eigene Kopie mit, siehe docs/modul-vertrag.md. */
+:root {
+    --kit-background: var(--toolbox-background, #EDF1EF);
+    --kit-surface: var(--toolbox-surface, #FFFFFF);
+    --kit-text: var(--toolbox-text, #15211F);
+    --kit-muted: var(--toolbox-muted, #4A5B57);
+    --kit-accent: var(--toolbox-accent, #0B5D52);
+    --kit-danger: var(--toolbox-danger, #A3261B);
+    --kit-line: color-mix(in srgb, var(--kit-text) 26%, var(--kit-surface));
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+
+/* Dieselben Abstände wie auf den Seiten der Toolbox. */
+body { max-width: 1000px; margin: 0; padding: 24px 20px 40px; background: var(--kit-background); color: var(--kit-text); font: 16px/1.45 system-ui, sans-serif; }
+@media (min-width: 576px) { body { padding: 32px 40px 56px; } }
+
+h1 { margin: 0 0 12px; font-size: 22px; font-weight: 600; }
+h2 { margin: 28px 0 12px; font-size: 18px; font-weight: 600; }
+a { color: var(--kit-accent); }
+:focus-visible { outline: 3px solid var(--kit-accent); outline-offset: 2px; }
+
+.kit-button {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px;
+    border: 1px solid var(--kit-line); border-radius: 8px; background: var(--kit-surface); color: var(--kit-text);
+    font: inherit; font-weight: 500; text-decoration: none; cursor: pointer;
+}
+.kit-button:disabled { opacity: .6; cursor: default; }
+.kit-button.primary { padding: 0 20px; border-color: var(--kit-accent); background: var(--kit-accent); color: var(--kit-surface); font-weight: 600; }
+.kit-button.danger { border-color: var(--kit-danger); color: var(--kit-danger); }
+.kit-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.kit-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 0 0 28px; }
+.kit-field { display: flex; flex: 1 1 200px; flex-direction: column; gap: 4px; color: var(--kit-muted); font-size: 14px; }
+.kit-field > :is(input, select, textarea) {
+    width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid color-mix(in srgb, var(--kit-muted) 65%, var(--kit-surface)); border-radius: 8px;
+    background: var(--kit-surface); color: var(--kit-text); font: inherit; font-size: 16px;
+}
+.kit-field > textarea { padding: 12px; resize: vertical; }
+
+.kit-list { margin: 0; padding: 0; border: 1px solid var(--kit-line); border-radius: 10px; background: var(--kit-surface); list-style: none; }
+.kit-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; }
+.kit-list > li + li { border-top: 1px solid var(--kit-line); }
+.kit-text { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+
+.kit-message { margin: 12px 0; overflow-wrap: anywhere; }
+.kit-message.error { color: var(--kit-danger); }
+.kit-confirm, .kit-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kit-copy.open { flex-basis: 100%; }
+/* Sonst rutscht nur "Abbrechen" in die nächste Zeile. */
+@media (max-width: 600px) { .kit-confirm > span:not(.kit-confirm) { flex-basis: 100%; } }
