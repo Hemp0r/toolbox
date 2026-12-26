@@ -92,7 +92,16 @@ public sealed record ModuleOverview(
 public sealed record CreatedPackageUpload(Guid Id);
 
 /// <param name="Error">Warum das Modul nicht läuft. Die Toolbox nennt das nur einer Browser-Sitzung.</param>
-public sealed record ModuleInfo(string Id, bool Active, string? Error = null);
+/// <param name="Name">Nur bei installierten Modulen, ebenso die Version. Er stammt vom Autor.</param>
+/// <param name="HasPage">Ob das Modul eine eigene Webseite mitbringt.</param>
+public sealed record ModuleInfo(
+    string Id, bool Active, string? Error = null, string? Name = null, bool HasPage = false, string? Version = null);
+
+/// <summary>Was der Rahmen braucht, um die Webseite eines Moduls zu zeigen.</summary>
+/// <param name="Url">Mit einem Ticket, das mit der Sitzung endet, spätestens nach 8 Stunden.</param>
+/// <param name="Roles">Die Rollen des Nutzers in diesem Modul, nur für die Anzeige.</param>
+public sealed record ModulePage(
+    string Name, string Version, string Url, Guid UserId, string UserName, IReadOnlyList<string> Roles);
 
 /// <param name="ExpiresAt">null = angepinnt.</param>
 public sealed record Snippet(

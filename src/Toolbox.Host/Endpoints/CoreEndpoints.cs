@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Pages;
 
 namespace Toolbox.Host.Endpoints;
 
@@ -46,7 +47,11 @@ public static class CoreEndpoints
             var usable = await access.UsableAsync(user.Id, ct);
             var entries = catalog.Entries.Where(e => usable.Contains(e.Id));
             return caller.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)
-                ? Results.Ok(entries.Select(e => new { e.Id, Active = e.IsActive, Error = e.Error ?? e.SetupError }))
+                ? Results.Ok(entries.Select(e => new
+                {
+                    e.Id, Active = e.IsActive, Error = e.Error ?? e.SetupError, e.Installed?.Name,
+                    HasPage = PageTickets.PageOf(e) is not null, Version = e.Installed?.Manifest?.Version.ToString(),
+                }))
                 : Results.Ok(entries.Select(e => new { e.Id, Active = e.IsActive }));
         });
     }

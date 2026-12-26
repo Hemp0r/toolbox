@@ -31,6 +31,10 @@ public sealed class ToolboxClient(HttpClient http)
     public Task<IReadOnlyList<ModuleInfo>> GetModulesAsync(CancellationToken ct)
         => ReadAsync(HttpMethod.Get, Modules, null, Default.IReadOnlyListModuleInfo, ct);
 
+    /// <summary>Die Webseite eines Moduls, mit neuem Ticket. Geht nur mit Browser-Sitzung.</summary>
+    public Task<ModulePage> GetModulePageAsync(string id, CancellationToken ct)
+        => ReadAsync(HttpMethod.Get, $"{Modules}/{Uri.EscapeDataString(id)}/page", null, Default.ModulePage, ct);
+
     /// <summary>Alle Module mit ihren Regeln. Geht nur mit Browser-Sitzung, für Admins und in der Einrichtung.</summary>
     public Task<ModuleOverview> GetModuleOverviewAsync(CancellationToken ct)
         => ReadAsync(HttpMethod.Get, $"{Modules}/admin", null, Default.ModuleOverview, ct);

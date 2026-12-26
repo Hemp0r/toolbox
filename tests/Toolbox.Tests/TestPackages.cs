@@ -20,7 +20,7 @@ internal static class TestPackages
 
     /// <param name="root">Der Ordner aller Module.</param>
     /// <param name="manifest">Ändert module.json.</param>
-    /// <param name="complete">Ohne die Programmdateien, wenn das Modul nicht als eigener Prozess laufen soll.</param>
+    /// <param name="complete">Nur mit der Webseite und ohne die Programmdateien, wenn das Modul nicht als eigener Prozess laufen soll.</param>
     public static void Install(
         string root, string id, string source = "image", Action<JsonObject>? manifest = null, bool complete = false)
     {
@@ -29,7 +29,7 @@ internal static class TestPackages
         manifest?.Invoke(json);
         var package = Path.Combine(root, id, "packages", FolderName);
         Directory.CreateDirectory(package);
-        foreach (var file in complete ? Directory.GetFiles(Source, "*", SearchOption.AllDirectories) : [])
+        foreach (var file in Directory.GetFiles(complete ? Source : Path.Combine(Source, "web"), "*", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(Source, file);
             // Native Bibliotheken anderer Systeme sind groß und hier nutzlos.
