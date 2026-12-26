@@ -87,6 +87,7 @@ public sealed class SdkStreamTests(Browsers browsers) : BrowserTest(browsers)
     [Theory, InBoth]
     public async Task More_than_32_requests_wait_for_each_other(string browser)
     {
+        NeedsHttp2 = true;
         var frame = await ModuleAsync(await OpenAsync(browser));
 
         await frame.EvaluateAsync("go => { window.all = Promise.all(Array.from({ length: 40 }, () => sdk.api.get(`slow?go=${encodeURIComponent(go)}`))).then(r => r.length); }", GoFile);

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
@@ -20,6 +21,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     private static readonly X509Certificate2 Certificate = CreateCertificate();
 
     private readonly ConcurrentQueue<string> _requests = new();
+    private HttpProtocols _protocols = HttpProtocols.Http1AndHttp2;
     private IBrowserContext? _context;
     private Timer? _limit;
 
@@ -42,7 +44,11 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     public ValueTask InitializeAsync()
     {
         Toolbox.ReplaceServices = services => services.AddSingleton<IStartupFilter>(new Recorder(_requests, Toolbox.Authelia));
-        Toolbox.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(Certificate)));
+        Toolbox.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen =>
+        {
+            listen.Protocols = _protocols;
+            listen.UseHttps(Certificate);
+        }));
         return ValueTask.CompletedTask;
     }
 
@@ -56,10 +62,20 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>
+    /// WebKit für Linux hat mit HTTP/2 eigene Fehler, auch bei einem einfachen "fetch": Reißt eine Antwort ab, wartet es ewig. Bricht
+    /// die Seite vor der Antwort ab, erfährt der Server es nicht. Und manchmal lehnt Kestrel die Verbindung ab (ENHANCE_YOUR_CALM).
+    /// WebKit auf dem Mac macht das richtig. Unter Linux nimmt es darum HTTP/1.1, außer ein Test braucht mehr als die 6 Verbindungen,
+    /// die ein Browser dabei öffnet. Vor <see cref="OpenAsync"/> setzen.
+    /// </summary>
+    protected bool NeedsHttp2 { get; set; }
+
     /// <summary>Meldet den Nutzer an und öffnet eine Seite der Toolbox.</summary>
     protected async Task<IPage> OpenAsync(string browser, string path = "/m/probe", int width = 1280, int height = 800)
     {
         var instance = browsers.Get(browser);
+        if (browser == Browsers.WebKit && OperatingSystem.IsLinux() && !NeedsHttp2)
+            _protocols = HttpProtocols.Http1;
         Toolbox.StartServer();
         var address = Toolbox.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         Origin = $"https://localhost:{new Uri(address).Port}";
@@ -91,12 +107,15 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     /// </summary>
     protected void EndSession() => Toolbox.Clock.Advance(TimeSpan.FromHours(9));
 
-    /// <summary>Die Seite des Moduls, sobald das SDK darin verbunden ist.</summary>
+    /// <summary>
+    /// Die Seite des Moduls, sobald sie fertig geladen ist. Sonst liefe ihre erste Anfrage noch, während der Test Anfragen zählt, den
+    /// Nutzer wechselt oder die Uhr stellt.
+    /// </summary>
     protected static async Task<IFrame> ModuleAsync(IPage page)
     {
         var iframe = await page.WaitForSelectorAsync("iframe[title]");
         var frame = (await iframe!.ContentFrameAsync())!;
-        await frame.WaitForFunctionAsync("() => window.sdk?.user.then(() => true)");
+        await frame.WaitForFunctionAsync("() => window.sdk && window.loaded?.then(() => true)");
         return frame;
     }
 

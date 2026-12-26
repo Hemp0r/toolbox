@@ -8,9 +8,12 @@ namespace Toolbox.Tests;
 /// <summary>Der Kern als eigener Prozess mit echtem Kestrel, denn der Testserver öffnet keine Ports.</summary>
 internal sealed class RunningHost : IAsyncDisposable
 {
+    private static int _lastPort = Random.Shared.Next(20_000);
+
     private readonly Process _process;
     private readonly string _folder;
     private readonly ConcurrentQueue<string> _log = new();
+    private readonly ConcurrentQueue<string> _errors = new();
 
     private RunningHost(Process process, string folder)
     {
@@ -44,7 +47,7 @@ internal sealed class RunningHost : IAsyncDisposable
         try
         {
             host._process.OutputDataReceived += (_, line) => host._log.Enqueue(line.Data ?? "");
-            host._process.ErrorDataReceived += (_, _) => { };
+            host._process.ErrorDataReceived += (_, line) => host._errors.Enqueue(line.Data ?? "");
             host._process.BeginOutputReadLine();
             host._process.BeginErrorReadLine();
             await host.WaitUntilReady($"http://127.0.0.1:{port}/health");
@@ -57,11 +60,25 @@ internal sealed class RunningHost : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Unterhalb der Ports, die das System von sich aus vergibt. Sonst nähme ihn ein anderer Test oder Browser, bevor der Kern ihn öffnet.
+    /// </summary>
     public static int FreePort()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        while (true)
+        {
+            var port = 10_000 + (int)((uint)Interlocked.Increment(ref _lastPort) % 20_000);
+            using var listener = new TcpListener(IPAddress.Any, port);
+            try
+            {
+                listener.Start();
+                return port;
+            }
+            catch (SocketException)
+            {
+                // Belegt, dann der nächste.
+            }
+        }
     }
 
     /// <summary>Beendet den Kern geordnet. Danach ist <see cref="Log"/> vollständig.</summary>
@@ -96,6 +113,6 @@ internal sealed class RunningHost : IAsyncDisposable
                 await Task.Delay(100, ct);
             }
         }
-        Assert.Fail("Der Kern ist nicht gestartet.");
+        Assert.Fail($"Der Kern ist nicht gestartet.\n{string.Join('\n', _log.TakeLast(5).Concat(_errors.Take(10)))}");
     }
 }
