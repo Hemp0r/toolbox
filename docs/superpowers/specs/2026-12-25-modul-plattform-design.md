@@ -317,11 +317,11 @@ Der Kern folgt in Datenordnern von Modulen keinen Verknüpfungen, weder beim Sic
 ## Webseite
 
 - Jedes Modul bekommt die Adresse `/m/<id>`, eigene Unterseiten darunter und einen Eintrag in der Leiste. Neu laden, Lesezeichen und der Zurück-Knopf funktionieren auch auf Unterseiten. Snippets steht oben, dann die bisherigen Bereiche, dann weitere Module nach Namen.
-- `/` öffnet den ersten Eintrag der Leiste, für heutige Nutzer also weiterhin Snippets. Ohne einen Eintrag steht dort, dass noch kein Modul da ist, für Admins mit Link.
+- `/` öffnet den ersten Eintrag der Leiste, für heutige Nutzer also weiterhin Snippets. Ohne einen Eintrag steht dort, dass noch kein Modul da ist, für Admins mit Link. Das kommt mit PR 5, vorher hat jeder mindestens „Teilen“ und „Generatoren“.
 - Der iframe hat `sandbox="allow-scripts allow-downloads allow-forms"` und `allow="clipboard-write"`, nie `allow-same-origin`. Er füllt den Platz neben der Leiste und scrollt selbst. Seine Dateien kommen unter `/m-files/<ticket>/…`, denn er schickt kein Cookie mit. Das Ticket gilt für einen Nutzer, ein Modul und eine
   Version, solange dessen Sitzung gilt, höchstens 8 Stunden. Darunter gibt es nur Dateien des Pakets und das SDK, keine Daten. Deshalb dürfen sie auch von einer Seite ohne Herkunft gelesen werden (`Access-Control-Allow-Origin: *`), das brauchen JavaScript-Module im
   iframe.
-- Die Dateien bekommen eine CSP: `sandbox allow-scripts allow-downloads allow-forms`, sonst liefe die Seite mit der Sitzung des Nutzers, sobald jemand ihre Adresse in einem eigenen Tab öffnet. Dazu nur Eigenes laden, WebAssembly (`'wasm-unsafe-eval'`) und Worker aus `blob:` erlaubt, `connect-src 'none'`, `form-action 'none'`, einbetten nur durch die Toolbox. Die CSP des Rahmens erlaubt `frame-src 'self'`, damit die Seite des Moduls sich nicht selbst zu einer fremden Adresse
+- Die Dateien bekommen eine CSP: `sandbox allow-scripts allow-downloads allow-forms`, sonst liefe die Seite mit der Sitzung des Nutzers, sobald jemand ihre Adresse in einem eigenen Tab öffnet. Dazu nur Eigenes laden (`'self'` und die Adresse der Toolbox ausgeschrieben, wegen eines Fehlers in älterem WebKit), WebAssembly (`'wasm-unsafe-eval'`) und Worker aus `blob:` erlaubt, `connect-src 'none'`, `form-action 'none'`, einbetten nur durch die Toolbox. Die CSP des Rahmens erlaubt `frame-src 'self'`, damit die Seite des Moduls sich nicht selbst zu einer fremden Adresse
   schicken kann.
 
 ### Das SDK für die Seite
@@ -339,7 +339,8 @@ Fehlerbehebungen bei allen Modulen an. **Zum Vertrag gehören die Funktionen des
 | `storage.get`, `set`, `remove` | Einstellungen in diesem Browser, je Modul und Nutzer, zusammen 64 KB. Nicht für Vertrauliches und nicht dauerhaft zugesichert |
 | `draft.get`, `set` | ein ungespeicherter Text, höchstens 1 MB. Er übersteht Seitenwechsel und eine neue Anmeldung wie heute |
 | `file(path)` | Datei aus dem eigenen Paket als Bytes, etwa eine `.wasm` |
-| `worker(path)` | Worker aus einem Skript des Pakets. Direkt geht das ohne eigene Herkunft nicht |
+| `worker(path)` | Worker aus einem Skript des Pakets. Direkt geht das ohne eigene Herkunft nicht. Nur klassische Worker aus einer Datei, ohne `import`: Als Modul starten sie in Chrome nicht |
+| `save(name, data)` | speichert eine Datei beim Nutzer. Ein Link mit `download` auf `blob:` geht im iframe in Safari nicht |
 | `copy(text)`, `announce(text)` | Zwischenablage, Meldung für Vorleser |
 | `user` | Name und Rollen, nur für die Anzeige |
 
@@ -356,8 +357,8 @@ Fehlerbehebungen bei allen Modulen an. **Zum Vertrag gehören die Funktionen des
 - Ohne SDK geht es auch: Eine Seite, die nichts vom Rahmen braucht, muss es nicht laden.
 
 **Kopieren** ist die heikelste Stelle: Safari erlaubt es nur direkt im Klick, der Text kommt aber erst danach vom Server. Der Baukasten versucht es zuerst im iframe selbst, wie heute mit einem Versprechen auf den Text, dann über den Rahmen. Klappt beides
-nicht, zeigt er den geladenen Text mit einem zweiten Knopf „Kopieren“. PR 4 **beginnt** damit, das in Safari auf Mac und iPhone auszuprobieren, ebenso Fortschritt,
-fortlaufende Antworten, Worker und WebAssembly. Der Versuch hat sie nicht geprüft. Geht etwas davon nicht, wird der Entwurf geändert, bevor der Vertrag feststeht.
+nicht, zeigt er den geladenen Text mit einem zweiten Knopf „Kopieren“. Was Browser davon zulassen, steht im
+[Versuch zu Modulseiten](2026-12-26-modulseiten-versuch.md).
 
 Läuft die Sitzung ab, führt der Rahmen zur Anmeldung und zurück, das Modul muss dafür nichts tun.
 
@@ -425,4 +426,4 @@ bestätigt. Es ist der erste Schritt nach diesem Teil.
 
 ## Dem Umsetzer überlassen
 
-Aufteilung der Klassen, Tabellen im Kern, genaue Texte, Aufbau der Testmodule, Werkzeug für Browser-Tests, Schnitt der Elemente im Baukasten und wie `/docs` mehrere Beschreibungen anzeigt.
+Browser-Tests laufen mit Playwright in Chromium und WebKit, nur in Tests und im CI. Offen bleiben: Aufteilung der Klassen, Tabellen im Kern, genaue Texte, Aufbau der Testmodule, Schnitt der Elemente im Baukasten und wie `/docs` mehrere Beschreibungen anzeigt.
