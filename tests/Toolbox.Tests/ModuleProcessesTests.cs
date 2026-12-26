@@ -346,6 +346,16 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Long_answer_does_not_reach_the_log()
+    {
+        _launcher.Behaviors = [Behavior.LongVersion];
+        await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(Module(), Ct));
+        var error = _processes.ErrorOf("a")!;
+        Assert.Contains("999", error);
+        Assert.InRange(error.Length, 0, 300);
+    }
+
+    [Fact]
     public async Task Module_goes_back_to_sleep_when_nobody_else_used_it()
     {
         var lease = await _processes.AcquireAsync(Module(), Ct);
@@ -364,7 +374,8 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         var manifest = ModuleManifest.Parse(System.Text.Encoding.UTF8.GetBytes(
             $$"""{"contract":"1.0","id":"{{id}}","name":"{{id}}","description":"Test","version":"1.0.0","run":"x.dll"{{data}}}"""));
         return new InstalledModule(
-            id, Path.Combine(_folder, "m", id), Path.Combine(_folder, "t", id), manifest, PackageSource.Image, null);
+            id, Path.Combine(_folder, "m", id), Path.Combine(_folder, "t", id), manifest,
+            new PackageState(new InstalledVersion("1.0.0", PackageSource.Image, TestPackages.Content), null, null, false, null), null);
     }
 
     private static async Task Until(Func<bool> condition)

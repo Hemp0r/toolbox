@@ -79,8 +79,9 @@ public sealed class CleanupService(
             {
                 if (await IsDisabledAsync(module.Id, ct))
                     continue;
-                _cleaned[module.Id] = now;
                 await calls.CleanupAsync(module, ct);
+                // Erst jetzt: Was scheitert, ist in einer Stunde wieder dran und nicht erst in ein paar Tagen.
+                _cleaned[module.Id] = now;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {

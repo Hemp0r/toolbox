@@ -27,6 +27,8 @@ public static class ModulePackage
         CreateFolder(target);
         try
         {
+            await using (var file = File.OpenRead(zipFile))
+                ZipDirectory.Check(file, limits.Files);
             await using var zip = await ZipFile.OpenReadAsync(zipFile, ct);
             await UnpackAsync(zip, target, limits, ct);
             return await CheckAsync(target, ct);
@@ -42,9 +44,6 @@ public static class ModulePackage
 
     private static async Task UnpackAsync(ZipArchive zip, string target, PackageLimits limits, CancellationToken ct)
     {
-        if (zip.Entries.Count > limits.Files)
-            throw new PackageException($"Das Paket hat mehr als {limits.Files} Dateien.");
-
         // Ohne Groß und Klein, sonst entschiede das Dateisystem, welche der beiden Dateien gewinnt.
         var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -130,6 +129,6 @@ public static class ModulePackage
     }
 
     // Der Name geht in eine Meldung und ins Log.
-    private static string Printable(string name)
+    internal static string Printable(string name)
         => string.Concat(name.Take(100).Select(c => char.IsControl(c) ? '?' : c));
 }

@@ -110,7 +110,7 @@ public sealed class ModuleIntroductionTests
         var before = await factory.CreateAdminClient("anna");
         await Until(async () => !(await Managed(before)).GetProperty("pending").GetBoolean());
         await SetEnabled(before, false);
-        File.Delete(Path.Combine(factory.ModulesDirectory, "probe", "packages", "1.0.0.json"));
+        File.Delete(Path.Combine(factory.ModulesDirectory, "probe", "packages", TestPackages.FolderName + ".json"));
 
         using var restarted = factory.WithWebHostBuilder(_ => { });
         var admin = restarted.CreateClient();

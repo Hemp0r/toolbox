@@ -128,6 +128,20 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Failed_cleanup_is_repeated_after_an_hour()
+    {
+        var cleanup = Create("a");
+        var data = Directory.CreateDirectory(Path.Combine(_folder, "m", "a", "data")).FullName;
+        FakeProcess.WriteVersion(data, 9);
+        await cleanup.RunOnceAsync(Ct);
+
+        File.Delete(Path.Combine(data, "module.db"));
+        _clock.Advance(TimeSpan.FromHours(1));
+        await cleanup.RunOnceAsync(Ct);
+        Assert.Equal(1, Cleanups("a"));
+    }
+
+    [Fact]
     public async Task Ends_after_ten_minutes()
     {
         var cleanup = Create("a", "b");

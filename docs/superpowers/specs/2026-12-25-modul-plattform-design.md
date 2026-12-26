@@ -45,11 +45,13 @@ Alles Weitere sind Vorschläge von mir und mit der Freigabe entschieden.
 ```
 /data/toolbox.db                      Kern: Nutzer, Tokens, Rechte, abgeschaltete Module
 /data/modules/<id>/state.json         welche Version installiert ist, für das Modul nicht erreichbar
-/data/modules/<id>/packages/<version>/  Paket, für das Modul nur lesbar
+/data/modules/<id>/packages/<version>-<prüfsumme>/  Paket, für das Modul nur lesbar
 /data/modules/<id>/data/              Daten des Moduls, darin module.db
 /data/backups/<id>/                   Sicherungen von module.db
 /tmp/toolbox/<id>/                    Socket und Zwischendateien, bei jedem Start leer
 ```
+
+Die Prüfsumme im Namen (12 Zeichen) gilt dem Inhalt des Pakets. So liegen zwei Pakete derselben Version nebeneinander, und der Kern überschreibt nie den laufenden Ordner.
 
 `Modules__Directory` verlegt `/data/modules`, etwa auf eine andere Platte. Der Ordner muss lokal liegen und Programme ausführen dürfen.
 
@@ -149,7 +151,8 @@ Dazu kommt, was .NET selbst braucht. Für jedes Modul gilt eine Obergrenze von 2
 | `GET /_toolbox/openapi.json` | Beschreibung der Routen für `/docs`, freiwillig |
 
 Liste der Werkzeuge und API-Beschreibung holt der Kern einmal bei der Installation und hebt sie auf, damit sie kein schlafendes Modul weckt. Werkzeuge sind ab jetzt
-freiwillig. Für ihre Namen gelten die Regeln von heute. `/docs` zeigt die Module als eigene Beschreibungen, nur die, die der Nutzer benutzen darf.
+freiwillig. Für ihre Namen gelten die Regeln von heute. `/docs` zeigt die Module als eigene Beschreibungen, nur die, die der Nutzer benutzen darf. Das kommt
+mit PR 5: Dort laufen Skripte mit der Sitzung des Nutzers, die Texte eines Moduls brauchen also eine eigene Prüfung.
 
 ### SDK für das Backend
 
@@ -168,9 +171,10 @@ Repository, ein NuGet-Paket kommt mit dem Katalog.
 **Modul:**
 - Es geht nur aufwärts. Dieselbe Version mit anderem Inhalt lehnt der Kern beim Upload ab.
 - **Ausnahme sind Pakete aus dem Image:** Das Image wird wöchentlich neu gebaut, um Sicherheitsupdates von .NET, EF Core und SQLite mitzunehmen. Ist ein Modul aus dem Image installiert und dort bei gleicher Version der Inhalt ein
-  anderer, tauscht der Kern das Paket beim Start aus. Niemand muss dafür eine Nummer erhöhen. `dataVersion`, Rechte und Downloads müssen gleich sein, das prüft der Build.
+  anderer, tauscht der Kern das Paket gleich nach dem Start im Hintergrund aus. Bis dahin antwortet das alte. Niemand muss dafür eine Nummer erhöhen. `dataVersion`, Rechte und Downloads müssen gleich sein, das prüft der Build.
 - `dataVersion` steigt mit jeder Änderung an den Daten und sinkt nie. Ist sie im Paket kleiner als der Stand in `module.db`, wird es abgelehnt.
-- Die vorige Version bleibt liegen. „Zurück auf 1.3.2“ geht, solange beide dieselbe `dataVersion` haben. Sonst bleibt die Sicherung, zurückgespielt nach Anleitung.
+- Die vorige Version bleibt liegen. „Zurück auf 1.3.2“ geht, solange beide dieselbe `dataVersion` haben. Sonst bleibt die Sicherung, zurückgespielt nach Anleitung. Nach „Zurück“ kommt die
+  übersprungene Version nicht von selbst wieder, auch nicht aus dem Image. Erst eine höhere spielt der Kern wieder von allein ein.
 
 ## Rechte
 
@@ -255,7 +259,7 @@ Dokumente 1.4.0 installieren?
 - **Upload in Stücken** von 20 MB wie bei „Dateien“, denn der Proxy lässt nach Anleitung nur 32 MB durch.
 - **Woher Pakete kommen:** aus dem Image (`/app/packages`) oder als Upload. Der Upload ist voreingestellt **aus** und wird mit `Modules__AllowUpload=true` erlaubt, denn wer eine Admin-Sitzung
   erbeutet, könnte sonst eigenen Code einspielen. Der Katalog wird später die dritte Quelle.
-- **Pakete im Image:** Bringt ein neues Image eine neuere Version mit, spielt der Kern sie beim Start ein, außer sie will zusätzliche Rechte oder neue Downloads. Dann wartet sie auf den Admin.
+- **Pakete im Image:** Bringt ein neues Image eine neuere Version mit, spielt der Kern sie gleich nach dem Start im Hintergrund ein, außer sie will zusätzliche Rechte oder neue Downloads. Dann wartet sie auf den Admin.
 - **Aktualisieren** fragt nur nach, wenn Rechte oder Downloads dazukommen.
 - **Abschalten:** API und Werkzeuge geben 404, die Seite verschwindet, der Prozess endet, Aufräumen ruht. Daten, Rechte und Tokens bleiben.
 - **Entfernen** löscht die Pakete. Daten, Sicherungen und Rechte bleiben, außer man setzt den Haken „Auch alle Daten löschen“. Auch `state.json` bleibt dann, mit dem Vermerk „entfernt“. Reste entfernter Module zeigt die Seite mit Größe und „Daten löschen“. Ein entferntes Modul
@@ -306,7 +310,7 @@ Der Kern folgt in Datenordnern von Modulen keinen Verknüpfungen, weder beim Sic
 - **Was gilt, steht beim Modul:** die Version in `state.json`, der Stand der Daten in `module.db`. `toolbox.db` kennt nur Rechte und ob ein Modul abgeschaltet ist. Wer eine ältere `toolbox.db` zurückspielt, ändert also weder Version noch Daten eines Moduls.
   Fehlen dort die Rechte zu einem installierten Modul, hat niemand Zugriff, bis ein Admin entscheidet.
 - Wer eine ältere `module.db` zurückspielt, bekommt sie beim nächsten Start des Moduls gesichert und auf den Stand der installierten Version gebracht. `docs/authelia.md` beschreibt beides.
-- Täglich und vor jeder Änderung der Daten sichert der Kern `module.db` nach `/data/backups/<id>/`, je sieben Stück, benannt wie heute. Schlafende Module weckt das nicht. Hat sich seit der letzten Sicherung nichts geändert,
+- Täglich und vor jeder Änderung der Daten sichert der Kern `module.db` nach `/data/backups/<id>/`, je sieben Stück, benannt wie heute. Er kopiert die Datei, während das Modul steht. Schlafende Module weckt das nicht. Läuft eines 25 Stunden durch, hält der Kern es für die Kopie kurz an, Anfragen warten solange. Hat sich seit der letzten Sicherung nichts geändert,
   entfällt die tägliche.
 - Dateien neben `module.db` sichert der Kern nicht, wie heute bei „Dateien“. Beim Migrieren darf ein Modul sie deshalb nicht ändern oder löschen, sondern nur neue anlegen. Alte räumt es frühestens in der Version darauf weg.
 

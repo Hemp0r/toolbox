@@ -8,6 +8,11 @@ namespace Toolbox.Tests;
 /// <summary>Legt das Testpaket so ab, als wäre es installiert.</summary>
 internal static class TestPackages
 {
+    /// <summary>Die Prüfsumme prüft der Kern beim Start nicht, deshalb steht hier eine feste.</summary>
+    public static readonly string Content = new('0', 64);
+
+    public const string FolderName = "1.0.0-000000000000";
+
     private static string Source => Path.Combine(AppContext.BaseDirectory, "package-src");
 
     /// <param name="root">Der Ordner aller Module.</param>
@@ -19,7 +24,7 @@ internal static class TestPackages
         var json = JsonNode.Parse(File.ReadAllText(Path.Combine(Source, "module.json")))!.AsObject();
         json["id"] = id;
         manifest?.Invoke(json);
-        var package = Path.Combine(root, id, "packages", "1.0.0");
+        var package = Path.Combine(root, id, "packages", FolderName);
         Directory.CreateDirectory(package);
         foreach (var file in complete ? Directory.GetFiles(Source, "*", SearchOption.AllDirectories) : [])
         {
@@ -33,7 +38,7 @@ internal static class TestPackages
         }
         File.WriteAllText(Path.Combine(package, "module.json"), json.ToJsonString());
         File.WriteAllText(Path.Combine(root, id, "state.json"),
-            JsonSerializer.Serialize(new { version = "1.0.0", source }));
+            JsonSerializer.Serialize(new { current = new { version = "1.0.0", source, content = Content } }));
     }
 
     /// <summary>Installiert das ganze Paket und beschreibt es, wie es der Kern täte.</summary>
@@ -43,7 +48,7 @@ internal static class TestPackages
         var folder = Path.Combine(root, id);
         return new InstalledModule(
             id, folder, Path.Combine(temp, id),
-            ModuleManifest.Parse(File.ReadAllBytes(Path.Combine(folder, "packages", "1.0.0", "module.json"))),
-            PackageSource.Image, null);
+            ModuleManifest.Parse(File.ReadAllBytes(Path.Combine(folder, "packages", FolderName, "module.json"))),
+            PackageState.Read(folder), null);
     }
 }

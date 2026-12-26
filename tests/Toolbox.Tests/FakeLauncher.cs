@@ -17,6 +17,7 @@ internal enum Behavior
     ExitsAtOnce,
     WrongId,
     WrongVersion,
+    LongVersion,
     HangsOnStop,
 }
 
@@ -132,7 +133,7 @@ internal sealed class FakeProcess(FakeLauncher owner, ModuleLaunch launch, Behav
         var app = builder.Build();
         var info = new ModuleInfo(
             behavior == Behavior.WrongId ? "andere" : launch.Module.Id,
-            behavior == Behavior.WrongVersion ? "9.9.9" : launch.Module.Manifest!.Version.ToString(), []);
+            behavior == Behavior.WrongVersion ? "9.9.9" : behavior == Behavior.LongVersion ? new string('9', 50_000) + "\n" : launch.Module.Manifest!.Version.ToString(), []);
         app.Run(context => context.Request.Headers["Toolbox-Secret"] == launch.Secret
             ? context.Response.WriteAsJsonAsync(info)
             : Task.FromResult(context.Response.StatusCode = 403));

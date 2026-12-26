@@ -43,7 +43,7 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
         ];
         // TZ nur, wenn der Kern eine hat; die mit "__" setzt macOS selbst.
         Assert.Equal(expected, view.Variables.Where(name => name != "TZ" && !name.StartsWith("__")));
-        Assert.EndsWith("/m/probe/packages/1.0.0/Toolbox.TestPackage.dll", Assert.Single(view.Arguments));
+        Assert.EndsWith("/m/probe/packages/1.0.0-000000000000/Toolbox.TestPackage.dll", Assert.Single(view.Arguments));
     }
 
     [Fact]

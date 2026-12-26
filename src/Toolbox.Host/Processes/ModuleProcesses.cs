@@ -352,7 +352,7 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
                 {
                     if (info.Id != module.Id || info.Version != module.Manifest!.Version.ToString())
                         throw new ModuleStartException(
-                            $"Das Modul meldet sich als \"{info.Id}\" {info.Version}, installiert ist "
+                            $"Das Modul meldet sich als \"{Short(info.Id)}\" {Short(info.Version)}, installiert ist "
                             + $"\"{module.Id}\" {module.Manifest!.Version}.");
                     return;
                 }
@@ -390,6 +390,9 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
 
     // Eine Liste von Werkzeugen mit Schemas ist wenige KB groß.
     internal const long MaxInfoBytes = 1_000_000;
+
+    // Was ein Modul antwortet, kann beliebig lang sein und steht hier im Log.
+    private static string Short(string? text) => ModulePackage.Printable(text ?? "");
 
     private static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 

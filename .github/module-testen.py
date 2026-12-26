@@ -26,6 +26,9 @@ PREFIX = f"toolbox-module-{os.getpid()}"
 TOKEN = "tbx_nur-fuer-diesen-test"
 WITHOUT_LANDLOCK = ["--security-opt", f"seccomp={HERE / 'ohne-landlock.json'}"]
 MODULES = "/data/modules"
+# Die Prüfsumme prüft der Kern beim Start nicht.
+CONTENT = "0" * 64
+FOLDER = "1.0.0-" + CONTENT[:12]
 
 FILES = [
     "Datenbank des Kerns lesen", "Datenbank des Kerns leeren", "Ordner des Kerns auflisten", "Datei beim Kern anlegen",
@@ -179,13 +182,13 @@ def image_packages_run(data):
 def write_modules(folder, package, source):
     for name, rights in (("probe", []), ("probe2", ["network"])):
         target = folder / "modules" / name
-        shutil.copytree(package, target / "packages" / "1.0.0")
+        shutil.copytree(package, target / "packages" / FOLDER)
         manifest = json.loads((package / "module.json").read_text())
         manifest.update(id=name, rights=rights)
         # Sonst weckt das Aufräumen beim Start die Module nebenbei.
         manifest.pop("cleanupHours")
-        (target / "packages" / "1.0.0" / "module.json").write_text(json.dumps(manifest))
-        (target / "state.json").write_text(json.dumps({"version": "1.0.0", "source": source}))
+        (target / "packages" / FOLDER / "module.json").write_text(json.dumps(manifest))
+        (target / "state.json").write_text(json.dumps({"current": {"version": "1.0.0", "source": source, "content": CONTENT}}))
 
 
 def write_token(database):
