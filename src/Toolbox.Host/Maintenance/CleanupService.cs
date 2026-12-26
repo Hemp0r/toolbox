@@ -12,6 +12,7 @@ public sealed class CleanupService(
     CleanupTasks tasks,
     ModuleCatalog catalog,
     ModuleCalls calls,
+    DailyModuleBackup backup,
     IServiceProvider services,
     TimeProvider time,
     ILogger<CleanupService> logger) : BackgroundService
@@ -28,6 +29,8 @@ public sealed class CleanupService(
     public async Task RunOnceAsync(CancellationToken ct)
     {
         await RunTasksAsync(ct);
+        // Zuerst sichern: Danach fehlt, was das Modul wegräumt.
+        await backup.RunAsync(ct);
         await CleanInstalledAsync(ct);
     }
 
@@ -79,8 +82,9 @@ public sealed class CleanupService(
             {
                 if (await IsDisabledAsync(module.Id, ct))
                     continue;
-                _cleaned[module.Id] = now;
                 await calls.CleanupAsync(module, ct);
+                // Erst jetzt: Was scheitert, ist in einer Stunde wieder dran und nicht erst in ein paar Tagen.
+                _cleaned[module.Id] = now;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {

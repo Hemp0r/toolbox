@@ -10,6 +10,9 @@ public sealed class ModulePackageTests : IDisposable
         {"contract":"1.0","id":"probe","name":"Probe","description":"Test","version":"1.2.3","run":"Probe.dll","page":"web/index.html"}
         """;
 
+    // 130 Zeichen, aber 260 Bytes. Mehr als 255 nimmt Linux nicht.
+    private const string LongName = "ääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää";
+
     private const int Regular = 0x8000;
     private const int Link = 0xA000;
     private const int Device = 0x2000;
@@ -47,6 +50,7 @@ public sealed class ModulePackageTests : IDisposable
     [InlineData("a//x")]
     [InlineData("a\nb")]
     [InlineData("web/_toolbox/x")]
+    [InlineData("web/" + LongName)]
     [InlineData("_TOOLBOX/x")]
     [InlineData("WEB/INDEX.HTML")]
     [InlineData("Probe.dll/x")]
@@ -67,6 +71,56 @@ public sealed class ModulePackageTests : IDisposable
         var zip = Zip([.. Valid(), .. Enumerable.Range(0, 8).Select(i => ($"f{i}", "", Regular))]);
         await Assert.ThrowsAsync<PackageException>(() => Unpack(zip, new PackageLimits(Files: 10)));
         await Unpack(zip, new PackageLimits(Files: 11));
+    }
+
+    [Fact]
+    public async Task Too_many_entries_are_refused_before_reading_them()
+    {
+        var zip = ManyEntries(500_000, claimed: 60_000);
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+        var error = await Assert.ThrowsAsync<PackageException>(() => Unpack(zip));
+        Assert.Contains("10000", error.Message);
+        // Einmal im Speicher, wären es über 100 MB.
+        Assert.InRange(GC.GetTotalAllocatedBytes(precise: true) - before, 0, 20_000_000);
+    }
+
+    [Fact]
+    public async Task Count_at_the_end_is_not_trusted()
+        => Assert.Contains("10000", (await Assert.ThrowsAsync<PackageException>(
+            () => Unpack(ManyEntries(20_000, claimed: 5)))).Message);
+
+    [Fact]
+    public async Task Zip64_is_refused()
+        => Assert.Contains("ZIP64", (await Assert.ThrowsAsync<PackageException>(
+            () => Unpack(ManyEntries(5, claimed: ushort.MaxValue)))).Message);
+
+    [Fact]
+    public async Task Few_entries_with_huge_comments_are_refused()
+        => Assert.Contains("zu groß", (await Assert.ThrowsAsync<PackageException>(
+            () => Unpack(ManyEntries(1000, claimed: 1000, comment: 60_000)))).Message);
+
+    /// <summary>Eine ZIP nur aus Verzeichnis und Schluss.</summary>
+    private string ManyEntries(int count, int claimed, int comment = 0)
+    {
+        var path = Path.Combine(_temp, $"{Guid.NewGuid():n}.zip");
+        using var writer = new BinaryWriter(File.Create(path));
+        var entry = new byte[46 + 6 + comment];
+        BitConverter.GetBytes(0x02014b50).CopyTo(entry, 0);
+        entry[28] = 6;
+        BitConverter.GetBytes((ushort)comment).CopyTo(entry, 32);
+        for (var i = 0; i < count; i++)
+        {
+            Encoding.ASCII.GetBytes($"{i:000000}").CopyTo(entry, 46);
+            writer.Write(entry);
+        }
+        writer.Write(0x06054b50);
+        writer.Write(0);
+        writer.Write((ushort)claimed);
+        writer.Write((ushort)claimed);
+        writer.Write(count * entry.Length);
+        writer.Write(0);
+        writer.Write((ushort)0);
+        return path;
     }
 
     [Fact]

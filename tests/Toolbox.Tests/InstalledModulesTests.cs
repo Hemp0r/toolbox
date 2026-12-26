@@ -28,8 +28,8 @@ public sealed class InstalledModulesTests : IDisposable
         var module = Assert.Single(Load());
         Assert.Null(module.Error);
         Assert.Equal(("probe", "Probe", PackageSource.Upload), (module.Id, module.Name, module.Source));
-        Assert.Equal(Path.Combine(Modules, "probe", "packages", "1.0.0"), module.PackageFolder);
-        Assert.Equal(Path.Combine(Modules, "probe", "packages", "1.0.0.json"), module.DescriptionFile);
+        Assert.Equal(Path.Combine(Modules, "probe", "packages", TestPackages.FolderName), module.PackageFolder);
+        Assert.Equal(Path.Combine(Modules, "probe", "packages", TestPackages.FolderName + ".json"), module.DescriptionFile);
         Assert.Equal(Path.Combine(Modules, "probe", "data"), module.DataFolder);
         Assert.Equal(Path.Combine(_folder, "tmp", "probe", "module.sock"), module.Socket);
     }
@@ -66,15 +66,16 @@ public sealed class InstalledModulesTests : IDisposable
     [Theory]
     [InlineData("kein json")]
     [InlineData("{}")]
-    [InlineData("""{"version":"../../x","source":"image"}""")]
-    [InlineData("""{"version":"1.0","source":"image"}""")]
-    [InlineData("""{"version":"1.0.0","source":"sonstwoher"}""")]
-    [InlineData("""{"version":"1.0.0","source":"1"}""")]
-    [InlineData("""{"version":"1.0.0"}""")]
+    [InlineData("""{"current":{"version":"../../x","source":"image","content":"HASH"}}""")]
+    [InlineData("""{"current":{"version":"1.0","source":"image","content":"HASH"}}""")]
+    [InlineData("""{"current":{"version":"1.0.0","source":"sonstwoher","content":"HASH"}}""")]
+    [InlineData("""{"current":{"version":"1.0.0","source":1,"content":"HASH"}}""")]
+    [InlineData("""{"current":{"version":"1.0.0","source":"image","content":"../../../../x"}}""")]
+    [InlineData("""{"current":{"version":"1.0.0","source":"image"}}""")]
     public void Broken_state_is_named(string state)
     {
         TestPackages.Install(Modules, "probe");
-        File.WriteAllText(Path.Combine(Modules, "probe", "state.json"), state);
+        File.WriteAllText(Path.Combine(Modules, "probe", "state.json"), state.Replace("HASH", TestPackages.Content));
         Assert.Contains("state.json", Assert.Single(Load()).Error);
     }
 
@@ -82,7 +83,7 @@ public sealed class InstalledModulesTests : IDisposable
     public void Broken_text_in_the_manifest_does_not_stop_the_core()
     {
         TestPackages.Install(Modules, "probe");
-        File.WriteAllText(Path.Combine(Modules, "probe", "packages", "1.0.0", "module.json"), """{"contract":"\ud800"}""");
+        File.WriteAllText(Path.Combine(Modules, "probe", "packages", TestPackages.FolderName, "module.json"), """{"contract":"\ud800"}""");
         Assert.Contains("module.json", Assert.Single(Load()).Error);
     }
 
@@ -90,8 +91,8 @@ public sealed class InstalledModulesTests : IDisposable
     public void Later_fields_in_state_are_allowed()
     {
         TestPackages.Install(Modules, "probe");
-        File.WriteAllText(Path.Combine(Modules, "probe", "state.json"),
-            """{"version":"1.0.0","source":"image","previous":"0.9.0"}""");
+        var file = Path.Combine(Modules, "probe", "state.json");
+        File.WriteAllText(file, File.ReadAllText(file)[..^1] + ""","spaeter":{"a":1}}""");
         Assert.Null(Assert.Single(Load()).Error);
     }
 
@@ -110,6 +111,20 @@ public sealed class InstalledModulesTests : IDisposable
         Directory.CreateDirectory(Path.Combine(Modules, "nurdaten", "data"));
         File.WriteAllText(Path.Combine(Modules, "datei"), "");
         Assert.Empty(Load());
+    }
+
+    [Fact]
+    public void Folder_of_the_core_and_removed_modules_are_not_installed()
+    {
+        TestPackages.Install(Modules, "probe");
+        TestPackages.Install(Modules, "weg");
+        new PackageState(null, null, null, Removed: true, null).Write(Path.Combine(Modules, "weg"));
+        Directory.CreateDirectory(Path.Combine(Modules, ".neu", "x"));
+        var logs = new ListLogger();
+
+        Assert.Equal(["probe"], InstalledModules.Load(
+            new ModuleStorage(Modules, Path.Combine(_folder, "tmp"), Protection.None, AllowUnprotected: true), logs).Select(m => m.Id));
+        Assert.DoesNotContain(logs.Messages, message => message.Contains(".neu") || message.Contains("weg"));
     }
 
     [Fact]
@@ -136,8 +151,22 @@ public sealed class InstalledModulesTests : IDisposable
         Assert.All(catalog.Entries, entry => Assert.True(entry.IsActive));
     }
 
+    private sealed class ListLogger : Microsoft.Extensions.Logging.ILogger
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
+    }
+
     private IReadOnlyList<InstalledModule> Load()
-        => InstalledModules.Load(Modules, Path.Combine(_folder, "tmp"), Protection.None, allowUnprotected: true, NullLogger.Instance);
+        => InstalledModules.Load(
+            new ModuleStorage(Modules, Path.Combine(_folder, "tmp"), Protection.None, AllowUnprotected: true), NullLogger.Instance);
 
     private List<string> Snapshot()
         => [.. Directory.GetFiles(Modules, "*", SearchOption.AllDirectories).Order()

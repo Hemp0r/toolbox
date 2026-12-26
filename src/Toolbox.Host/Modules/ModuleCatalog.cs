@@ -22,26 +22,54 @@ public sealed class ModuleEntry
     /// <summary>Warum das Einrichten zuletzt scheiterte. Es wird wiederholt, anders als nach <see cref="Error"/>.</summary>
     public string? SetupError { get; set; }
 
+    /// <summary>In Modules:Enabled genannt, aber nirgends da. Ein Paket darf diesen Platz einnehmen.</summary>
+    public bool Missing { get; init; }
+
     public bool IsActive => (Module is not null || Installed is not null) && Error is null;
 
     public void Fail(string error) => Error = error;
 }
 
-/// <summary>Alle beim Start gefundenen Module, auch die fehlgeschlagenen.</summary>
+/// <summary>Alle Module, auch die fehlgeschlagenen. Die im Kern stehen seit dem Start fest, installierte kommen und gehen.</summary>
 public sealed partial class ModuleCatalog
 {
     private static readonly string[] ReservedIds = ["me", "modules", "tokens", "connect", "share", "core"];
 
     private readonly ILogger _logger;
     private readonly Dictionary<ServiceDescriptor, ModuleEntry> _owners = new(ReferenceEqualityComparer.Instance);
+    private readonly Lock _changing = new();
+
+    // Wird ersetzt, nie geändert: Zugleich lesen es Anfragen.
+    private volatile IReadOnlyList<ModuleEntry> _entries;
 
     private ModuleCatalog(IReadOnlyList<ModuleEntry> entries, ILogger logger)
     {
-        Entries = entries;
+        _entries = entries;
         _logger = logger;
     }
 
-    public IReadOnlyList<ModuleEntry> Entries { get; }
+    /// <summary>Der Stand von jetzt, er ändert sich nicht mehr.</summary>
+    public IReadOnlyList<ModuleEntry> Entries => _entries;
+
+    public ModuleEntry? Find(string id) => _entries.FirstOrDefault(entry => entry.Id == id);
+
+    /// <summary>Nimmt ein installiertes Modul auf oder ersetzt es.</summary>
+    /// <exception cref="InvalidOperationException">Ein Modul im Kern heißt schon so.</exception>
+    public void Set(ModuleEntry entry)
+    {
+        lock (_changing)
+        {
+            if (Find(entry.Id) is { Installed: null, Missing: false })
+                throw new InvalidOperationException($"Ein Modul mit der ID \"{entry.Id}\" läuft schon im Kern.");
+            _entries = [.. _entries.Where(e => e.Id != entry.Id), entry];
+        }
+    }
+
+    public void Remove(string id)
+    {
+        lock (_changing)
+            _entries = [.. _entries.Where(entry => entry.Id != id || entry.Installed is null)];
+    }
 
     /// <param name="paths">Ordner, deren Unterordner je ein Modul enthalten.</param>
     /// <param name="enabled">IDs der Module, die im Kern laufen sollen; leer bedeutet alle. Pakete betrifft das nicht.</param>
@@ -55,7 +83,7 @@ public sealed partial class ModuleCatalog
 
         foreach (var id in enabled.Distinct()
             .Where(id => !folders.ContainsKey(id) && installed.All(module => module.Id != id)))
-            entries.Add(Failed(id, "Modul ist aktiviert, aber in keinem Modulpfad vorhanden.", logger));
+            entries.Add(Failed(id, "Modul ist aktiviert, aber in keinem Modulpfad vorhanden.", logger, missing: true));
 
         foreach (var module in installed)
         {
@@ -211,10 +239,10 @@ public sealed partial class ModuleCatalog
         return (IModule)Activator.CreateInstance(types[0])!;
     }
 
-    private static ModuleEntry Failed(string id, string error, ILogger logger, Exception? exception = null)
+    private static ModuleEntry Failed(string id, string error, ILogger logger, Exception? exception = null, bool missing = false)
     {
         logger.LogError(exception, "Modul {ModuleId} nicht geladen: {Error}", id, error);
-        var entry = new ModuleEntry { Id = id };
+        var entry = new ModuleEntry { Id = id, Missing = missing };
         entry.Fail(error);
         return entry;
     }

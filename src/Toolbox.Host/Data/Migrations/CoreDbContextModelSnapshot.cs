@@ -15,7 +15,7 @@ partial class CoreDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225202628_AdminUndRechte";
+    public override string LastMigrationId => "20261226112734_Rollen";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -91,6 +91,25 @@ partial class CoreDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("ModuleId", "Kind", "Subject");
 
                 b.ToTable("core_module_grants");
+            });
+
+        modelBuilder.Entity("Toolbox.Host.Data.ModuleRoleGrant", b =>
+            {
+                b.Property<string>("ModuleId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Role")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Kind")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ModuleId", "Role", "Kind", "Subject");
+
+                b.ToTable("core_module_roles");
             });
 
         modelBuilder.Entity("Toolbox.Host.Data.ModuleSetting", b =>

@@ -15,6 +15,17 @@ internal sealed record RedeemCodeRequest(string Code, string Verifier);
 
 internal sealed record CompleteSetupRequest(IReadOnlyDictionary<string, ModuleRules> Modules);
 
+internal sealed record CreatePackageUploadRequest(long Size);
+
+internal sealed record InstallModuleRequest(string Content, ModuleRules Rules);
+
+internal sealed record UpdateModuleRequest(string Content);
+
+internal sealed record RemoveModuleRequest(bool DeleteData);
+
+/// <param name="Offset">So viel ist schon da.</param>
+internal sealed record WrongOffset(long Offset);
+
 /// <summary>Die Felder aus Problem Details, die für Menschen gedacht sind. Der Titel ist immer englisch.</summary>
 internal sealed record Problem(string? Detail = null, Dictionary<string, string[]>? Errors = null);
 
@@ -27,6 +38,14 @@ internal sealed record Problem(string? Detail = null, Dictionary<string, string[
 [JsonSerializable(typeof(ModuleOverview))]
 [JsonSerializable(typeof(ModuleRules))]
 [JsonSerializable(typeof(CompleteSetupRequest))]
+[JsonSerializable(typeof(CreatedPackageUpload))]
+[JsonSerializable(typeof(PackagePreview))]
+[JsonSerializable(typeof(CreatePackageUploadRequest))]
+[JsonSerializable(typeof(InstallModuleRequest))]
+[JsonSerializable(typeof(UpdateModuleRequest))]
+[JsonSerializable(typeof(RemoveModuleRequest))]
+[JsonSerializable(typeof(WrongOffset))]
+[JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(Snippet))]
 [JsonSerializable(typeof(SnippetPage))]
 [JsonSerializable(typeof(StoredFile))]

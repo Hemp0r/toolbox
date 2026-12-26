@@ -21,9 +21,9 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
 {
     public const string Path = "/mcp";
 
-    private readonly Lock _adding = new();
+    private readonly Lock _changing = new();
 
-    // Wird beim Hinzufügen ersetzt, nie geändert: Zugleich lesen es Anfragen von Agenten.
+    // Wird ersetzt, nie geändert: Zugleich lesen es Anfragen von Agenten.
     private volatile (string ModuleId, McpServerTool Tool, bool Writes)[] _all = [];
 
     // Umlaute bleiben lesbar. Das Ergebnis landet nie in HTML, sondern als JSON beim Agenten.
@@ -39,17 +39,46 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
     public void Add(string moduleId, ModuleTools tools)
         => Add([.. tools.All.Select(tool => (moduleId, Create(tool), tool.Writes))]);
 
-    /// <summary>Dasselbe für ein Modul im eigenen Prozess.</summary>
-    public void Add(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
+    /// <summary>Dasselbe für ein Modul im eigenen Prozess. Seine bisherigen Werkzeuge ersetzt es in einem Schritt.</summary>
+    public void Set(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
+    {
+        var own = Create(module, tools);
+        lock (_changing)
+            _all = [.. _all.Where(entry => entry.ModuleId != module.Id), .. own];
+    }
+
+    private (string ModuleId, McpServerTool Tool, bool Writes)[] Create(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
     {
         var calls = services.GetRequiredService<ModuleCalls>();
-        Add([.. tools.Select(tool =>
-            (module.Id, (McpServerTool)new SafeTool(new ProcessTool(module, tool, calls), logger), tool.Writes))]);
+        return [.. tools.Select(tool =>
+            (module.Id, (McpServerTool)new SafeTool(new ProcessTool(module, tool, calls), logger), tool.Writes))];
+    }
+
+    /// <returns>Warum <see cref="Set"/> damit scheitern würde; null, wenn alles stimmt.</returns>
+    public string? FindError(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
+    {
+        if (FindError(module.Id, tools.Select(tool => tool?.Name)) is { } error)
+            return error;
+        try
+        {
+            Create(module, tools);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"Einhängen fehlgeschlagen: {ex.Message}";
+        }
+    }
+
+    public void Remove(string moduleId)
+    {
+        lock (_changing)
+            _all = [.. _all.Where(entry => entry.ModuleId != moduleId)];
     }
 
     private void Add((string, McpServerTool, bool)[] tools)
     {
-        lock (_adding)
+        lock (_changing)
             _all = [.. _all, .. tools];
     }
 

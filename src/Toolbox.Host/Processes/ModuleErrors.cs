@@ -14,6 +14,12 @@ internal static class ModuleErrors
     public static RejectedException StillStarting(InstalledModule module) => new(
         $"„{module.Name}“ startet noch. Versuch es gleich noch einmal.", StatusCodes.Status503ServiceUnavailable);
 
+    public static RejectedException Updating(string name) => new(
+        $"„{name}“ wird gerade aktualisiert. Versuch es gleich noch einmal.", StatusCodes.Status503ServiceUnavailable);
+
+    /// <summary>Entfernt oder abgeschaltet, während jemand wartete. Sonst antwortet schon die Route so.</summary>
+    public static RejectedException Missing() => new("Dieses Modul gibt es hier nicht.", StatusCodes.Status404NotFound);
+
     public static RejectedException TooSlow(InstalledModule module) => new(
         $"„{module.Name}“ hat nicht rechtzeitig geantwortet.", StatusCodes.Status504GatewayTimeout);
 
@@ -25,13 +31,13 @@ internal static class ModuleCaller
 {
     /// <summary>Sagt dem Modul, für wen es arbeitet.</summary>
     /// <param name="caller">Eine der <c>Caller…</c>-Angaben aus <see cref="ModuleProtocol"/>.</param>
-    public static void AddCaller(this HttpRequestMessage request, ClaimsPrincipal user, string caller)
+    /// <param name="roles">Aus <see cref="Modules.ModuleRoles"/>.</param>
+    public static void AddCaller(this HttpRequestMessage request, ClaimsPrincipal user, string caller, string roles)
     {
         request.Headers.Add(ModuleProtocol.User, Claim(ToolboxClaims.UserId));
         request.Headers.Add(ModuleProtocol.UserName, Uri.EscapeDataString(Claim(ToolboxClaims.Name)));
         request.Headers.Add(ModuleProtocol.Caller, caller);
-        // Zuordnen lassen sich Rollen noch nicht.
-        request.Headers.Add(ModuleProtocol.Roles, "");
+        request.Headers.Add(ModuleProtocol.Roles, roles);
 
         string Claim(string type) => user.FindFirstValue(type)
             ?? throw new InvalidOperationException("Ohne angemeldeten Nutzer geht keine Anfrage an ein Modul.");

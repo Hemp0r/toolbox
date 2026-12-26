@@ -9,6 +9,7 @@ public sealed class CoreDbContext(DbContextOptions<CoreDbContext> options) : DbC
     public DbSet<ApiToken> Tokens => Set<ApiToken>();
     public DbSet<ModuleSetting> Modules => Set<ModuleSetting>();
     public DbSet<ModuleGrant> Grants => Set<ModuleGrant>();
+    public DbSet<ModuleRoleGrant> Roles => Set<ModuleRoleGrant>();
     public DbSet<CompletedSetup> Setup => Set<CompletedSetup>();
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString)
@@ -36,6 +37,12 @@ public sealed class CoreDbContext(DbContextOptions<CoreDbContext> options) : DbC
         {
             grant.ToTable("core_module_grants");
             grant.HasKey(g => new { g.ModuleId, g.Kind, g.Subject });
+            grant.Property(g => g.Kind).HasConversion<string>();
+        });
+        modelBuilder.Entity<ModuleRoleGrant>(grant =>
+        {
+            grant.ToTable("core_module_roles");
+            grant.HasKey(g => new { g.ModuleId, g.Role, g.Kind, g.Subject });
             grant.Property(g => g.Kind).HasConversion<string>();
         });
         modelBuilder.Entity<CompletedSetup>(setup =>

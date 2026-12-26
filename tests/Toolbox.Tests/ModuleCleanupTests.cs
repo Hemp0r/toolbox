@@ -17,13 +17,15 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     // Nur für die Liste der abgeschalteten Module.
     private readonly ToolboxFactory _factory = new();
     private readonly InProcessLauncher _launcher;
+    private readonly ModuleBackups _backups;
     private readonly ModuleProcesses _processes;
-    private ModuleCatalog? _catalog;
+    private readonly ModuleCatalog _catalog = ModuleCatalog.Load([], [], [], NullLogger.Instance);
 
     public ModuleCleanupTests()
     {
-        _launcher = new InProcessLauncher(id => new ProbeModule(id), _clock);
-        _processes = new ModuleProcesses(_launcher, _clock, NullLogger<ModuleProcesses>.Instance);
+        _launcher = new InProcessLauncher(module => new ProbeModule(module.Id), _clock);
+        _backups = new ModuleBackups(Path.Combine(_folder, "b"), _clock);
+        _processes = new ModuleProcesses(_catalog, _launcher, _backups, _clock, NullLogger<ModuleProcesses>.Instance);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -76,7 +78,7 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     public async Task Module_in_use_stays_awake()
     {
         var cleanup = Create("a");
-        (await _processes.AcquireAsync(Installed().Single(), Ct)).Dispose();
+        (await _processes.AcquireAsync("a", Ct)).Dispose();
         await cleanup.RunOnceAsync(Ct);
         Assert.Equal(1, Cleanups("a"));
         Assert.Equal(ModuleState.Running, _processes.StateOf("a"));
@@ -108,7 +110,7 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     public async Task Module_is_cleaned_only_once_it_is_set_up()
     {
         var cleanup = Create("a");
-        var entry = _catalog!.Entries.Single();
+        var entry = _catalog.Entries.Single();
         entry.Pending = true;
         await cleanup.RunOnceAsync(Ct);
         Assert.Equal(0, _launcher.Starts);
@@ -128,10 +130,24 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Failed_cleanup_is_repeated_after_an_hour()
+    {
+        var cleanup = Create("a");
+        var data = Directory.CreateDirectory(Path.Combine(_folder, "m", "a", "data")).FullName;
+        FakeProcess.WriteVersion(data, 9);
+        await cleanup.RunOnceAsync(Ct);
+
+        File.Delete(Path.Combine(data, "module.db"));
+        _clock.Advance(TimeSpan.FromHours(1));
+        await cleanup.RunOnceAsync(Ct);
+        Assert.Equal(1, Cleanups("a"));
+    }
+
+    [Fact]
     public async Task Ends_after_ten_minutes()
     {
         var cleanup = Create("a", "b");
-        (await _processes.AcquireAsync(Installed()[0], Ct)).Dispose();
+        (await _processes.AcquireAsync("a", Ct)).Dispose();
         await _processes.StopAsync("a", Ct);
         await File.WriteAllTextAsync(Path.Combine(_folder, "m", "a", "data", "hang"), "", Ct);
 
@@ -154,15 +170,18 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     {
         foreach (var id in ids)
             TestPackages.Install(Path.Combine(_folder, "m"), id);
-        var catalog = _catalog = ModuleCatalog.Load([], [], Installed(), NullLogger.Instance);
+        foreach (var module in Installed())
+            _catalog.Set(new ModuleEntry { Id = module.Id, Installed = module });
         return new CleanupService(
-            new CleanupTasks(new ServiceCollection()), catalog,
-            new ModuleCalls(_processes, _clock, NullLogger<ModuleCalls>.Instance),
+            new CleanupTasks(new ServiceCollection()), _catalog,
+            new ModuleCalls(_processes, _factory.Services.GetRequiredService<ModuleRoles>(), _clock, NullLogger<ModuleCalls>.Instance),
+            new DailyModuleBackup(_catalog, _processes, _backups, _clock, NullLogger<DailyModuleBackup>.Instance),
             _factory.Services, _clock, NullLogger<CleanupService>.Instance);
     }
 
     private IReadOnlyList<InstalledModule> Installed()
-        => InstalledModules.Load(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false, NullLogger.Instance);
+        => InstalledModules.Load(
+            new ModuleStorage(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false), NullLogger.Instance);
 
     private int Cleanups(string id) => Notes(id).Count;
 

@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
 using Toolbox.TestPackage;
@@ -35,15 +36,18 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
     {
         TestPackages.Install(Path.Combine(_folder, "m"), "probe");
         var module = InstalledModules.Load(
-            Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false, NullLogger.Instance).Single();
+            new ModuleStorage(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false), NullLogger.Instance).Single();
         _processes = new ModuleProcesses(
-            new InProcessLauncher(id => new ProbeModule(id, _counts), _clock), _clock, NullLogger<ModuleProcesses>.Instance);
-        var forwarder = new ModuleForwarder(_processes, _clock, NullLogger<ModuleForwarder>.Instance);
+            ModuleCatalog.Load([], [], [module], NullLogger.Instance),
+            new InProcessLauncher(m => new ProbeModule(m.Id, _counts), _clock),
+            new ModuleBackups(Path.Combine(_folder, "b"), _clock), _clock, NullLogger<ModuleProcesses>.Instance);
 
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.WebHost.UseKestrelCore().UseUrls("http://127.0.0.1:0");
         builder.Services.AddRouting().AddProblemDetails();
         _core = builder.Build();
+        var forwarder = new ModuleForwarder(
+            _processes, new ModuleRoles(_core.Services.GetRequiredService<IServiceScopeFactory>(), new GroupSettings(false, null)), _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
         _core.Use((context, next) =>
         {
             context.User = new ClaimsPrincipal(new ClaimsIdentity(
@@ -227,6 +231,35 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
         _clock.Advance(TimeSpan.FromSeconds(1));
         await Assert.ThrowsAnyAsync<IOException>(() => reader.ReadLineAsync(Ct).AsTask());
         await Until(() => _counts.Waiting == 0);
+    }
+
+    [Fact]
+    public async Task Open_stream_ends_when_the_toolbox_stops()
+    {
+        using var response = await _http.GetAsync("/api/probe/stream", HttpCompletionOption.ResponseHeadersRead, Ct);
+        await Until(() => _counts.Waiting > 0);
+        var stop = _core.StopAsync(Ct);
+        await Until(() => _core.Lifetime.ApplicationStopping.IsCancellationRequested);
+        await Task.Delay(100, Ct);
+        Assert.False(stop.IsCompleted);
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        await stop.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+    }
+
+    [Fact]
+    public async Task Request_during_an_update_is_told_so()
+    {
+        var call = _http.GetAsync("/api/probe/slow", Ct);
+        await Until(() => _counts.Waiting > 0);
+        var holding = _processes.HoldAsync("probe", Ct);
+        await Task.Delay(100, Ct);
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        var response = await call;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(5), response.Headers.RetryAfter!.Delta);
+        Assert.Contains("„Probe“ wird gerade aktualisiert", await response.Content.ReadAsStringAsync(Ct));
+        await (await holding).DisposeAsync();
+        Assert.Equal("pong", await _http.GetStringAsync("/api/probe/ping", Ct));
     }
 
     [Fact]

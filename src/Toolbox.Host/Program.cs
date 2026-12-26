@@ -28,13 +28,17 @@ builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
 using var startupLogging = LoggerFactory.Create(logging => logging.AddJsonConsole());
 var starter = config["Modules:Starter"];
 var protection = Protection.Detect(starter, startupLogging.CreateLogger<Protection>());
-var installed = InstalledModules.Load(
+var storage = new ModuleStorage(
     config["Modules:Directory"] ?? Path.Combine(config["Data:Directory"] ?? "/data", "modules"),
     // Kurz, denn ein Pfad zu einem Socket darf nur rund 100 Zeichen lang sein.
     config["Modules:TempDirectory"] ?? "/tmp/toolbox",
     protection,
-    config.GetValue("Modules:AllowUnprotected", false),
-    startupLogging.CreateLogger("Toolbox.Host.Packages.InstalledModules"));
+    config.GetValue("Modules:AllowUnprotected", false));
+// Bevor jemand liest, was installiert ist: Vielleicht starb der Server mitten in einem Update.
+await InstallRecovery.RunAsync(
+    storage.Root, new DataDirectory(config["Data:Directory"] ?? "/data").BackupDirectory,
+    startupLogging.CreateLogger("Toolbox.Host.Packages.InstallRecovery"));
+var installed = InstalledModules.Load(storage, startupLogging.CreateLogger("Toolbox.Host.Packages.InstalledModules"));
 var catalog = ModuleCatalog.Load(
     config.GetSection("Modules:Paths").Get<string[]>() ?? [],
     config.GetSection("Modules:Enabled").Get<string[]>() ?? [],
@@ -57,6 +61,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck<ModuleHealth>("modules");
 builder.Services.AddSingleton<IHeavyWork, HeavyWork>();
 builder.Services.AddModuleProcesses(new ProcessStarter(File.Exists(starter) ? starter : null, protection));
+builder.Services.AddModulePackages(
+    storage, config["Modules:Packages"], config.GetValue("Modules:AllowUpload", false));
 // Zuletzt, damit TryAdd in einem Modul die Registrierungen des Kerns sieht.
 catalog.ConfigureServices(builder.Services, config);
 
@@ -98,6 +104,7 @@ app.UseAuthorization();
 
 app.MapCoreEndpoints();
 app.MapModuleEndpoints();
+app.MapPackageEndpoints();
 app.MapTokenEndpoints();
 app.MapConnectEndpoints();
 app.MapToolboxMcp();

@@ -19,9 +19,13 @@ public sealed class ModuleAccess(CoreDbContext db, ModuleCatalog catalog, GroupS
         if (user is null)
             return new HashSet<string>();
 
-        var changed = await db.Modules.AsNoTracking().Where(m => m.Disabled || m.Restricted).ToListAsync(ct);
-        var usable = catalog.Entries.Select(e => e.Id).Except(changed.Select(m => m.ModuleId)).ToHashSet();
-        var restricted = changed.Where(m => !m.Disabled).Select(m => m.ModuleId).ToList();
+        var rules = await db.Modules.AsNoTracking().ToDictionaryAsync(m => m.ModuleId, ct);
+        // Ohne Eintrag gehört ein Modul im Kern allen, ein installiertes niemandem: Dessen Regeln fehlen nur, wenn eine
+        // ältere toolbox.db zurückgespielt wurde.
+        var usable = catalog.Entries
+            .Where(e => rules.TryGetValue(e.Id, out var rule) ? rule is { Disabled: false, Restricted: false } : e.Installed is null)
+            .Select(e => e.Id).ToHashSet();
+        var restricted = rules.Values.Where(m => m is { Disabled: false, Restricted: true }).Select(m => m.ModuleId).ToList();
         if (restricted is [])
             return usable;
 

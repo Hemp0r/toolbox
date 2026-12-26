@@ -1,0 +1,72 @@
+@* Gruppen und Nutzer auswählen, für den Zugriff und für jede Rolle. *@
+@if (Overview.GroupsEnabled)
+{
+    <fieldset class="auswahl" aria-describedby="@DescribedBy">
+        <legend>Gruppen</legend>
+        @foreach (var group in Overview.Groups.Union(_added).Union(Value.Groups))
+        {
+            <label @key="group"><input type="checkbox" checked="@Value.Groups.Contains(group)" @onchange="e => ChangeAsync(Value with { Groups = Toggle(Value.Groups, group, e.Value is true) })" /><bdi>@group</bdi></label>
+        }
+    </fieldset>
+    <form class="felder" @onsubmit="AddGroupAsync">
+        <label class="feld schmal">Weitere Gruppe<input type="text" maxlength="200" autocomplete="off" autocapitalize="off" @bind="_group" @bind:event="oninput" /></label>
+        <button type="submit" class="knopf-rand">Hinzufügen</button>
+    </form>
+    @if (Explain)
+    {
+        <p class="nebentext">Gruppen gelten erst ab der nächsten Anmeldung. Wer in Authelia eine verliert, behält den Zugriff noch bis zu 7 Tage, mit einem Token bis zur nächsten Anmeldung.</p>
+    }
+}
+else if (Explain)
+{
+    <p class="nebentext">Gruppen aus Authelia sind ausgeschaltet (<code>Auth__Groups</code>).</p>
+}
+<fieldset class="auswahl" aria-describedby="@DescribedBy">
+    <legend>Nutzer</legend>
+    @foreach (var user in Overview.Users)
+    {
+        <label @key="user.Id"><input type="checkbox" checked="@Value.Users.Contains(user.Id)" @onchange="e => ChangeAsync(Value with { Users = Toggle(Value.Users, user.Id, e.Value is true) })" /><span><bdi>@user.Name</bdi>@Suffix(user)</span></label>
+    }
+</fieldset>
+
+@code {
+    private readonly List<string> _added = [];
+    private string _group = "";
+
+    [Parameter, EditorRequired]
+    public required ModuleOverview Overview { get; set; }
+
+    [Parameter, EditorRequired]
+    public required RoleRules Value { get; set; }
+
+    [Parameter]
+    public EventCallback<RoleRules> ValueChanged { get; set; }
+
+    /// <summary>Die id des Textes, der sagt, worum es geht.</summary>
+    [Parameter, EditorRequired]
+    public required string DescribedBy { get; set; }
+
+    /// <summary>Ob dabeisteht, wann Gruppen wirken. Einmal genügt.</summary>
+    [Parameter]
+    public bool Explain { get; set; }
+
+    private Task ChangeAsync(RoleRules value) => ValueChanged.InvokeAsync(value);
+
+    private Task AddGroupAsync()
+    {
+        var group = _group.Trim();
+        _group = "";
+        if (group.Length == 0 || Value.Groups.Contains(group))
+            return Task.CompletedTask;
+        _added.Add(group);
+        return ChangeAsync(Value with { Groups = Toggle(Value.Groups, group, true) });
+    }
+
+    private static List<T> Toggle<T>(IReadOnlyList<T> all, T item, bool chosen)
+        => chosen ? [.. all.Union([item])] : [.. all.Where(other => !Equals(other, item))];
+
+    // Authelia lässt gleiche Namen zu, zum Beispiel nach einem Wechsel des Kontos.
+    private string Suffix(KnownUser user)
+        => (Overview.Users.Count(other => other.Name == user.Name) > 1 ? $" …{user.Id.ToString("D")[^4..]}" : "")
+            + (user.Disabled ? " (gesperrt)" : "");
+}

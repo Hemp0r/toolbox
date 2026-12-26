@@ -8,17 +8,88 @@ namespace Toolbox.Client;
 public sealed record Me(Guid Id, string Name, bool Admin = false, bool Setup = false);
 
 /// <param name="Everyone">Alle dürfen es benutzen; die Listen bleiben für später gespeichert.</param>
-public sealed record ModuleRules(bool Enabled, bool Everyone, IReadOnlyList<Guid> Users, IReadOnlyList<string> Groups);
+/// <param name="Roles">Wer welche Rolle hat, je ID. null, wenn das Modul keine kennt; beim Speichern: unverändert.</param>
+public sealed record ModuleRules(
+    bool Enabled, bool Everyone, IReadOnlyList<Guid> Users, IReadOnlyList<string> Groups,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, RoleRules>? Roles = null);
+
+/// <summary>Wer eine Rolle hat. Zugriff auf das Modul gibt sie nicht.</summary>
+public sealed record RoleRules(IReadOnlyList<Guid> Users, IReadOnlyList<string> Groups);
+
+public sealed record ModuleRole(string Id, string Name, string Description);
+
+[JsonConverter(typeof(PackageSourceConverter))]
+public enum PackageSource
+{
+    Image,
+    Upload,
+}
+
+internal sealed class PackageSourceConverter()
+    : JsonStringEnumConverter<PackageSource>(JsonNamingPolicy.CamelCase, allowIntegerValues: false);
+
+public sealed record PackageDownload(string Name, string Host, long Size);
+
+/// <summary>Was ein Paket will, bevor es jemand bestätigt. Alle Texte darin stammen von seinem Autor.</summary>
+/// <param name="Content">Prüfsumme; damit bestätigt der Admin genau dieses Paket.</param>
+/// <param name="Installed">Die Version, die es ersetzt; null, wenn das Modul noch nicht installiert ist.</param>
+/// <param name="NewRights">Davon neu gegenüber dem installierten.</param>
+/// <param name="Error">Warum es sich nicht einspielen lässt.</param>
+public sealed record PackagePreview(
+    string Id, string Name, string Description, string Version, PackageSource Source, string Content, string? Installed,
+    IReadOnlyList<string> Rights, IReadOnlyList<PackageDownload> Downloads, IReadOnlyList<ModuleRole> Roles,
+    IReadOnlyList<string> NewRights, IReadOnlyList<PackageDownload> NewDownloads, string? Error);
+
+/// <param name="Previous">Dahin geht es zurück; null, wenn das nicht geht.</param>
+/// <param name="Available">Eine neuere Version aus dem Image.</param>
+public sealed record InstalledPackage(
+    string Name, string? Version, PackageSource Source, string? Previous, PackagePreview? Available,
+    IReadOnlyList<string> Rights, IReadOnlyList<ModuleRole> Roles);
 
 /// <param name="Pending">Neu und noch nicht eingerichtet. KI-Agenten sehen seine Werkzeuge noch nicht.</param>
-public sealed record ManagedModule(string Id, bool Active, string? Error, ModuleRules Rules, bool Pending = false);
+/// <param name="Package">null, wenn das Modul fest zur Toolbox gehört.</param>
+public sealed record ManagedModule(
+    string Id, bool Active, string? Error, ModuleRules Rules, bool Pending = false, InstalledPackage? Package = null);
+
+/// <summary>Ein entferntes Modul, dessen Daten und Regeln noch da sind.</summary>
+public sealed record ModuleLeftover(string Id, long Size, ModuleRules Rules);
+
+/// <summary>Was der Server bei Modulen im eigenen Prozess absperren kann.</summary>
+public sealed record ModuleProtection(bool Files, bool Network, bool Signals);
+
+[JsonConverter(typeof(InstallStepConverter))]
+public enum InstallStep
+{
+    Preparing,
+    Downloading,
+    Waiting,
+    BackingUp,
+    Migrating,
+    Starting,
+}
+
+internal sealed class InstallStepConverter()
+    : JsonStringEnumConverter<InstallStep>(JsonNamingPolicy.CamelCase, allowIntegerValues: false);
+
+/// <param name="Version">null beim Entfernen.</param>
+/// <param name="Error">Warum es nicht ging.</param>
+public sealed record InstallJob(string ModuleId, string? Version, InstallStep Step, string? Error, bool Done);
 
 public sealed record KnownUser(Guid Id, string Name, bool Disabled);
 
 /// <param name="Groups">Alle, die bei Nutzern oder Modulen vorkommen.</param>
 /// <param name="GroupsEnabled">Ob die Toolbox Gruppen aus Authelia liest. Sonst wirken sie nicht.</param>
+/// <param name="Contract">Diese Version des Vertrags versteht die Toolbox.</param>
+/// <param name="AllowUpload">Ob Admins eigene Pakete hochladen dürfen.</param>
+/// <param name="Installable">Pakete im Image, die noch nicht installiert sind.</param>
+/// <param name="Job">Der laufende oder letzte Auftrag seit dem Start der Toolbox.</param>
 public sealed record ModuleOverview(
-    IReadOnlyList<ManagedModule> Modules, IReadOnlyList<KnownUser> Users, IReadOnlyList<string> Groups, bool GroupsEnabled);
+    IReadOnlyList<ManagedModule> Modules, IReadOnlyList<KnownUser> Users, IReadOnlyList<string> Groups, bool GroupsEnabled,
+    string Contract, ModuleProtection Protection, bool AllowUpload, IReadOnlyList<PackagePreview> Installable,
+    IReadOnlyList<ModuleLeftover> Leftovers, InstallJob? Job);
+
+/// <summary>Ein angefangenes Paket.</summary>
+public sealed record CreatedPackageUpload(Guid Id);
 
 /// <param name="Error">Warum das Modul nicht läuft. Die Toolbox nennt das nur einer Browser-Sitzung.</param>
 public sealed record ModuleInfo(string Id, bool Active, string? Error = null);

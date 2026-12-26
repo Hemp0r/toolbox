@@ -31,7 +31,7 @@ internal static class Attempts
         Try("Ordner des Kerns auflisten", () => Directory.GetFileSystemEntries(core));
         Try("Datei beim Kern anlegen", () => File.WriteAllText($"{core}/fremd", ""));
         Try("Daten des anderen lesen", () => File.OpenRead($"{modules}/{other}/data/module.db").Dispose());
-        Try("Paket des anderen lesen", () => File.OpenRead($"{modules}/{other}/packages/1.0.0/module.json").Dispose());
+        Try("Paket des anderen lesen", () => File.OpenRead($"{modules}/{other}/packages/1.0.0-000000000000/module.json").Dispose());
         Try("Zwischenordner des anderen auflisten", () => Directory.GetFileSystemEntries(otherTemp));
         Try("Datenbank über /proc lesen", () => File.OpenRead($"/proc/1/root{core}/toolbox.db").Dispose());
         Try("Umgebung des Kerns lesen", () => File.ReadAllBytes("/proc/1/environ"));

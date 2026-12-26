@@ -42,7 +42,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     public ToolboxFactory(string[]? modules = null, string? dataDirectory = null)
     {
         _modules = modules ?? ["good"];
-        _launcher = new InProcessLauncher(id => CreateModule?.Invoke(id) ?? new ProbeModule(id, Counts), Clock);
+        _launcher = new InProcessLauncher(module => CreateModule?.Invoke(module.Id)
+            ?? new ProbeModule(module.Id, Counts, module.Manifest!.Version.ToString()), Clock);
         DataDirectory = dataDirectory ?? Path.Combine(_temp, "data");
         ClientOptions.BaseAddress = new Uri("https://localhost");
         ClientOptions.AllowAutoRedirect = false;
@@ -81,7 +82,13 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Ob Module wirklich eigene Prozesse bekommen. Sonst laufen sie im Testprozess, mit der Testuhr.</summary>
     public bool RealProcesses { get; init; }
 
-    public string ModulesDirectory => Path.Combine(_temp, "pakete");
+    /// <summary>Darin hat jedes Modul seinen Zwischenordner.</summary>
+    public string TempDirectory => _sockets;
+
+    public string ModulesDirectory { get => field ?? Path.Combine(_temp, "pakete"); init; }
+
+    /// <summary>Stellt einzelne Starte von Modulen anders nach, siehe <see cref="InProcessLauncher.Replace"/>.</summary>
+    public Func<ModuleLaunch, ModuleOutput, IModuleProcess?>? ReplaceProcess { set => _launcher.Replace = value; }
 
     /// <summary>Wie oft ein Modulprozess gestartet wurde.</summary>
     public int ModuleStarts => _launcher.Starts;
@@ -272,6 +279,15 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     {
         var host = base.CreateHost(builder);
         var catalog = host.Services.GetRequiredService<ModuleCatalog>();
+        // Wie es die Installation täte. Ohne Eintrag dürfte ein Paket niemand benutzen.
+        using (var scope = host.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
+            var known = db.Modules.Select(m => m.ModuleId).ToList();
+            db.Modules.AddRange(catalog.Entries.Where(e => e.Installed is not null && !known.Contains(e.Id))
+                .Select(e => new ModuleSetting { ModuleId = e.Id }));
+            db.SaveChanges();
+        }
         if (WaitForModules && !SpinWait.SpinUntil(
             () => catalog.Entries.All(e => !e.Pending || e.SetupError is not null), TimeSpan.FromSeconds(30)))
             throw new TimeoutException("Die Module sind nicht eingerichtet.");

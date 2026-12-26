@@ -29,11 +29,12 @@ COPY --from=build /out/app ./
 COPY --from=starter /module-starter /usr/local/bin/module-starter
 RUN printf '#!/bin/sh\nexec dotnet /app/Toolbox.Host.dll "$@"\n' > /usr/local/bin/toolbox \
  && chmod 755 /usr/local/bin/toolbox \
- && mkdir /data /modules \
+ && mkdir -p /data /modules /app/packages \
  && chown app:app /data
 # SQLite legt bei Datenbankänderungen Zwischendateien an, so groß wie die Daten. /tmp ist dafür zu klein.
 ENV Modules__Paths__0=/app/modules \
     Modules__Paths__1=/modules \
+    Modules__Packages=/app/packages \
     Modules__Starter=/usr/local/bin/module-starter \
     SQLITE_TMPDIR=/data
 USER app

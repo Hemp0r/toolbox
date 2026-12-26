@@ -1,0 +1,236 @@
+@* Ein Modul auf der Seite "Module". Was dauert, läuft auf dem Server weiter; die Seite fragt nach, wie es steht. *@
+@inject Rights Rights
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+<div class="zeile-info">
+    <strong id="@NameId"><bdi>@Module.Title()</bdi></strong>
+    <span>@(Module.Package is null ? "im Kern" : Module.Package.Version)</span>
+    <span>· @Module.State()</span>
+    <span>· Zugriff: <bdi>@(Module.Rules.Everyone ? "Alle" : Overview.Summary(Module.Rules.Users, Module.Rules.Groups))</bdi></span>
+</div>
+@if (Module.Error is { } error)
+{
+    <p class="fehler"><bdi>@error</bdi></p>
+    @if (Module.Pending && Module.Rules.Enabled)
+    {
+        <p class="nebentext">Der letzte Versuch ist gescheitert, die Toolbox versucht es später wieder.</p>
+    }
+}
+@if (Available is { } update)
+{
+    <p class="nebentext">Update @update.Version verfügbar</p>
+    @if (update.Error is not null)
+    {
+        <p class="fehler"><bdi>@update.Error</bdi></p>
+    }
+}
+<div class="knoepfe speichern">
+    @if (Available is { Error: null } && _open != Panel.Update)
+    {
+        <button type="button" class="knopf" disabled="@Blocked" aria-describedby="@NameId" @onclick="UpdateAsync">Aktualisieren</button>
+    }
+    <button type="button" class="knopf-rand" aria-expanded="@(_open == Panel.Rules ? "true" : "false")" aria-describedby="@NameId" @onclick="() => Toggle(Panel.Rules)">Rechte</button>
+    @if (Module.Rules.Enabled)
+    {
+        <ConfirmButton Label="Abschalten" Question="@ModuleTexts.SwitchedOff" Danger="false" DescribedBy="@NameId" OnConfirm="() => SwitchAsync(false)" />
+    }
+    else
+    {
+        <button type="button" class="knopf-rand" disabled="@_saving" aria-describedby="@NameId" @onclick="() => SwitchAsync(true)">Einschalten</button>
+    }
+    @if (Module.Package is { } package)
+    {
+        <button type="button" class="knopf-rand" aria-expanded="@(_open == Panel.Output ? "true" : "false")" aria-describedby="@NameId" @onclick="ShowOutputAsync">Ausgabe</button>
+        @if (!Blocked)
+        {
+            @if (package.Previous is { } previous)
+            {
+                <ConfirmButton Label="@($"Zurück auf {previous}")" Question="@($"{package.Version} kommt danach nicht von selbst wieder.")" DescribedBy="@NameId" OnConfirm="() => StartAsync(() => Toolbox.GoBackAsync(Module.Id, CancellationToken.None))" />
+            }
+            <button type="button" class="knopf-rand gefahr" aria-expanded="@(_open == Panel.Remove ? "true" : "false")" aria-describedby="@NameId" @onclick="() => Toggle(Panel.Remove)">Entfernen</button>
+        }
+    }
+</div>
+@if (_open == Panel.Update && Available is { } confirm)
+{
+    <InstallDialog @key="confirm.Content" Package="confirm" Overview="Overview" Blocked="Blocked" OnStarted="StartedAsync" OnCancel="() => Toggle(Panel.Update)" />
+}
+@if (_open == Panel.Rules)
+{
+    <div class="rechte">
+        <AccessRules Id="@Module.Id" DescribedBy="@NameId" Overview="Overview" Roles="Module.Package?.Roles ?? []" Value="Rules" ValueChanged="Change" />
+        <div class="knoepfe speichern">
+            @if (Rules.IsForNobody(Overview))
+            {
+                <ConfirmButton Label="Speichern" Question="Dann kann niemand das Modul benutzen." DescribedBy="@NameId" OnConfirm="SaveAsync" />
+            }
+            else
+            {
+                <button type="button" class="knopf-rand" disabled="@_saving" aria-describedby="@NameId" @onclick="SaveAsync">Speichern</button>
+            }
+            @if (_saved)
+            {
+                <span class="nebentext">Gespeichert</span>
+            }
+        </div>
+    </div>
+}
+@if (_open == Panel.Remove && !Blocked)
+{
+    <div class="paket" role="group" aria-label="Entfernen">
+        <p>@(_deleteData ? "Daten, Sicherungen und Rechte werden gelöscht. Das lässt sich nicht zurücknehmen." : "Daten, Sicherungen und Rechte bleiben für eine spätere Installation da.")</p>
+        <label class="schalter"><input type="checkbox" @bind="_deleteData" />Auch alle Daten löschen</label>
+        <div class="knoepfe">
+            <button type="button" class="knopf-rand" @onclick="() => Toggle(Panel.Remove)">Abbrechen</button>
+            <button type="button" class="knopf-rand gefahr" aria-describedby="@NameId" @onclick="RemoveAsync">@(_deleteData ? "Mit allen Daten entfernen" : "Jetzt entfernen")</button>
+        </div>
+    </div>
+}
+@if (_open == Panel.Output)
+{
+    @if (_output is { Count: > 0 })
+    {
+        <pre class="ausgabe" tabindex="0" aria-label="Die letzten Zeilen"><bdi>@string.Join('\n', _output)</bdi></pre>
+    }
+    else
+    {
+        <p class="nebentext">Seit dem Start der Toolbox hat das Modul nichts ausgegeben.</p>
+    }
+}
+@if (_error is not null)
+{
+    <p class="fehler" role="alert">@_error</p>
+}
+
+@code {
+    private Panel _open;
+    private ModuleRules? _draft;
+    private IReadOnlyList<string>? _output;
+    private bool _deleteData;
+    private bool _saving;
+    private bool _saved;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public required ManagedModule Module { get; set; }
+
+    [Parameter, EditorRequired]
+    public required ModuleOverview Overview { get; set; }
+
+    /// <summary>Gerade läuft ein Auftrag, ein zweiter ginge nicht.</summary>
+    [Parameter]
+    public bool Blocked { get; set; }
+
+    /// <summary>Ein Auftrag hat begonnen.</summary>
+    [Parameter]
+    public EventCallback OnStarted { get; set; }
+
+    /// <summary>Lädt die Übersicht neu; false, wenn das nicht ging.</summary>
+    [Parameter, EditorRequired]
+    public required Func<Task<bool>> Reload { get; set; }
+
+    private enum Panel
+    {
+        None,
+        Rules,
+        Update,
+        Remove,
+        Output,
+    }
+
+    private string NameId => $"modul-{Module.Id}";
+
+    private PackagePreview? Available => Module.Package?.Available;
+
+    /// <summary>Was noch nicht gespeichert ist, bleibt beim Nachladen stehen.</summary>
+    private ModuleRules Rules => _draft ?? Module.Rules;
+
+    private void Toggle(Panel panel)
+    {
+        _open = _open == panel ? Panel.None : panel;
+        (_deleteData, _error) = (false, null);
+    }
+
+    private void Change(ModuleRules rules) => (_draft, _saved) = (rules, false);
+
+    private async Task SaveAsync()
+    {
+        var rules = Rules;
+        // Ob es an ist, entscheidet nur der andere Knopf.
+        await SendAsync(rules with { Enabled = Module.Rules.Enabled }, () =>
+        {
+            // Was inzwischen geändert wurde, ist noch nicht gespeichert.
+            _saved = ReferenceEquals(rules, Rules);
+            if (_saved)
+                _draft = null;
+            Session.Announce("Gespeichert");
+        });
+    }
+
+    // Rollen und Ungespeichertes bleiben dabei, wie sie sind.
+    private Task SwitchAsync(bool enabled) => SendAsync(
+        Module.Rules with { Enabled = enabled, Roles = null }, () => Session.Announce(enabled ? "Eingeschaltet" : "Abgeschaltet"));
+
+    private async Task SendAsync(ModuleRules rules, Action onSaved)
+    {
+        if (_saving)
+            return;
+        _saving = true;
+        _error = await Session.TryAsync(async () =>
+        {
+            await Toolbox.SetModuleRulesAsync(Module.Id, rules, CancellationToken.None);
+            // Erst danach, sonst zeigte die Seite kurz wieder den alten Stand.
+            if (await Reload())
+                onSaved();
+        });
+        _saving = false;
+        if (_error is null)
+            await Rights.LoadAsync();
+    }
+
+    private Task UpdateAsync()
+    {
+        if (Available is not { } update)
+            return Task.CompletedTask;
+        if (update.NewRights.Count == 0 && update.NewDownloads.Count == 0)
+            return StartAsync(() => Toolbox.UpdateModuleAsync(Module.Id, update.Content, CancellationToken.None));
+        Toggle(Panel.Update);
+        return Task.CompletedTask;
+    }
+
+    private Task RemoveAsync()
+    {
+        var deleteData = _deleteData;
+        return StartAsync(() => Toolbox.RemoveModuleAsync(Module.Id, deleteData, CancellationToken.None));
+    }
+
+    private async Task StartAsync(Func<Task> start)
+    {
+        if (_saving)
+            return;
+        _saving = true;
+        _error = await Session.TryAsync(start);
+        _saving = false;
+        if (_error is null)
+            await StartedAsync();
+    }
+
+    private Task StartedAsync()
+    {
+        if (_open is Panel.Update or Panel.Remove)
+            Toggle(_open);
+        return OnStarted.InvokeAsync();
+    }
+
+    private async Task ShowOutputAsync()
+    {
+        if (_open != Panel.Output)
+        {
+            _error = await Session.TryAsync(async () => _output = await Toolbox.GetModuleOutputAsync(Module.Id, CancellationToken.None));
+            if (_error is not null)
+                return;
+        }
+        Toggle(Panel.Output);
+    }
+}

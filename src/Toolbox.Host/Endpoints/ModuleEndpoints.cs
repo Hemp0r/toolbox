@@ -5,7 +5,10 @@ using Toolbox.Host.Modules;
 namespace Toolbox.Host.Endpoints;
 
 /// <summary>Wie <see cref="ModuleRules"/>, aber was fehlt, bleibt erkennbar: Ein leeres {} soll nichts abschalten.</summary>
-public sealed record ModuleRulesRequest(bool? Enabled, bool? Everyone, Guid[]? Users, string?[]? Groups);
+public sealed record ModuleRulesRequest(
+    bool? Enabled, bool? Everyone, Guid[]? Users, string?[]? Groups, Dictionary<string, RoleRulesRequest?>? Roles = null);
+
+public sealed record RoleRulesRequest(Guid[]? Users, string?[]? Groups);
 
 public sealed record CompleteSetupRequest(Dictionary<string, ModuleRulesRequest?>? Modules);
 
@@ -35,7 +38,7 @@ public static class ModuleEndpoints
         if (!modules.Knows(id))
             return Results.NotFound();
 
-        var (rules, error) = await ReadAsync(request, modules, ct);
+        var (rules, error) = await ReadAsync(request, modules.RolesOf(id), modules, ct);
         if (rules is null)
             return Refused(error);
 
@@ -57,7 +60,7 @@ public static class ModuleEndpoints
         {
             if (!modules.Knows(id))
                 return Refused($"Das Modul „{id}“ gibt es nicht.");
-            var (rules, error) = await ReadAsync(requested, modules, ct);
+            var (rules, error) = await ReadAsync(requested, modules.RolesOf(id), modules, ct);
             if (rules is null)
                 return Refused($"Modul „{id}“: {error}");
             all[id] = rules;
@@ -69,20 +72,32 @@ public static class ModuleEndpoints
     }
 
     /// <returns>Die geprüften Regeln ohne Doppelte, oder was daran nicht stimmt.</returns>
-    private static async Task<(ModuleRules? Rules, string Error)> ReadAsync(
-        ModuleRulesRequest? request, ModuleAdministration modules, CancellationToken ct)
+    /// <param name="roles">Die IDs, die es bei diesem Modul gibt.</param>
+    internal static async Task<(ModuleRules? Rules, string Error)> ReadAsync(
+        ModuleRulesRequest? request, IReadOnlyList<string> roles, ModuleAdministration modules, CancellationToken ct)
     {
         if (request is not { Enabled: { } enabled, Everyone: { } everyone, Users: { } users, Groups: { } groups })
             return (null, "Nötig sind \"enabled\", \"everyone\", \"users\" und \"groups\".");
-        if (users.Length > MaxEntries || groups.Length > MaxEntries)
-            return (null, $"Erlaubt sind je höchstens {MaxEntries} Nutzer und Gruppen.");
-        if (groups.Any(g => string.IsNullOrWhiteSpace(g) || g.Length > MaxGroupLength))
-            return (null, $"Der Name einer Gruppe hat 1 bis {MaxGroupLength} Zeichen.");
+        if (request.Roles?.Keys.FirstOrDefault(role => !roles.Contains(role)) is { } unknown)
+            return (null, $"Die Rolle „{unknown}“ gibt es bei diesem Modul nicht.");
+        if (request.Roles?.Values.Any(role => role is not { Users: not null, Groups: not null }) is true)
+            return (null, "Jede Rolle braucht \"users\" und \"groups\".");
 
-        Guid[] distinct = [.. users.Distinct()];
-        return await modules.UsersExistAsync(distinct, ct)
-            ? (new ModuleRules(enabled, everyone, distinct, [.. groups.Select(g => g!).Distinct()]), "")
-            : (null, "Mindestens einen dieser Nutzer gibt es nicht.");
+        // Für den Zugriff und jede Rolle gelten dieselben Grenzen.
+        IEnumerable<(Guid[] Users, string?[] Groups)> lists = [(users, groups), .. request.Roles?.Values.Select(role => (role!.Users!, role.Groups!)) ?? []];
+        if (lists.Any(list => list.Users.Length > MaxEntries || list.Groups.Length > MaxEntries))
+            return (null, $"Erlaubt sind je höchstens {MaxEntries} Nutzer und Gruppen.");
+        if (lists.SelectMany(list => list.Groups).Any(g => string.IsNullOrWhiteSpace(g) || g.Length > MaxGroupLength))
+            return (null, $"Der Name einer Gruppe hat 1 bis {MaxGroupLength} Zeichen.");
+        if (!await modules.UsersExistAsync([.. lists.SelectMany(list => list.Users).Distinct()], ct))
+            return (null, "Mindestens einen dieser Nutzer gibt es nicht.");
+
+        return (new ModuleRules(
+            enabled, everyone, [.. users.Distinct()], Names(groups),
+            request.Roles?.ToDictionary(
+                role => role.Key, role => new RoleRules([.. role.Value!.Users!.Distinct()], Names(role.Value.Groups!)))), "");
+
+        static List<string> Names(string?[] groups) => [.. groups.Select(g => g!).Distinct()];
     }
 
     private static IResult Refused(string detail)

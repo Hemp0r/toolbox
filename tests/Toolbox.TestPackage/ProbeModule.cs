@@ -28,7 +28,7 @@ public sealed class ProbeCounts
 }
 
 /// <summary>Ein Modul im eigenen Prozess, das für die Tests allerlei tut, auch Verbotenes.</summary>
-public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
+public sealed class ProbeModule(string id, ProbeCounts? counts = null, string version = "") : IModule
 {
     private readonly ProbeCounts _counts = counts ?? new ProbeCounts();
 
@@ -46,6 +46,7 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
     public void MapEndpoints(RouteGroupBuilder group)
     {
         group.MapGet("/ping", () => "pong");
+        group.MapGet("/version", () => version);
         group.MapGet("/whoami", (ICurrentUser user, HttpRequest request) => new WhoAmI(
             user.Id, user.Name, user.HasRole("editor"),
             request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase)));
@@ -166,6 +167,7 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
         tools.Read($"{id}_huge", "Antwortet mit elf Millionen Zeichen.", () => new string('x', 11_000_000));
         tools.Read($"{id}_caller", "Nennt den Aufrufer.",
             (IHttpContextAccessor http) => http.HttpContext!.Request.Headers[ModuleProtocol.Caller].ToString());
+        tools.Read($"{id}_editor", "Ob der Aufrufer bearbeiten darf.", (ICurrentUser user) => user.HasRole("editor"));
         tools.Read($"{id}_slow", "Antwortet nie.", async (CancellationToken ct) =>
         {
             Interlocked.Increment(ref _counts.Waiting);

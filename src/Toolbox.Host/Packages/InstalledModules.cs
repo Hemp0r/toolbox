@@ -1,10 +1,11 @@
 using System.Runtime.InteropServices;
-using System.Text.Json;
+using System.Text.Json.Serialization;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Packages;
 
+[JsonConverter(typeof(CamelCaseEnum<PackageSource>))]
 public enum PackageSource
 {
     /// <summary>Kam mit dem Image und ist so vertrauenswürdig wie der Kern.</summary>
@@ -15,15 +16,16 @@ public enum PackageSource
 /// <summary>Ein Modul, das als Paket installiert ist und im eigenen Prozess läuft.</summary>
 /// <param name="Folder">Enthält state.json, packages und data.</param>
 /// <param name="TempFolder">Für Socket und Zwischendateien, bei jedem Start leer.</param>
+/// <param name="State">null, wenn state.json nicht lesbar ist.</param>
 /// <param name="Manifest">null, wenn es sich nicht lesen ließ; dann steht der Grund in <paramref name="Error"/>.</param>
 public sealed record InstalledModule(
-    string Id, string Folder, string TempFolder, ModuleManifest? Manifest, PackageSource Source, string? Error)
+    string Id, string Folder, string TempFolder, ModuleManifest? Manifest, PackageState? State, string? Error)
 {
     /// <summary>Für das Modul nur lesbar.</summary>
-    public string PackageFolder => Path.Combine(Folder, "packages", Version);
+    public string PackageFolder => Path.Combine(Folder, "packages", Current.FolderName);
 
     /// <summary>Was das Modul über sich sagt, vom Kern aufgehoben, damit er es dafür nicht wecken muss.</summary>
-    public string DescriptionFile => Path.Combine(Folder, "packages", $"{Version}.json");
+    public string DescriptionFile => Path.Combine(Folder, "packages", $"{Current.FolderName}.json");
 
     public string DataFolder => Path.Combine(Folder, "data");
 
@@ -32,29 +34,26 @@ public sealed record InstalledModule(
     /// <summary>Wie das Modul für Nutzer heißt.</summary>
     public string Name => Manifest?.Name ?? Id;
 
-    private string Version => (Manifest ?? throw new InvalidOperationException($"Das Modul \"{Id}\" kann nicht laufen."))
-        .Version.ToString();
+    /// <summary>Im Zweifel fremd.</summary>
+    public PackageSource Source => State?.Current?.Source ?? PackageSource.Upload;
+
+    private InstalledVersion Current => State?.Current ?? throw new InvalidOperationException($"Das Modul \"{Id}\" kann nicht laufen.");
 }
 
 /// <summary>Findet beim Start, was unter Modules:Directory installiert ist.</summary>
 public static class InstalledModules
 {
-    private const string StateFile = "state.json";
-
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    /// <summary>Die Architektur dieses Servers, wie sie in module.json steht.</summary>
+    internal static string Arch { get; } = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "amd64" : "arm64";
 
     /// <summary>Was nicht laufen kann, kommt mit Grund zurück und bleibt unverändert liegen.</summary>
-    /// <param name="directory">Je Modul ein Ordner. Gibt es ihn nicht, ist nichts installiert.</param>
-    /// <param name="tempDirectory">Darin bekommt jedes Modul seinen Ordner für Socket und Zwischendateien.</param>
-    /// <param name="protection">Was der Server absperren kann.</param>
-    /// <param name="allowUnprotected">Ob hochgeladene Module auch ohne Schutz der Dateien laufen dürfen.</param>
-    public static IReadOnlyList<InstalledModule> Load(
-        string directory, string tempDirectory, Protection protection, bool allowUnprotected, ILogger logger)
+    public static IReadOnlyList<InstalledModule> Load(ModuleStorage storage, ILogger logger)
     {
+        var protection = storage.Protection;
         string[] folders;
         try
         {
-            folders = Directory.GetDirectories(Path.GetFullPath(directory));
+            folders = Directory.GetDirectories(storage.Root);
         }
         catch (DirectoryNotFoundException)
         {
@@ -62,7 +61,7 @@ public static class InstalledModules
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogError(ex, "Der Ordner {Directory} ist nicht lesbar, installierte Module fehlen", directory);
+            logger.LogError(ex, "Der Ordner {Directory} ist nicht lesbar, installierte Module fehlen", storage.Root);
             return [];
         }
 
@@ -70,21 +69,19 @@ public static class InstalledModules
         foreach (var folder in folders.Order(StringComparer.Ordinal))
         {
             var id = Path.GetFileName(folder);
-            if (!ModuleCatalog.IsValidId(id) || !File.Exists(Path.Combine(folder, StateFile)))
+            // Hier bereitet der Kern Pakete vor.
+            if (id.StartsWith('.'))
+                continue;
+            if (!ModuleCatalog.IsValidId(id) || !File.Exists(Path.Combine(folder, PackageState.FileName)))
             {
                 logger.LogWarning("{Folder} ist kein installiertes Modul und wird übersprungen", folder);
                 continue;
             }
 
-            var module = Read(id, folder, Path.Combine(Path.GetFullPath(tempDirectory), id));
-            // Was mit dem Image kam, ist so vertrauenswürdig wie der Kern selbst.
-            if (module is { Error: null, Source: PackageSource.Upload, Manifest.Run: not null }
-                && !protection.Files && !allowUnprotected)
-                module = module with
-                {
-                    Error = "Dieser Server kann Module nicht abschotten. Module aus fremden Quellen laufen nur mit "
-                        + "Modules__AllowUnprotected=true.",
-                };
+            var module = Read(storage, id);
+            // Entfernt, nur die Daten sind noch da.
+            if (module is { Error: null, State.Removed: true })
+                continue;
             if (module.Error is not null)
                 logger.LogError("Modul {ModuleId} kann nicht laufen: {Error}", id, module.Error);
             else
@@ -101,14 +98,41 @@ public static class InstalledModules
         return modules;
     }
 
-    private static InstalledModule Read(string id, string folder, string temp)
+    /// <summary>Was unter dieser ID installiert ist. Kann es nicht laufen, steht der Grund dabei.</summary>
+    public static InstalledModule Read(ModuleStorage storage, string id)
     {
-        var module = new InstalledModule(id, folder, temp, null, PackageSource.Upload, null);
+        var module = Describe(storage, id, null);
+        PackageState? state;
         try
         {
-            var (version, source) = ReadState(folder);
-            module = module with { Source = source };
-            var file = Path.Combine(folder, "packages", version, ModuleManifest.FileName);
+            state = PackageState.Read(module.Folder);
+        }
+        catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
+        {
+            return module with { Error = ex.Message };
+        }
+        module = module with { State = state };
+        // Beim Start schon einmal versucht, siehe InstallRecovery.
+        if (state?.Pending is { } pending)
+            return module with
+            {
+                Error = $"Der Wechsel auf {pending.To.Version} wurde abgebrochen, und der alte Stand ließ sich nicht herstellen"
+                    + (pending.Backup is { } backup ? $" (Sicherung {backup})." : ".")
+                    + " Schaffe Platz, falls der Datenträger voll ist, und starte die Toolbox neu.",
+            };
+        return state?.Current is not null ? Read(storage, id, state)
+            : state is { Removed: true } ? module : module with { Error = "Die Installation wurde nicht fertig." };
+    }
+
+    /// <summary>Dasselbe für einen Zustand, der noch nicht gilt.</summary>
+    /// <param name="state">Mit einer aktuellen Version.</param>
+    internal static InstalledModule Read(ModuleStorage storage, string id, PackageState state)
+    {
+        var module = Describe(storage, id, state);
+        var version = state.Current!.Version;
+        try
+        {
+            var file = Path.Combine(module.PackageFolder, ModuleManifest.FileName);
             if (!File.Exists(file))
                 return module with { Error = $"Das Paket der Version {version} fehlt." };
 
@@ -118,11 +142,7 @@ public static class InstalledModules
                 {
                     Error = $"Im Paket steht \"{manifest.Id}\" {manifest.Version}, installiert ist \"{id}\" {version}.",
                 };
-            module = module with { Manifest = manifest };
-            var arch = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "amd64" : "arm64";
-            return manifest.Arch is { } needed && needed != arch
-                ? module with { Error = $"Das Paket läuft nur auf {needed}, dieser Server ist {arch}." }
-                : module;
+            return module with { Manifest = manifest, Error = FindError(storage, manifest, module.Source) };
         }
         catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
         {
@@ -130,29 +150,21 @@ public static class InstalledModules
         }
     }
 
-    private static (string Version, PackageSource Source) ReadState(string folder)
-    {
-        State? state;
-        try
-        {
-            state = JsonSerializer.Deserialize<State>(File.ReadAllBytes(Path.Combine(folder, StateFile)), Json);
-        }
-        catch (JsonException ex)
-        {
-            throw new PackageException($"{StateFile} ist nicht lesbar.", ex);
-        }
-        // Genau so geschrieben wie ausgegeben, denn daraus wird ein Pfad.
-        if (!Version.TryParse(state?.Version, out var version) || version.Build < 0
-            || version.ToString(3) != state.Version)
-            throw new PackageException($"In {StateFile} steht keine gültige Version.");
-        return (state.Version, state.Source switch
-        {
-            "image" => PackageSource.Image,
-            "upload" => PackageSource.Upload,
-            _ => throw new PackageException($"In {StateFile} steht keine gültige Quelle."),
-        });
-    }
+    internal static InstalledModule Describe(ModuleStorage storage, string id, PackageState? state)
+        => new(id, storage.FolderOf(id), Path.Combine(storage.TempRoot, id), null, state, null);
 
-    // Spätere Felder stören nicht: Der Kern schreibt die Datei selbst, vielleicht eine neuere Fassung.
-    private sealed record State(string? Version, string? Source);
+    /// <returns>Warum dieses Paket auf diesem Server nicht laufen darf; null, wenn nichts dagegen spricht.</returns>
+    internal static string? FindError(ModuleStorage storage, ModuleManifest manifest, PackageSource source)
+    {
+        if (manifest.Arch is { } needed && needed != Arch)
+            return $"Das Paket läuft nur auf {needed}, dieser Server ist {Arch}.";
+        if (PackageDownloads.FindMissing(manifest.Downloads, Arch) is { } missing)
+            return PackageDownloads.Missing(missing, Arch).Message;
+        // Was mit dem Image kam, ist so vertrauenswürdig wie der Kern selbst.
+        return source == PackageSource.Upload && manifest.Run is not null
+            && !storage.Protection.Files && !storage.AllowUnprotected
+                ? "Dieser Server kann Module nicht abschotten. Module aus fremden Quellen laufen nur mit "
+                    + "Modules__AllowUnprotected=true."
+                : null;
+    }
 }

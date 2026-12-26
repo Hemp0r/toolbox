@@ -1,7 +1,9 @@
 @page "/module"
 @attribute [ToolPage("module", "Module")]
+@implements IDisposable
 @inject Rights Rights
 @inject Session Session
+@inject TimeProvider Time
 @inject ToolboxClient Toolbox
 
 <PageTitle>Module – Toolbox</PageTitle>
@@ -22,94 +24,248 @@
     {
         <p class="nebentext einleitung">Wer ein Modul nicht benutzen darf, sieht es auch nicht.</p>
     }
+    @* Hierher springt der Fokus, wenn ein Auftrag beginnt: Der Knopf dafür ist dann weg, und so ist die Meldung zu sehen. *@
+    <div class="meldung" tabindex="-1" @ref="_status">
+        @if (_overview?.Job is { Done: false } running)
+        {
+            <div class="hinweis auftrag">
+                <strong><bdi>@TitleOf(running)</bdi> @(running.Version is null ? "wird entfernt" : running.Version)</strong>
+                <span>@(running.Version is null ? "Gleich fertig" : running.Step.Text()) …</span>
+            </div>
+        }
+        else if (_overview?.Job is { Error: { } failure } failed)
+        {
+            <div class="hinweis auftrag" role="alert">
+                <strong><bdi>@TitleOf(failed)</bdi> @(failed.Version is null ? "ließ sich nicht entfernen" : $"{failed.Version} ließ sich nicht einspielen")</strong>
+                <span class="fehler"><bdi>@failure</bdi></span>
+            </div>
+        }
+        else if (_notice is not null)
+        {
+            <div class="hinweis auftrag"><span><bdi>@_notice</bdi></span></div>
+        }
+    </div>
 </section>
 @if (_loadError is not null)
 {
     <p class="fehler" role="alert">@_loadError</p>
 }
-else if (_me is null || _me.Admin && _overview is null)
-{
-    <p class="laden">Wird geladen …</p>
-}
-else if (_overview is not null)
+@if (_overview is not null)
 {
     <section class="kasten" aria-label="Alle Module">
         <ul>
-            @foreach (var row in _rows)
+            @foreach (var module in _overview.Modules)
             {
-                <li class="zeile" @key="row.Module.Id">
-                    <ModuleAccessEditor Module="row.Module" Overview="_overview" Value="row.Rules" ValueChanged="rules => Change(row, rules)" />
-                    <div class="knoepfe speichern">
-                        @if (ModuleAccessEditor.IsForNobody(row.Rules, _overview))
-                        {
-                            <ConfirmButton Label="Speichern" Question="Dann kann niemand das Modul benutzen." DescribedBy="@($"modul-{row.Module.Id}")" OnConfirm="() => SaveAsync(row)" />
-                        }
-                        else
-                        {
-                            <button type="button" class="knopf-rand" disabled="@row.Saving" aria-describedby="@($"modul-{row.Module.Id}")" @onclick="() => SaveAsync(row)">Speichern</button>
-                        }
-                        @if (row.Saved)
-                        {
-                            <span class="nebentext">Gespeichert</span>
-                        }
-                    </div>
-                    @if (row.Error is not null)
-                    {
-                        <p class="fehler" role="alert">@row.Error</p>
-                    }
+                <li class="zeile" @key="module.Id">
+                    <ModuleCard Module="module" Overview="_overview" Blocked="Blocked" OnStarted="StartedAsync" Reload="ReloadAsync" />
                 </li>
             }
         </ul>
     </section>
+    @if (_overview.Installable.Count > 0)
+    {
+        <section class="kasten" aria-labelledby="installierbar">
+            <h2 id="installierbar">Installierbar</h2>
+            <ul>
+                @foreach (var package in _overview.Installable)
+                {
+                    <li class="zeile" @key="package.Content">
+                        @if (_chosen == package.Content)
+                        {
+                            <InstallDialog Package="package" Overview="_overview" Blocked="Blocked" OnStarted="StartedAsync" OnCancel="() => _chosen = null" />
+                        }
+                        else
+                        {
+                            <div class="zeile-kopf">
+                                <div class="zeile-text">
+                                    <div class="zeile-info"><strong id="@($"neu-{package.Id}")"><bdi>@package.Name</bdi></strong><span>@package.Version</span></div>
+                                    <span class="nebentext"><bdi>@package.Description</bdi></span>
+                                </div>
+                                <button type="button" class="knopf-rand" aria-describedby="@($"neu-{package.Id}")" @onclick="() => _chosen = package.Content">Installieren</button>
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+    @if (_overview.Leftovers.Count > 0)
+    {
+        <section class="kasten" aria-labelledby="reste">
+            <h2 id="reste">Reste entfernter Module</h2>
+            <ul>
+                @foreach (var left in _overview.Leftovers)
+                {
+                    <li class="zeile zeile-kopf" @key="left.Id">
+                        <div class="zeile-text zeile-info"><strong id="@($"rest-{left.Id}")">@ModuleNames.Title(left.Id)</strong><span>@FileSize.Text(left.Size)</span></div>
+                        @if (!Blocked)
+                        {
+                            <ConfirmButton Label="Daten löschen" Question="Das lässt sich nicht zurücknehmen." DescribedBy="@($"rest-{left.Id}")" OnConfirm="() => DeleteDataAsync(left.Id)" />
+                        }
+                    </li>
+                }
+            </ul>
+            @if (_leftoverError is not null)
+            {
+                <p class="fehler" role="alert">@_leftoverError</p>
+            }
+        </section>
+    }
+    <section class="fuss">
+        <p class="nebentext">Vertrag @_overview.Contract</p>
+        <ProtectionLine Value="_overview.Protection" />
+        @if (_overview.AllowUpload)
+        {
+            <PackageUpload Overview="_overview" Blocked="Blocked" OnStarted="StartedAsync" />
+        }
+    </section>
+}
+else if (_loadError is null && _me is not { Admin: false })
+{
+    <p class="laden">Wird geladen …</p>
 }
 
 @code {
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
+
+    private readonly CancellationTokenSource _left = new();
     private Me? _me;
     private ModuleOverview? _overview;
-    private List<Row> _rows = [];
+    private InstallJob? _running;
+    private string? _runningTitle;
+    private string? _chosen;
+    private string? _notice;
     private string? _loadError;
+    private string? _leftoverError;
+    private bool _started;
+    private bool _moveFocus;
+    private ElementReference _status;
+    private bool _polling;
+    private int _load;
+
+    private bool Blocked => _overview?.Job is { Done: false };
+
+    /// <summary>Ob sich bald etwas ändert, ohne dass hier jemand klickt.</summary>
+    private bool Changing => Blocked || _overview!.Modules.Any(module => module is { Pending: true, Error: null, Rules.Enabled: true });
+
+    public void Dispose() => _left.Cancel();
 
     protected override async Task OnInitializedAsync() => _loadError = await Session.TryAsync(async () =>
     {
         // Wer die Einrichtung noch vor sich hat, bekäme die Übersicht, dürfte aber nichts speichern.
         _me = await Toolbox.GetMeAsync(CancellationToken.None);
-        if (!_me.Admin)
-            return;
-        _overview = await Toolbox.GetModuleOverviewAsync(CancellationToken.None);
-        _rows = [.. _overview.Modules.Select(module => new Row(module))];
+        if (_me.Admin)
+            await LoadAsync();
     });
 
-    private static void Change(Row row, ModuleRules rules)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        row.Rules = rules;
-        row.Saved = false;
+        if (!_moveFocus || _started && _running is null)
+            return;
+        _moveFocus = false;
+        await _status.FocusAsync();
     }
 
-    private async Task SaveAsync(Row row)
+    private async Task<bool> ReloadAsync()
     {
-        if (row.Saving)
+        _loadError = await Session.TryAsync(LoadAsync);
+        return _loadError is null;
+    }
+
+    private Task StartedAsync()
+    {
+        (_started, _moveFocus, _chosen, _notice) = (true, true, null, null);
+        return ReloadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var load = ++_load;
+        var overview = await Toolbox.GetModuleOverviewAsync(CancellationToken.None);
+        // Eine spätere Antwort weiß es besser.
+        if (load != _load)
             return;
 
-        row.Saving = true;
-        var rules = row.Rules;
-        row.Error = await Session.TryAsync(async () =>
+        var before = _running;
+        // Danach steht der Name vielleicht nirgends mehr.
+        if (overview.Job is { Done: false } job && job.ModuleId != before?.ModuleId)
+            _runningTitle = FindTitle(overview, job.ModuleId) ?? (_overview is null ? null : FindTitle(_overview, job.ModuleId));
+        _overview = overview;
+        _running = overview.Job is { Done: false } ? overview.Job : null;
+        if (_running is null && (before is not null || _started))
         {
-            await Toolbox.SetModuleRulesAsync(row.Module.Id, rules, CancellationToken.None);
-            // Was inzwischen geändert wurde, ist noch nicht gespeichert.
-            row.Saved = ReferenceEquals(rules, row.Rules);
-            Session.Announce("Gespeichert");
-        });
-        row.Saving = false;
-        if (row.Error is null)
-            await Rights.LoadAsync();
+            _started = false;
+            await FinishAsync(overview.Job);
+        }
+        StateHasChanged();
+        if (Changing && !_polling)
+            _ = PollAsync();
     }
 
-    private sealed class Row(ManagedModule module)
+    private async Task FinishAsync(InstallJob? job)
     {
-        public ManagedModule Module { get; } = module;
-        public ModuleRules Rules { get; set; } = module.Rules;
-        public bool Saving { get; set; }
-        public bool Saved { get; set; }
-        public string? Error { get; set; }
+        _notice = job switch
+        {
+            null => "Die Toolbox wurde währenddessen neu gestartet. Sieh nach, welche Version läuft.",
+            { Version: null } => $"{TitleOf(job)} ist entfernt.",
+            _ => $"{TitleOf(job)} {job.Version} läuft.",
+        };
+        _runningTitle = null;
+        Session.Announce(job?.Error ?? _notice);
+        // Die Leiste soll gleich zeigen, was nun gilt.
+        await Rights.LoadAsync();
     }
+
+    private async Task PollAsync()
+    {
+        _polling = true;
+        try
+        {
+            while (Changing)
+            {
+                await Task.Delay(Interval, Time, _left.Token);
+                try
+                {
+                    await LoadAsync();
+                    _loadError = null;
+                }
+                catch (ToolboxException ex) when (ex.Error == ToolboxError.Unreachable)
+                {
+                    // Vielleicht startet sie gerade neu.
+                    _loadError = ex.Message;
+                }
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ToolboxException ex)
+        {
+            // Hier nicht zur Anmeldung: Dabei ginge verloren, was noch nicht gespeichert ist.
+            _loadError = ex.Message;
+            StateHasChanged();
+        }
+        finally
+        {
+            _polling = false;
+        }
+    }
+
+    private async Task DeleteDataAsync(string id)
+    {
+        _leftoverError = await Session.TryAsync(async () =>
+        {
+            await Toolbox.DeleteModuleDataAsync(id, CancellationToken.None);
+            Session.Announce("Gelöscht");
+        });
+        await ReloadAsync();
+    }
+
+    private string TitleOf(InstallJob job)
+        => _runningTitle ?? FindTitle(_overview!, job.ModuleId) ?? ModuleNames.Title(job.ModuleId);
+
+    private static string? FindTitle(ModuleOverview overview, string id)
+        => overview.Modules.FirstOrDefault(module => module.Id == id)?.Title()
+            ?? overview.Installable.FirstOrDefault(package => package.Id == id)?.Name;
 }

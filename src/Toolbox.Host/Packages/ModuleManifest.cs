@@ -61,6 +61,15 @@ public sealed partial record ModuleManifest
     /// <summary>Das Modul darf Verbindungen nach außen aufbauen.</summary>
     public bool Network => Rights.Contains("network");
 
+    /// <summary>Was auf diesem Server nachgeladen wird.</summary>
+    internal IEnumerable<ModuleDownload> OwnDownloads => Downloads.Where(download => download.Arch == InstalledModules.Arch);
+
+    /// <summary>Rechte, die <paramref name="before"/> noch nicht hatte.</summary>
+    internal IEnumerable<string> NewRights(ModuleManifest? before) => Rights.Except(before?.Rights ?? []);
+
+    /// <summary>Downloads, die <paramref name="before"/> noch nicht hatte, auch solche mit neuem Inhalt.</summary>
+    internal IEnumerable<ModuleDownload> NewDownloads(ModuleManifest? before) => OwnDownloads.Except(before?.Downloads ?? []);
+
     /// <exception cref="PackageException">Die Datei ist nicht in Ordnung oder braucht einen anderen Kern.</exception>
     public static ModuleManifest Parse(ReadOnlyMemory<byte> json)
     {
@@ -73,7 +82,9 @@ public sealed partial record ModuleManifest
             if (!ContractVersion.Current.Supports(contract))
                 throw new PackageException(
                     $"Das Modul braucht Vertrag {contract}, dieser Kern hat {ContractVersion.Current}.");
-            return Check(JsonSerializer.Deserialize<Raw>(json.Span, Json)!, contract);
+            var raw = JsonSerializer.Deserialize<Raw>(json.Span, Json)!;
+            RefuseNull(json);
+            return Check(raw, contract);
         }
         catch (JsonException ex)
         {
@@ -96,6 +107,15 @@ public sealed partial record ModuleManifest
             && ContractVersion.TryParse(value.GetString(), out var contract)
                 ? contract
                 : throw Invalid("contract", "erwartet wird eine Version wie \"1.0\"");
+    }
+
+    /// <summary>Im eingelesenen Objekt sähe null aus wie ein fehlendes Feld, und das hat eine Bedeutung.</summary>
+    private static void RefuseNull(ReadOnlyMemory<byte> json)
+    {
+        using var document = JsonDocument.Parse(json);
+        foreach (var field in document.RootElement.EnumerateObject())
+            if (field.Value.ValueKind == JsonValueKind.Null)
+                throw Invalid(field.Name, "null ist nicht erlaubt, dann fehlt das Feld ganz");
     }
 
     private static ModuleManifest Check(Raw raw, ContractVersion contract)
@@ -213,6 +233,8 @@ public sealed partial record ModuleManifest
 
     [GeneratedRegex(@"^(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}\z")]
     private static partial Regex ValidVersion();
+
+    internal static bool IsVersion(string? text) => text is not null && ValidVersion().IsMatch(text);
 
     // Beginnt mit einem Buchstaben oder einer Ziffer, sonst läse "dotnet" den Namen als Option.
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.dll\z")]

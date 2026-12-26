@@ -199,6 +199,18 @@ public sealed class ModuleManifestTests
         Assert.Contains($"\"{field}\"", error.Message);
     }
 
+    [Theory]
+    [InlineData("dataVersion")]
+    [InlineData("cleanupHours")]
+    [InlineData("arch")]
+    [InlineData("rights")]
+    public void Null_is_refused(string field)
+    {
+        // Wer "dataVersion": null schreibt, meint vielleicht etwas anderes als "speichert nichts".
+        var error = Assert.Throws<PackageException>(() => Parse(With($$"""{"{{field}}": null}""")));
+        Assert.Contains($"\"{field}\"", error.Message);
+    }
+
     [Fact]
     public void More_than_twenty_roles_are_rejected()
     {

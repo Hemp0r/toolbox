@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Toolbox.Abstractions;
+using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 
 namespace Toolbox.Host.Processes;
@@ -19,7 +20,8 @@ public enum ModuleState
 }
 
 /// <summary>Startet Module, wenn jemand sie braucht, und beendet sie, wenn lange niemand kommt.</summary>
-public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time, ILogger<ModuleProcesses> logger)
+public sealed class ModuleProcesses(
+    ModuleCatalog catalog, IModuleLauncher launcher, ModuleBackups backups, TimeProvider time, ILogger<ModuleProcesses> logger)
     : IHostedService
 {
     private const int MaxFailures = 3;
@@ -29,6 +31,7 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
     private static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan KillAfter = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan MigrateWithin = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan FinishWithin = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RetryBroken = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<string, Slot> _slots = new();
@@ -38,43 +41,192 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
     /// Startet das Modul, wenn nötig. Gleichzeitige Aufrufer teilen sich einen Start. Solange jemand das Ergebnis hält,
     /// schläft das Modul nicht ein.
     /// </summary>
-    /// <exception cref="RejectedException">503: Es startet nicht oder nicht rechtzeitig.</exception>
-    public async Task<ModuleLease> AcquireAsync(InstalledModule module, CancellationToken ct)
+    /// <exception cref="RejectedException">
+    /// 503: Es startet nicht oder nicht rechtzeitig, oder es wird gerade daran gearbeitet. 404: Es ist weg oder abgeschaltet.
+    /// </exception>
+    public async Task<ModuleLease> AcquireAsync(string moduleId, CancellationToken ct)
     {
-        var slot = SlotOf(module.Id);
+        if (catalog.Find(moduleId) is null)
+            throw ModuleErrors.Missing();
+        var slot = SlotOf(moduleId);
         using var patience = new CancellationTokenSource(CallerWaits, time);
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(patience.Token, ct);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(patience.Token, _shutdown.Token, ct);
         while (true)
         {
-            Task<bool> start;
+            InstalledModule module;
+            Task? held;
+            Task<StartResult>? start = null;
             lock (slot)
             {
+                // Bei jedem Durchlauf neu: Solange jemand wartet, kann eine andere Version kommen oder das Modul verschwinden.
+                if (!slot.Enabled || catalog.Find(moduleId) is not { IsActive: true, Installed: { Manifest.Run: not null } current })
+                    throw ModuleErrors.Missing();
+                module = current;
                 if (_shutdown.IsCancellationRequested)
                     throw ModuleErrors.NotStarting(module);
-                if (slot.Alive is { } run)
+                held = slot.Hold?.Task;
+                if (held is null)
                 {
-                    run.Users++;
-                    run.Uses++;
-                    run.Idle?.Dispose();
-                    run.Idle = null;
-                    return new ModuleLease(run, lease => Release(slot, lease.Run));
+                    if (slot.Alive is { } run)
+                    {
+                        run.Users++;
+                        run.Uses++;
+                        run.Idle?.Dispose();
+                        run.Idle = null;
+                        return new ModuleLease(run, lease => Release(slot, lease.Run));
+                    }
+                    if (slot.Start is null && slot.Failures >= MaxFailures && time.GetUtcNow() < slot.NextAttempt)
+                        throw ModuleErrors.NotStarting(module);
+                    start = slot.Start ??= BeginStart(slot, module);
                 }
-                if (slot.Start is null && slot.Failures >= MaxFailures && time.GetUtcNow() < slot.NextAttempt)
-                    throw ModuleErrors.NotStarting(module);
-                // Task.Run: Der Start gehört keinem Aufrufer und überlebt, wenn der erste geht.
-                start = slot.Start ??= Task.Run(() => StartAsync(slot, module), CancellationToken.None);
             }
 
             try
             {
-                if (!await start.WaitAsync(either.Token))
+                if (held is not null)
+                    await held.WaitAsync(either.Token);
+                else if (await start!.WaitAsync(either.Token) == StartResult.Failed)
                     throw ModuleErrors.NotStarting(module);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                throw ModuleErrors.StillStarting(module);
+                throw held is null ? ModuleErrors.StillStarting(module) : ModuleErrors.Updating(module.Name);
             }
         }
+    }
+
+    /// <summary>Schaltet das Modul ab oder wieder an. Abgeschaltet endet es, auch mitten in einer Anfrage, und niemand weckt es.</summary>
+    public void SetEnabled(string moduleId, bool enabled)
+    {
+        var slot = SlotOf(moduleId);
+        CancellationTokenSource? starting;
+        RunningModule? run;
+        lock (slot)
+        {
+            slot.Enabled = enabled;
+            if (enabled)
+                return;
+            starting = slot.CancelStart;
+            run = slot.Run;
+            if (run is not null)
+                BeginStop(slot, run);
+        }
+        _ = starting?.CancelAsync();
+        _ = run?.RefuseAsync(ModuleErrors.Missing());
+    }
+
+    /// <summary>
+    /// Hält das Modul an, um daran zu arbeiten. Neue Anfragen warten ab sofort. Laufende haben 30 Sekunden, dann bricht der Kern
+    /// sie ab. Danach läuft kein Prozess mehr. Ein zweiter Aufrufer wartet auf den ersten.
+    /// </summary>
+    /// <param name="moduleId">Muss noch nicht installiert sein.</param>
+    public async Task<ModuleHold> HoldAsync(string moduleId, CancellationToken ct)
+    {
+        var slot = SlotOf(moduleId);
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (true)
+        {
+            Task other;
+            lock (slot)
+            {
+                _shutdown.Token.ThrowIfCancellationRequested();
+                if (slot.Hold is null)
+                {
+                    slot.Hold = hold;
+                    break;
+                }
+                other = slot.Hold.Task;
+            }
+            await other.WaitAsync(ct);
+        }
+
+        try
+        {
+            await ClearAsync(slot, ct);
+            return new ModuleHold(
+                (module, token) => WorkAsync(slot, token, async either =>
+                {
+                    Prepare(module);
+                    await EnsureDataAsync(slot, module, either);
+                    return true;
+                }),
+                (module, token) => WorkAsync(slot, token, async either =>
+                {
+                    Prepare(module);
+                    var (run, info) = await LaunchAsync(slot, module, either);
+                    using (run)
+                        await EndAsync(run.Process);
+                    return info;
+                }),
+                () => EndHold(slot, hold));
+        }
+        catch
+        {
+            EndHold(slot, hold);
+            throw;
+        }
+    }
+
+    /// <summary>Beendet, was gerade startet oder läuft. Es kommt nichts nach, denn das Modul ist schon angehalten.</summary>
+    private async Task ClearAsync(Slot slot, CancellationToken ct)
+    {
+        Task? start;
+        CancellationTokenSource? cancel;
+        lock (slot)
+            (start, cancel) = (slot.Start, slot.CancelStart);
+        if (start is not null)
+        {
+            await cancel!.CancelAsync();
+            await start;
+        }
+
+        RunningModule? run;
+        Task? unused = null;
+        lock (slot)
+        {
+            run = slot.Run;
+            if (run is { Users: > 0 })
+                unused = (run.Unused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+        }
+        if (unused is not null)
+            try
+            {
+                await Task.WhenAny(unused, run!.Process.Exited).WaitAsync(FinishWithin, time, ct);
+            }
+            catch (TimeoutException)
+            {
+                await run!.RefuseAsync(ModuleErrors.Updating(catalog.Find(slot.ModuleId)?.Installed?.Name ?? slot.ModuleId));
+            }
+
+        Task stop;
+        lock (slot)
+            // Inzwischen kann es auch abgeschaltet oder eingeschlafen sein.
+            stop = slot.Run is { } still ? BeginStop(slot, still) : slot.Stop;
+        await stop;
+    }
+
+    private static void EndHold(Slot slot, TaskCompletionSource hold)
+    {
+        lock (slot)
+        {
+            if (slot.Hold != hold)
+                return;
+            slot.Hold = null;
+            // Es kann jetzt eine andere Version sein. Was mit der alten war, zählt nicht mehr.
+            slot.Failures = 0;
+            slot.Error = null;
+        }
+        hold.SetResult();
+    }
+
+    /// <summary>Arbeit an einem angehaltenen Modul. Das Ende der Toolbox bricht sie ab und wartet auf sie.</summary>
+    private async Task<T> WorkAsync<T>(Slot slot, CancellationToken ct, Func<CancellationToken, Task<T>> work)
+    {
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token, ct);
+        var task = work(either.Token);
+        lock (slot)
+            slot.Work = task;
+        return await task;
     }
 
     /// <summary>Beendet das Modul, auch wenn es gerade etwas tut. Danach ist der Prozess weg.</summary>
@@ -83,10 +235,13 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
         if (!_slots.TryGetValue(moduleId, out var slot))
             return;
         Task? pending;
+        Task work;
         lock (slot)
-            pending = slot.Start;
+            (pending, work) = (slot.Start, slot.Work);
         if (pending is not null)
             await pending.WaitAsync(ct);
+        // Woran es scheitert, erfährt der, der daran arbeitet.
+        await work.WaitAsync(ct).ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         lock (slot)
             pending = slot.Run is { } run ? BeginStop(slot, run) : slot.Stop;
         await pending.WaitAsync(ct);
@@ -148,7 +303,10 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
     {
         lock (slot)
         {
-            if (--run.Users == 0 && slot.Run == run)
+            if (--run.Users > 0)
+                return;
+            run.Unused?.TrySetResult();
+            if (slot.Run == run)
                 ScheduleSleep(slot, run);
         }
     }
@@ -174,7 +332,8 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
             // Ein Fehler darf hier nicht hinaus: Auf dieses Ende wartet jeder weitere Start.
             try
             {
-                await EndAsync(run.Process);
+                if (!run.Process.Exited.IsCompleted)
+                    await EndAsync(run.Process);
             }
             catch (Exception ex)
             {
@@ -207,8 +366,15 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
         await process.Exited;
     }
 
-    /// <returns>Ob das Modul jetzt läuft. Wirft nie, den Grund hält <see cref="Slot.Error"/> fest.</returns>
-    private async Task<bool> StartAsync(Slot slot, InstalledModule module)
+    /// <summary>Nur innerhalb der Sperre. Der Start gehört keinem Aufrufer und überlebt, wenn der erste geht.</summary>
+    private Task<StartResult> BeginStart(Slot slot, InstalledModule module)
+    {
+        var cancel = slot.CancelStart = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        return Task.Run(() => StartAsync(slot, module, cancel), CancellationToken.None);
+    }
+
+    /// <summary>Wirft nie, den Grund hält <see cref="Slot.Error"/> fest.</summary>
+    private async Task<StartResult> StartAsync(Slot slot, InstalledModule module, CancellationTokenSource cancel)
     {
         RunningModule? run = null;
         string? error = null;
@@ -225,24 +391,34 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
                 logger.LogWarning("Modul {ModuleId} war beendet, Code {ExitCode}", module.Id, await crashed.Process.Exited);
                 crashed.Dispose();
             }
-            _shutdown.Token.ThrowIfCancellationRequested();
+            cancel.Token.ThrowIfCancellationRequested();
 
             Prepare(module);
-            await EnsureDataAsync(slot, module);
-            run = await LaunchAsync(slot, module);
+            await EnsureSavedDataAsync(slot, module, cancel.Token);
+            (run, _) = await LaunchAsync(slot, module, cancel.Token);
+        }
+        catch (Exception) when (cancel.IsCancellationRequested)
+        {
+            // Abgeschaltet, angehalten oder die Toolbox endet. Das ist kein Fehler des Moduls.
         }
         catch (Exception ex)
         {
-            error = ex is ModuleStartException ? ex.Message
-                : _shutdown.IsCancellationRequested ? "Die Toolbox wird beendet."
-                : $"Unerwarteter Fehler beim Start: {ex.Message}";
+            error = ex is ModuleStartException ? ex.Message : $"Unerwarteter Fehler beim Start: {ex.Message}";
             logger.LogError(ex, "Modul {ModuleId} startet nicht: {Error}", module.Id, error);
         }
 
         lock (slot)
         {
             slot.Start = null;
+            slot.CancelStart = null;
             slot.Run = run;
+            if (cancel.IsCancellationRequested || !slot.Enabled || slot.Hold is not null)
+            {
+                // Vielleicht lief es gerade eben schon.
+                if (run is not null)
+                    BeginStop(slot, run);
+                return StartResult.Cancelled;
+            }
             slot.Error = error;
             if (run is not null)
             {
@@ -256,7 +432,7 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
         }
         if (run is not null)
             logger.LogInformation("Modul {ModuleId} {Version} läuft", module.Id, module.Manifest!.Version);
-        return run is not null;
+        return run is null ? StartResult.Failed : StartResult.Running;
     }
 
     private static void Prepare(InstalledModule module)
@@ -274,12 +450,31 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
                 $"Der Pfad \"{module.Socket}\" ist für einen Socket zu lang. Stell mit Modules__TempDirectory einen kürzeren Ordner ein.");
     }
 
-    private async Task EnsureDataAsync(Slot slot, InstalledModule module)
+    /// <summary>
+    /// Beim Start sind die Daten nur dann älter als das Modul, wenn jemand eine Sicherung zurückgespielt hat. Auch die soll eine
+    /// misslungene Migration nicht zerstören. Bei einem Update sichert der Installer.
+    /// </summary>
+    private async Task EnsureSavedDataAsync(Slot slot, InstalledModule module, CancellationToken ct)
+    {
+        var older = module.Manifest!.DataVersion is { } expected && ModuleData.ReadVersion(module) < expected;
+        var backup = older ? await backups.CreateAsync(module, ModuleBackups.PreMigration, ct) : null;
+        try
+        {
+            await EnsureDataAsync(slot, module, ct);
+        }
+        catch when (backup is not null)
+        {
+            await backups.RestoreAsync(module, backup, CancellationToken.None);
+            throw;
+        }
+    }
+
+    private async Task EnsureDataAsync(Slot slot, InstalledModule module, CancellationToken ct)
     {
         if (module.Manifest!.DataVersion is not { } expected)
             return;
-        if (ModuleData.ReadVersion(module) is null)
-            await MigrateAsync(slot, module);
+        if ((ModuleData.ReadVersion(module) ?? 0) < expected)
+            await MigrateAsync(slot, module, ct);
 
         var version = ModuleData.ReadVersion(module)
             ?? throw new ModuleStartException($"Das Modul hat {ModuleProtocol.DatabaseFile} nicht eingerichtet.");
@@ -287,12 +482,12 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
             throw new ModuleStartException($"Die Daten sind auf Stand {version}, das Modul erwartet {expected}.");
     }
 
-    private async Task MigrateAsync(Slot slot, InstalledModule module)
+    private async Task MigrateAsync(Slot slot, InstalledModule module, CancellationToken ct)
     {
         var process = Launch(slot, module, ModuleProtocol.ModeMigrate, NewSecret());
         try
         {
-            var code = await process.Exited.WaitAsync(MigrateWithin, time, _shutdown.Token);
+            var code = await process.Exited.WaitAsync(MigrateWithin, time, ct);
             if (code != 0)
                 throw new ModuleStartException($"Die Daten ließen sich nicht einrichten, das Modul endete mit Code {code}.");
         }
@@ -307,15 +502,14 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
         }
     }
 
-    private async Task<RunningModule> LaunchAsync(Slot slot, InstalledModule module)
+    private async Task<(RunningModule Run, ModuleInfo Info)> LaunchAsync(Slot slot, InstalledModule module, CancellationToken ct)
     {
         var secret = NewSecret();
         var process = Launch(slot, module, ModuleProtocol.ModeServe, secret);
-        var run = new RunningModule(process, module.Socket, secret);
+        var run = new RunningModule(process, module, secret);
         try
         {
-            await WaitUntilReadyAsync(run, module);
-            return run;
+            return (run, await WaitUntilReadyAsync(run, module, ct));
         }
         catch
         {
@@ -337,10 +531,10 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
         }
     }
 
-    private async Task WaitUntilReadyAsync(RunningModule run, InstalledModule module)
+    private async Task<ModuleInfo> WaitUntilReadyAsync(RunningModule run, InstalledModule module, CancellationToken ct)
     {
         using var timeout = new CancellationTokenSource(ReadyWithin, time);
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, _shutdown.Token);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, ct);
         while (true)
         {
             if (run.Process.Exited.IsCompleted)
@@ -352,9 +546,9 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
                 {
                     if (info.Id != module.Id || info.Version != module.Manifest!.Version.ToString())
                         throw new ModuleStartException(
-                            $"Das Modul meldet sich als \"{info.Id}\" {info.Version}, installiert ist "
+                            $"Das Modul meldet sich als \"{Short(info.Id)}\" {Short(info.Version)}, installiert ist "
                             + $"\"{module.Id}\" {module.Manifest!.Version}.");
-                    return;
+                    return info;
                 }
                 // Echte Zeit, auch wenn Tests die Uhr stellen: Hier wird nur gewartet, bis der Prozess so weit ist.
                 await Task.Delay(TimeSpan.FromMilliseconds(25), either.Token);
@@ -391,7 +585,19 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
     // Eine Liste von Werkzeugen mit Schemas ist wenige KB groß.
     internal const long MaxInfoBytes = 1_000_000;
 
+    // Was ein Modul antwortet, kann beliebig lang sein und steht hier im Log.
+    private static string Short(string? text) => ModulePackage.Printable(text ?? "");
+
     private static string NewSecret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+    private enum StartResult
+    {
+        Running,
+        Failed,
+
+        /// <summary>Wer wartet, sieht noch einmal nach, wie es weitergeht.</summary>
+        Cancelled,
+    }
 
     /// <summary>Alles zu einem Modul. Änderungen nur in der Sperre auf diesem Objekt.</summary>
     private sealed class Slot(string moduleId, ModuleOutput output)
@@ -406,7 +612,17 @@ public sealed class ModuleProcesses(IModuleLauncher launcher, TimeProvider time,
         public RunningModule? Alive => Run is { Process.Exited.IsCompleted: false } ? Run : null;
 
         /// <summary>Ein Start, der gerade läuft.</summary>
-        public Task<bool>? Start { get; set; }
+        public Task<StartResult>? Start { get; set; }
+
+        public CancellationTokenSource? CancelStart { get; set; }
+
+        public bool Enabled { get; set; } = true;
+
+        /// <summary>Gesetzt, solange jemand an dem Modul arbeitet. Erledigt, wenn es weitergeht.</summary>
+        public TaskCompletionSource? Hold { get; set; }
+
+        /// <summary>Was gerade an dem angehaltenen Modul geschieht.</summary>
+        public Task Work { get; set; } = Task.CompletedTask;
 
         /// <summary>Das letzte Ende, vielleicht noch nicht fertig.</summary>
         public Task Stop { get; set; } = Task.CompletedTask;

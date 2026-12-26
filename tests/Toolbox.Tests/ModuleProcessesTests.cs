@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Toolbox.Abstractions;
+using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
 
@@ -13,8 +14,10 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     private readonly FakeLauncher _launcher = new();
     private readonly ModuleProcesses _processes;
 
+    private readonly ModuleCatalog _catalog = ModuleCatalog.Load([], [], [], NullLogger.Instance);
+
     public ModuleProcessesTests()
-        => _processes = new ModuleProcesses(_launcher, _clock, NullLogger<ModuleProcesses>.Instance);
+        => _processes = new ModuleProcesses(_catalog, _launcher, new ModuleBackups(Path.Combine(_folder, "b"), TimeProvider.System), _clock, NullLogger<ModuleProcesses>.Instance);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -32,7 +35,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     public async Task Concurrent_calls_share_one_start()
     {
         var module = Module();
-        var leases = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => _processes.AcquireAsync(module, Ct)));
+        var leases = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => Acquire(module, Ct)));
         Assert.Single(_launcher.Served);
         Assert.Equal(ModuleState.Running, _processes.StateOf("a"));
         foreach (var lease in leases)
@@ -45,8 +48,8 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         var gate = new TaskCompletionSource();
         _launcher.Gate = gate.Task;
         using var first = new CancellationTokenSource();
-        var leaving = _processes.AcquireAsync(Module(), first.Token);
-        var staying = _processes.AcquireAsync(Module(), Ct);
+        var leaving = Acquire(Module(), first.Token);
+        var staying = Acquire(Module(), Ct);
         await Until(() => _launcher.Served.Count == 1);
         Assert.Equal(ModuleState.Starting, _processes.StateOf("a"));
 
@@ -61,10 +64,10 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     [Fact]
     public async Task Sleeps_after_ten_minutes_without_a_call()
     {
-        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+        (await Acquire(Module(), Ct)).Dispose();
         _clock.Advance(TimeSpan.FromMinutes(5));
         // Ein weiterer Aufruf fängt die Zeit von vorn an.
-        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+        (await Acquire(Module(), Ct)).Dispose();
         _clock.Advance(TimeSpan.FromMinutes(9) + TimeSpan.FromSeconds(59));
         Assert.False(_launcher.Served[0].StopRequested);
 
@@ -77,9 +80,9 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     [Fact]
     public async Task Open_call_keeps_the_module_awake()
     {
-        using (await _processes.AcquireAsync(Module(), Ct))
+        using (await Acquire(Module(), Ct))
         {
-            (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+            (await Acquire(Module(), Ct)).Dispose();
             _clock.Advance(TimeSpan.FromHours(1));
             Assert.False(_launcher.Served[0].StopRequested);
         }
@@ -91,11 +94,11 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     public async Task Call_during_the_stop_waits_for_the_restart()
     {
         _launcher.Behaviors = [Behavior.HangsOnStop, Behavior.Ready];
-        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+        (await Acquire(Module(), Ct)).Dispose();
         _clock.Advance(TimeSpan.FromMinutes(10));
         await Until(() => _launcher.Served[0].StopRequested);
 
-        var call = _processes.AcquireAsync(Module(), Ct);
+        var call = Acquire(Module(), Ct);
         await Task.Delay(100, Ct);
         Assert.False(call.IsCompleted);
         Assert.Single(_launcher.Served);
@@ -114,22 +117,22 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         for (var i = 0; i < 3; i++)
         {
             Assert.NotEqual(ModuleState.Broken, _processes.StateOf("a"));
-            Assert.Equal(503, (await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(Module(), Ct))).Status);
+            Assert.Equal(503, (await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct))).Status);
         }
         Assert.Equal(ModuleState.Broken, _processes.StateOf("a"));
         Assert.Contains("Code 1", _processes.ErrorOf("a"));
 
-        await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(Module(), Ct));
+        await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct));
         Assert.Equal(3, _launcher.Served.Count);
 
         // Nach einer Minute genau ein Versuch, dann wieder eine Minute Ruhe.
         _clock.Advance(TimeSpan.FromMinutes(1));
-        await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(Module(), Ct));
-        await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(Module(), Ct));
+        await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct));
+        await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct));
         Assert.Equal(4, _launcher.Served.Count);
 
         _clock.Advance(TimeSpan.FromMinutes(1));
-        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+        (await Acquire(Module(), Ct)).Dispose();
         Assert.Equal(ModuleState.Running, _processes.StateOf("a"));
         Assert.Null(_processes.ErrorOf("a"));
     }
@@ -140,11 +143,11 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         _launcher.Behaviors =
             [Behavior.ExitsAtOnce, Behavior.ExitsAtOnce, Behavior.Ready, Behavior.ExitsAtOnce, Behavior.ExitsAtOnce];
         for (var i = 0; i < 2; i++)
-            await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(Module(), Ct));
-        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+            await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct));
+        (await Acquire(Module(), Ct)).Dispose();
         await _processes.StopAsync("a", Ct);
         for (var i = 0; i < 2; i++)
-            await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(Module(), Ct));
+            await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct));
         Assert.NotEqual(ModuleState.Broken, _processes.StateOf("a"));
     }
 
@@ -153,7 +156,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     {
         for (var i = 0; i < 5; i++)
         {
-            (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+            (await Acquire(Module(), Ct)).Dispose();
             _launcher.Served[i].Crash();
             await _launcher.Served[i].Exited;
         }
@@ -168,7 +171,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     internal async Task Not_ready_as_expected_is_a_failed_start(Behavior behavior)
     {
         _launcher.Behaviors = [behavior];
-        var call = _processes.AcquireAsync(Module(), Ct);
+        var call = Acquire(Module(), Ct);
         await Until(() => _launcher.Served.Count == 1);
         if (behavior == Behavior.NeverReady)
         {
@@ -188,11 +191,11 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         var module = Module();
         var outside = Directory.CreateDirectory(Path.Combine(_folder, "fremd")).FullName;
         await File.WriteAllTextAsync(Path.Combine(outside, "wichtig"), "", Ct);
-        (await _processes.AcquireAsync(module, Ct)).Dispose();
+        (await Acquire(module, Ct)).Dispose();
         await _processes.StopAsync("a", Ct);
         Directory.CreateSymbolicLink(Path.Combine(module.TempFolder, "link"), outside);
 
-        (await _processes.AcquireAsync(module, Ct)).Dispose();
+        (await Acquire(module, Ct)).Dispose();
 
         Assert.False(Path.Exists(Path.Combine(module.TempFolder, "link")));
         Assert.True(File.Exists(Path.Combine(outside, "wichtig")));
@@ -205,9 +208,9 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     public async Task First_start_migrates()
     {
         var module = Module(dataVersion: 2);
-        (await _processes.AcquireAsync(module, Ct)).Dispose();
+        (await Acquire(module, Ct)).Dispose();
         await _processes.StopAsync("a", Ct);
-        (await _processes.AcquireAsync(module, Ct)).Dispose();
+        (await Acquire(module, Ct)).Dispose();
 
         Assert.Single(_launcher.Migrated);
         Assert.Equal(2, _launcher.Served.Count);
@@ -217,7 +220,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     public async Task Failed_migration_is_a_failed_start()
     {
         _launcher.MigrateExitCode = 1;
-        await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(Module(dataVersion: 1), Ct));
+        await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(dataVersion: 1), Ct));
         Assert.Empty(_launcher.Served);
         Assert.Contains("Code 1", _processes.ErrorOf("a"));
     }
@@ -229,7 +232,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         Directory.CreateDirectory(module.DataFolder);
         FakeProcess.WriteVersion(module.DataFolder, 3);
 
-        await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(module, Ct));
+        await Assert.ThrowsAsync<RejectedException>(() => Acquire(module, Ct));
 
         Assert.Equal("Die Daten sind auf Stand 3, das Modul erwartet 2.", _processes.ErrorOf("a"));
         Assert.Empty(_launcher.Served);
@@ -244,7 +247,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         FakeProcess.WriteVersion(_folder, 1);
         File.CreateSymbolicLink(Path.Combine(module.DataFolder, "module.db"), Path.Combine(_folder, "module.db"));
 
-        await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(module, Ct));
+        await Assert.ThrowsAsync<RejectedException>(() => Acquire(module, Ct));
 
         Assert.Contains("module.db", _processes.ErrorOf("a"));
         Assert.Empty(_launcher.Served);
@@ -257,7 +260,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         Directory.CreateDirectory(module.DataFolder);
         await File.WriteAllTextAsync(Path.Combine(module.DataFolder, "module.db"), new string('x', 200), Ct);
 
-        await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(module, Ct));
+        await Assert.ThrowsAsync<RejectedException>(() => Acquire(module, Ct));
 
         Assert.Contains("module.db", _processes.ErrorOf("a"));
     }
@@ -268,7 +271,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         var gate = new TaskCompletionSource();
         _launcher.MigrateGate = gate.Task;
         var module = Module(dataVersion: 1);
-        var call = _processes.AcquireAsync(module, Ct);
+        var call = Acquire(module, Ct);
         await Until(() => _launcher.Migrated.Count == 1);
         _clock.Advance(TimeSpan.FromSeconds(29));
         await Task.Delay(100, Ct);
@@ -279,7 +282,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         Assert.Equal(ModuleState.Starting, _processes.StateOf("a"));
 
         gate.SetResult();
-        (await _processes.AcquireAsync(module, Ct)).Dispose();
+        (await Acquire(module, Ct)).Dispose();
         Assert.Single(_launcher.Migrated);
         Assert.Single(_launcher.Served);
     }
@@ -297,7 +300,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         else
             FakeProcess.WriteVersion(module.DataFolder, 0);
 
-        (await _processes.AcquireAsync(module, Ct)).Dispose();
+        (await Acquire(module, Ct)).Dispose();
 
         Assert.Single(_launcher.Migrated);
     }
@@ -306,11 +309,11 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     public async Task Error_while_stopping_does_not_block_the_next_start()
     {
         _launcher.StopThrows = true;
-        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+        (await Acquire(Module(), Ct)).Dispose();
         await _processes.StopAsync("a", Ct);
         await _launcher.Served[0].Exited;
 
-        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+        (await Acquire(Module(), Ct)).Dispose();
         Assert.Equal(2, _launcher.Served.Count);
         _launcher.StopThrows = false;
     }
@@ -320,7 +323,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     {
         _launcher.Behaviors = [Behavior.HangsOnStop];
         foreach (var id in (string[])["a", "b", "c"])
-            (await _processes.AcquireAsync(Module(id), Ct)).Dispose();
+            (await Acquire(Module(id), Ct)).Dispose();
 
         var stop = _processes.StopAsync(Ct);
         await Until(() => _launcher.Served.All(p => p.StopRequested));
@@ -328,7 +331,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         await stop;
 
         Assert.All(_launcher.Served, p => Assert.True(p.Killed));
-        await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync(Module(), Ct));
+        await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct));
         Assert.Equal(3, _launcher.Served.Count);
     }
 
@@ -336,7 +339,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     public async Task Shutdown_during_a_start_leaves_no_process()
     {
         _launcher.Behaviors = [Behavior.NeverReady];
-        var call = _processes.AcquireAsync(Module(), Ct);
+        var call = Acquire(Module(), Ct);
         await Until(() => _launcher.Served.Count == 1);
 
         await _processes.StopAsync(Ct);
@@ -346,17 +349,29 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Long_answer_does_not_reach_the_log()
+    {
+        _launcher.Behaviors = [Behavior.LongVersion];
+        await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct));
+        var error = _processes.ErrorOf("a")!;
+        Assert.Contains("999", error);
+        Assert.InRange(error.Length, 0, 300);
+    }
+
+    [Fact]
     public async Task Module_goes_back_to_sleep_when_nobody_else_used_it()
     {
-        var lease = await _processes.AcquireAsync(Module(), Ct);
+        var lease = await Acquire(Module(), Ct);
         await _processes.SleepAgainAsync(lease);
         Assert.Equal(ModuleState.Asleep, _processes.StateOf("a"));
 
-        lease = await _processes.AcquireAsync(Module(), Ct);
-        (await _processes.AcquireAsync(Module(), Ct)).Dispose();
+        lease = await Acquire(Module(), Ct);
+        (await Acquire(Module(), Ct)).Dispose();
         await _processes.SleepAgainAsync(lease);
         Assert.Equal(ModuleState.Running, _processes.StateOf("a"));
     }
+
+    private Task<ModuleLease> Acquire(InstalledModule module, CancellationToken ct) => _processes.AcquireAsync(_catalog, module, ct);
 
     private InstalledModule Module(string id = "a", int? dataVersion = null)
     {
@@ -364,7 +379,8 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         var manifest = ModuleManifest.Parse(System.Text.Encoding.UTF8.GetBytes(
             $$"""{"contract":"1.0","id":"{{id}}","name":"{{id}}","description":"Test","version":"1.0.0","run":"x.dll"{{data}}}"""));
         return new InstalledModule(
-            id, Path.Combine(_folder, "m", id), Path.Combine(_folder, "t", id), manifest, PackageSource.Image, null);
+            id, Path.Combine(_folder, "m", id), Path.Combine(_folder, "t", id), manifest,
+            new PackageState(new InstalledVersion("1.0.0", PackageSource.Image, TestPackages.Content), null, null, false, null), null);
     }
 
     private static async Task Until(Func<bool> condition)

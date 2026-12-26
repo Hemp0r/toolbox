@@ -129,7 +129,7 @@ public sealed class ModuleToolsTests : IDisposable
         // Einmal, um die Beschreibung zu holen.
         Assert.Equal(1, _factory.ModuleStarts);
         Assert.False(_factory.ModuleIsRunning("probe"));
-        Assert.True(File.Exists(Path.Combine(Folder, "packages", "1.0.0.json")));
+        Assert.True(File.Exists(Path.Combine(Folder, "packages", TestPackages.FolderName + ".json")));
 
         using var restarted = _factory.WithWebHostBuilder(_ => { });
         restarted.CreateClient().Dispose();
@@ -143,7 +143,7 @@ public sealed class ModuleToolsTests : IDisposable
     public async Task Bad_tool_disables_the_module(string description, string error)
     {
         TestPackages.Install(_factory.ModulesDirectory, "probe");
-        await File.WriteAllTextAsync(Path.Combine(Folder, "packages", "1.0.0.json"), description, Ct);
+        await File.WriteAllTextAsync(Path.Combine(Folder, "packages", TestPackages.FolderName + ".json"), description, Ct);
         var admin = await _factory.CreateAdminClient("anna");
 
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/probe/ping", Ct)).StatusCode);
@@ -161,7 +161,7 @@ public sealed class ModuleToolsTests : IDisposable
     public async Task Unusable_description_is_fetched_again(string description)
     {
         TestPackages.Install(_factory.ModulesDirectory, "probe", manifest: json => json.Remove("cleanupHours"));
-        var file = Path.Combine(Folder, "packages", "1.0.0.json");
+        var file = Path.Combine(Folder, "packages", TestPackages.FolderName + ".json");
         await File.WriteAllTextAsync(file, description, Ct);
         await using var agent = await _factory.CreateMcpClient("anna", "probe", write: false);
         Assert.Contains(await agent.ListToolsAsync(cancellationToken: Ct), tool => tool.Name == "probe_list");
@@ -185,7 +185,7 @@ public sealed class ModuleToolsTests : IDisposable
     {
         TestPackages.Install(_factory.ModulesDirectory, "probe");
         await File.WriteAllTextAsync(
-            Path.Combine(Folder, "packages", "1.0.0.json"), """{"id":"probe","version":"1.0.0","tools":[]}""", Ct);
+            Path.Combine(Folder, "packages", TestPackages.FolderName + ".json"), """{"id":"probe","version":"1.0.0","tools":[]}""", Ct);
         var client = await _factory.CreateSessionClient("anna");
         Assert.Equal("pong", await client.GetStringAsync("/api/probe/ping", Ct));
 
