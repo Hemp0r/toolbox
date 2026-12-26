@@ -92,6 +92,27 @@ public sealed class SdkStorageTests(Browsers browsers) : BrowserTest(browsers)
             "async () => { (await import('/frame.js')).holdDrafts(); return JSON.stringify(sessionStorage); }"));
     }
 
+    [Theory, InBoth]
+    public async Task Another_user_in_an_open_tab_gets_nothing_of_the_first(string browser)
+    {
+        var page = await OpenAsync(browser);
+        var frame = await ModuleAsync(page);
+        await frame.EvaluateAsync("sdk.draft.set('Von Anna').then(() => sdk.storage.set('ort', 'Kiel'))");
+
+        // In einem anderen Fenster, dieses hier merkt davon noch nichts.
+        await SignInAsync("ben");
+        foreach (var call in new[] { "get('ping')", "post('notes', 'Von Anna')", "upload('notes', 'Von Anna')", "stream('stream')" })
+            Assert.StartsWith("409 ", await ErrorAsync(frame, $"sdk.api.{call}"));
+
+        await page.EvaluateAsync("() => { document.dispatchEvent(new Event('visibilitychange')); }");
+        await EventuallyAsync(() => page.Frames.All(f => f != frame), "Die Seite von Anna steht noch da.");
+        frame = await ModuleAsync(page);
+        Assert.Equal("ben", await frame.EvaluateAsync<string>("sdk.user.then(u => u.name)"));
+        Assert.Equal("", await DraftAsync(frame));
+        Assert.Equal("nichts", await frame.EvaluateAsync<string>("sdk.storage.get('ort').then(ort => ort ?? 'nichts')"));
+        Assert.Equal("[]", await frame.EvaluateAsync<string>("sdk.api.get('notes').then(a => a.text())"));
+    }
+
     /// <summary>Die Sitzung läuft ab, der nächste Aufruf führt zur Anmeldung und zurück.</summary>
     private async Task ExpireAsync(IPage page, IFrame frame)
     {

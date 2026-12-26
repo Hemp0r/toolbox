@@ -228,6 +228,26 @@ public sealed class SessionTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
+    /// <summary>So fragt die Seite eines Moduls, wenn sie den Rahmen umgeht. WebKit schickt dabei das Cookie mit.</summary>
+    [Theory]
+    [InlineData("/api/me", "cross-site", "image", HttpStatusCode.Forbidden)]
+    [InlineData("/api/me", "cross-site", "script", HttpStatusCode.Forbidden)]
+    [InlineData("/api/me", "cross-site", "iframe", HttpStatusCode.Forbidden)]
+    [InlineData("/login", "cross-site", "image", HttpStatusCode.Forbidden)]
+    [InlineData("/M-FILES/x/y.js", "cross-site", "script", HttpStatusCode.NotFound)]
+    [InlineData("/api/me", "cross-site", "document", HttpStatusCode.OK)]
+    [InlineData("/api/me", "same-origin", "image", HttpStatusCode.OK)]
+    [InlineData("/api/me", "cross-site", "empty", HttpStatusCode.OK)]
+    public async Task Foreign_pages_cannot_embed_anything(string path, string site, string dest, HttpStatusCode expected)
+    {
+        var client = await _factory.CreateSessionClient("anna");
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Add("Sec-Fetch-Site", site);
+        request.Headers.Add("Sec-Fetch-Dest", dest);
+
+        Assert.Equal(expected, (await client.SendAsync(request, Ct)).StatusCode);
+    }
+
     // Die Herkunft zählt bei Bearer nicht, dafür gilt dann auch das Cookie nicht.
     [Theory]
     [InlineData("Bearer egal")]

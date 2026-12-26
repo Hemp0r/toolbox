@@ -24,7 +24,9 @@ public sealed class ModuleForwarder(
     // Sonst hielte ein offener Stream das Ende der Toolbox 30 Sekunden auf. Kurze Antworten ohne Länge kommen noch durch.
     private static readonly TimeSpan StreamEndsWithin = TimeSpan.FromSeconds(5);
 
-    /// <summary>Setzt der Rahmen bei Anfragen, die er für die Webseite eines Moduls stellt.</summary>
+    /// <summary>
+    /// Setzt der Rahmen bei Anfragen, die er für die Webseite eines Moduls stellt. Darin steht der Nutzer, für den sie offen ist.
+    /// </summary>
     public const string PageHeader = "Toolbox-Page";
 
     /// <summary>Gelten nur für die einzelne Verbindung.</summary>
@@ -59,6 +61,14 @@ public sealed class ModuleForwarder(
         if (!target.StartsWith('/'))
         {
             await ProblemAsync(http, StatusCodes.Status400BadRequest, "Diese Form der Adresse geht hier nicht.");
+            return;
+        }
+        // In einem anderen Fenster hat sich jemand anderes angemeldet. Was diese Seite speichert, gehörte sonst ihm.
+        if (Guid.TryParse(http.Request.Headers[PageHeader], out var user)
+            && http.User.FindFirst(ToolboxClaims.UserId)?.Value is { } current && Guid.Parse(current) != user)
+        {
+            await ProblemAsync(
+                http, StatusCodes.Status409Conflict, "In diesem Browser ist jetzt jemand anderes angemeldet. Lade die Seite neu.");
             return;
         }
         if (http.Request.ContentLength > ModuleProtocol.MaxBodyBytes)

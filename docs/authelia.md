@@ -301,6 +301,7 @@ umgehen.
   sperren alle aus.
 - Die Seiten installierter Module kommen von derselben Adresse, unter `/m-files/`. Der Proxy darf diesen Pfad nicht anders
   behandeln und keine eigene `Content-Security-Policy` und kein `X-Frame-Options` setzen, sonst bleiben sie leer.
+- Seiten unter einer anderen Domain können die Toolbox nicht einbetten, auch kein Dashboard in einem iframe.
 - Fehlt in nginx ein Netz von Cloudflare, hält die Toolbox dessen Adresse für den Absender.
   Dann teilen sich viele oder alle Nutzer die Limits für fehlgeschlagene Token-Anmeldungen
   und für Anfragen an die Anmeldung, und einer kann die anderen aussperren.

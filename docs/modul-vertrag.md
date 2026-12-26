@@ -236,6 +236,7 @@ Verbindung.
   bricht die Toolbox laufende Anfragen ab.
 - Weiterleitungen gehen nicht, sie werden zu einem Fehler 502. Von den Kopfzeilen der Antwort kommen `Content-Type`,
   `Content-Disposition`, `Content-Language`, `ETag`, `Last-Modified` und `Retry-After` an.
+- Meldet sich im selben Browser jemand anderes an, bekommt die offene Seite 409, und die Toolbox lädt sie für ihn neu.
 - Ist die Sitzung zu Ende, führt die Toolbox zur Anmeldung und zurück auf dieselbe Unterseite. Der Aufruf bleibt solange offen.
 - **Kopieren in Safari** geht nur direkt im Klick. Muss der Text erst geladen werden, übergib das Versprechen, statt darauf zu
   warten: `copy(api.get('text').then(antwort => antwort.text()))`.
@@ -260,6 +261,8 @@ liest sie vor. Wie das zusammenspielt, zeigt `tests/Toolbox.TestPackage/web`.
 - Eine Seite kann den Browser des Nutzers belasten.
 - Kleine Datenmengen könnte sie womöglich doch hinausschicken, über Namensauflösung oder WebRTC. Kein Browser sperrt das
   zuverlässig.
+- Browser von vor 2023 sagen der Toolbox nicht, woher eine Anfrage kommt. Dort kann eine Seite über Bilder und Skripte lesende
+  Anfragen an die Toolbox auslösen, die Antwort aber nicht lesen.
 - Sie kann aussehen wie die Toolbox selbst. Passwörter fragt die Toolbox nie auf einer Seite ab.
 
 ## Interne Aufrufe

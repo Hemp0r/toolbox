@@ -177,7 +177,7 @@ export function attach(iframe, blazor, page) {
     function prepare(args) {
         if (sizeOf(args.body) > MAX_BODY)
             throw new Refusal(413, 'Die Anfrage ist zu groß, erlaubt sind 30 MB.');
-        return { target: resolve(api, args.path), headers: { ...args.headers, 'Toolbox-Page': '1' } };
+        return { target: resolve(api, args.path), headers: { ...args.headers, 'Toolbox-Page': page.userId } };
     }
 
     async function send(args, signal) {

@@ -140,6 +140,33 @@ public sealed class EscapeTests(Browsers browsers) : BrowserTest(browsers)
         Assert.Equal(before, Requests);
     }
 
+    /// <summary>Bilder und Skripte darf die Seite von derselben Adresse laden, und WebKit schickt dabei das Cookie mit.</summary>
+    [Theory, InBoth]
+    public async Task Page_cannot_reach_the_core_past_the_frame(string browser)
+    {
+        var frame = await ModuleAsync(await OpenAsync(browser));
+
+        await frame.EvaluateAsync("""
+            async () => {
+                const load = (tag, address) => new Promise(done => {
+                    const e = document.createElement(tag);
+                    e.onload = e.onerror = e.onloadeddata = done;
+                    if (tag === 'link') { e.rel = 'stylesheet'; e.href = address; } else e.src = address;
+                    document.body.append(e);
+                    setTimeout(done, 1500);
+                });
+                await Promise.all(['img', 'script', 'link', 'video'].flatMap(tag =>
+                    ['/api/probe2/stream?', '/api/probe/redirect?to=%2Fapi%2Fprobe2%2Fstream&'].map(path => load(tag, path + tag))));
+                await Promise.all(Array.from({ length: 70 }, (_, i) => load('img', '/login?x=' + i)));
+            }
+            """);
+
+        Assert.Contains(Requests, r => r.Contains("/api/probe2/stream", StringComparison.Ordinal));
+        Assert.Equal((0, 0), (Toolbox.Counts.Waiting, Toolbox.Counts.Cancelled));
+        // Sonst sperrte ein Modul alle hinter derselben Adresse von der Anmeldung aus.
+        Assert.Equal(302, (await Context.APIRequest.GetAsync("/login", new() { MaxRedirects = 0 })).Status);
+    }
+
     [Theory]
     [InlineData(Browsers.Chromium, "https://example.com/")]
     [InlineData(Browsers.WebKit, "https://example.com/")]
