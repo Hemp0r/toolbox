@@ -17,7 +17,7 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
     private readonly ModuleProcesses _processes;
 
     public ProcessLauncherTests()
-        => _processes = new ModuleProcesses(_catalog, _launcher, TimeProvider.System, NullLogger<ModuleProcesses>.Instance);
+        => _processes = new ModuleProcesses(_catalog, _launcher, new ModuleBackups(Path.Combine(_folder, "b"), TimeProvider.System), TimeProvider.System, NullLogger<ModuleProcesses>.Instance);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

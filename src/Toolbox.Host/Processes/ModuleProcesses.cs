@@ -21,7 +21,8 @@ public enum ModuleState
 
 /// <summary>Startet Module, wenn jemand sie braucht, und beendet sie, wenn lange niemand kommt.</summary>
 public sealed class ModuleProcesses(
-    ModuleCatalog catalog, IModuleLauncher launcher, TimeProvider time, ILogger<ModuleProcesses> logger) : IHostedService
+    ModuleCatalog catalog, IModuleLauncher launcher, ModuleBackups backups, TimeProvider time, ILogger<ModuleProcesses> logger)
+    : IHostedService
 {
     private const int MaxFailures = 3;
 
@@ -393,7 +394,7 @@ public sealed class ModuleProcesses(
             cancel.Token.ThrowIfCancellationRequested();
 
             Prepare(module);
-            await EnsureDataAsync(slot, module, cancel.Token);
+            await EnsureSavedDataAsync(slot, module, cancel.Token);
             (run, _) = await LaunchAsync(slot, module, cancel.Token);
         }
         catch (Exception) when (cancel.IsCancellationRequested)
@@ -447,6 +448,25 @@ public sealed class ModuleProcesses(
         if (System.Text.Encoding.UTF8.GetByteCount(module.Socket) > 100)
             throw new ModuleStartException(
                 $"Der Pfad \"{module.Socket}\" ist für einen Socket zu lang. Stell mit Modules__TempDirectory einen kürzeren Ordner ein.");
+    }
+
+    /// <summary>
+    /// Beim Start sind die Daten nur dann älter als das Modul, wenn jemand eine Sicherung zurückgespielt hat. Auch die soll eine
+    /// misslungene Migration nicht zerstören. Bei einem Update sichert der Installer.
+    /// </summary>
+    private async Task EnsureSavedDataAsync(Slot slot, InstalledModule module, CancellationToken ct)
+    {
+        var older = module.Manifest!.DataVersion is { } expected && ModuleData.ReadVersion(module) < expected;
+        var backup = older ? await backups.CreateAsync(module, ModuleBackups.PreMigration, ct) : null;
+        try
+        {
+            await EnsureDataAsync(slot, module, ct);
+        }
+        catch when (backup is not null)
+        {
+            await backups.RestoreAsync(module, backup, CancellationToken.None);
+            throw;
+        }
     }
 
     private async Task EnsureDataAsync(Slot slot, InstalledModule module, CancellationToken ct)

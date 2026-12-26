@@ -17,13 +17,15 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     // Nur für die Liste der abgeschalteten Module.
     private readonly ToolboxFactory _factory = new();
     private readonly InProcessLauncher _launcher;
+    private readonly ModuleBackups _backups;
     private readonly ModuleProcesses _processes;
     private readonly ModuleCatalog _catalog = ModuleCatalog.Load([], [], [], NullLogger.Instance);
 
     public ModuleCleanupTests()
     {
         _launcher = new InProcessLauncher(id => new ProbeModule(id), _clock);
-        _processes = new ModuleProcesses(_catalog, _launcher, _clock, NullLogger<ModuleProcesses>.Instance);
+        _backups = new ModuleBackups(Path.Combine(_folder, "b"), _clock);
+        _processes = new ModuleProcesses(_catalog, _launcher, _backups, _clock, NullLogger<ModuleProcesses>.Instance);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -173,6 +175,7 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
         return new CleanupService(
             new CleanupTasks(new ServiceCollection()), _catalog,
             new ModuleCalls(_processes, _clock, NullLogger<ModuleCalls>.Instance),
+            new DailyModuleBackup(_catalog, _processes, _backups, _clock, NullLogger<DailyModuleBackup>.Instance),
             _factory.Services, _clock, NullLogger<CleanupService>.Instance);
     }
 

@@ -1,3 +1,5 @@
+using Toolbox.Host.Data;
+using Toolbox.Host.Maintenance;
 using Toolbox.Host.Modules;
 
 namespace Toolbox.Host.Processes;
@@ -9,7 +11,10 @@ public static class ProcessSetup
     {
         services.AddSingleton(starter);
         services.AddSingleton<IModuleLauncher, ProcessLauncher>();
+        services.AddSingleton(provider => new ModuleBackups(
+            provider.GetRequiredService<DataDirectory>().BackupDirectory, provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ModuleProcesses>();
+        services.AddSingleton<DailyModuleBackup>();
         services.AddHostedService(provider => provider.GetRequiredService<ModuleProcesses>());
         services.AddSingleton<ModuleForwarder>();
         services.AddSingleton<ModuleCalls>();

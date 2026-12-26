@@ -37,6 +37,9 @@ internal sealed class FakeLauncher : IModuleLauncher
     /// <summary>Solange nicht erledigt, wird keine Einrichtung der Daten fertig.</summary>
     public Task MigrateGate { get; set; } = Task.CompletedTask;
 
+    /// <summary>Was "migrate" mit den Daten anstellt, bevor es endet.</summary>
+    public Action<InstalledModule>? BeforeMigrateEnds { get; set; }
+
     /// <summary>Als scheiterte das Beenden selbst, etwa am Betriebssystem.</summary>
     public bool StopThrows { get; set; }
 
@@ -111,6 +114,7 @@ internal sealed class FakeProcess(FakeLauncher owner, ModuleLaunch launch, Behav
     private async Task MigrateAsync()
     {
         await owner.MigrateGate;
+        owner.BeforeMigrateEnds?.Invoke(launch.Module);
         if (owner.MigrateExitCode == 0)
             WriteVersion(launch.Module.DataFolder, launch.Module.Manifest!.DataVersion!.Value);
         _exited.TrySetResult(owner.MigrateExitCode);

@@ -7,14 +7,10 @@ namespace Toolbox.Host.Data;
 /// <summary>Sicherungen der Datenbank unter &lt;data&gt;/backups, benannt &lt;prefix&gt;-yyyyMMdd-HHmmss.db.</summary>
 public sealed class Backups(DataDirectory data, ToolboxDatabase database, TimeProvider time)
 {
-    private const int KeptPerPrefix = 7;
-    private const string TimeFormat = "yyyyMMdd-HHmmss";
-
     public async Task<string> CreateAsync(string prefix, CancellationToken ct)
     {
         Directory.CreateDirectory(data.BackupDirectory);
-        var name = $"{prefix}-{time.GetUtcNow().UtcDateTime.ToString(TimeFormat, CultureInfo.InvariantCulture)}.db";
-        var target = Path.Combine(data.BackupDirectory, name);
+        var target = Path.Combine(data.BackupDirectory, BackupFiles.Name(prefix, time));
         var temporary = target + ".tmp";
 
         // Reste eines Abbruchs, etwa durch Stromausfall.
@@ -47,7 +43,7 @@ public sealed class Backups(DataDirectory data, ToolboxDatabase database, TimePr
             throw;
         }
 
-        foreach (var old in NewestFirst(prefix).Skip(KeptPerPrefix))
+        foreach (var old in BackupFiles.NewestFirst(data.BackupDirectory, prefix).Skip(BackupFiles.KeptPerPrefix))
             File.Delete(old);
 
         return target;
@@ -55,18 +51,27 @@ public sealed class Backups(DataDirectory data, ToolboxDatabase database, TimePr
 
     /// <returns>Zeitpunkt der neuesten Sicherung mit diesem Präfix, sonst null.</returns>
     public DateTime? Newest(string prefix)
-    {
-        var newest = NewestFirst(prefix).FirstOrDefault();
-        return newest is null
-            ? null
-            : DateTime.ParseExact(
-                Path.GetFileNameWithoutExtension(newest)[(prefix.Length + 1)..], TimeFormat,
-                CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
-    }
+        => BackupFiles.NewestFirst(data.BackupDirectory, prefix).FirstOrDefault() is { } newest
+            ? BackupFiles.TimeOf(newest, prefix) : null;
+}
 
-    private IEnumerable<string> NewestFirst(string prefix)
-        => Directory.Exists(data.BackupDirectory)
-            ? Directory.GetFiles(data.BackupDirectory, $"{prefix}-????????-??????.db")
-                .OrderDescending(StringComparer.Ordinal)
+/// <summary>Namen der Sicherungen, gleich für den Kern und für Module.</summary>
+internal static class BackupFiles
+{
+    public const int KeptPerPrefix = 7;
+
+    private const string TimeFormat = "yyyyMMdd-HHmmss";
+
+    public static string Name(string prefix, TimeProvider time)
+        => $"{prefix}-{time.GetUtcNow().UtcDateTime.ToString(TimeFormat, CultureInfo.InvariantCulture)}.db";
+
+    public static DateTime TimeOf(string file, string prefix)
+        => DateTime.ParseExact(
+            Path.GetFileNameWithoutExtension(file)[(prefix.Length + 1)..], TimeFormat,
+            CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
+
+    public static IEnumerable<string> NewestFirst(string directory, string prefix)
+        => Directory.Exists(directory)
+            ? Directory.GetFiles(directory, $"{prefix}-????????-??????.db").OrderDescending(StringComparer.Ordinal)
             : [];
 }

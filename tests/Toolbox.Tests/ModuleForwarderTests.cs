@@ -39,7 +39,8 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
             Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false, NullLogger.Instance).Single();
         _processes = new ModuleProcesses(
             ModuleCatalog.Load([], [], [module], NullLogger.Instance),
-            new InProcessLauncher(id => new ProbeModule(id, _counts), _clock), _clock, NullLogger<ModuleProcesses>.Instance);
+            new InProcessLauncher(id => new ProbeModule(id, _counts), _clock),
+            new ModuleBackups(Path.Combine(_folder, "b"), _clock), _clock, NullLogger<ModuleProcesses>.Instance);
 
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.WebHost.UseKestrelCore().UseUrls("http://127.0.0.1:0");

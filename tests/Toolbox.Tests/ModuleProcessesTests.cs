@@ -17,7 +17,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     private readonly ModuleCatalog _catalog = ModuleCatalog.Load([], [], [], NullLogger.Instance);
 
     public ModuleProcessesTests()
-        => _processes = new ModuleProcesses(_catalog, _launcher, _clock, NullLogger<ModuleProcesses>.Instance);
+        => _processes = new ModuleProcesses(_catalog, _launcher, new ModuleBackups(Path.Combine(_folder, "b"), TimeProvider.System), _clock, NullLogger<ModuleProcesses>.Instance);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

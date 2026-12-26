@@ -18,7 +18,7 @@ public sealed class ModuleHoldTests : IAsyncLifetime
 
     public ModuleHoldTests()
     {
-        _processes = new ModuleProcesses(_catalog, _launcher, _clock, NullLogger<ModuleProcesses>.Instance);
+        _processes = new ModuleProcesses(_catalog, _launcher, new ModuleBackups(Path.Combine(_folder, "b"), TimeProvider.System), _clock, NullLogger<ModuleProcesses>.Instance);
         Install("1.0.0");
     }
 
