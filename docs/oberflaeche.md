@@ -10,6 +10,18 @@ Die Bereiche der Webseite stehen links, Tokens und „Abmelden“ unten in derse
 öffnet sie der Knopf „Menü“ oben rechts. Hat ein Bereich mehrere Werkzeuge, stehen sie als Reiter über der Seite.
 Fehlt ein Bereich, ist sein Modul abgeschaltet oder für dich nicht freigegeben.
 
+## Seiten von Modulen
+
+Installierte Module mit eigener Webseite stehen in der Leiste unter den Bereichen der Toolbox, nach Namen. Die Seite stammt vom
+Autor des Moduls. Sie läuft abgeschottet und erreicht nur ihr eigenes Modul, nicht deine Anmeldung und nicht den Rest der
+Toolbox.
+
+- Möchte ein Modul eine andere Seite öffnen, zeigt die Toolbox vorher die ganze Adresse. Erst „Öffnen“ führt dorthin.
+- „Dieses Modul wurde aktualisiert“ erscheint, wenn inzwischen eine neue Version da ist. „Neu laden“ holt sie; speichere
+  vorher, was offen ist.
+- Knöpfe über der Seite, durch eine Linie getrennt, gehören zum Modul.
+- Gib auf der Seite eines Moduls nie dein Passwort ein. Die Toolbox fragt dort nie danach.
+
 ## Module verwalten
 
 Unten in der Leiste unter „Module“, nur für Admins. Wie man Admin wird, steht in

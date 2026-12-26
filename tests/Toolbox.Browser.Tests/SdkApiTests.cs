@@ -83,7 +83,7 @@ public sealed class SdkApiTests(Browsers browsers) : BrowserTest(browsers)
     {
         var page = await OpenAsync(browser, "/m/probe/berlin?tag=2");
         var frame = await ModuleAsync(page);
-        await EndSessionAsync();
+        EndSession();
 
         var login = page.WaitForRequestAsync("**/signin-oidc?**");
         await frame.EvaluateAsync("() => { sdk.api.get('ping').catch(() => { }); sdk.api.post('echo/a', 'x').catch(() => { }); }");

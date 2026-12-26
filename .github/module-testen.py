@@ -232,6 +232,19 @@ class Admin:
     def version(self):
         return next(module for module in self.call("GET", "modules/admin")["modules"] if module["id"] == "probe")["package"]["version"]
 
+    def page(self):
+        """Die Webseite des Moduls, wie der iframe sie lädt: mit Ticket und ohne Cookie. Zurück kommt ihr Pfad."""
+        path = self.call("GET", "modules/probe/page")["url"]
+        url = self.toolbox.url + path
+        for file, kind in ((url, "text/html"), (url.rsplit("/", 1)[0] + "/_toolbox/v1/sdk.js", "text/javascript"),
+                           (url.rsplit("/", 1)[0] + "/kit/kit.js", "text/javascript")):
+            with urllib.request.urlopen(file, timeout=60) as response:
+                policy = response.headers["Content-Security-Policy"]
+                expect(response.headers["Content-Type"].startswith(kind) and response.read(), f"{kind}: {response.headers}")
+                expect(policy.startswith("sandbox allow-scripts") and "connect-src 'none'" in policy
+                       and "allow-same-origin" not in policy, f"CSP der Modulseite: {policy}")
+        return path
+
     def notes(self):
         return [note["text"] for note in self.call("GET", "probe/notes")]
 
@@ -243,6 +256,7 @@ def update_survives_power_cut(work, login):
     admin.call("POST", "modules/probe/install", {"content": admin.upload(work / "probe-1.0.0.zip"), "rules": rules})
     admin.finish()
     admin.call("POST", "probe/notes", "Bleibt da".encode())
+    page = admin.page()
 
     # Damit löscht die Migration alle Notizen und hält dann an. Zurück kommen sie nur aus der Sicherung.
     slow = f"{MODULES}/probe/data/langsam"
@@ -269,11 +283,18 @@ def update_survives_power_cut(work, login):
     admin.finish()
     expect((admin.version(), admin.notes()) == ("1.1.0", ["Bleibt da"]), f"Danach: {admin.version()} {admin.notes()}")
     expect("probe" in toolbox.shell("ls -A /data/backups").split(), "Vor dem Update wurde nicht gesichert.")
+    expect(admin.page() != page, "Nach dem Update gilt dieselbe Adresse der Webseite.")
+    try:
+        urllib.request.urlopen(toolbox.url + page, timeout=60).close()
+        raise AssertionError("Das Ticket der alten Version gilt noch.")
+    except urllib.error.HTTPError as error:
+        expect(error.code == 404, f"Altes Ticket: {error.code}")
     admin.call("POST", "modules/probe/remove", {"deleteData": True})
     admin.finish()
     left = toolbox.shell(f"ls -A {MODULES}; ls -A /data/backups").split()
     expect("probe" not in left, f"Nach dem Entfernen liegt noch da: {left}")
-    return "ein Update übersteht SIGKILL während der Migration, und nach dem Entfernen bleibt nichts übrig"
+    return ("die Webseite des Moduls kommt an, ein Update übersteht SIGKILL während der Migration, "
+            "und nach dem Entfernen bleibt nichts übrig")
 
 
 def write_zip(package, version, data_version):

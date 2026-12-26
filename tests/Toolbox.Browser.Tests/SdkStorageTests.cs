@@ -22,7 +22,7 @@ public sealed class SdkStorageTests(Browsers browsers) : BrowserTest(browsers)
 
         Assert.Equal("[null,null,null]", await (await SwitchAsync(page, "Andere")).EvaluateAsync<string>(all));
 
-        await EndSessionAsync();
+        EndSession();
         await SignInAsync("ben");
         await page.GotoAsync("/m/probe");
         Assert.Equal("[null,null,null]", await (await ModuleAsync(page)).EvaluateAsync<string>(all));
@@ -95,7 +95,7 @@ public sealed class SdkStorageTests(Browsers browsers) : BrowserTest(browsers)
     /// <summary>Die Sitzung läuft ab, der nächste Aufruf führt zur Anmeldung und zurück.</summary>
     private async Task ExpireAsync(IPage page, IFrame frame)
     {
-        await EndSessionAsync();
+        EndSession();
         var back = page.WaitForResponseAsync(r => r.Url.Contains("/signin-oidc", StringComparison.Ordinal));
         await frame.EvaluateAsync("() => { sdk.api.get('ping').catch(() => { }); }");
         await back;

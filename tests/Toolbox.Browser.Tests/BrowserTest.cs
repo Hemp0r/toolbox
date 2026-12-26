@@ -85,7 +85,11 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         Assert.Equal(200, response.Status);
     }
 
-    protected Task EndSessionAsync() => Context.ClearCookiesAsync();
+    /// <summary>
+    /// Die Sitzung läuft auf dem Server ab. Nur das Cookie zu löschen genügt nicht: Eine Antwort, die noch unterwegs ist, setzt es
+    /// wieder.
+    /// </summary>
+    protected void EndSession() => Toolbox.Clock.Advance(TimeSpan.FromHours(9));
 
     /// <summary>Die Seite des Moduls, sobald das SDK darin verbunden ist.</summary>
     protected static async Task<IFrame> ModuleAsync(IPage page)
