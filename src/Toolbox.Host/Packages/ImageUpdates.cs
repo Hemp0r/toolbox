@@ -1,0 +1,74 @@
+using Toolbox.Abstractions;
+using Toolbox.Host.Modules;
+
+namespace Toolbox.Host.Packages;
+
+/// <summary>
+/// Spielt nach dem Start ein, was ein neues Image an Paketen mitbringt: höhere Versionen und dieselben mit neuem Inhalt, denn
+/// das Image wird jede Woche mit aktuellen Bibliotheken gebaut. Im Hintergrund, bis dahin antwortet das alte Paket.
+/// </summary>
+public sealed class ImageUpdates(
+    PackageStore store, ModuleCatalog catalog, ModuleInstaller installer, ILogger<ImageUpdates> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        // Keine Ausnahme darf hinaus: sie würde den ganzen Host beenden.
+        try
+        {
+            await store.LoadImageAsync(stoppingToken);
+        }
+        catch (Exception ex)
+        {
+            if (!stoppingToken.IsCancellationRequested)
+                logger.LogError(ex, "Die Pakete im Image ließen sich nicht lesen");
+            return;
+        }
+
+        foreach (var package in store.Image)
+            try
+            {
+                if (catalog.Find(package.Manifest.Id)?.Installed is { } installed && ComesByItself(package, installed))
+                    await UpdateAsync(package, stoppingToken);
+            }
+            catch (Exception ex)
+            {
+                if (stoppingToken.IsCancellationRequested)
+                    return;
+                logger.LogError(ex, "{File} ließ sich nicht einspielen", package.File);
+            }
+    }
+
+    private static bool ComesByItself(ImagePackage package, InstalledModule installed)
+    {
+        if (installed is not { Manifest: { } before, State: { Current: { } current } state })
+            return false;
+        var version = package.Manifest.Version;
+        if (version < before.Version
+            || version == before.Version && (current.Source != PackageSource.Image || current.Content == package.Content)
+            || state.SkippedVersion is { } skipped && version <= Version.Parse(skipped))
+            return false;
+        // Mehr zu dürfen als bisher, entscheidet der Admin.
+        return package.Manifest.Rights.All(before.Rights.Contains) && package.Manifest.Downloads.All(before.Downloads.Contains);
+    }
+
+    private async Task UpdateAsync(ImagePackage package, CancellationToken ct)
+    {
+        var prepared = await store.PrepareAsync(package.File, PackageSource.Image, ct);
+        while (true)
+            try
+            {
+                await installer.Update(prepared, JobOwner.Toolbox);
+                return;
+            }
+            catch (RejectedException) when (installer.Job is { Done: false } && !ct.IsCancellationRequested)
+            {
+                // Ein Admin war schneller.
+                await Task.Delay(TimeSpan.FromSeconds(1), ct);
+            }
+            catch
+            {
+                PackageStore.Discard(prepared);
+                throw;
+            }
+    }
+}

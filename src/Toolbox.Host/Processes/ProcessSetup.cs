@@ -1,6 +1,7 @@
 using Toolbox.Host.Data;
 using Toolbox.Host.Maintenance;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Packages;
 
 namespace Toolbox.Host.Processes;
 
@@ -21,6 +22,22 @@ public static class ProcessSetup
         services.AddSingleton<ModuleEndpointSource>();
         services.AddSingleton<ModuleIntroducer>();
         services.AddHostedService(provider => provider.GetRequiredService<ModuleIntroducer>());
+        return services;
+    }
+
+    /// <summary>Alles, um Module im Betrieb zu installieren und zu entfernen.</summary>
+    /// <param name="imageDirectory">Wo die Pakete liegen, die mit dem Image kamen.</param>
+    public static IServiceCollection AddModulePackages(
+        this IServiceCollection services, ModuleStorage storage, string? imageDirectory)
+    {
+        services.AddSingleton(storage);
+        services.AddSingleton(provider => new PackageStore(
+            storage, imageDirectory, provider.GetRequiredService<ILogger<PackageStore>>()));
+        // Nach den Prozessen: Beendet wird rückwärts, und ein abgebrochener Auftrag braucht sie noch.
+        services.AddSingleton<ModuleInstaller>();
+        services.AddHostedService(provider => provider.GetRequiredService<ModuleInstaller>());
+        services.AddSingleton<ImageUpdates>();
+        services.AddHostedService(provider => provider.GetRequiredService<ImageUpdates>());
         return services;
     }
 }

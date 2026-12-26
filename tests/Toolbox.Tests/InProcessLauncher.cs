@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Abstractions;
+using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
 using Toolbox.Module;
 
@@ -9,7 +10,7 @@ namespace Toolbox.Tests;
 /// <summary>
 /// Lässt Module im Testprozess laufen statt in eigenen: schneller, mit gestellter Uhr. Socket und Protokoll sind echt.
 /// </summary>
-internal sealed class InProcessLauncher(Func<string, IModule> create, TimeProvider time) : IModuleLauncher
+internal sealed class InProcessLauncher(Func<InstalledModule, IModule> create, TimeProvider time) : IModuleLauncher
 {
     /// <summary>Wie oft ein Modul gestartet wurde, ohne "migrate".</summary>
     public int Starts;
@@ -22,15 +23,20 @@ internal sealed class InProcessLauncher(Func<string, IModule> create, TimeProvid
     /// <summary>Hält ein Modul mit dieser ID am Anfang auf, bis die Aufgabe erledigt ist.</summary>
     public Dictionary<string, Task> Gates { get; } = [];
 
+    /// <summary>Stellt einen Start anders nach; null heißt: wie sonst.</summary>
+    public Func<ModuleLaunch, ModuleOutput, IModuleProcess?>? Replace { get; set; }
+
     private int _running;
 
     public IModuleProcess Start(ModuleLaunch launch, ModuleOutput output)
     {
+        if (Replace?.Invoke(launch, output) is { } other)
+            return other;
         var module = launch.Module;
         var settings = new ModuleSettings(
             module.Id, module.Manifest!.Version.ToString(), module.Manifest.DataVersion, launch.Mode, module.Socket,
             launch.Secret, module.DataFolder, module.TempFolder);
-        var app = ModuleHost.Build(create(module.Id), settings, services => services.AddSingleton(time));
+        var app = ModuleHost.Build(create(module), settings, services => services.AddSingleton(time));
         if (launch.Mode == ModuleProtocol.ModeServe)
             Interlocked.Increment(ref Starts);
         else

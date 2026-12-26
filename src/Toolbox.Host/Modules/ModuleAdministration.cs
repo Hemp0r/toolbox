@@ -69,6 +69,23 @@ public sealed class ModuleAdministration(
         Finish(moduleId, rules);
     }
 
+    /// <summary>Speichert die Regeln eines Moduls, das noch nicht läuft. Um alles Weitere kümmert sich der Installer.</summary>
+    public async Task SaveQuietlyAsync(string moduleId, ModuleRules rules, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ApplyAsync(moduleId, rules, ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>Vergisst alle Regeln eines entfernten Moduls.</summary>
+    public async Task ForgetAsync(string moduleId, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Modules.Where(m => m.ModuleId == moduleId).ExecuteDeleteAsync(ct);
+        await db.Grants.Where(g => g.ModuleId == moduleId).ExecuteDeleteAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
     /// <summary>Ersetzt die Regeln ganz. Erwartet eine offene Transaktion; danach gehört <see cref="Finish"/> dazu.</summary>
     public async Task ApplyAsync(string moduleId, ModuleRules rules, CancellationToken ct)
     {

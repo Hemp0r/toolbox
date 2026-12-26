@@ -98,8 +98,7 @@ public sealed class ModuleChangesTests : IDisposable
         if (!Directory.Exists(Path.Combine(_factory.ModulesDirectory, id)))
             TestPackages.Install(_factory.ModulesDirectory, id, manifest: json => json.Remove("cleanupHours"));
         var module = InstalledModules.Load(
-            _factory.ModulesDirectory, _factory.TempDirectory,
-            Protection.None, false, NullLogger.Instance).Single(m => m.Id == id);
+            new ModuleStorage(_factory.ModulesDirectory, _factory.TempDirectory, Protection.None, false), NullLogger.Instance).Single(m => m.Id == id);
         _factory.Services.GetRequiredService<ModuleIntroducer>().Show(module, null);
         _factory.Services.GetRequiredService<ModuleIntroducer>().Wake();
     }

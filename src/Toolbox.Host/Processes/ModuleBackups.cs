@@ -52,8 +52,10 @@ public sealed class ModuleBackups(string directory, TimeProvider time)
         }
 
         foreach (var old in BackupFiles.NewestFirst(folder, prefix).Skip(BackupFiles.KeptPerPrefix))
+            // Ging die Uhr zurück, sähe gerade die neue am ältesten aus.
             foreach (var suffix in (string[])["", .. Companions])
-                File.Delete(old + suffix);
+                if (old != target)
+                    File.Delete(old + suffix);
         return Path.GetFileName(target);
     }
 

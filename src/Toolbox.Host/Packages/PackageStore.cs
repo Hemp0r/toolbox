@@ -1,0 +1,68 @@
+namespace Toolbox.Host.Packages;
+
+/// <summary>Geprüft und entpackt, aber noch nicht installiert.</summary>
+/// <param name="Folder">Gehört dem, der es vorbereitet hat, bis ein Auftrag damit beginnt.</param>
+public sealed record PreparedPackage(string Folder, ModuleManifest Manifest, PackageSource Source, string Content)
+{
+    public InstalledVersion Version => new(Manifest.Version.ToString(), Source, Content);
+}
+
+/// <summary>Ein Paket, das mit dem Image kam.</summary>
+public sealed record ImagePackage(string File, ModuleManifest Manifest, string Content);
+
+/// <summary>Bereitet Pakete vor und kennt die im Image.</summary>
+/// <param name="imageDirectory">null oder nicht vorhanden: Im Image liegt keines.</param>
+public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, ILogger<PackageStore> logger)
+{
+    private static readonly PackageLimits Limits = new();
+
+    private volatile IReadOnlyList<ImagePackage> _image = [];
+
+    /// <summary>Je Modul die höchste Version. Leer, bis <see cref="LoadImageAsync"/> fertig ist.</summary>
+    public IReadOnlyList<ImagePackage> Image => _image;
+
+    /// <exception cref="PackageException">Das Paket ist nicht in Ordnung.</exception>
+    public async Task<PreparedPackage> PrepareAsync(string zipFile, PackageSource source, CancellationToken ct)
+    {
+        var folder = storage.NewStagingPath();
+        var manifest = await ModulePackage.UnpackAsync(zipFile, folder, Limits, ct);
+        try
+        {
+            return new PreparedPackage(folder, manifest, source, await PackageContent.HashAsync(folder, ct));
+        }
+        catch
+        {
+            Directory.Delete(folder, recursive: true);
+            throw;
+        }
+    }
+
+    public static void Discard(PreparedPackage package)
+    {
+        if (Directory.Exists(package.Folder))
+            Directory.Delete(package.Folder, recursive: true);
+    }
+
+    /// <summary>
+    /// Liest die Pakete im Image. Dafür entpackt der Kern sie, denn nur der Inhalt sagt, ob sich bei gleicher Version etwas
+    /// geändert hat. Fehlerhafte stehen im Log und halten die übrigen nicht auf.
+    /// </summary>
+    public async Task LoadImageAsync(CancellationToken ct)
+    {
+        if (!Directory.Exists(imageDirectory))
+            return;
+        var found = new List<ImagePackage>();
+        foreach (var file in Directory.GetFiles(imageDirectory, "*.zip").Order(StringComparer.Ordinal))
+            try
+            {
+                var package = await PrepareAsync(file, PackageSource.Image, ct);
+                Discard(package);
+                found.Add(new ImagePackage(file, package.Manifest, package.Content));
+            }
+            catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
+            {
+                logger.LogError(ex, "Das Paket {File} im Image ist nicht in Ordnung", file);
+            }
+        _image = [.. found.GroupBy(package => package.Manifest.Id).Select(own => own.MaxBy(package => package.Manifest.Version)!)];
+    }
+}

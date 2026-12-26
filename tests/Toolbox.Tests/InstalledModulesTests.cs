@@ -123,7 +123,7 @@ public sealed class InstalledModulesTests : IDisposable
         var logs = new ListLogger();
 
         Assert.Equal(["probe"], InstalledModules.Load(
-            Modules, Path.Combine(_folder, "tmp"), Protection.None, allowUnprotected: true, logs).Select(m => m.Id));
+            new ModuleStorage(Modules, Path.Combine(_folder, "tmp"), Protection.None, AllowUnprotected: true), logs).Select(m => m.Id));
         Assert.DoesNotContain(logs.Messages, message => message.Contains(".neu") || message.Contains("weg"));
     }
 
@@ -165,7 +165,8 @@ public sealed class InstalledModulesTests : IDisposable
     }
 
     private IReadOnlyList<InstalledModule> Load()
-        => InstalledModules.Load(Modules, Path.Combine(_folder, "tmp"), Protection.None, allowUnprotected: true, NullLogger.Instance);
+        => InstalledModules.Load(
+            new ModuleStorage(Modules, Path.Combine(_folder, "tmp"), Protection.None, AllowUnprotected: true), NullLogger.Instance);
 
     private List<string> Snapshot()
         => [.. Directory.GetFiles(Modules, "*", SearchOption.AllDirectories).Order()

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -41,6 +42,32 @@ internal static class TestPackages
         File.WriteAllText(Path.Combine(package, "module.json"), json.ToJsonString());
         File.WriteAllText(Path.Combine(root, id, "state.json"),
             JsonSerializer.Serialize(new { current = new { version = "1.0.0", source, content = Content } }));
+    }
+
+    /// <summary>Ein Paket als ZIP, ohne lauffähige Programmdateien.</summary>
+    /// <param name="content">Macht zwei Pakete derselben Version verschieden.</param>
+    public static string Zip(
+        string folder, string id, string version = "1.0.0", int? dataVersion = 1, string content = "",
+        Action<JsonObject>? manifest = null)
+    {
+        var json = JsonNode.Parse(File.ReadAllText(Path.Combine(Source, "module.json")))!.AsObject();
+        json["id"] = id;
+        json["version"] = version;
+        json["dataVersion"] = dataVersion;
+        if (dataVersion is null)
+            json.Remove("dataVersion");
+        json.Remove("cleanupHours");
+        manifest?.Invoke(json);
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, $"{id}-{version}-{Guid.NewGuid():n}.zip");
+        using var zip = ZipFile.Open(file, ZipArchiveMode.Create);
+        foreach (var (name, text) in ((string, string)[])
+            [("module.json", json.ToJsonString()), ("Toolbox.TestPackage.dll", content), ("web/index.html", "<p>")])
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+            writer.Write(text);
+        }
+        return file;
     }
 
     /// <summary>Installiert das ganze Paket und beschreibt es, wie es der Kern täte.</summary>

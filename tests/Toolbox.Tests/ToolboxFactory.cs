@@ -42,7 +42,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     public ToolboxFactory(string[]? modules = null, string? dataDirectory = null)
     {
         _modules = modules ?? ["good"];
-        _launcher = new InProcessLauncher(id => CreateModule?.Invoke(id) ?? new ProbeModule(id, Counts), Clock);
+        _launcher = new InProcessLauncher(module => CreateModule?.Invoke(module.Id)
+            ?? new ProbeModule(module.Id, Counts, module.Manifest!.Version.ToString()), Clock);
         DataDirectory = dataDirectory ?? Path.Combine(_temp, "data");
         ClientOptions.BaseAddress = new Uri("https://localhost");
         ClientOptions.AllowAutoRedirect = false;
@@ -84,7 +85,10 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Darin hat jedes Modul seinen Zwischenordner.</summary>
     public string TempDirectory => _sockets;
 
-    public string ModulesDirectory => Path.Combine(_temp, "pakete");
+    public string ModulesDirectory { get => field ?? Path.Combine(_temp, "pakete"); init; }
+
+    /// <summary>Stellt einzelne Starte von Modulen anders nach, siehe <see cref="InProcessLauncher.Replace"/>.</summary>
+    public Func<ModuleLaunch, ModuleOutput, IModuleProcess?>? ReplaceProcess { set => _launcher.Replace = value; }
 
     /// <summary>Wie oft ein Modulprozess gestartet wurde.</summary>
     public int ModuleStarts => _launcher.Starts;

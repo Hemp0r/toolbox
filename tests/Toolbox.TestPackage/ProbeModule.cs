@@ -28,7 +28,7 @@ public sealed class ProbeCounts
 }
 
 /// <summary>Ein Modul im eigenen Prozess, das für die Tests allerlei tut, auch Verbotenes.</summary>
-public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
+public sealed class ProbeModule(string id, ProbeCounts? counts = null, string version = "") : IModule
 {
     private readonly ProbeCounts _counts = counts ?? new ProbeCounts();
 
@@ -46,6 +46,7 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null) : IModule
     public void MapEndpoints(RouteGroupBuilder group)
     {
         group.MapGet("/ping", () => "pong");
+        group.MapGet("/version", () => version);
         group.MapGet("/whoami", (ICurrentUser user, HttpRequest request) => new WhoAmI(
             user.Id, user.Name, user.HasRole("editor"),
             request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase)));

@@ -36,10 +36,10 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
     {
         TestPackages.Install(Path.Combine(_folder, "m"), "probe");
         var module = InstalledModules.Load(
-            Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false, NullLogger.Instance).Single();
+            new ModuleStorage(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false), NullLogger.Instance).Single();
         _processes = new ModuleProcesses(
             ModuleCatalog.Load([], [], [module], NullLogger.Instance),
-            new InProcessLauncher(id => new ProbeModule(id, _counts), _clock),
+            new InProcessLauncher(m => new ProbeModule(m.Id, _counts), _clock),
             new ModuleBackups(Path.Combine(_folder, "b"), _clock), _clock, NullLogger<ModuleProcesses>.Instance);
 
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());

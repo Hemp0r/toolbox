@@ -23,7 +23,7 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
 
     public ModuleCleanupTests()
     {
-        _launcher = new InProcessLauncher(id => new ProbeModule(id), _clock);
+        _launcher = new InProcessLauncher(module => new ProbeModule(module.Id), _clock);
         _backups = new ModuleBackups(Path.Combine(_folder, "b"), _clock);
         _processes = new ModuleProcesses(_catalog, _launcher, _backups, _clock, NullLogger<ModuleProcesses>.Instance);
     }
@@ -180,7 +180,8 @@ public sealed class ModuleCleanupTests : IAsyncLifetime
     }
 
     private IReadOnlyList<InstalledModule> Installed()
-        => InstalledModules.Load(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false, NullLogger.Instance);
+        => InstalledModules.Load(
+            new ModuleStorage(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false), NullLogger.Instance);
 
     private int Cleanups(string id) => Notes(id).Count;
 

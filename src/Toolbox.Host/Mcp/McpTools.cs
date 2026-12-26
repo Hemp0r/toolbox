@@ -42,11 +42,32 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
     /// <summary>Dasselbe für ein Modul im eigenen Prozess. Seine bisherigen Werkzeuge ersetzt es in einem Schritt.</summary>
     public void Set(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
     {
-        var calls = services.GetRequiredService<ModuleCalls>();
-        (string, McpServerTool, bool)[] own = [.. tools.Select(tool =>
-            (module.Id, (McpServerTool)new SafeTool(new ProcessTool(module, tool, calls), logger), tool.Writes))];
+        var own = Create(module, tools);
         lock (_changing)
             _all = [.. _all.Where(entry => entry.ModuleId != module.Id), .. own];
+    }
+
+    private (string ModuleId, McpServerTool Tool, bool Writes)[] Create(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
+    {
+        var calls = services.GetRequiredService<ModuleCalls>();
+        return [.. tools.Select(tool =>
+            (module.Id, (McpServerTool)new SafeTool(new ProcessTool(module, tool, calls), logger), tool.Writes))];
+    }
+
+    /// <returns>Warum <see cref="Set"/> damit scheitern würde; null, wenn alles stimmt.</returns>
+    public string? FindError(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
+    {
+        if (FindError(module.Id, tools.Select(tool => tool?.Name)) is { } error)
+            return error;
+        try
+        {
+            Create(module, tools);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"Einhängen fehlgeschlagen: {ex.Message}";
+        }
     }
 
     public void Remove(string moduleId)

@@ -6,13 +6,12 @@ using Toolbox.Host.Processes;
 namespace Toolbox.Host.Modules;
 
 /// <summary>
-/// Nimmt installierte Module in Betrieb und richtet neue im eigenen Prozess ein: startet sie einmal, fragt nach ihren Werkzeugen und gibt diese den Agenten.
+/// Nimmt installierte Module in Betrieb und richtet neue ein: startet sie einmal, fragt nach ihren Werkzeugen und gibt diese den Agenten.
 /// Im Hintergrund, damit der Kern darauf nicht wartet, und eines nach dem anderen, damit nie alle zugleich Speicher brauchen.
 /// </summary>
 public sealed class ModuleIntroducer(
     ModuleCatalog catalog, ModuleCalls calls, ModuleProcesses processes, McpTools mcp, ModuleEndpointSource endpoints,
-    IServiceProvider services,
-    TimeProvider time, ILogger<ModuleIntroducer> logger) : BackgroundService
+    IServiceProvider services, TimeProvider time, ILogger<ModuleIntroducer> logger) : BackgroundService
 {
     private static readonly TimeSpan FirstRetry = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan LongestRetry = TimeSpan.FromHours(1);
@@ -59,25 +58,23 @@ public sealed class ModuleIntroducer(
         }
     }
 
+    /// <returns>Warum das Modul mit diesen Werkzeugen nicht laufen darf; null, wenn alles stimmt.</returns>
+    public string? FindError(InstalledModule module, ModuleInfo info)
+        => info.Tools is null ? $"Die Antwort auf {ModuleProtocol.InfoPath} ist ungültig." : mcp.FindError(module, info.Tools);
+
     /// <summary>Übernimmt die Werkzeuge eines Moduls. Stimmt daran etwas nicht, läuft das ganze Modul nicht.</summary>
     private void Accept(ModuleEntry entry, ModuleInfo info)
     {
-        string? error;
-        try
-        {
-            error = McpTools.FindError(entry.Id, info.Tools.Select(tool => tool?.Name));
-            if (error is null)
-                mcp.Set(entry.Installed!, info.Tools);
-        }
-        catch (Exception ex)
-        {
-            error = $"Einhängen fehlgeschlagen: {ex.Message}";
-        }
+        var error = FindError(entry.Installed!, info);
         if (error is not null)
         {
             logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
             mcp.Remove(entry.Id);
             entry.Fail(error);
+        }
+        else
+        {
+            mcp.Set(entry.Installed!, info.Tools);
         }
         entry.SetupError = null;
         entry.Pending = false;
@@ -93,8 +90,10 @@ public sealed class ModuleIntroducer(
             {
                 wait = await RunOnceAsync(stoppingToken);
             }
-            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception ex)
             {
+                if (stoppingToken.IsCancellationRequested)
+                    return;
                 logger.LogError(ex, "Neue Module ließen sich nicht einrichten");
             }
 
@@ -136,8 +135,8 @@ public sealed class ModuleIntroducer(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                // Mitten im Einrichten abgeschaltet ist kein Fehler.
-                if ((await DisabledAsync(ct)).Contains(entry.Id))
+                // Mitten im Einrichten aktualisiert, entfernt oder abgeschaltet ist kein Fehler.
+                if (catalog.Find(entry.Id) != entry || (await DisabledAsync(ct)).Contains(entry.Id))
                     continue;
                 var wait = retry.Wait == default ? FirstRetry : retry.Wait * 2;
                 wait = wait < LongestRetry ? wait : LongestRetry;

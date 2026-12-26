@@ -119,7 +119,7 @@ public sealed class ProtectionTests : IDisposable, ILogger
     }
 
     private InstalledModule Load(Protection protection, bool allowUnprotected = false) => Assert.Single(InstalledModules.Load(
-        Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), protection, allowUnprotected, this));
+        new ModuleStorage(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), protection, allowUnprotected), this));
 
     private string Script(string body)
     {
