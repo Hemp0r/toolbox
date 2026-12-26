@@ -5,7 +5,7 @@ using Toolbox.Client;
 namespace Toolbox.Web;
 
 /// <summary>Führt Aktionen aus, schickt nach dem Ende der Sitzung zum Login und behält dabei den Entwurf.</summary>
-public sealed class Session(IJSRuntime js, NavigationManager navigation, ToolboxClient toolbox)
+public sealed class Session(IJSRuntime js, NavigationManager navigation, ToolboxClient toolbox, ModuleFrames frames)
 {
     // Nur für diesen Tab und nur, bis er geschlossen wird.
     private const string DraftKey = "toolbox-entwurf";
@@ -33,8 +33,7 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation, Toolbox
         }
         catch (ToolboxException ex) when (ex.Error == ToolboxError.NotSignedIn)
         {
-            return await SignInAsync() ? ex.Message : "Die Anmeldung ist abgelaufen, und der Text lässt sich "
-                + "beim Neuanmelden hier nicht behalten. Melde dich in einem neuen Tab an und speichere dann hier.";
+            return await SignInAgainAsync() ?? ex.Message;
         }
         catch (ToolboxException ex)
         {
@@ -45,6 +44,12 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation, Toolbox
             return "Der Browser hat das nicht erlaubt.";
         }
     }
+
+    /// <summary>Führt zur Anmeldung und danach zurück auf diese Seite. Entwürfe bleiben erhalten.</summary>
+    /// <returns>Warum das nicht geht; null, wenn der Browser die Seite schon verlässt.</returns>
+    public async Task<string?> SignInAgainAsync()
+        => await SignInAsync() ? null : "Die Anmeldung ist abgelaufen, und der Text lässt sich "
+            + "beim Neuanmelden hier nicht behalten. Melde dich in einem neuen Tab an und speichere dann hier.";
 
     /// <summary>
     /// Holt den Entwurf nach dem Login zurück, aber nur für den, der ihn getippt hat. Merkt sich dafür auch
@@ -130,6 +135,8 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation, Toolbox
     /// <returns>false, wenn der Entwurf dabei verloren ginge; dann bleibt die Seite stehen.</returns>
     private async Task<bool> SignInAsync()
     {
+        if (!await frames.HoldDraftsAsync())
+            return false;
         try
         {
             if (Draft.Length > 0)

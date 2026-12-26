@@ -1,0 +1,132 @@
+@* Die Webseite eines Moduls. Sie selbst liegt in ModuleFrame, hier steht, ob es sie gibt. *@
+@page "/m/{Id}/{*Rest}"
+@implements IDisposable
+@inject BrowserPage Browser
+@inject NavigationManager Manager
+@inject Rights Rights
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+<PageTitle>@Title – Toolbox</PageTitle>
+@if (_page is not null)
+{
+    <ModuleFrame @key="_page" Id="@_id" Page="_page" Path="@_path" Updated="@(Rights.Find(_id) is { } now && now.Version != _page.Version)" OnReload="LoadAsync" />
+}
+else if (_missing || _error is not null)
+{
+    <h1><bdi>@Title</bdi></h1>
+    @if (_missing)
+    {
+        <ModuleHint Id="@_id" Module="_module" />
+    }
+    else
+    {
+        <p class="fehler" role="alert">@_error</p>
+        <button type="button" class="knopf-rand" @onclick="LoadAsync">Noch einmal versuchen</button>
+    }
+}
+
+@code {
+    private Toolbox.Client.ModulePage? _page;
+    private DotNetObjectReference<ModulePage>? _self;
+    private ModuleInfo? _module;
+    private string _id = "";
+    private string _path = "";
+    private bool _missing;
+    private string? _error;
+    private int _load;
+
+    [Parameter]
+    public required string Id { get; set; }
+
+    /// <summary>Nur für den Router. Die Abfrage fehlt darin, deshalb zählt die Adresse.</summary>
+    [Parameter]
+    public string? Rest { get; set; }
+
+    private string Title => _page?.Name ?? _module?.Title() ?? Rights.Find(Id)?.Title() ?? ModuleNames.Title(Id);
+
+    protected override void OnInitialized()
+    {
+        Manager.LocationChanged += OnLocationChanged;
+        Rights.Changed += OnRightsChanged;
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        ReadPath();
+        if (_id == Id)
+            return Task.CompletedTask;
+        _id = Id;
+        _page = null;
+        return LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+        _self = DotNetObjectReference.Create(this);
+        await Browser.WatchAsync(_self);
+    }
+
+    public void Dispose()
+    {
+        _load++;
+        Manager.LocationChanged -= OnLocationChanged;
+        Rights.Changed -= OnRightsChanged;
+        _ = Browser.UnwatchAsync();
+        _self?.Dispose();
+    }
+
+    /// <summary>Der Tab ist wieder zu sehen: Inzwischen kann das Modul aktualisiert oder weg sein.</summary>
+    [JSInvokable]
+    public Task ReloadAsync() => Rights.LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var load = ++_load;
+        Toolbox.Client.ModulePage? page = null;
+        ModuleInfo? module = null;
+        var error = await Session.TryAsync(async () =>
+        {
+            try
+            {
+                page = await Toolbox.GetModulePageAsync(_id, CancellationToken.None);
+            }
+            catch (ToolboxException ex) when (ex.Error is ToolboxError.NotFound or ToolboxError.Forbidden)
+            {
+                module = await ModuleHint.LoadAsync(Toolbox, _id);
+            }
+        });
+        if (load != _load)
+            return;
+
+        (_page, _module, _error, _missing) = (page, module, error, page is null && error is null);
+        // Sonst stünde nach dem Neuladen weiter dort, es gebe eine neue Version.
+        if (page is not null && Rights.Find(_id)?.Version != page.Version)
+            await Rights.LoadAsync();
+    }
+
+    private void OnRightsChanged() => _ = InvokeAsync(async () =>
+    {
+        // Weg oder wieder da. Eine andere Version meldet nur der Rahmen.
+        if (Rights.Find(_id) is { HasPage: true } ? _missing : _page is not null)
+            await LoadAsync();
+        StateHasChanged();
+    });
+
+    // Ändert sich nur die Abfrage, setzt der Router keine neuen Parameter.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (ReadPath())
+            StateHasChanged();
+    }
+
+    private bool ReadPath()
+    {
+        if (ModuleFrames.PathIn(Id, Manager.ToBaseRelativePath(Manager.Uri)) is not { } path || path == _path)
+            return false;
+        _path = path;
+        return true;
+    }
+}

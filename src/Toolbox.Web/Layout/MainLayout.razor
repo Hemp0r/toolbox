@@ -14,7 +14,7 @@
             <strong>Toolbox</strong>
             @if (!_signedOut)
             {
-                <span class="aktuell">@Navigation.AreaAt(Path)?.Title</span>
+                <span class="aktuell"><bdi>@(Navigation.AreaAt(Path)?.Title ?? Rights.Pages.FirstOrDefault(IsOpen)?.Title())</bdi></span>
                 <button type="button" class="menue" aria-expanded="@(_open ? "true" : "false")" aria-controls="bereiche" @ref="_menu" @onclick="ToggleMenuAsync">
                     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
                     @(_open ? "Schließen" : "Menü")
@@ -27,6 +27,10 @@
                 @foreach (var area in Navigation.Areas.Where(area => !IsBelow(area) && Rights.Shows(area)))
                 {
                     @LinkTo(area)
+                }
+                @foreach (var module in Rights.Pages)
+                {
+                    <NavLink @key="module.Id" href="@ModuleFrames.AddressOf(module.Id)" @onclick="CloseMenuAsync"><bdi>@module.Title()</bdi></NavLink>
                 }
                 <div class="unten">
                     @foreach (var area in Navigation.Areas.Where(area => IsBelow(area) && Rights.Shows(area)))
@@ -67,6 +71,8 @@
 @code {
     // Steht nicht bei den Werkzeugen, sondern unten beim Abmelden.
     private static bool IsBelow(Area area) => area.Path is "tokens" or "module";
+
+    private bool IsOpen(ModuleInfo module) => ModuleFrames.PathIn(module.Id, Path) is not null;
 
     private ElementReference _menu;
     private bool _open;

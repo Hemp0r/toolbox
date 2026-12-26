@@ -1,0 +1,171 @@
+@* Der Rahmen um die Webseite eines Moduls. Hier ist nur, was der Nutzer davon sieht; Anfragen prüft wwwroot/frame.js. *@
+@implements IAsyncDisposable
+@inject ModuleFrames Frames
+@inject NavigationManager Manager
+@inject Session Session
+
+<div class="modul">
+    @if (_outdated || Updated)
+    {
+        <div class="hinweis" role="status">
+            <strong>@(_outdated ? "Die Toolbox wurde aktualisiert. Lade die Seite neu." : "Dieses Modul wurde aktualisiert.")</strong>
+            <button type="button" class="knopf-rand" @onclick="ReloadAsync">Neu laden</button>
+        </div>
+    }
+    @if (_failed)
+    {
+        <p class="fehler" role="alert">Die Seite des Moduls ließ sich nicht laden. Lade die Seite neu.</p>
+    }
+    @if (_actions.Count > 0)
+    {
+        <div class="modul-aktionen" role="group" aria-label="Aktionen">
+            @foreach (var action in _actions)
+            {
+                <button @key="action.Id" type="button" class="knopf-rand" disabled="@_running.Contains(action.Id)" @onclick="() => RunAsync(action.Id)"><bdi>@action.Name</bdi></button>
+            }
+        </div>
+    }
+    @* Nie "allow-same-origin": Damit hätte das Modul die Sitzung des Nutzers. *@
+    <iframe title="@Page.Name" sandbox="allow-scripts allow-downloads allow-forms" allow="clipboard-write" @ref="_iframe"></iframe>
+    @if (_link is not null)
+    {
+        <LinkDialog @key="_link" ModuleName="@Page.Name" Url="@_link.Url" OnClose="CloseLink" />
+    }
+</div>
+
+@code {
+    private sealed record Link(string Url, TaskCompletionSource<bool> Answer);
+
+    private readonly HashSet<string> _running = [];
+    private IReadOnlyList<ModuleAction> _actions = [];
+    private ElementReference _iframe;
+    private DotNetObjectReference<ModuleFrame>? _self;
+    private IJSObjectReference? _channel;
+    private Link? _link;
+    private string? _shown;
+    private bool _outdated;
+    private bool _failed;
+    private bool _disposed;
+
+    [Parameter, EditorRequired]
+    public required string Id { get; set; }
+
+    [Parameter, EditorRequired]
+    public required Toolbox.Client.ModulePage Page { get; set; }
+
+    /// <summary>Die offene Unterseite mit Abfrage.</summary>
+    [Parameter, EditorRequired]
+    public required string Path { get; set; }
+
+    /// <summary>Ob inzwischen eine andere Version installiert ist. Neu geladen wird nicht von selbst, es könnte etwas verloren gehen.</summary>
+    [Parameter]
+    public bool Updated { get; set; }
+
+    [Parameter]
+    public EventCallback OnReload { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await AttachAsync();
+        if (_channel is not null && !_disposed && _shown != Path)
+        {
+            _shown = Path;
+            await ModuleFrames.CallAsync(_channel, "show", Path);
+        }
+    }
+
+    private async Task AttachAsync()
+    {
+        _shown = Path;
+        _self = DotNetObjectReference.Create(this);
+        _channel = await Frames.AttachAsync(
+            _iframe, _self, new(Id, Page.Version, Page.Url, Page.UserId, Page.UserName, Page.Roles, _shown));
+        if (_channel is null)
+        {
+            _failed = true;
+            StateHasChanged();
+        }
+        else if (_disposed)
+        {
+            // Der Nutzer war schneller wieder weg.
+            await CloseAsync(_channel);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _link?.Answer.TrySetResult(false);
+        if (_channel is not null)
+            await CloseAsync(_channel);
+    }
+
+    private async Task CloseAsync(IJSObjectReference channel)
+    {
+        await ModuleFrames.CallAsync(channel, "close");
+        await channel.DisposeAsync();
+        _self?.Dispose();
+    }
+
+    private async Task RunAsync(string action)
+    {
+        _running.Add(action);
+        try
+        {
+            await ModuleFrames.CallAsync(_channel!, "run", action);
+        }
+        finally
+        {
+            _running.Remove(action);
+        }
+    }
+
+    // Nach einem Update der Toolbox passt auch das eigene Skript nicht mehr.
+    private Task ReloadAsync()
+    {
+        if (!_outdated)
+            return OnReload.InvokeAsync();
+        Manager.NavigateTo(Manager.Uri, forceLoad: true);
+        return Task.CompletedTask;
+    }
+
+    private void CloseLink(bool opened)
+    {
+        _link?.Answer.TrySetResult(opened);
+        _link = null;
+    }
+
+    /// <summary>Die Sitzung ist zu Ende.</summary>
+    [JSInvokable]
+    public Task<string?> SignInAsync() => Session.SignInAgainAsync();
+
+    [JSInvokable]
+    public void Navigate(string path, bool replace)
+        => Manager.NavigateTo($"{ModuleFrames.AddressOf(Id)}/{path}", replace: replace);
+
+    [JSInvokable]
+    public Task<bool> OpenLinkAsync(string url)
+    {
+        _link = new(url, new(TaskCreationOptions.RunContinuationsAsynchronously));
+        StateHasChanged();
+        return _link.Answer.Task;
+    }
+
+    [JSInvokable]
+    public void Announce(string text) => Session.Announce(text);
+
+    [JSInvokable]
+    public void ShowActions(IReadOnlyList<ModuleAction> actions)
+    {
+        _actions = actions;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void ShowOutdated()
+    {
+        _outdated = true;
+        StateHasChanged();
+    }
+}

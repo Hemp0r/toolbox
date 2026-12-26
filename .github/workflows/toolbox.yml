@@ -37,6 +37,8 @@ jobs:
       # Die Fenstertests der Desktop-App zeichnen mit Skia, das Modul "dokumente" braucht qpdf.
       - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libfontconfig1 qpdf
       - run: dotnet build -c Release
+      # Für die Seiten der Module. WebKit steht für Safari.
+      - run: pwsh tests/Toolbox.Browser.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium webkit
       # Ohne die JSON-Logzeilen des Kerns, sonst gehen die Fehlermeldungen darin unter.
       # "shell: bash" schaltet pipefail ein: das Ergebnis der Tests zählt, nicht das von grep.
       - run: dotnet test --no-build -c Release --solution Toolbox.slnx | grep -v '^{"EventId"'

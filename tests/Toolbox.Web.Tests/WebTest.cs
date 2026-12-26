@@ -37,6 +37,7 @@ public abstract class WebTest : BunitContext
             JSInterop.SetupVoid($"toolbox.images.{function}", _ => true).SetVoidResult();
         foreach (var function in new[] { "attach", "detach", "remove" })
             JSInterop.SetupVoid($"toolbox.files.{function}", _ => true).SetVoidResult();
+        JSInterop.SetupVoid("sessionStorage.removeItem", "toolbox-modul-entwuerfe").SetVoidResult();
         FocusedRow(null);
     }
 
@@ -57,6 +58,8 @@ public abstract class WebTest : BunitContext
     }
 
     protected string Address => Services.GetRequiredService<NavigationManager>().Uri;
+
+    protected void GoTo(string path) => Services.GetRequiredService<NavigationManager>().NavigateTo(path);
 
     protected int Calls(string identifier) => JSInterop.Invocations[identifier].Count;
 

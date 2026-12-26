@@ -1,3 +1,4 @@
+using System.Globalization;
 using Toolbox.Client;
 
 namespace Toolbox.Web;
@@ -7,7 +8,8 @@ namespace Toolbox.Web;
 /// </summary>
 public sealed class Rights(ToolboxClient toolbox)
 {
-    private HashSet<string> _modules = [];
+    private IReadOnlyList<ModuleInfo> _modules = [];
+    private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de");
     private int _load;
 
     /// <summary>null, solange nichts geladen ist.</summary>
@@ -29,7 +31,7 @@ public sealed class Rights(ToolboxClient toolbox)
             // Ein späteres Laden weiß es besser, und nach dem Abmelden gilt es nicht mehr.
             if (load != _load)
                 return;
-            _modules = [.. (await modules).Select(m => m.Id)];
+            _modules = await modules;
             Me = await me;
         }
         catch (ToolboxException)
@@ -45,7 +47,14 @@ public sealed class Rights(ToolboxClient toolbox)
     /// sichtbar außer dem, was nur Admins angeht.
     /// </summary>
     public bool Shows(Area area)
-        => area.AdminOnly ? Me is { Admin: true } : !Loaded || area.Module is null || _modules.Contains(area.Module);
+        => area.AdminOnly ? Me is { Admin: true } : !Loaded || area.Module is null || Find(area.Module) is not null;
+
+    /// <summary>null, wenn die Toolbox es diesem Nutzer nicht nennt.</summary>
+    public ModuleInfo? Find(string id) => _modules.FirstOrDefault(m => m.Id == id);
+
+    /// <summary>Die Module mit eigener Webseite, nach Namen.</summary>
+    public IEnumerable<ModuleInfo> Pages => _modules.Where(m => m.HasPage)
+        .OrderBy(m => m.Title(), StringComparer.Create(German, ignoreCase: true));
 
     public void Clear()
     {

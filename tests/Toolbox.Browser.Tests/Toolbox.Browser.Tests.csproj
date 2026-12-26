@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Microsoft.Playwright" />
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+    <!-- Derselbe Kern wie in den übrigen Tests, nur mit echtem Port. -->
+    <Compile Include="..\Toolbox.Tests\ToolboxFactory.cs;..\Toolbox.Tests\FakeAuthelia.cs;..\Toolbox.Tests\InProcessLauncher.cs;..\Toolbox.Tests\TestPackages.cs;..\Toolbox.Tests\ShortTemp.cs;..\Toolbox.Tests\ModuleFolders.cs" LinkBase="Kern" />
+  </ItemGroup>
+
+  <Import Project="..\Testmodule.targets" />
+</Project>

@@ -6,7 +6,7 @@
     }
     else
     {
-        <strong>Das Modul „@Id“ ist nicht aktiv.</strong>
+        <strong>Das Modul „<bdi>@(Module.Name ?? Id)</bdi>“ ist nicht aktiv.</strong>
         <span>Solange es nicht läuft, geht hier nichts.</span>
         @if (Module.Error is { } error)
         {
