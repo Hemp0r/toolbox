@@ -194,7 +194,9 @@ public sealed class ModuleInstaller(
         var before = PackageState.Read(storage.FolderOf(package.Manifest.Id));
         // Dieselbe Version aus einem neuen Image ist kein Schritt, zu dem jemand zurückwill.
         var previous = before?.Current is { } current && current.Version != package.Version.Version ? current : before?.Previous;
-        return new PackageState(package.Version, previous, null, false, null);
+        // Die übersprungene bleibt es, bis eine neuere kommt.
+        var skipped = before?.SkippedVersion is { } version && Version.Parse(version) > package.Manifest.Version ? version : null;
+        return new PackageState(package.Version, previous, skipped, false, null);
     }
 
     private void Check(PreparedPackage package, bool installed)
@@ -440,6 +442,15 @@ public sealed class ModuleInstaller(
         var folder = storage.FolderOf(id);
         Step(JobStep.Waiting);
         await using var hold = await processes.HoldAsync(id, ct);
+        if (!deleteData && StateOf(id) is { Pending: not null } unfinished)
+        {
+            await UndoBeforeRemovalAsync(folder, unfinished);
+            if (!Directory.Exists(folder))
+            {
+                introducer.Hide(id);
+                return;
+            }
+        }
         // Ab hier gilt es als entfernt, auch wenn der Server gleich stirbt.
         var removed = new PackageState(null, null, null, true, null);
         removed.Write(folder);
@@ -456,6 +467,21 @@ public sealed class ModuleInstaller(
         var trash = storage.NewStagingPath();
         Directory.Move(folder, trash);
         InstallRecovery.DeleteFolder(trash);
+    }
+
+    /// <summary>Danach weiß niemand mehr, dass die Daten halb umgestellt sind. Eine spätere Installation nähme sie, wie sie sind.</summary>
+    private async Task UndoBeforeRemovalAsync(string folder, PackageState state)
+    {
+        try
+        {
+            await InstallRecovery.UndoAsync(folder, state, backups);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ModuleStartException)
+        {
+            throw new ModuleStartException(
+                $"Die Daten sind nach einem abgebrochenen Wechsel nicht zu gebrauchen, und die Sicherung {state.Pending!.Backup} "
+                + $"ließ sich nicht zurückspielen: {ex.Message} Behebe das, oder entferne das Modul mit allen Daten.");
+        }
     }
 
     private Task KeepRolesAsync(string id, ModuleManifest manifest, CancellationToken ct)

@@ -67,6 +67,50 @@ public sealed class ModuleBackupTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Undo_frees_the_space_of_the_damaged_data_first()
+    {
+        Write("eins");
+        var name = (await _backups.CreateAsync(_module, "pre-migration", Ct))!;
+        await File.WriteAllTextAsync(Database, "halb", Ct);
+        await File.WriteAllTextAsync(Database + "-journal", "halb", Ct);
+        // Aus einer Pipe kommt die Sicherung erst, wenn der Test sie schreibt. So lässt sich dazwischen nachsehen.
+        var backup = Path.Combine(Backups, name);
+        var content = await File.ReadAllBytesAsync(backup, Ct);
+        File.Delete(backup);
+        using (var mkfifo = Process.Start("mkfifo", backup))
+            await mkfifo.WaitForExitAsync(Ct);
+
+        (_module.State! with { Pending = new PendingChange(_module.State.Current!, DataBefore.Backup, name) }).Write(_module.Folder);
+        var undo = Task.Run(() => InstallRecovery.RunAsync(Path.Combine(_folder, "m"), Path.Combine(_folder, "b"), NullLogger.Instance), Ct);
+        bool freed;
+        await using (var pipe = await Task.Run(() => new FileStream(backup, FileMode.Open, FileAccess.Write), Ct))
+        {
+            for (var i = 0; i < 200 && Directory.GetFiles(_module.DataFolder).Length > 0; i++)
+                await Task.Delay(10, Ct);
+            freed = Directory.GetFiles(_module.DataFolder).Length == 0;
+            await pipe.WriteAsync(content, Ct);
+        }
+        await undo;
+        Assert.True(freed);
+        Assert.Equal(["eins"], Notes(Database));
+        Assert.Null(PackageState.Read(_module.Folder)!.Pending);
+    }
+
+    [Fact]
+    public async Task Failed_restore_keeps_the_data_and_leaves_no_copy()
+    {
+        Write("eins");
+        var name = (await _backups.CreateAsync(_module, "daily", Ct))!;
+        await File.WriteAllTextAsync(Path.Combine(Backups, name) + "-wal", "x", Ct);
+        TestFiles.SetMode(Path.Combine(Backups, name) + "-wal", TestFiles.Closed);
+        Write("zwei");
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _backups.RestoreAsync(_module, name, Ct));
+        Assert.Equal(["eins", "zwei"], Notes(Database));
+        Assert.Empty(Directory.GetFiles(_module.Folder, "*.tmp"));
+    }
+
+    [Fact]
     public async Task Backup_after_a_crash_is_complete()
     {
         // Eine offene Verbindung hinterlässt auf der Platte dasselbe wie ein hart beendetes Modul.

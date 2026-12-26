@@ -123,7 +123,15 @@ public static class PackageEndpoints
         // Zuerst das aus dem Image: Mit gleichem Inhalt ist es dasselbe, und ihm vertraut der Kern.
         if (FindImage(store, id, content) is { } image)
         {
-            var package = await store.PrepareAsync(image.File, PackageSource.Image, ct);
+            PreparedPackage package;
+            try
+            {
+                package = await store.PrepareAsync(image.File, PackageSource.Image, ct);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw PackageStore.CannotWrite(ex);
+            }
             try
             {
                 if (package.Content != content)

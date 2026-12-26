@@ -117,7 +117,8 @@ public static class InstalledModules
             return module with
             {
                 Error = $"Der Wechsel auf {pending.To.Version} wurde abgebrochen, und der alte Stand ließ sich nicht herstellen"
-                    + (pending.Backup is { } backup ? $" (Sicherung {backup})." : "."),
+                    + (pending.Backup is { } backup ? $" (Sicherung {backup})." : ".")
+                    + " Schaffe Platz, falls der Datenträger voll ist, und starte die Toolbox neu.",
             };
         return state?.Current is not null ? Read(storage, id, state)
             : state is { Removed: true } ? module : module with { Error = "Die Installation wurde nicht fertig." };

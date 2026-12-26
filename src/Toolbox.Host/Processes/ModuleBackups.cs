@@ -61,7 +61,11 @@ public sealed class ModuleBackups(string directory, TimeProvider time)
 
     /// <summary>Ersetzt module.db durch eine Sicherung. Wird es dabei unterbrochen, geht es noch einmal von vorn.</summary>
     /// <param name="name">Was <see cref="CreateAsync"/> genannt hat.</param>
-    public async Task RestoreAsync(InstalledModule module, string name, CancellationToken ct)
+    /// <param name="discardFirst">
+    /// Löscht die jetzigen Daten vor dem Kopieren. Hat eine Migration die Platte gefüllt, fehlte sonst der Platz. Nur, wenn der
+    /// Aufrufer vermerkt hat, dass sie nicht zu gebrauchen sind: Bricht es ab, sind sie weg.
+    /// </param>
+    public async Task RestoreAsync(InstalledModule module, string name, CancellationToken ct, bool discardFirst = false)
     {
         CheckFolder(module);
         Directory.CreateDirectory(module.DataFolder);
@@ -72,14 +76,40 @@ public sealed class ModuleBackups(string directory, TimeProvider time)
         // Neben dem Datenordner: Darin könnte das Modul an diesem Namen eine Verknüpfung hinterlassen haben.
         var database = Path.Combine(module.DataFolder, ModuleProtocol.DatabaseFile);
         var suffixes = ((string[])["", .. Companions]).Where(suffix => File.Exists(backup + suffix)).ToList();
-        foreach (var suffix in suffixes)
-            await CopyAsync(backup + suffix, TemporaryOf(suffix), ct);
-        foreach (var suffix in (string[])["-shm", .. Companions])
-            Delete(database + suffix);
+        var sources = new List<FileStream>();
+        try
+        {
+            // Erst öffnen: Ist die Sicherung nicht lesbar, bleibt alles, wie es ist.
+            foreach (var suffix in suffixes)
+                sources.Add(File.OpenRead(backup + suffix));
+            if (discardFirst)
+                DeleteData(["", "-shm", .. Companions]);
+            foreach (var (source, suffix) in sources.Zip(suffixes))
+                await CopyAsync(source, TemporaryOf(suffix), ct);
+        }
+        catch
+        {
+            // Sonst fehlte der Platz auch allen anderen.
+            foreach (var suffix in suffixes)
+                File.Delete(TemporaryOf(suffix));
+            throw;
+        }
+        finally
+        {
+            foreach (var source in sources)
+                await source.DisposeAsync();
+        }
+        DeleteData(["-shm", .. Companions]);
         foreach (var suffix in suffixes)
         {
             Delete(database + suffix);
             File.Move(TemporaryOf(suffix), database + suffix);
+        }
+
+        void DeleteData(string[] parts)
+        {
+            foreach (var suffix in parts)
+                Delete(database + suffix);
         }
 
         string TemporaryOf(string suffix) => Path.Combine(module.Folder, $"restore{suffix}.tmp");
@@ -137,13 +167,18 @@ public sealed class ModuleBackups(string directory, TimeProvider time)
 
     private static async Task CopyAsync(string source, string target, CancellationToken ct)
     {
-        await using (var from = File.OpenRead(source))
+        await using var from = File.OpenRead(source);
+        await CopyAsync(from, target, ct);
+    }
+
+    private static async Task CopyAsync(FileStream from, string target, CancellationToken ct)
+    {
         await using (var to = File.Create(target))
         {
             await from.CopyToAsync(to, ct);
             to.Flush(flushToDisk: true);
         }
-        File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(source));
+        File.SetLastWriteTimeUtc(target, File.GetLastWriteTimeUtc(from.Name));
     }
 
     /// <summary>Entfernt, was dort ist. Von einer Verknüpfung nur sie selbst.</summary>

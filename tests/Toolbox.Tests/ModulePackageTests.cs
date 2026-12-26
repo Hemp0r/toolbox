@@ -10,6 +10,9 @@ public sealed class ModulePackageTests : IDisposable
         {"contract":"1.0","id":"probe","name":"Probe","description":"Test","version":"1.2.3","run":"Probe.dll","page":"web/index.html"}
         """;
 
+    // 130 Zeichen, aber 260 Bytes. Mehr als 255 nimmt Linux nicht.
+    private const string LongName = "ääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää";
+
     private const int Regular = 0x8000;
     private const int Link = 0xA000;
     private const int Device = 0x2000;
@@ -47,6 +50,7 @@ public sealed class ModulePackageTests : IDisposable
     [InlineData("a//x")]
     [InlineData("a\nb")]
     [InlineData("web/_toolbox/x")]
+    [InlineData("web/" + LongName)]
     [InlineData("_TOOLBOX/x")]
     [InlineData("WEB/INDEX.HTML")]
     [InlineData("Probe.dll/x")]

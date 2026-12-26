@@ -1,3 +1,5 @@
+using Toolbox.Abstractions;
+
 namespace Toolbox.Host.Packages;
 
 /// <summary>Geprüft und entpackt, aber noch nicht installiert.</summary>
@@ -36,6 +38,11 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
             throw;
         }
     }
+
+    /// <summary>Was ein Admin erfährt, wenn <see cref="PrepareAsync"/> nicht schreiben konnte.</summary>
+    public static RejectedException CannotWrite(Exception ex) => new(
+        $"Das Paket ließ sich auf dem Server nicht entpacken. Ist dort noch genug Platz? ({ex.Message})",
+        StatusCodes.Status507InsufficientStorage);
 
     public static void Discard(PreparedPackage package)
     {

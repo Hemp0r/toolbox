@@ -82,6 +82,19 @@ internal static class TestPackages
     }
 }
 
+internal static class TestFiles
+{
+    public const UnixFileMode Closed = UnixFileMode.None;
+    public const UnixFileMode ReadOnlyFolder = UnixFileMode.UserRead | UnixFileMode.UserExecute;
+    public const UnixFileMode Open = ReadOnlyFolder | UnixFileMode.UserWrite;
+
+    public static void SetMode(string path, UnixFileMode mode)
+    {
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, mode);
+    }
+}
+
 internal static class TestProcesses
 {
     /// <summary>Nimmt das Modul in den Katalog auf und benutzt es.</summary>

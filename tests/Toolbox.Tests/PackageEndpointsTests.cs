@@ -307,6 +307,28 @@ public sealed class PackageEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task Package_that_does_not_fit_on_the_disk_says_so()
+    {
+        var admin = await _factory.CreateAdminClient("anna");
+        var package = await File.ReadAllBytesAsync(TestPackages.Zip(_zips, "neu", "1.0.0"), Ct);
+        var path = await Create(admin, package.Length);
+        Assert.Equal(HttpStatusCode.NoContent, await Put(admin, path, 0, package));
+        // Statt einer vollen Platte: Hier lässt sich nichts anlegen.
+        TestFiles.SetMode(Staging, TestFiles.ReadOnlyFolder);
+        try
+        {
+            using var response = await admin.PostAsync($"{path}/check", null, Ct);
+            Assert.Equal(HttpStatusCode.InsufficientStorage, response.StatusCode);
+            Assert.Contains("genug Platz", await response.Content.ReadAsStringAsync(Ct));
+        }
+        finally
+        {
+            TestFiles.SetMode(Staging, TestFiles.Open);
+        }
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"{path}/check", null, Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task Confirmed_content_must_match()
     {
         var admin = await _factory.CreateAdminClient("anna");

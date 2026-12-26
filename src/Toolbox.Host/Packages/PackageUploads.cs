@@ -122,6 +122,12 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
             Drop(upload);
             throw;
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Auch die ZIP braucht Platz.
+            Drop(upload);
+            throw PackageStore.CannotWrite(ex);
+        }
         lock (_lock)
             if (_current == upload)
             {
@@ -178,9 +184,16 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
             if (_current == upload)
                 _current = null;
             upload.Expiry!.Dispose();
-            File.Delete(upload.File);
-            if (upload.Package is { } package)
-                PackageStore.Discard(package);
+            try
+            {
+                File.Delete(upload.File);
+                if (upload.Package is { } package)
+                    PackageStore.Discard(package);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Der nächste Start leert den Nebenordner.
+            }
         }
     }
 

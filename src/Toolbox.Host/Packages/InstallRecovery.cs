@@ -83,7 +83,7 @@ public static class InstallRecovery
         if (pending.Data == DataBefore.None)
             DeleteFolder(module.DataFolder);
         else if (pending.Data == DataBefore.Backup)
-            await backups.RestoreAsync(module, pending.Backup!, CancellationToken.None);
+            await backups.RestoreAsync(module, pending.Backup!, CancellationToken.None, discardFirst: true);
 
         if (state is { Current: null, Removed: false })
             DeleteFolder(folder);

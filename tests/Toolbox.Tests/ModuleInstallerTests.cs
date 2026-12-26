@@ -143,6 +143,60 @@ public sealed class ModuleInstallerTests : IDisposable
         Assert.Equal(["bleibt"], await Notes(client));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Removing_after_a_failed_undo_never_keeps_damaged_data(bool readableAgain)
+    {
+        var client = await Installed("1.0.0");
+        await AddNote(client, "bleibt");
+        _factory.ReplaceProcess = (launch, _) =>
+        {
+            if (launch.Mode != ModuleProtocol.ModeMigrate)
+                return null;
+            FakeProcess.WriteVersion(launch.Module.DataFolder, 7);
+            SetBackupMode(TestFiles.Closed);
+            return new Ended(1);
+        };
+        await Installer.Update(await Prepare("1.1.0", 2), Anna);
+        _factory.ReplaceProcess = null;
+        var broken = _factory.Services.GetRequiredService<ModuleCatalog>().Find("neu")!.Installed!;
+        Assert.Contains("starte die Toolbox neu", broken.Error);
+        if (readableAgain)
+            SetBackupMode(TestFiles.Open);
+
+        await Installer.Remove("neu", deleteData: false, Anna);
+        if (readableAgain)
+        {
+            Assert.Null(Installer.Job!.Error);
+            await Done(Installer.Install(await Prepare("1.0.0"), Everyone, Anna));
+            Assert.Equal(["bleibt"], await Notes(client));
+            return;
+        }
+        Assert.Contains("pre-migration-", Installer.Job!.Error);
+        Assert.NotNull(PackageState.Read(Folder)!.Pending);
+        // Wer die Daten nicht mehr will, kommt trotzdem weiter.
+        await Done(Installer.Remove("neu", deleteData: true, Anna));
+        Assert.False(Directory.Exists(Folder));
+
+        void SetBackupMode(UnixFileMode mode)
+        {
+            foreach (var file in Directory.GetFiles(Backups))
+                TestFiles.SetMode(file, mode);
+        }
+    }
+
+    [Fact]
+    public async Task Skipped_version_stays_skipped_after_a_smaller_update()
+    {
+        await Installed("1.0.0");
+        (PackageState.Read(Folder)! with { SkippedVersion = "1.4.0" }).Write(Folder);
+        await Done(Installer.Update(await Prepare("1.3.0"), Anna));
+        Assert.Equal("1.4.0", PackageState.Read(Folder)!.SkippedVersion);
+        await Done(Installer.Update(await Prepare("1.4.0"), Anna));
+        Assert.Null(PackageState.Read(Folder)!.SkippedVersion);
+    }
+
     [Fact]
     public async Task Failed_install_leaves_nothing()
     {
