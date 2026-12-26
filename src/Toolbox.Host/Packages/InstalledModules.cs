@@ -41,6 +41,9 @@ public sealed record InstalledModule(
 /// <summary>Findet beim Start, was unter Modules:Directory installiert ist.</summary>
 public static class InstalledModules
 {
+    /// <summary>Die Architektur dieses Servers, wie sie in module.json steht.</summary>
+    internal static string Arch { get; } = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "amd64" : "arm64";
+
     /// <summary>Was nicht laufen kann, kommt mit Grund zurück und bleibt unverändert liegen.</summary>
     public static IReadOnlyList<InstalledModule> Load(ModuleStorage storage, ILogger logger)
     {
@@ -150,9 +153,10 @@ public static class InstalledModules
     /// <returns>Warum dieses Paket auf diesem Server nicht laufen darf; null, wenn nichts dagegen spricht.</returns>
     internal static string? FindError(ModuleStorage storage, ModuleManifest manifest, PackageSource source)
     {
-        var arch = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "amd64" : "arm64";
-        if (manifest.Arch is { } needed && needed != arch)
-            return $"Das Paket läuft nur auf {needed}, dieser Server ist {arch}.";
+        if (manifest.Arch is { } needed && needed != Arch)
+            return $"Das Paket läuft nur auf {needed}, dieser Server ist {Arch}.";
+        if (PackageDownloads.FindMissing(manifest.Downloads, Arch) is { } missing)
+            return PackageDownloads.Missing(missing, Arch).Message;
         // Was mit dem Image kam, ist so vertrauenswürdig wie der Kern selbst.
         return source == PackageSource.Upload && manifest.Run is not null
             && !storage.Protection.Files && !storage.AllowUnprotected

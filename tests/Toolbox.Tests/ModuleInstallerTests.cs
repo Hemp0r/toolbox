@@ -353,6 +353,82 @@ public sealed class ModuleInstallerTests : IDisposable
         int? Data() => ModuleData.ReadVersion(_factory.Services.GetRequiredService<ModuleCatalog>().Find("neu")!.Installed!);
     }
 
+    [Fact]
+    public async Task Update_loads_programs_while_the_old_version_answers()
+    {
+        var server = new ProgramServer();
+        using var factory = new ToolboxFactory
+        {
+            ReplaceServices = services => services.AddSingleton(new PackageDownloads(server, TimeProvider.System)),
+        };
+        var client = await factory.CreateSessionClient("anna");
+        var installer = factory.Services.GetRequiredService<ModuleInstaller>();
+        await installer.Install(await Prepare("1.0.0"), Everyone, Anna);
+
+        // Eine Datei, die nicht stimmt, ändert nichts.
+        server.Content = "falsch";
+        await installer.Update(await Prepare("1.1.0"), Anna);
+        Assert.Contains("„tool“", installer.Job!.Error);
+        Assert.Equal("1.0.0", await client.GetStringAsync("/api/neu/version", Ct));
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(factory.ModulesDirectory, ".neu")));
+
+        server.Content = "hallo";
+        var gate = new TaskCompletionSource();
+        server.Gate = gate.Task;
+        var update = installer.Update(await Prepare("1.1.0"), Anna);
+        for (var i = 0; i < 500 && installer.Job!.Step != JobStep.Downloading; i++)
+            await Task.Delay(10, Ct);
+        Assert.Equal(JobStep.Downloading, installer.Job!.Step);
+        Assert.Equal("1.0.0", await client.GetStringAsync("/api/neu/version", Ct));
+        gate.SetResult();
+        await update;
+        Assert.Null(installer.Job.Error);
+        Assert.Equal("1.1.0", await client.GetStringAsync("/api/neu/version", Ct));
+        Assert.Equal(["hallo"], Programs());
+
+        // Unverändert kommt es aus dem bisherigen Paket.
+        var requests = server.Requests;
+        await installer.Update(await Prepare("1.2.0"), Anna);
+        Assert.Null(installer.Job.Error);
+        Assert.Equal(requests, server.Requests);
+        Assert.Equal(["hallo", "hallo"], Programs());
+
+        // Fehlt die eigene Architektur, beginnt gar kein Auftrag.
+        var other = await Prepare("1.3.0", "andere");
+        Assert.Contains("„tool“ gibt es nicht für", Refused(() => installer.Update(other, Anna)).Message);
+
+        string[] Programs() => [.. Directory.GetFiles(factory.ModulesDirectory, "tool", SearchOption.AllDirectories).Select(File.ReadAllText)];
+
+        Task<PreparedPackage> Prepare(string version, string? arch = null)
+            => factory.Services.GetRequiredService<PackageStore>().PrepareAsync(TestPackages.Zip(_zips, "neu", version, manifest: json =>
+            {
+                var own = RuntimeInformation.ProcessArchitecture == Architecture.X64 ? "amd64" : "arm64";
+                if (version != "1.0.0")
+                    json["downloads"] = new JsonArray(new JsonObject
+                    {
+                        ["name"] = "tool", ["arch"] = arch is null ? own : own == "amd64" ? "arm64" : "amd64",
+                        ["url"] = "https://example.com/tool", ["size"] = 5,
+                        ["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("hallo"u8)),
+                    });
+            }), PackageSource.Image, Ct);
+    }
+
+    private sealed class ProgramServer : HttpMessageHandler
+    {
+        public string Content { get; set; } = "";
+
+        public Task Gate { get; set; } = Task.CompletedTask;
+
+        public int Requests { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Requests++;
+            await Gate.WaitAsync(ct);
+            return new HttpResponseMessage { Content = new StringContent(Content), RequestMessage = request };
+        }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(null)]

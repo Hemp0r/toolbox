@@ -35,7 +35,7 @@ public sealed record JobOwner(string Name, Guid? Id = null)
 /// </remarks>
 public sealed class ModuleInstaller(
     ModuleStorage storage, ModuleCatalog catalog, ModuleProcesses processes, ModuleIntroducer introducer, ModuleBackups backups,
-    IServiceScopeFactory scopes, ILogger<ModuleInstaller> logger) : IHostedService
+    PackageDownloads downloads, IServiceScopeFactory scopes, ILogger<ModuleInstaller> logger) : IHostedService
 {
     private readonly Lock _starting = new();
     private readonly CancellationTokenSource _stopping = new();
@@ -195,8 +195,6 @@ public sealed class ModuleInstaller(
         // Alles, was auch beim nächsten Start gegen das Paket spräche.
         if (InstalledModules.FindError(storage, manifest, version.Source) is { } error)
             throw Conflict(error);
-        if (manifest.Downloads.Count > 0)
-            throw Conflict("Das Paket will Programme nachladen, das geht noch nicht.");
         if (DataVersionOf(InstalledModules.Describe(storage, id, NextState(package))) is { } data && data > (manifest.DataVersion ?? 0))
             throw Conflict(TooOld(manifest, data));
     }
@@ -245,6 +243,7 @@ public sealed class ModuleInstaller(
         {
             if (package is not null)
             {
+                await DownloadAsync(package, ct);
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 // Ein Rest, oder das Paket, das hier repariert wird.
                 InstallRecovery.DeleteFolder(target);
@@ -282,6 +281,21 @@ public sealed class ModuleInstaller(
             Tidy(id, package, switched);
         }
         AfterStep?.Invoke("done");
+    }
+
+    /// <summary>Lädt nach, solange die alte Version noch läuft.</summary>
+    private async Task DownloadAsync(PreparedPackage package, CancellationToken ct)
+    {
+        if (package.Manifest.Downloads.Count == 0)
+            return;
+        Step(JobStep.Downloading);
+        var files = new DirectoryInfo(package.Folder).GetFiles("*", SearchOption.AllDirectories);
+        var limits = new PackageLimits();
+        await downloads.AddAsync(
+            package.Folder, package.Manifest.Downloads, InstalledModules.Arch,
+            limits with { UnpackedBytes = limits.UnpackedBytes - files.Sum(file => file.Length), Files = limits.Files - files.Length },
+            // Nicht aus einem beschädigten Paket.
+            catalog.Find(package.Manifest.Id) is { Installed: { Manifest: not null } installed } ? installed.PackageFolder : null, ct);
     }
 
     /// <summary>Bringt die Daten auf den neuen Stand und startet das Modul zur Probe.</summary>

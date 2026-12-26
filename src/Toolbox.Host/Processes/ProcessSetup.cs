@@ -31,6 +31,8 @@ public static class ProcessSetup
         this IServiceCollection services, ModuleStorage storage, string? imageDirectory)
     {
         services.AddSingleton(storage);
+        services.AddSingleton(provider => new PackageDownloads(
+            PackageDownloads.CreateHandler(), provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton(provider => new PackageStore(
             storage, imageDirectory, provider.GetRequiredService<ILogger<PackageStore>>()));
         // Nach den Prozessen: Beendet wird rückwärts, und ein abgebrochener Auftrag braucht sie noch.
