@@ -93,10 +93,14 @@ app.Use((context, next) =>
         if (api || context.Response.Headers.CacheControl.Count == 0)
             context.Response.Headers.CacheControl = "no-store";
         if (api)
+        {
             context.Response.Headers.XContentTypeOptions = "nosniff";
+            // WebKit schickt auch dann das Cookie mit, wenn ein Modul seinen iframe hierhin lenkt.
+            context.Response.Headers.TryAdd("Content-Security-Policy", "frame-ancestors 'none'");
+        }
         // Direkt im Browser geöffnet, liefe eine HTML-Antwort des Moduls sonst mit der Sitzung des Nutzers.
         if (context.GetEndpoint()?.Metadata.GetMetadata<ModuleRoute>() is { Isolated: true })
-            context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
+            context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; frame-ancestors 'none'";
         return Task.CompletedTask;
     });
     return next(context);

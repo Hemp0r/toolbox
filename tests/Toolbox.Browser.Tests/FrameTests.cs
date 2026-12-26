@@ -12,7 +12,7 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
         Assert.True(await frame.EvaluateAsync<bool>("window.skript"));
         Assert.Equal("rgb(1, 2, 3)", await frame.EvaluateAsync<string>("getComputedStyle(document.querySelector('h1')).color"));
         // In der Schrift des Pakets ist das "A" fünfmal so breit wie hoch.
-        await frame.WaitForFunctionAsync("document.getElementById('schrift').getBoundingClientRect().width > 90");
+        await frame.WaitForFunctionAsync("() => document.getElementById('schrift').getBoundingClientRect().width > 90");
     }
 
     [Theory, InBoth]
@@ -42,7 +42,7 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
         await page.GetByRole(AriaRole.Link, new() { Name = "Probe" }).ClickAsync();
         var frame = await ModuleAsync(page);
 
-        await page.WaitForFunctionAsync("document.activeElement.tagName === 'IFRAME'");
+        await page.WaitForFunctionAsync("() => document.activeElement.tagName === 'IFRAME'");
         // Auch wenn das Modul die Unterseite wechselt.
         await frame.EvaluateAsync("sdk.navigate('berlin')");
         await page.WaitForURLAsync("**/m/probe/berlin");
@@ -59,7 +59,7 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
         await page.GetByRole(AriaRole.Link, new() { Name = "Probe" }).ClickAsync();
         await ModuleAsync(page);
 
-        await page.WaitForFunctionAsync("document.activeElement.tagName === 'IFRAME'");
+        await page.WaitForFunctionAsync("() => document.activeElement.tagName === 'IFRAME'");
     }
 
     [Theory, InBoth]

@@ -21,6 +21,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
 
     private readonly ConcurrentQueue<string> _requests = new();
     private IBrowserContext? _context;
+    private Timer? _limit;
 
     protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -40,13 +41,15 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
 
     public ValueTask InitializeAsync()
     {
-        Toolbox.ReplaceServices = services => services.AddSingleton<IStartupFilter>(new Recorder(_requests));
+        Toolbox.ReplaceServices = services => services.AddSingleton<IStartupFilter>(new Recorder(_requests, Toolbox.Authelia));
         Toolbox.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(Certificate)));
         return ValueTask.CompletedTask;
     }
 
     public async ValueTask DisposeAsync()
     {
+        if (_limit is not null)
+            await _limit.DisposeAsync();
         if (_context is not null)
             await _context.DisposeAsync();
         await Toolbox.DisposeAsync();
@@ -67,7 +70,8 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
             ViewportSize = new() { Width = width, Height = height },
         });
         _context.SetDefaultTimeout(15_000);
-        await _context.RouteAsync($"{FakeAuthelia.Issuer}/**", AuthorizeAsync);
+        // Skripte, die nie antworten, kennt Playwright sonst keine Frist. So scheitert der Test, statt zu hängen.
+        _limit = new Timer(_ => _ = _context.CloseAsync(), null, TimeSpan.FromSeconds(60), Timeout.InfiniteTimeSpan);
         await SignInAsync("anna");
         var page = await _context.NewPageAsync();
         await page.GotoAsync(path);
@@ -92,6 +96,14 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         return frame;
     }
 
+    /// <summary>Wechselt über die Leiste zu einem anderen Modul.</summary>
+    protected static async Task<IFrame> SwitchAsync(IPage page, string name)
+    {
+        await page.GetByRole(AriaRole.Link, new() { Name = name }).ClickAsync();
+        await page.WaitForSelectorAsync($"iframe[title={name}]");
+        return await ModuleAsync(page);
+    }
+
     /// <summary>Was ein Aufruf des SDK als Fehler meldet, "Status Text"; "ok", wenn er klappt.</summary>
     protected static Task<string> ErrorAsync(IFrame frame, string call, object? argument = null)
         => frame.EvaluateAsync<string>(
@@ -113,19 +125,6 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     /// <summary>Eine Datei, auf die das Testmodul wartet.</summary>
     protected string GoFile => Path.Combine(Toolbox.TempDirectory, "go");
 
-    // Authelia fragt hier nie nach, sondern schickt sofort zurück.
-    private async Task AuthorizeAsync(IRoute route)
-    {
-        var query = QueryHelpers.ParseQuery(new Uri(route.Request.Url).Query);
-        Toolbox.Authelia.Nonce = query["nonce"];
-        var back = QueryHelpers.AddQueryString(query["redirect_uri"].ToString(), new Dictionary<string, string?>
-        {
-            ["code"] = "the-authorization-code",
-            ["state"] = query["state"],
-        });
-        await route.FulfillAsync(new() { ContentType = "text/html", Body = $"<script>location.replace({System.Text.Json.JsonSerializer.Serialize(back)})</script>" });
-    }
-
     private static X509Certificate2 CreateCertificate()
     {
         using var key = RSA.Create(2048);
@@ -137,16 +136,35 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pkcs12), null);
     }
 
-    private sealed class Recorder(ConcurrentQueue<string> requests) : IStartupFilter
+    private sealed class Recorder(ConcurrentQueue<string> requests, FakeAuthelia authelia) : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             app.Use((context, pipeline) =>
             {
                 requests.Enqueue($"{context.Request.Method} {context.Request.Path.Value}{context.Request.QueryString}");
+                context.Response.OnStarting(() =>
+                {
+                    if (context.Response.Headers.Location.ToString() is var target
+                        && target.StartsWith(FakeAuthelia.Issuer + "/authorize?", StringComparison.Ordinal))
+                        context.Response.Headers.Location = ReturnFrom(target);
+                    return Task.CompletedTask;
+                });
                 return pipeline(context);
             });
             next(app);
         };
+
+        // Authelia fragt hier nie nach, sondern schickt sofort zurück.
+        private string ReturnFrom(string authorize)
+        {
+            var query = QueryHelpers.ParseQuery(new Uri(authorize).Query);
+            authelia.Nonce = query["nonce"];
+            return QueryHelpers.AddQueryString(query["redirect_uri"].ToString(), new Dictionary<string, string?>
+            {
+                ["code"] = "the-authorization-code",
+                ["state"] = query["state"],
+            });
+        }
     }
 }

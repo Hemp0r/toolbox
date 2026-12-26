@@ -135,7 +135,7 @@ Dazu kommt, was .NET selbst braucht. Für jedes Modul gilt eine Obergrenze von 2
 | `Toolbox-Roles` | IDs der Rollen, mit Komma getrennt |
 
 - **Hin** entfernt der Kern `Cookie`, `Authorization` und alles, was mit `Toolbox-` beginnt.
-- **Zurück** entfernt er `Set-Cookie`, `Clear-Site-Data` und `Service-Worker-Allowed` und setzt `no-store`, `nosniff` und `Content-Security-Policy: sandbox; default-src 'none'`. Ohne
+- **Zurück** entfernt er `Set-Cookie`, `Clear-Site-Data` und `Service-Worker-Allowed` und setzt `no-store`, `nosniff` und `Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'none'`. Ohne
   das liefe eine HTML-Antwort eines Moduls, direkt im Browser geöffnet, mit der Sitzung des Nutzers.
 - Body höchstens 30 MB. Kommt nach 90 Sekunden kein Anfang der Antwort, bricht der Kern mit 504 ab. WebSockets gibt es nicht.
 - **Fortlaufende Antworten** reicht der Kern stückweise durch. Nach 10 Minuten beendet er sie, damit eine abgelaufene Sitzung oder entzogener Zugriff nicht unbegrenzt weiterliest; das Modul fragt dann neu an. Solange eine läuft, gilt das Modul nicht als
