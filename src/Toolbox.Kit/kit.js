@@ -28,19 +28,35 @@ export function message(text, { error = false } = {}) {
 
 const textOf = error => error?.detail ?? 'Das hat nicht geklappt.';
 
+/** Sperrt den Knopf, solange "run" läuft. Gesperrte verlieren den Fokus, danach bekommt er ihn zurück. */
+async function whileDisabled(button, run) {
+    const focused = document.activeElement === button;
+    button.disabled = true;
+    try {
+        await run();
+    } finally {
+        button.disabled = false;
+        if (focused && document.activeElement === document.body)
+            button.focus({ preventScroll: true });
+    }
+}
+
 /**
  * Kopiert, was "read" liefert. Klappt es nicht, erscheinen der Text und ein zweiter Knopf: Dann ist der Text schon da, und
- * auch strenge Browser erlauben es.
+ * auch strenge Browser erlauben es. "describedBy" ist die id des Textes, der sagt, worum es geht.
  */
-export function copyButton(read, { label = 'Kopieren', copy = sdk.copy } = {}) {
+export function copyButton(read, { label = 'Kopieren', copy = sdk.copy, describedBy } = {}) {
     const box = el('span', { class: 'kit-copy' });
-    const first = el('button', { type: 'button', class: 'kit-button', onclick: start }, label);
+    const first = el('button', { type: 'button', class: 'kit-button', 'aria-describedby': describedBy, onclick: start }, label);
     box.append(first);
     return box;
 
-    async function start() {
+    function start() {
         reset();
-        first.disabled = true;
+        return whileDisabled(first, copyFirst);
+    }
+
+    async function copyFirst() {
         const text = Promise.resolve().then(read);
         // Beide warten auf denselben Text; scheitert er, meldet ihn die zweite Stelle.
         text.catch(() => { });
@@ -54,15 +70,13 @@ export function copyButton(read, { label = 'Kopieren', copy = sdk.copy } = {}) {
             } catch (error) {
                 box.append(message(textOf(error), { error: true }));
             }
-        } finally {
-            first.disabled = false;
         }
     }
 
     function offer(text) {
         const field = el('textarea', { readonly: true, rows: 4 });
         field.value = text;
-        const again = el('button', { type: 'button', class: 'kit-button', onclick: async () => {
+        const again = el('button', { type: 'button', class: 'kit-button', 'aria-describedby': describedBy, onclick: async () => {
             try {
                 await copy(text);
                 reset();
@@ -92,18 +106,20 @@ function done(button, label) {
 }
 
 /** Fragt an Ort und Stelle nach. Der Fokus springt auf "Abbrechen", damit zweimal Enter nichts löscht. */
-export function confirmButton(label, question, run) {
+export function confirmButton(label, question, run, { describedBy } = {}) {
     const box = el('span', { class: 'kit-confirm' });
-    const button = el('button', { type: 'button', class: 'kit-button danger', onclick: ask }, label);
+    const button = el('button', { type: 'button', class: 'kit-button danger', 'aria-describedby': describedBy, onclick: ask }, label);
     box.append(button);
     return box;
 
     function ask() {
-        const cancel = el('button', { type: 'button', class: 'kit-button', onclick: back }, 'Abbrechen');
+        const cancel = el('button', { type: 'button', class: 'kit-button', 'aria-describedby': describedBy, onclick: back }, 'Abbrechen');
         box.replaceChildren(el('span', {
             class: 'kit-confirm', role: 'group', 'aria-label': question,
             onkeydown: event => event.key === 'Escape' && back(),
-        }, el('span', null, question), el('button', { type: 'button', class: 'kit-button danger', onclick: confirm }, label), cancel));
+        }, el('span', null, question), el('button', {
+            type: 'button', class: 'kit-button danger', 'aria-describedby': describedBy, onclick: confirm,
+        }, label), cancel));
         cancel.focus();
     }
 
@@ -114,13 +130,12 @@ export function confirmButton(label, question, run) {
 
     async function confirm() {
         back();
-        button.disabled = true;
-        try {
-            await run();
-        } catch (error) {
-            box.append(message(textOf(error), { error: true }));
-        } finally {
-            button.disabled = false;
-        }
+        await whileDisabled(button, async () => {
+            try {
+                await run();
+            } catch (error) {
+                box.append(message(textOf(error), { error: true }));
+            }
+        });
     }
 }

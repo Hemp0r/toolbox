@@ -256,7 +256,8 @@ Seite liegen:
 
 `kit.css` bringt die Klassen mit, `kit.js` vier Funktionen: `el` baut Elemente, und Text darin bleibt immer Text. `copyButton`
 kopiert und zeigt sonst den Text mit einem zweiten Knopf. `confirmButton` fragt vorher nach. `message` zeigt eine Meldung und
-liest sie vor. Wie das zusammenspielt, zeigt `tests/Toolbox.TestPackage/web`.
+liest sie vor. Heißen mehrere Knöpfe gleich, etwa in jeder Zeile einer Liste, nehmen `copyButton` und `confirmButton` als
+`describedBy` die `id` des Textes, der sagt, worum es geht. Wie das zusammenspielt, zeigt `tests/Toolbox.TestPackage/web`.
 
 ### Was offen bleibt
 

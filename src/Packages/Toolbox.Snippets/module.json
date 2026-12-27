@@ -5,6 +5,7 @@
   "description": "Text von einem Gerät senden und auf einem anderen holen.",
   "version": "1.0.0",
   "run": "Toolbox.Snippets.dll",
+  "page": "web/index.html",
   "dataVersion": 1,
   "cleanupHours": 24
 }

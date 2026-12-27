@@ -146,6 +146,10 @@ internal sealed class SnippetService(SnippetsDbContext db, ICurrentUser user, Ti
         {
             db.Snippets.Add(snippet);
             await db.SaveChangesAsync(ct);
+            // Microsoft.Data.Sqlite 11.0.1 schneidet Text über 512 Zeichen am ersten Nullzeichen ab, Bytes nicht.
+            if (snippet.Content.Contains('\0'))
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE snippets_snippets SET Content = CAST({Encoding.UTF8.GetBytes(snippet.Content)} AS TEXT) WHERE Id = {snippet.Id}", ct);
         }
         // Auch ohne Platz: das Abgelaufene bleibt gelöscht.
         await transaction.CommitAsync(ct);

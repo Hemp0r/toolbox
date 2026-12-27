@@ -53,8 +53,10 @@ public sealed class SnippetTests : IDisposable
     [InlineData("ohne Zeilenende")]
     [InlineData("  \t\n\n")]
     [InlineData("vor\0nach")]
-    public async Task Raw_is_byte_identical(string content)
+    [InlineData("vor\0nach", 5000)]
+    public async Task Raw_is_byte_identical(string content, int more = 0)
     {
+        content += new string('ä', more);
         var client = await Client();
         var bytes = Encoding.UTF8.GetBytes(content);
 

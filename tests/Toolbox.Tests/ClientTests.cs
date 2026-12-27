@@ -100,7 +100,7 @@ public sealed class ClientTests : IDisposable
 
         Assert.Equal("anna", (await client.GetMeAsync(Ct)).Name);
         Assert.Equal(
-            [new ModuleInfo("good", true), new ModuleInfo("snippets", true, Name: "Snippets", Version: "1.0.0")],
+            [new ModuleInfo("good", true), new ModuleInfo("snippets", true, Name: "Snippets", Version: "1.0.0", HasPage: true)],
             (await client.GetModulesAsync(Ct)).OrderBy(m => m.Id));
 
         await client.LogoutAsync(Ct);

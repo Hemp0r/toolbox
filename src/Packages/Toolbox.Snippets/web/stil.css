@@ -1,0 +1,48 @@
+/* Was der Baukasten nicht hat. Farben kommen aus ihm, damit sie zur Toolbox passen. */
+[hidden] { display: none !important; }
+
+h1 { margin: 0; }
+.nebentext { color: var(--kit-muted); font-size: 14px; }
+.kit-message { margin: 0; }
+
+.neu { display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; }
+#fehler:empty { display: none; }
+.neu-fuss { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+#neu {
+    width: 100%; min-height: 44px; padding: 14px; border: 1px solid color-mix(in srgb, var(--kit-muted) 65%, var(--kit-surface)); border-radius: 8px;
+    background: var(--kit-surface); color: var(--kit-text); font: 15px/1.5 ui-monospace, monospace; resize: vertical;
+}
+/* Unter 16 Pixeln vergrößert Safari auf dem iPhone beim Antippen die ganze Seite. */
+@media (pointer: coarse) { #neu { font-size: 16px; } }
+::placeholder { color: var(--kit-muted); opacity: 1; }
+
+/* Beim stillen Nachladen hält seite.js die Stelle, in allen Browsern gleich. */
+.kasten { overflow-anchor: none; border: 1px solid var(--kit-line); border-radius: 10px; background: var(--kit-surface); }
+/* Nach dem Löschen landet der Fokus hier, damit die Tastatur an dieser Stelle weitermacht. */
+.kasten:focus { outline: none; }
+.kasten ul { margin: 0; padding: 0; list-style: none; }
+.leer, .laden, #stand > .kit-message { margin: 0; padding: 28px 16px; }
+.leer, .laden { color: var(--kit-muted); }
+.laden { text-align: center; }
+.weitere { display: flex; justify-content: center; padding: 14px 16px; border-top: 1px solid var(--kit-line); }
+
+.zeile { padding: 14px 16px; }
+.zeile + .zeile { border-top: 1px solid var(--kit-line); }
+.zeile-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.zeile-text { flex: 1 1 240px; min-width: 0; }
+.zeile-info { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; color: var(--kit-muted); font-size: 14px; }
+.zeile-info strong { min-width: 0; color: var(--kit-text); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.nadel { fill: none; stroke: #8A4B00; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vorschau { overflow: hidden; font: 14px/1.45 ui-monospace, monospace; text-overflow: ellipsis; white-space: nowrap; }
+
+.zeile-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Klappt das Kopieren nicht, erscheint der Text und braucht die ganze Breite. */
+.zeile-knoepfe:has(.kit-copy.open) { flex-basis: 100%; }
+.zeile-knoepfe .kit-copy > .kit-button:first-child { min-width: 104px; border-color: var(--kit-accent); color: var(--kit-accent); font-weight: 600; }
+.mehr { width: 44px; padding: 0; }
+.mehr svg { fill: var(--kit-text); }
+
+.bearbeiten { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--kit-line); }
+.grund { flex-basis: 100%; }
+.grund:empty { display: none; }
+.zeile > div > .kit-message { margin-top: 10px; }
