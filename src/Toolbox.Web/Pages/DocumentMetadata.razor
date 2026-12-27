@@ -1,11 +1,11 @@
 @page "/dokumente/metadaten"
-@attribute [ToolPage("dokumente", "Metadaten", 1)]
+@attribute [ToolPage("dokumente", "Metadata", 1)]
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject Session Session
 @inject ToolboxClient Toolbox
 
-<PageTitle>Dokument-Metadaten – Toolbox</PageTitle>
+<PageTitle>@T($"Document metadata") – Toolbox</PageTitle>
 @if (_inactive)
 {
     <ModuleHint Id="dokumente" Module="_info" />
@@ -13,13 +13,13 @@
 else
 {
     <section class="neu">
-        <h1>Metadaten</h1>
+        <h1>@T($"Metadata")</h1>
         <div class="ablage" @ref="_zone">
-            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">Dokument auswählen</button>
+            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">@T($"Choose document")</button>
             <input type="file" hidden accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" @ref="_input" />
-            <span class="nebentext" id="erlaubt">oder hierher ziehen, PDF oder DOCX bis 30 MB</span>
+            <span class="nebentext" id="erlaubt">@T($"or drag it here, PDF or DOCX up to 30 MB")</span>
         </div>
-        <span class="nebentext">Metadaten von Bildern im Dokument prüft die Toolbox nicht. Sie speichert keine Dokumente.</span>
+        <span class="nebentext">@T($"Toolbox does not check metadata of pictures inside the document. It does not store documents.")</span>
         @if (_error is not null)
         {
             <p class="fehler umbrechen" role="alert">@_error</p>
@@ -32,35 +32,37 @@ else
                 <div class="zeile-kopf">
                     <div class="zeile-text">
                         <h2 id="dokument"><bdi>@_name</bdi></h2>
-                        <div class="nebentext">@FileSize.Text(_size)@(_reading ? ", Wird gelesen …" : "")</div>
+                        <div class="nebentext">@(_reading ? T($"{FileSize.Text(_size)}, Reading …") : FileSize.Text(_size))</div>
                     </div>
                     @if (_found is { Values.Length: > 0 })
                     {
                         @* Bleibt auch während der Arbeit da: Verschwände der Knopf, finge die Tastatur wieder ganz oben an. *@
-                        <button type="button" class="knopf" aria-describedby="dokument" aria-disabled="@(_removing ? "true" : null)" @onclick="RemoveAsync">Alle entfernen</button>
+                        <button type="button" class="knopf" aria-describedby="dokument" aria-disabled="@(_removing ? "true" : null)" @onclick="RemoveAsync">@T($"Remove all")</button>
                     }
                 </div>
                 @if (_found is { Values.Length: > 0 })
                 {
                     <p class="nebentext">
-                        @(_removing ? "Wird bereinigt …" : "Du bekommst eine bereinigte Kopie. Eine digitale Unterschrift wird dadurch ungültig.")@(!_removing && _found.Type == "pdf" ? " Aus einem PDF/A wird ein normales PDF." : "")
+                        @(_removing ? T($"Cleaning …")
+                            : _found.Type == "pdf" ? T($"You get a cleaned copy. This makes a digital signature invalid. A PDF/A becomes a normal PDF.")
+                            : T($"You get a cleaned copy. This makes a digital signature invalid."))
                     </p>
                 }
                 @if (_found is { Remaining.Length: > 0 })
                 {
-                    <p class="uebrig">Nicht entfernt: @DocumentFields.Remaining(_found.Remaining). Darin können Namen stehen.</p>
+                    <p class="uebrig">@T($"Not removed: {DocumentFields.Remaining(_found.Remaining)}. They can contain names.")</p>
                 }
             </div>
             @if (_result is not null)
             {
-                <div class="zeile ergebnis" role="group" aria-label="Ergebnis">
-                    <strong>Heruntergeladen: <bdi>@_result</bdi></strong>
-                    <div class="nebentext">Das Original auf deinem Gerät enthält die Metadaten noch.</div>
+                <div class="zeile ergebnis" role="group" aria-label="@T($"Result")">
+                    <strong>@Rich($"Downloaded: {Bdi(_result)}")</strong>
+                    <div class="nebentext">@T($"The original on your device still contains the metadata.")</div>
                 </div>
             }
             @if (_found is { Values.Length: 0 })
             {
-                <p class="zeile">Dieses Dokument enthält keine Metadaten.</p>
+                <p class="zeile">@T($"This document contains no metadata.")</p>
             }
             else if (_found is not null)
             {
@@ -68,12 +70,12 @@ else
                     @Fields(_fields.Where(f => f.IsKnown))
                     @if (_fields.Exists(f => !f.IsKnown))
                     {
-                        <h3>Weitere Felder</h3>
+                        <h3>@T($"More fields")</h3>
                         @Fields(_fields.Where(f => !f.IsKnown))
                     }
                     @if (_found.Values.Length >= MaxValues)
                     {
-                        <p class="nebentext">Gezeigt sind nur die ersten @MaxValues Angaben. Entfernt werden alle.</p>
+                        <p class="nebentext">@T($"Only the first {MaxValues} entries are shown. All are removed.")</p>
                     }
                 </div>
             }
@@ -130,7 +132,7 @@ else
         }
         catch (JSException)
         {
-            _error = "Die Seite ist nicht vollständig geladen. Lade sie neu.";
+            _error = T($"The page did not load completely. Reload it.");
             StateHasChanged();
         }
     }
@@ -161,7 +163,7 @@ else
     {
         if (count > 1)
         {
-            _error = "Bitte nur ein Dokument auf einmal.";
+            _error = T($"Only one document at a time, please.");
             StateHasChanged();
             return;
         }
@@ -169,7 +171,7 @@ else
         (_name, _size, _found, _result, _error, _removing) = (name, size, null, null, null, false);
         _reading = size <= MaxBytes;
         if (!_reading)
-            _error = "Mehr als 30 MB gehen nicht.";
+            _error = T($"More than 30 MB is not possible.");
         StateHasChanged();
         if (!_reading)
             return;
@@ -182,11 +184,16 @@ else
         {
             _found = found;
             _fields = DocumentFields.From(found);
-            Session.Announce($"{name}: {(_fields.Count == 0 ? "keine Metadaten" : _fields.Count == 1 ? "1 Angabe gefunden" : $"{_fields.Count} Angaben gefunden")}");
+            Session.Announce(_fields.Count switch
+            {
+                0 => T($"{name}: no metadata"),
+                1 => T($"{name}: 1 entry found"),
+                _ => T($"{name}: {_fields.Count} entries found"),
+            });
         }
         else
         {
-            _error = result.Explain("Wähl das Dokument noch einmal aus.");
+            _error = result.Explain(T($"Choose the document again."));
         }
         StateHasChanged();
     }
@@ -204,25 +211,26 @@ else
         _removing = false;
         if (result.Status != 200)
         {
-            _error = result.Explain("Klick noch einmal auf „Alle entfernen“.");
+            _error = result.Explain(T($"Click “Remove all” again."));
             return;
         }
         var ending = Path.GetExtension(_name);
         // Entscheidend ist der Inhalt, die Endung kann fehlen oder falsch sein.
         if (!ending.Equals($".{type}", StringComparison.OrdinalIgnoreCase))
             ending = $".{type}";
-        var name = $"{(Path.GetExtension(_name) == ending ? Path.GetFileNameWithoutExtension(_name) : _name)}-bereinigt{ending}";
+        var plain = Path.GetExtension(_name) == ending ? Path.GetFileNameWithoutExtension(_name) : _name;
+        var name = T($"{plain}-cleaned{ending}");
         try
         {
             await _script!.InvokeVoidAsync("download", name);
         }
         catch (JSException)
         {
-            _error = "Der Browser hat das Herunterladen nicht erlaubt.";
+            _error = T($"The browser did not allow the download.");
             return;
         }
         _result = name;
-        Session.Announce($"Fertig: {name}");
+        Session.Announce(T($"Done: {name}"));
     }
 
     // Ohne die Angaben hier fehlten die inneren Typen in der veröffentlichten Fassung.

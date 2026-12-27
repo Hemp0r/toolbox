@@ -1,11 +1,16 @@
 {
-  "contract": "1.0",
+  "contract": "1.1",
   "id": "snippets",
   "name": "Snippets",
-  "description": "Text von einem Gerät senden und auf einem anderen holen.",
-  "version": "1.0.0",
+  "description": "Send text from one device and get it on another.",
+  "version": "1.1.0",
   "run": "Toolbox.Snippets.dll",
   "page": "web/index.html",
   "dataVersion": 1,
-  "cleanupHours": 24
+  "cleanupHours": 24,
+  "translations": {
+    "de": {
+      "description": "Text von einem Gerät senden und auf einem anderen holen."
+    }
+  }
 }

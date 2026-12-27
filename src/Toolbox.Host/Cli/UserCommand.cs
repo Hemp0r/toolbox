@@ -12,7 +12,7 @@ namespace Toolbox.Host.Cli;
 /// </summary>
 public static class UserCommand
 {
-    private const string Usage = "Aufruf: toolbox user list | disable <name|id> | enable <name|id> | admin <name|id> | unadmin <name|id>";
+    private const string Usage = "Usage: toolbox user list | disable <name|id> | enable <name|id> | admin <name|id> | unadmin <name|id>";
 
     /// <param name="args">Alles nach "user".</param>
     /// <returns>0 bei Erfolg, 1 bei Fehler.</returns>
@@ -23,7 +23,7 @@ public static class UserCommand
 
         var data = new DataDirectory(config["Data:Directory"] ?? "/data");
         if (!File.Exists(data.DatabaseFile))
-            return Fail(error, $"Keine Datenbank gefunden: {data.DatabaseFile}");
+            return Fail(error, $"No database found: {data.DatabaseFile}");
 
         var options = new DbContextOptionsBuilder<CoreDbContext>();
         CoreDbContext.Configure(options, new SqliteConnectionStringBuilder
@@ -45,7 +45,7 @@ public static class UserCommand
         }
         catch (Exception ex) when (ex is DbException or DbUpdateException)
         {
-            return Fail(error, $"Datenbankfehler bei {data.DatabaseFile}: {ex.GetBaseException().Message}");
+            return Fail(error, $"Database error at {data.DatabaseFile}: {ex.GetBaseException().Message}");
         }
     }
 
@@ -67,15 +67,14 @@ public static class UserCommand
 
         if (users is [])
         {
-            Fail(error, $"Kein Nutzer mit dem Namen oder der ID \"{nameOrId}\".");
+            Fail(error, $"No user with the name or ID \"{nameOrId}\".");
             return null;
         }
 
         var hint = users.Any(u => u.Id == id)
-            ? "Das ist eine ID und zugleich ein Name: den einen Nutzer über seinen Namen ansprechen, "
-                + "den anderen über seine ID."
-            : "Bitte die ID verwenden.";
-        Fail(error, $"\"{nameOrId}\" passt auf mehrere Nutzer, nichts geändert. {hint}\n"
+            ? "This is an ID and also a name: address one user by name and the other by ID."
+            : "Please use the ID.";
+        Fail(error, $"\"{nameOrId}\" matches several users, nothing changed. {hint}\n"
             + string.Join('\n', users.Select(Describe)));
         return null;
     }
@@ -86,10 +85,9 @@ public static class UserCommand
         await db.SaveChangesAsync();
         await output.WriteLineAsync((admin, user.Disabled) switch
         {
-            (true, false) => $"\"{user.Name}\" ist Admin.",
-            (true, true) => $"\"{user.Name}\" ist Admin, aber gesperrt. Es gilt erst nach \"toolbox user enable\".",
-            _ => $"\"{user.Name}\" ist kein ernannter Admin mehr. "
-                + "Wer in der Gruppe aus \"Auth:AdminGroup\" steht, bleibt es trotzdem.",
+            (true, false) => $"\"{user.Name}\" is an admin.",
+            (true, true) => $"\"{user.Name}\" is an admin, but blocked. This only takes effect after \"toolbox user enable\".",
+            _ => $"\"{user.Name}\" is no longer an appointed admin. Members of the group in \"Auth:AdminGroup\" still are.",
         });
         return 0;
     }
@@ -99,7 +97,7 @@ public static class UserCommand
         // Sonst beendete "enable" die Sitzungen und Tokens eines Nutzers, der gar nicht gesperrt war.
         if (!disable && !user.Disabled)
         {
-            await output.WriteLineAsync($"\"{user.Name}\" ist nicht gesperrt.");
+            await output.WriteLineAsync($"\"{user.Name}\" is not blocked.");
             return 0;
         }
 
@@ -112,14 +110,14 @@ public static class UserCommand
         await transaction.CommitAsync();
 
         await output.WriteLineAsync(disable
-            ? $"\"{user.Name}\" ist gesperrt. Sitzungen und Tokens sind ungültig."
-            : $"\"{user.Name}\" ist entsperrt und kann sich neu anmelden.");
+            ? $"\"{user.Name}\" is blocked. Sessions and tokens are invalid."
+            : $"\"{user.Name}\" is unblocked and can sign in again.");
         return 0;
     }
 
     private static string Describe(User user)
-        => $"{user.Name}  {(user.Disabled ? "gesperrt" : "aktiv")}  seit {user.CreatedAt:yyyy-MM-dd}  {user.Id}"
-            + (user.IsAdmin ? "  Admin" : "");
+        => $"{user.Name}  {(user.Disabled ? "blocked" : "active")}  since {user.CreatedAt:yyyy-MM-dd}  {user.Id}"
+            + (user.IsAdmin ? "  admin" : "");
 
     private static int Fail(TextWriter error, string message)
     {

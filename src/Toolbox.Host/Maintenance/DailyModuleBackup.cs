@@ -43,7 +43,7 @@ public sealed class DailyModuleBackup(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                logger.LogError(ex, "Die Daten von Modul {ModuleId} ließen sich nicht sichern", module.Id);
+                logger.LogError(ex, "The data of module {ModuleId} could not be backed up", module.Id);
             }
         }
     }

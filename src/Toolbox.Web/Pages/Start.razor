@@ -10,15 +10,15 @@
 @if (_empty)
 {
     <section class="neu">
-        <h1>Noch kein Modul da</h1>
+        <h1>@T($"No module yet")</h1>
         <div class="hinweis">
             @if (Rights.Me is { Admin: true })
             {
-                <span>Unter <a href="module">Module</a> installierst du eins oder schaltest es ein.</span>
+                <span>@Rich($"Install one or turn one on under {Link("module", T($"Modules"))}.")</span>
             }
             else
             {
-                <span>Frag einen Admin nach einem Modul für dich.</span>
+                <span>@T($"Ask an admin for a module for you.")</span>
             }
         </div>
     </section>
@@ -29,13 +29,13 @@ else if (_error is not null)
         <h1>Toolbox</h1>
         <p class="fehler" role="alert">@_error</p>
         <div class="knoepfe">
-            <button type="button" class="knopf-rand" disabled="@_busy" @onclick="RetryAsync">Noch einmal versuchen</button>
+            <button type="button" class="knopf-rand" disabled="@_busy" @onclick="RetryAsync">@T($"Try again")</button>
         </div>
     </section>
 }
 else
 {
-    <p class="laden">Wird geladen …</p>
+    <p class="laden">@T($"Loading …")</p>
 }
 
 @code {

@@ -6,18 +6,18 @@ namespace Toolbox.Web;
 /// <summary>Was die Verwaltung über Module sagt.</summary>
 public static class ModuleTexts
 {
-    public const string SwitchedOff = "Webseite, API und KI-Agenten erreichen es dann nicht mehr. Die Daten bleiben.";
+    public static string SwitchedOff => T($"The website, API and AI agents can then no longer reach it. The data stays.");
 
-    public const string Unprotected =
-        "Dieser Server kann Module nicht abschotten. Ein Modul kann dann alles lesen und ändern, was die Toolbox kann.";
+    public static string Unprotected =>
+        T($"This server cannot isolate modules. A module can then read and change everything that Toolbox can.");
 
     /// <summary>Bei Paketen der Name aus dem Paket. Er stammt vom Autor und gehört deshalb in ein bdi.</summary>
     public static string Title(this ManagedModule module) => module.Package?.Name ?? ModuleNames.Title(module.Id);
 
     public static string State(this ManagedModule module)
-        => !module.Rules.Enabled ? "abgeschaltet"
-            : module.Pending ? "wird eingerichtet"
-            : module.Active ? "aktiv" : "läuft nicht";
+        => !module.Rules.Enabled ? T($"off")
+            : module.Pending ? T($"being set up")
+            : module.Active ? T($"active") : T($"not running");
 
     /// <summary>Ob das Modul läuft, aber niemand hineinkommt. Ausgeschaltete Gruppen und Gesperrte zählen nicht.</summary>
     public static bool IsForNobody(this ModuleRules rules, ModuleOverview overview)
@@ -30,15 +30,16 @@ public static class ModuleTexts
     {
         const int shown = 3;
         List<string> names = [.. groups, .. overview.Users.Where(user => users.Contains(user.Id)).Select(user => user.Name)];
-        return names.Count == 0 ? "niemand"
-            : string.Join(", ", names.Take(shown)) + (names.Count > shown ? $" und {names.Count - shown} weitere" : "");
+        return names.Count == 0 ? T($"nobody")
+            : names.Count <= shown ? string.Join(", ", names)
+            : T($"{string.Join(", ", names.Take(shown))} and {names.Count - shown} more");
     }
 
     public static string Text(this PackageSource source) => source switch
     {
-        PackageSource.Image => "mit der Toolbox geliefert",
-        PackageSource.Catalog => "Katalog der Toolbox",
-        _ => "hochgeladen",
+        PackageSource.Image => T($"shipped with Toolbox"),
+        PackageSource.Catalog => T($"Toolbox catalog"),
+        _ => T($"uploaded"),
     };
 
     /// <summary>Was sich installieren lässt, nach Namen. Je Modul nur die höchste Version, solange der Katalog erreichbar ist.</summary>
@@ -51,7 +52,7 @@ public static class ModuleTexts
         offers.RemoveAll(offer => offer.Version is null && image.Any(package => package.Id == offer.Id));
         return [.. image.Select(package => (Name: package.Name, Row: ((PackagePreview?)package, (CatalogOffer?)null)))
             .Concat(offers.Select(offer => (offer.Name, Row: ((PackagePreview?)null, (CatalogOffer?)offer))))
-            .OrderBy(entry => entry.Name, StringComparer.Create(CultureInfo.GetCultureInfo("de"), ignoreCase: true))
+            .OrderBy(entry => entry.Name, StringComparer.Create(CultureInfo.CurrentCulture, ignoreCase: true))
             .Select(entry => entry.Row)];
     }
 
@@ -68,15 +69,15 @@ public static class ModuleTexts
     }
 
     /// <param name="right">Aus module.json.</param>
-    public static string Right(string right) => right == "network" ? "Verbindungen ins Netz" : right;
+    public static string Right(string right) => right == "network" ? T($"Network connections") : right;
 
     public static string Text(this InstallStep step) => step switch
     {
-        InstallStep.Downloading => "Programme werden geladen",
-        InstallStep.Waiting => "wartet auf laufende Anfragen",
-        InstallStep.BackingUp => "Daten werden gesichert",
-        InstallStep.Migrating => "Daten werden umgestellt",
-        InstallStep.Starting => "wird zur Probe gestartet",
-        _ => "wird vorbereitet",
+        InstallStep.Downloading => T($"Programs are being downloaded"),
+        InstallStep.Waiting => T($"waiting for running requests"),
+        InstallStep.BackingUp => T($"Data is being backed up"),
+        InstallStep.Migrating => T($"Data is being converted"),
+        InstallStep.Starting => T($"starting as a test"),
+        _ => T($"being prepared"),
     };
 }

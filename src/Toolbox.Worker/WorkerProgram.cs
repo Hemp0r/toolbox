@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Text;
+using Toolbox.Texts;
 
 namespace Toolbox.Worker;
 
@@ -9,6 +10,10 @@ namespace Toolbox.Worker;
 /// <param name="status">Der HTTP-Status der Antwort.</param>
 public sealed class WorkerException(string message, int status = 400) : Exception(message)
 {
+    public WorkerException(Text explanation, int status = 400) : this(explanation.ToString(), status)
+    {
+    }
+
     public int Status { get; } = status;
 }
 
@@ -25,6 +30,9 @@ public static partial class WorkerProgram
     /// <summary>Das erste Byte der Ausgabe: danach folgen Status, Zeilenumbruch und Meldung.</summary>
     public const byte Rejection = 1;
 
+    /// <summary>Die Umgebungsvariable mit der Sprache des Nutzers, "en" oder "de". Sie fehlt, wenn eine ältere Toolbox startet.</summary>
+    public const string Language = "TOOLBOX_LANGUAGE";
+
     /// <summary>Erledigt genau eine Aufgabe. Der Rückgabewert ist der von <c>Main</c>.</summary>
     /// <param name="args">Die von <c>Main</c>. Das letzte ist die Länge der Eingabe, 0 für unbekannt.</param>
     /// <param name="work">
@@ -36,11 +44,13 @@ public static partial class WorkerProgram
         if (args is not [.. var arguments, var last]
             || !int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out var length))
         {
-            Console.Error.WriteLine("Dieses Programm startet nur die Toolbox.");
+            Console.Error.WriteLine("This program is started by Toolbox only.");
             return 2;
         }
 
         PreferToDie();
+        if (Environment.GetEnvironmentVariable(Language) is { Length: > 0 } language)
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
         using var stdout = Console.OpenStandardOutput();
         var output = new Output(stdout);
         try

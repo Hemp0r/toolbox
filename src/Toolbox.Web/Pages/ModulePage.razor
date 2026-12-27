@@ -22,7 +22,7 @@ else if (_missing || _error is not null)
     else
     {
         <p class="fehler" role="alert">@_error</p>
-        <button type="button" class="knopf-rand" @onclick="LoadAsync">Noch einmal versuchen</button>
+        <button type="button" class="knopf-rand" @onclick="LoadAsync">@T($"Try again")</button>
     }
 }
 

@@ -35,8 +35,7 @@ public static class MigrationLock
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new InvalidOperationException(
-                $"Migrationssperre \"{path}\" nicht zu bekommen: ein anderer Prozess migriert gerade "
-                + "denselben Datenordner, oder die Rechte an der Datei fehlen.",
+                $"Could not get the migration lock \"{path}\": another process is migrating the same data folder, or permissions on the file are missing.",
                 ex);
         }
     }

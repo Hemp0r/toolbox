@@ -15,7 +15,7 @@ public sealed class PreMigrationBackup(DataDirectory data, Backups backups, ILog
             return;
 
         var backup = await backups.CreateAsync("pre-migration", ct);
-        logger.LogInformation("Sicherung vor der Migration: {Backup}", backup);
+        logger.LogInformation("Backup before the migration: {Backup}", backup);
         // Erst nach gelungener Sicherung merken.
         await File.WriteAllTextAsync(RecordFile, record, ct);
     }

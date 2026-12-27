@@ -20,7 +20,7 @@ public sealed class ImageUpdates(
         catch (Exception ex)
         {
             if (!stoppingToken.IsCancellationRequested)
-                logger.LogError(ex, "Die Pakete im Image ließen sich nicht lesen");
+                logger.LogError(ex, "The packages in the image could not be read");
             return;
         }
 
@@ -34,7 +34,7 @@ public sealed class ImageUpdates(
             {
                 if (stoppingToken.IsCancellationRequested)
                     return;
-                logger.LogError(ex, "{File} ließ sich nicht einspielen", package.File);
+                logger.LogError(ex, "{File} could not be installed", package.File);
             }
     }
 

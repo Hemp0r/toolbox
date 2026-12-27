@@ -9,22 +9,22 @@ namespace Toolbox.Host.Processes;
 internal static class ModuleErrors
 {
     public static RejectedException NotStarting(InstalledModule module) => new(
-        $"„{module.Name}“ startet gerade nicht. Versuch es gleich noch einmal.", StatusCodes.Status503ServiceUnavailable);
+        T($"“{module.Name}” cannot be started right now. Try again in a moment."), StatusCodes.Status503ServiceUnavailable);
 
     public static RejectedException StillStarting(InstalledModule module) => new(
-        $"„{module.Name}“ startet noch. Versuch es gleich noch einmal.", StatusCodes.Status503ServiceUnavailable);
+        T($"“{module.Name}” is still starting. Try again in a moment."), StatusCodes.Status503ServiceUnavailable);
 
-    public static RejectedException Updating(string name) => new(
-        $"„{name}“ wird gerade aktualisiert. Versuch es gleich noch einmal.", StatusCodes.Status503ServiceUnavailable);
+    public static RejectedException Updating(Text name) => new(
+        T($"“{name}” is being updated. Try again in a moment."), StatusCodes.Status503ServiceUnavailable);
 
     /// <summary>Entfernt oder abgeschaltet, während jemand wartete. Sonst antwortet schon die Route so.</summary>
-    public static RejectedException Missing() => new("Dieses Modul gibt es hier nicht.", StatusCodes.Status404NotFound);
+    public static RejectedException Missing() => new(T($"This module does not exist here."), StatusCodes.Status404NotFound);
 
     public static RejectedException TooSlow(InstalledModule module) => new(
-        $"„{module.Name}“ hat nicht rechtzeitig geantwortet.", StatusCodes.Status504GatewayTimeout);
+        T($"“{module.Name}” did not answer in time."), StatusCodes.Status504GatewayTimeout);
 
     public static RejectedException Crashed(InstalledModule module) => new(
-        $"„{module.Name}“ ist abgestürzt. Versuch es noch einmal.", StatusCodes.Status502BadGateway);
+        T($"“{module.Name}” crashed. Try again."), StatusCodes.Status502BadGateway);
 }
 
 internal static class ModuleCaller
@@ -40,6 +40,6 @@ internal static class ModuleCaller
         request.Headers.Add(ModuleProtocol.Roles, roles);
 
         string Claim(string type) => user.FindFirstValue(type)
-            ?? throw new InvalidOperationException("Ohne angemeldeten Nutzer geht keine Anfrage an ein Modul.");
+            ?? throw new InvalidOperationException("No request reaches a module without a signed-in user.");
     }
 }

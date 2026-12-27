@@ -32,8 +32,8 @@ public sealed class WindowsHotkeys : IHotkeys
         error = failure switch
         {
             0 => null,
-            AlreadyRegistered => "Eine andere App benutzt diese Kombination schon.",
-            _ => $"Windows nimmt diese Kombination nicht an ({failure}).",
+            AlreadyRegistered => T($"Another app already uses this shortcut."),
+            _ => T($"Windows does not accept this shortcut ({failure})."),
         };
         return failure == 0;
     }
@@ -107,7 +107,7 @@ public sealed class WindowsHotkeys : IHotkeys
                         work();
             }
         })
-        { IsBackground = true, Name = "Tastenkürzel" }.Start();
+        { IsBackground = true, Name = "Shortcuts" }.Start();
         return started.Task.GetAwaiter().GetResult();
     }
 

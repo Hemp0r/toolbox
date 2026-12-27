@@ -1,13 +1,13 @@
 <div class="hinweis">
     @if (Module is null)
     {
-        <strong>Das Modul „@Id“ ist nicht verfügbar.</strong>
-        <span>Es ist abgeschaltet oder für dich nicht freigegeben.</span>
+        <strong>@T($"The module “{Id}” is not available.")</strong>
+        <span>@T($"It is turned off or not available to you.")</span>
     }
     else
     {
-        <strong>Das Modul „<bdi>@(Module.Name ?? Id)</bdi>“ ist nicht aktiv.</strong>
-        <span>Solange es nicht läuft, geht hier nichts.</span>
+        <strong>@Rich($"The module “{Bdi(Module.Name ?? Id)}” is not active.")</strong>
+        <span>@T($"Nothing works here while it is not running.")</span>
         @if (Module.Error is { } error)
         {
             <span>@error</span>

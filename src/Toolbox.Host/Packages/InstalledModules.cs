@@ -22,7 +22,7 @@ public enum PackageSource
 /// <param name="State">null, wenn state.json nicht lesbar ist.</param>
 /// <param name="Manifest">null, wenn es sich nicht lesen ließ; dann steht der Grund in <paramref name="Error"/>.</param>
 public sealed record InstalledModule(
-    string Id, string Folder, string TempFolder, ModuleManifest? Manifest, PackageState? State, string? Error)
+    string Id, string Folder, string TempFolder, ModuleManifest? Manifest, PackageState? State, Text? Error)
 {
     /// <summary>Für das Modul nur lesbar.</summary>
     public string PackageFolder => Path.Combine(Folder, "packages", Current.FolderName);
@@ -40,12 +40,12 @@ public sealed record InstalledModule(
     public string Socket => Path.Combine(TempFolder, "module.sock");
 
     /// <summary>Wie das Modul für Nutzer heißt.</summary>
-    public string Name => Manifest?.Name ?? Id;
+    public Text Name => Manifest?.Name ?? Text.Verbatim(Id);
 
     /// <summary>Im Zweifel fremd.</summary>
     public PackageSource Source => State?.Current?.Source ?? PackageSource.Upload;
 
-    private InstalledVersion Current => State?.Current ?? throw new InvalidOperationException($"Das Modul \"{Id}\" kann nicht laufen.");
+    private InstalledVersion Current => State?.Current ?? throw new InvalidOperationException($"The module \"{Id}\" cannot run.");
 }
 
 /// <summary>Findet beim Start, was unter Modules:Directory installiert ist.</summary>
@@ -68,7 +68,7 @@ public static class InstalledModules
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogError(ex, "Der Ordner {Directory} ist nicht lesbar, installierte Module fehlen", storage.Root);
+            logger.LogError(ex, "The folder {Directory} is not readable, installed modules are missing", storage.Root);
             return [];
         }
 
@@ -81,7 +81,7 @@ public static class InstalledModules
                 continue;
             if (!ModuleCatalog.IsValidId(id) || !File.Exists(Path.Combine(folder, PackageState.FileName)))
             {
-                logger.LogWarning("{Folder} ist kein installiertes Modul und wird übersprungen", folder);
+                logger.LogWarning("{Folder} is not an installed module and is skipped", folder);
                 continue;
             }
 
@@ -90,9 +90,9 @@ public static class InstalledModules
             if (module is { Error: null, State.Removed: true })
                 continue;
             if (module.Error is not null)
-                logger.LogError("Modul {ModuleId} kann nicht laufen: {Error}", id, module.Error);
+                logger.LogError("Module {ModuleId} cannot run: {Error}", id, module.Error);
             else
-                logger.LogInformation("Modul {ModuleId} {Version} ist installiert", id, module.Manifest!.Version);
+                logger.LogInformation("Module {ModuleId} {Version} is installed", id, module.Manifest!.Version);
             modules.Add(module);
         }
 
@@ -106,8 +106,7 @@ public static class InstalledModules
     {
         if (ids.Count > 0 && protection is not { Files: true, Network: true, Signals: true })
             logger.LogWarning(
-                "Dieser Server schottet Module nur zum Teil ab. Dateien: {Files}, Netz: {Network}, Signale: {Signals}. "
-                    + "Betrifft: {Modules}",
+                "This server only isolates modules in part. Files: {Files}, network: {Network}, signals: {Signals}. Affected: {Modules}",
                 protection.Files, protection.Network, protection.Signals, string.Join(", ", ids));
     }
 
@@ -122,19 +121,19 @@ public static class InstalledModules
         }
         catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
         {
-            return module with { Error = ex.Message };
+            return module with { Error = Text.From(ex) };
         }
         module = module with { State = state };
         // Beim Start schon einmal versucht, siehe InstallRecovery.
         if (state?.Pending is { } pending)
             return module with
             {
-                Error = $"Der Wechsel auf {pending.To.Version} wurde abgebrochen, und der alte Stand ließ sich nicht herstellen"
-                    + (pending.Backup is { } backup ? $" (Sicherung {backup})." : ".")
-                    + " Schaffe Platz, falls der Datenträger voll ist, und starte die Toolbox neu.",
+                Error = pending.Backup is { } backup
+                    ? T($"The change to {pending.To.Version} was interrupted, and the previous state could not be restored (backup {backup}). Free up space if the disk is full, and restart Toolbox.")
+                    : T($"The change to {pending.To.Version} was interrupted, and the previous state could not be restored. Free up space if the disk is full, and restart Toolbox."),
             };
         return state?.Current is not null ? Read(storage, id, state)
-            : state is { Removed: true } ? module : module with { Error = "Die Installation wurde nicht fertig." };
+            : state is { Removed: true } ? module : module with { Error = T($"The installation was not completed.") };
     }
 
     /// <summary>Dasselbe für einen Zustand, der noch nicht gilt.</summary>
@@ -147,19 +146,19 @@ public static class InstalledModules
         {
             var file = Path.Combine(module.PackageFolder, ModuleManifest.FileName);
             if (!File.Exists(file))
-                return module with { Error = $"Das Paket der Version {version} fehlt." };
+                return module with { Error = T($"The package of version {version} is missing.") };
 
             var manifest = ModuleManifest.Parse(File.ReadAllBytes(file));
             if (manifest.Id != id || manifest.Version.ToString() != version)
                 return module with
                 {
-                    Error = $"Im Paket steht \"{manifest.Id}\" {manifest.Version}, installiert ist \"{id}\" {version}.",
+                    Error = T($"The package says \"{manifest.Id}\" {manifest.Version}, but \"{id}\" {version} is installed."),
                 };
             return module with { Manifest = manifest, Error = FindError(storage, manifest, module.Source) };
         }
         catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
         {
-            return module with { Error = ex.Message };
+            return module with { Error = Text.From(ex) };
         }
     }
 
@@ -167,17 +166,16 @@ public static class InstalledModules
         => new(id, storage.FolderOf(id), Path.Combine(storage.TempRoot, id), null, state, null);
 
     /// <returns>Warum dieses Paket auf diesem Server nicht laufen darf; null, wenn nichts dagegen spricht.</returns>
-    internal static string? FindError(ModuleStorage storage, ModuleManifest manifest, PackageSource source)
+    internal static Text? FindError(ModuleStorage storage, ModuleManifest manifest, PackageSource source)
     {
         if (manifest.Arch is { } needed && needed != Arch)
-            return $"Das Paket läuft nur auf {needed}, dieser Server ist {Arch}.";
+            return T($"The package only runs on {needed}, this server is {Arch}.");
         if (PackageDownloads.FindMissing(manifest.Downloads, Arch) is { } missing)
-            return PackageDownloads.Missing(missing, Arch).Message;
+            return PackageDownloads.Missing(missing, Arch).Explanation;
         // Was mit dem Image kam, ist so vertrauenswürdig wie der Kern selbst.
         return source == PackageSource.Upload && manifest.Run is not null
             && !storage.Protection.Files && !storage.AllowUnprotected
-                ? "Dieser Server kann Module nicht abschotten. Module aus fremden Quellen laufen nur mit "
-                    + "Modules__AllowUnprotected=true."
+                ? T($"This server cannot isolate modules. Modules from other sources only run with Modules__AllowUnprotected=true.")
                 : null;
     }
 }

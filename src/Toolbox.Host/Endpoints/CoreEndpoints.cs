@@ -85,12 +85,12 @@ public static class CoreEndpoints
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             // Die Meldung nennt den Fehler von Authelia, aber weder Secret noch Anmeldedaten.
-            logging.CreateLogger(typeof(CoreEndpoints)).LogWarning(ex, "Anmeldung bei Authelia nicht möglich");
+            logging.CreateLogger(typeof(CoreEndpoints)).LogWarning(ex, "Cannot sign in with Authelia");
             // Die angefangene Anmeldung hat schon Cookies gesetzt.
             context.Response.Clear();
             return Results.Problem(
-                title: "Anmeldung nicht möglich",
-                detail: "Authelia ist nicht erreichbar oder weist die Toolbox ab. Die Ursache steht im Log.",
+                title: T($"Cannot sign in").ToString(),
+                detail: T($"Authelia is not reachable or rejects Toolbox. The log states the reason.").ToString(),
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         }
     }

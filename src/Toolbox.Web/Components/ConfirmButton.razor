@@ -1,10 +1,10 @@
-@* Fragt an Ort und Stelle nach. Der Fokus springt auf "Abbrechen", damit zweimal Enter nichts löscht. *@
+@* Fragt an Ort und Stelle nach. Der Fokus springt auf „Abbrechen“, damit zweimal Enter nichts löscht. *@
 @if (_asking)
 {
     <div class="rueckfrage" role="group" aria-label="@Question">
         <span>@Question</span>
         <button type="button" class="@Style" aria-describedby="@DescribedBy" @onclick="ConfirmAsync">@Label</button>
-        <button type="button" class="knopf-rand" @ref="_cancel" aria-describedby="@DescribedBy" @onclick="() => Ask(false)">Abbrechen</button>
+        <button type="button" class="knopf-rand" @ref="_cancel" aria-describedby="@DescribedBy" @onclick="() => Ask(false)">@T($"Cancel")</button>
     </div>
 }
 else

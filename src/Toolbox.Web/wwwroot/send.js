@@ -17,7 +17,7 @@ export async function send(url, parts, signal, types) {
         response = await fetch(url, {
             method: 'POST',
             body: new Blob(parts),
-            headers: { 'Content-Type': 'application/octet-stream' },
+            headers: { 'Accept-Language': toolbox.language, 'Content-Type': 'application/octet-stream' },
             // Eine Weiterleitung zum Login ist keine Antwort auf die Datei.
             redirect: 'manual',
             signal,

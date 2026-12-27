@@ -103,7 +103,7 @@ static void allow(int rules, uint64_t known, const char *path, uint64_t access, 
     }
     rule.allowed = access & known & (S_ISDIR(info.st_mode) ? ~0ull : FS_FILE);
     if (syscall(NR_ADD_RULE, rules, RULE_PATH, &rule, 0) != 0)
-        fail("Regel für %s", path);
+        fail("rule for %s", path);
     close(rule.parent);
 }
 
@@ -116,13 +116,13 @@ static int create_rules(int abi, bool network) {
     // Ältere Kernel nehmen die längere Struktur an, solange die ihnen unbekannten Felder 0 sind.
     int rules = (int)syscall(NR_CREATE_RULESET, &set, sizeof set, 0);
     if (rules < 0)
-        fail("Regeln anlegen");
+        fail("creating the rules");
     return rules;
 }
 
 static void restrict_self(int rules) {
     if (syscall(NR_RESTRICT_SELF, rules, 0) != 0)
-        fail("Regeln anwenden");
+        fail("applying the rules");
     close(rules);
 }
 
@@ -180,7 +180,7 @@ static int check(void) {
         if (child == 0)
             _exit(try_out(abi));
         if (child < 0 || waitpid(child, &status, 0) != child)
-            fail("Ausprobieren");
+            fail("trying it out");
         // Mit 126 ist eine Regel gescheitert, also ist auf keine Verlass.
         if (WIFEXITED(status) && WEXITSTATUS(status) != 126)
             result = WEXITSTATUS(status);
@@ -196,7 +196,7 @@ static void prefer_as_victim(void) {
     // Wird der Speicher knapp, trifft es das Modul vor dem Kern, aber nach den schweren Aufgaben mit 1000.
     int fd = open("/proc/self/oom_score_adj", O_WRONLY | O_CLOEXEC);
     if (fd < 0 || write(fd, "500", 3) != 3)
-        fputs("module-starter: oom_score_adj ließ sich nicht setzen\n", stderr);
+        fputs("module-starter: could not set oom_score_adj\n", stderr);
     close(fd);
 }
 
@@ -277,21 +277,21 @@ int main(int count, char **arguments) {
         else if (strcmp(name, "--write") == 0 && writes < MAX_WRITE && i + 1 < count)
             write_to[writes++] = arguments[++i];
         else
-            fail("unerwartet: %s", name);
+            fail("unexpected: %s", name);
     }
     char **program = arguments + i + 1;
     if (i + 1 >= count || package == NULL)
-        fail("--package und ein Programm fehlen");
+        fail("--package and a program are missing");
 
     // Nichts vom Kern mitnehmen, etwa eine offene Datenbank: Landlock prüft nur das Öffnen.
     if (syscall(SYS_close_range, 3u, ~0u, 0u) != 0 && errno != ENOSYS)
-        fail("Dateien schließen");
+        fail("closing files");
     no_new_privileges();
 
     int abi = landlock_abi();
     if (abi < ABI_FILES && !unprotected) {
         errno = 0;
-        fail("Dieser Server kann Module nicht abschotten.");
+        fail("This server cannot isolate modules.");
     }
 
     // Verwaiste Enkel kommen damit zum Starter statt zum Kern, auch aus einer eigenen Sitzung.

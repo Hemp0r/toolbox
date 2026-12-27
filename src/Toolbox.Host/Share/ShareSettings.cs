@@ -37,6 +37,5 @@ public sealed class ShareSettings
             && text.IndexOfAny(['?', '#', '@', '\\']) < 0
                 ? url.GetLeftPart(UriPartial.Authority)
                 : throw new InvalidOperationException(
-                    $"Die Einstellung \"{UrlKey}\" muss eine Adresse mit https und ohne Pfad sein, "
-                    + $"zum Beispiel https://link.example.com: \"{text}\"");
+                    $"The setting \"{UrlKey}\" must be an https address without a path, for example https://link.example.com: \"{text}\"");
 }

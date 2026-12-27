@@ -12,15 +12,15 @@ public sealed record DownloadView(string Name, string Host, long Size);
 /// <param name="NewRights">Davon neu gegenüber dem installierten.</param>
 /// <param name="Error">Warum es sich nicht einspielen lässt.</param>
 public sealed record PackagePreview(
-    string Id, string Name, string Description, string Version, PackageSource Source, string Content, string? Installed,
+    string Id, Text Name, Text Description, string Version, PackageSource Source, string Content, string? Installed,
     IReadOnlyList<string> Rights, IReadOnlyList<DownloadView> Downloads, IReadOnlyList<ModuleRole> Roles,
-    IReadOnlyList<string> NewRights, IReadOnlyList<DownloadView> NewDownloads, string? Error);
+    IReadOnlyList<string> NewRights, IReadOnlyList<DownloadView> NewDownloads, Text? Error);
 
 /// <param name="Version">null, wenn state.json nicht lesbar ist.</param>
 /// <param name="Previous">Dahin geht es zurück.</param>
 /// <param name="Available">Eine neuere aus dem Image, die nicht von selbst kommt oder noch nicht dran war.</param>
 public sealed record PackageView(
-    string Name, string? Version, PackageSource Source, string? Previous, PackagePreview? Available,
+    Text Name, string? Version, PackageSource Source, string? Previous, PackagePreview? Available,
     IReadOnlyList<string> Rights, IReadOnlyList<ModuleRole> Roles);
 
 /// <summary>Was die Seite „Module“ über Pakete zeigt.</summary>

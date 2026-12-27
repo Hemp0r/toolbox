@@ -27,7 +27,7 @@ public static class ModuleProgram
             if (settings.Mode == ModuleProtocol.ModeMigrate)
             {
                 await ModuleHost.MigrateAsync(
-                    app, settings.DataVersion ?? throw new InvalidOperationException("In module.json fehlt \"dataVersion\"."),
+                    app, settings.DataVersion ?? throw new InvalidOperationException("\"dataVersion\" is missing in module.json."),
                     CancellationToken.None);
                 return 0;
             }
@@ -60,7 +60,7 @@ public static class ModuleProgram
         })
         {
             IsBackground = true,
-            Name = "Ende der Standardeingabe",
+            Name = "End of standard input",
         };
         thread.Start();
     }

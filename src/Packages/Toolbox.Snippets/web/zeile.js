@@ -1,5 +1,6 @@
 import { api, ToolboxError } from './_toolbox/v1/sdk.js';
 import { confirmButton, copyButton, el, message } from './kit/kit.js';
+import { t } from './texte.js';
 import { ago, left } from './zeit.js';
 
 const icon = id => document.getElementById(id).content.cloneNode(true);
@@ -22,15 +23,15 @@ export function createRow(first, page) {
     const info = el('div', { class: 'zeile-info' });
     const text = el('div', { class: 'vorschau' });
     const more = el('button', {
-        type: 'button', class: 'kit-button mehr', 'aria-label': 'Mehr', 'aria-describedby': name, onclick: () => page.toggle(id),
+        type: 'button', class: 'kit-button mehr', 'aria-label': t('More'), 'aria-describedby': name, onclick: () => page.toggle(id),
     }, icon('punkte'));
     const title = el('input', {
-        type: 'text', placeholder: 'Ohne Titel', autocomplete: 'off', oninput: () => typed = title.value, onchange: rename, onblur: forget,
+        type: 'text', placeholder: t('Untitled'), autocomplete: 'off', oninput: () => typed = title.value, onchange: rename, onblur: forget,
     });
     const reason = el('div', { class: 'grund' });
     const pin = el('button', { type: 'button', class: 'kit-button', 'aria-describedby': name, onclick: togglePin });
     const deleting = el('div');
-    const edit = el('div', { class: 'bearbeiten' }, el('label', { class: 'kit-field' }, 'Titel', title), reason, pin, deleting);
+    const edit = el('div', { class: 'bearbeiten' }, el('label', { class: 'kit-field' }, t('Title'), title), reason, pin, deleting);
     const problem = el('div');
     const element = el('li', { class: 'zeile', 'data-id': id },
         el('div', { class: 'zeile-kopf' },
@@ -48,12 +49,12 @@ export function createRow(first, page) {
         info.replaceChildren(...[
             item.pinned && icon('nadel'),
             heading,
-            el('span', { class: 'wann' }, item.expiresAt === null ? 'angepinnt'
+            el('span', { class: 'wann' }, item.expiresAt === null ? t('pinned')
                 : `${ago(new Date(item.createdAt), now)}, ${left(new Date(item.expiresAt), now)}`),
         ].filter(Boolean));
         text.id = heading ? '' : name;
         text.textContent = item.preview;
-        pin.textContent = item.pinned ? 'Lösen' : 'Anpinnen';
+        pin.textContent = item.pinned ? t('Unpin') : t('Pin');
         showTitle();
     }
 
@@ -61,7 +62,7 @@ export function createRow(first, page) {
         more.setAttribute('aria-expanded', String(shown));
         edit.hidden = !shown;
         // Eine offene Rückfrage ist damit erledigt.
-        deleting.replaceChildren(confirmButton('Löschen', 'Wirklich löschen?', remove, { describedBy: name }));
+        deleting.replaceChildren(confirmButton(t('Delete'), t('Really delete?'), remove, { describedBy: name }));
     }
 
     function showTitle() {
@@ -145,7 +146,7 @@ export function createRow(first, page) {
 export function failure(error) {
     if (!(error instanceof ToolboxError))
         console.error(error);
-    return message(error.detail ?? 'Das hat nicht geklappt.', { error: true });
+    return message(error.detail ?? t('That did not work.'), { error: true });
 }
 
 async function checkAvailable() {
@@ -153,7 +154,7 @@ async function checkAvailable() {
         await api.get('?page=1&pageSize=1');
     } catch (error) {
         throw error.status !== 404 ? error : new ToolboxError({
-            status: 404, detail: 'Das Modul „Snippets“ ist nicht verfügbar. Gelöscht wurde nichts.',
+            status: 404, detail: t('The module “Snippets” is not available. Nothing was deleted.'),
         });
     }
 }

@@ -45,16 +45,16 @@ public static class ConnectEndpoints
     {
         if (!catalog.Entries.Any(e => e.Id == Module && e.IsActive)
             || !(await access.UsableAsync(user.Id, ct)).Contains(Module))
-            return Refused($"Das Modul „{Module}“ ist nicht aktiv.");
+            return Refused(T($"The module “{Module}” is not active."));
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Length > MaxNameLength
             // Unsichtbare Zeichen könnten den Namen anders aussehen lassen, als er ist.
             || request.Name.EnumerateRunes().Any(
                 r => Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format))
-            return Refused($"Der Name des Rechners fehlt, ist länger als {MaxNameLength} Zeichen oder enthält unsichtbare Zeichen.");
+            return Refused(T($"The name of the computer is missing, is longer than {MaxNameLength} characters or contains invisible characters."));
         // Die Länge schließt aus, was der Decoder sonst duldet: Leerraum und Füllzeichen.
         if (request.Challenge is not { Length: ChallengeLength } || !Base64Url.IsValid(request.Challenge, out var bytes)
             || bytes != 32)
-            return Refused("Die Challenge ist kein SHA-256 in Base64Url.");
+            return Refused(T($"The challenge is not a SHA-256 in Base64Url."));
 
         return Results.Ok(new ConnectCode(codes.Create(session, request.Challenge, request.Name)));
     }
@@ -73,7 +73,7 @@ public static class ConnectEndpoints
             || !await sessions.IsValidAsync(pending.Session, ct))
         {
             limiter.RecordFailure(address);
-            return Refused("Der Code ist ungültig oder abgelaufen. Starte das Verbinden in der Desktop-App neu.");
+            return Refused(T($"The code is invalid or has expired. Start connecting again in the desktop app."));
         }
 
         return Results.Ok(await tokens.CreateAsync(
@@ -85,6 +85,6 @@ public static class ConnectEndpoints
             ct));
     }
 
-    private static IResult Refused(string detail)
-        => Results.Problem(detail: detail, statusCode: StatusCodes.Status400BadRequest);
+    private static IResult Refused(Text detail)
+        => Results.Problem(detail: detail.ToString(), statusCode: StatusCodes.Status400BadRequest);
 }

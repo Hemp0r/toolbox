@@ -107,16 +107,7 @@ public sealed class DocumentMetadataPageTests : WebTest
     [InlineData("", "")]
     public void Dates_are_readable(string text, string expected)
     {
-        var before = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-            Assert.Equal(expected, DocumentDate.Text(text));
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = before;
-        }
+        Assert.Equal(expected, DocumentDate.Text(text));
     }
 
     [Fact]

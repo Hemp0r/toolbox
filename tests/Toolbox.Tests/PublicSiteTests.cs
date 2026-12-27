@@ -380,7 +380,7 @@ public sealed class PublicSiteTests : IDisposable
             $"--Share:Port={open}", $"--Mcp:Port={mcp}", "--Mcp:AllowedNetworks:0=192.168.1.20",
             .. enabled ? [$"--Share:Url={ToolboxFactory.ShareUrl}"] : Array.Empty<string>(),
         ]);
-        using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false });
+        using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { DefaultRequestHeaders = { { "Accept-Language", "de" } } };
 
         if (!enabled)
         {

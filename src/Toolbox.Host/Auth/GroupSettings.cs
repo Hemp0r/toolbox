@@ -9,12 +9,12 @@ public sealed record GroupSettings(bool Enabled, string? AdminGroup)
         {
             null or "" => false,
             var value when bool.TryParse(value, out var parsed) => parsed,
-            _ => throw new InvalidOperationException("Die Einstellung \"Auth:Groups\" muss \"true\" oder \"false\" sein."),
+            _ => throw new InvalidOperationException("The setting \"Auth:Groups\" must be \"true\" or \"false\"."),
         };
         var adminGroup = config["Auth:AdminGroup"]?.Trim() is { Length: > 0 } group ? group : null;
         if (adminGroup is not null && !enabled)
             throw new InvalidOperationException(
-                "Die Einstellung \"Auth:AdminGroup\" wirkt nur zusammen mit \"Auth:Groups\" = \"true\".");
+                "The setting \"Auth:AdminGroup\" only works together with \"Auth:Groups\" = \"true\".");
         return new GroupSettings(enabled, adminGroup);
     }
 }

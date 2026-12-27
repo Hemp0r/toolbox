@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using Toolbox.Host.Catalogs;
@@ -41,11 +42,11 @@ public sealed class CatalogIndexTests
         Assert.Equal("Bertas Module", index.Name);
         Assert.Empty(index.Problems);
         var module = Assert.Single(index.Modules);
-        Assert.Equal(("wetter", "Wetter", "Wetter für deinen Ort"), (module.Id, module.Name, module.Description));
+        Assert.Equal(("wetter", "Wetter", "Wetter für deinen Ort"), (module.Id, module.Name.ToString(), module.Description.ToString()));
         Assert.Equal(
             new CatalogVersion(new Version(1, 4, 0), Contract, null, new Uri("https://example.com/wetter-1.4.0.zip"), Hash, 1843200),
             Assert.Single(module.Versions));
-        Assert.Null(module.Missed(Contract, "amd64"));
+        Assert.Null(module.Missed(Contract, "amd64")?.ToString());
     }
 
     [Theory]
@@ -108,9 +109,9 @@ public sealed class CatalogIndexTests
 
         Assert.Equal(["vorher", "nachher"], index.Modules.Select(module => module.Id));
         var problem = Assert.Single(index.Problems);
-        Assert.Contains($"\"{field}\"", problem);
+        Assert.Contains($"\"{field}\"", problem.ToString());
         // Eine ungültige ID steht nicht in der Meldung, sie könnte alles enthalten.
-        Assert.Contains(field == "id" ? "Eintrag 2" : "schlecht", problem);
+        Assert.Contains(field == "id" ? "Eintrag 2" : "schlecht", problem.ToString());
     }
 
     [Theory]
@@ -136,7 +137,7 @@ public sealed class CatalogIndexTests
     {
         var index = Parse(Module("wetter", Version("1.0.0")), Module("wetter", Version("9.0.0")));
         Assert.Equal(new Version(1, 0, 0), Assert.Single(index.Modules).Best(Contract, "amd64")!.Version);
-        Assert.Contains("doppelt", Assert.Single(index.Problems));
+        Assert.Contains("doppelt", Assert.Single(index.Problems).ToString());
     }
 
     [Fact]
@@ -145,7 +146,7 @@ public sealed class CatalogIndexTests
         Assert.Single(Parse(Module("wetter", [.. Enumerable.Range(0, 20).Select(i => Version($"1.{i}.0"))])).Modules);
         var index = Parse(Module("wetter", [.. Enumerable.Range(0, 21).Select(i => Version($"1.{i}.0"))]));
         Assert.Empty(index.Modules);
-        Assert.Contains("20", Assert.Single(index.Problems));
+        Assert.Contains("20", Assert.Single(index.Problems).ToString());
     }
 
     [Theory]
@@ -174,7 +175,7 @@ public sealed class CatalogIndexTests
         var index = Parse(Module("wetter", bad, Version("1.0.0")));
 
         Assert.Equal(new Version(1, 0, 0), Assert.Single(Assert.Single(index.Modules).Versions).Version);
-        Assert.Contains($"\"{field}\"", Assert.Single(index.Problems));
+        Assert.Contains($"\"{field}\"", Assert.Single(index.Problems).ToString());
 
         // Bleibt keine Version übrig, fehlt das ganze Modul.
         Assert.Empty(Parse(Module("wetter", (JsonObject)bad.DeepClone())).Modules);
@@ -189,7 +190,7 @@ public sealed class CatalogIndexTests
 
         var module = Assert.Single(index.Modules);
         Assert.Equal([1, 2, 3], module.Versions.Select(version => version.Size).Order());
-        Assert.Contains("doppelt", Assert.Single(index.Problems));
+        Assert.Contains("doppelt", Assert.Single(index.Problems).ToString());
         // Die eigene Architektur geht vor.
         Assert.Equal(1, module.Best(Contract, "amd64")!.Size);
         Assert.Equal(2, module.Best(Contract, "arm64")!.Size);
@@ -202,7 +203,7 @@ public sealed class CatalogIndexTests
             Version("1.9.0"), Version("1.11.0", contract: "1.2"), Version("1.10.0"), Version("1.2.0"))).Modules);
 
         Assert.Equal(new Version(1, 10, 0), module.Best(Contract, "amd64")!.Version);
-        Assert.Equal("1.11.0 braucht Vertrag 1.2", module.Missed(Contract, "amd64"));
+        Assert.Equal("1.11.0 braucht Vertrag 1.2", module.Missed(Contract, "amd64")?.ToString());
         Assert.Equal(new Version(1, 11, 0), module.Best(new ContractVersion(1, 2), "amd64")!.Version);
         Assert.Null(module.Missed(new ContractVersion(1, 2), "amd64"));
     }
@@ -212,7 +213,7 @@ public sealed class CatalogIndexTests
     {
         var module = Assert.Single(Parse(Module("wetter", Version("1.0.0", arch: "arm64"))).Modules);
         Assert.Null(module.Best(Contract, "amd64"));
-        Assert.Equal("1.0.0 läuft nur auf arm64", module.Missed(Contract, "amd64"));
+        Assert.Equal("1.0.0 läuft nur auf arm64", module.Missed(Contract, "amd64")?.ToString());
         Assert.NotNull(module.Best(Contract, "arm64"));
     }
 
@@ -242,5 +243,23 @@ public sealed class CatalogIndexTests
         if (arch is not null)
             json["arch"] = arch;
         return json;
+    }
+
+    [Fact]
+    public void Catalog_shows_the_translated_description()
+    {
+        var good = Module("a");
+        good["translations"] = JsonNode.Parse("""{"de": {"description": "Auf Deutsch"}, "fr": 1}""");
+        var bad = Module("b");
+        bad["translations"] = JsonNode.Parse("""{"de": {"name": 1, "description": "Auf Deutsch"}}""");
+        var strange = Module("c");
+        strange["translations"] = "de";
+
+        var index = Parse(good, bad, strange);
+
+        Assert.Equal(["Auf Deutsch", "Auf Deutsch", "Beschreibung"], index.Modules.Select(m => m.Description.In(CultureInfo.GetCultureInfo("de"))));
+        Assert.All(index.Modules, m => Assert.Equal(("Name", "Beschreibung"),
+            (m.Name.ToString(), m.Description.In(CultureInfo.GetCultureInfo("en")))));
+        Assert.Equal("„b“: die Übersetzung von \"name\" ist ungültig.", Assert.Single(index.Problems).ToString());
     }
 }

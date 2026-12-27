@@ -28,16 +28,16 @@ public sealed record Protection(bool Files, bool Network, bool Signals)
             if (!process.WaitForExit(CheckWithin))
             {
                 process.Kill(entireProcessTree: true);
-                throw new InvalidOperationException("Keine Antwort nach 10 Sekunden.");
+                throw new InvalidOperationException("No answer after 10 seconds.");
             }
             if (process.ExitCode != 0)
-                throw new InvalidOperationException($"Er endete mit Code {process.ExitCode}.");
+                throw new InvalidOperationException($"It ended with code {process.ExitCode}.");
             return JsonSerializer.Deserialize<Protection>(output.GetAwaiter().GetResult(), Json)
-                ?? throw new JsonException("Leere Antwort.");
+                ?? throw new JsonException("Empty answer.");
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or JsonException or IOException)
         {
-            logger.LogError(ex, "Der Starter {Starter} sagt nicht, was er absperren kann. Module gelten als ungeschützt", starter);
+            logger.LogError(ex, "The starter {Starter} does not say what it can lock down. Modules are considered unprotected", starter);
             return None;
         }
     }

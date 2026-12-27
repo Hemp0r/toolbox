@@ -1,42 +1,42 @@
 @page "/module"
-@attribute [ToolPage("module", "Module")]
+@attribute [ToolPage("module", "Modules")]
 @implements IDisposable
 @inject Rights Rights
 @inject Session Session
 @inject TimeProvider Time
 @inject ToolboxClient Toolbox
 
-<PageTitle>Module – Toolbox</PageTitle>
+<PageTitle>@T($"Modules") – Toolbox</PageTitle>
 <section class="neu">
-    <h1>Module</h1>
+    <h1>@T($"Modules")</h1>
     @if (_me is { Admin: false })
     {
         <div class="hinweis">
-            <strong>Nur Admins verwalten Module.</strong>
+            <strong>@T($"Only admins manage modules.")</strong>
             @if (_me.Setup)
             {
-                <span>Admin wirst du mit der <a href="setup">Einrichtung</a>.</span>
+                <span>@Rich($"You become an admin with the {Link("setup", T($"setup"))}.")</span>
             }
-            <span>Im Container geht es mit <code>toolbox user admin &lt;name&gt;</code>.</span>
+            <span>@Rich($"In the container, {Code("toolbox user admin <name>")} does it.")</span>
         </div>
     }
     else
     {
-        <p class="nebentext einleitung">Wer ein Modul nicht benutzen darf, sieht es auch nicht.</p>
+        <p class="nebentext einleitung">@T($"People who may not use a module do not see it either.")</p>
     }
     @* Hierher springt der Fokus, wenn ein Auftrag beginnt: Der Knopf dafür ist dann weg, und so ist die Meldung zu sehen. *@
     <div class="meldung" tabindex="-1" @ref="_status">
         @if (_overview?.Job is { Done: false } running)
         {
             <div class="hinweis auftrag">
-                <strong><bdi>@TitleOf(running)</bdi> @(running.Version is null ? "wird entfernt" : running.Version)</strong>
-                <span>@(running.Version is null ? "Gleich fertig" : running.Step.Text()) …</span>
+                <strong>@(running.Version is null ? Rich($"Removing {Bdi(TitleOf(running))}") : Rich($"{Bdi(TitleOf(running))} {running.Version}"))</strong>
+                <span>@(running.Version is null ? T($"Almost done …") : $"{running.Step.Text()} …")</span>
             </div>
         }
         else if (_overview?.Job is { Error: { } failure } failed)
         {
             <div class="hinweis auftrag" role="alert">
-                <strong><bdi>@TitleOf(failed)</bdi> @(failed.Version is null ? "ließ sich nicht entfernen" : $"{failed.Version} ließ sich nicht einspielen")</strong>
+                <strong>@(failed.Version is null ? Rich($"{Bdi(TitleOf(failed))} could not be removed") : Rich($"{Bdi(TitleOf(failed))} {failed.Version} could not be installed"))</strong>
                 <span class="fehler"><bdi>@failure</bdi></span>
             </div>
         }
@@ -52,7 +52,7 @@
 }
 @if (_overview is not null)
 {
-    <section class="kasten" aria-label="Alle Module">
+    <section class="kasten" aria-label="@T($"All modules")">
         <ul>
             @foreach (var module in _overview.Modules)
             {
@@ -65,7 +65,7 @@
     @if (_overview.More() is { Count: > 0 } more)
     {
         <section class="kasten" aria-labelledby="weitere">
-            <h2 id="weitere">Weitere Module</h2>
+            <h2 id="weitere">@T($"More modules")</h2>
             <ul>
                 @foreach (var (image, offer) in more)
                 {
@@ -90,7 +90,7 @@
                                     <span class="nebentext"><bdi>@package.Description</bdi></span>
                                     <span class="nebentext herkunft">@package.Source.Text()</span>
                                 </div>
-                                <button type="button" class="knopf-rand" aria-describedby="@($"neu-{package.Id}")" @onclick="() => _chosen = package.Content">Installieren</button>
+                                <button type="button" class="knopf-rand" aria-describedby="@($"neu-{package.Id}")" @onclick="() => _chosen = package.Content">@T($"Install")</button>
                             </div>
                         }
                     </li>
@@ -101,7 +101,7 @@
     @if (_overview.Leftovers.Count > 0)
     {
         <section class="kasten" aria-labelledby="reste">
-            <h2 id="reste">Reste entfernter Module</h2>
+            <h2 id="reste">@T($"Leftovers of removed modules")</h2>
             <ul>
                 @foreach (var left in _overview.Leftovers)
                 {
@@ -109,7 +109,7 @@
                         <div class="zeile-text zeile-info"><strong id="@($"rest-{left.Id}")">@ModuleNames.Title(left.Id)</strong><span>@FileSize.Text(left.Size)</span></div>
                         @if (!Blocked)
                         {
-                            <ConfirmButton Label="Daten löschen" Question="Das lässt sich nicht zurücknehmen." DescribedBy="@($"rest-{left.Id}")" OnConfirm="() => DeleteDataAsync(left.Id)" />
+                            <ConfirmButton Label="@T($"Delete data")" Question="@T($"This cannot be undone.")" DescribedBy="@($"rest-{left.Id}")" OnConfirm="() => DeleteDataAsync(left.Id)" />
                         }
                     </li>
                 }
@@ -122,7 +122,7 @@
     }
     <section class="fuss">
         <CatalogLine Overview="_overview" Reload="async () => await ReloadAsync() ? _overview : null" />
-        <p class="nebentext">Vertrag @_overview.Contract</p>
+        <p class="nebentext">@T($"Contract {_overview.Contract}")</p>
         <ProtectionLine Value="_overview.Protection" />
         @if (_overview.AllowUpload)
         {
@@ -132,7 +132,7 @@
 }
 else if (_loadError is null && _me is not { Admin: false })
 {
-    <p class="laden">Wird geladen …</p>
+    <p class="laden">@T($"Loading …")</p>
 }
 
 @code {
@@ -221,11 +221,11 @@ else if (_loadError is null && _me is not { Admin: false })
     {
         _notice = job switch
         {
-            null => "Die Toolbox wurde währenddessen neu gestartet. Sieh nach, welche Version läuft.",
-            { Version: null } => $"{TitleOf(job)} ist entfernt.",
+            null => T($"Toolbox was restarted in the meantime. Check which version is running."),
+            { Version: null } => T($"{TitleOf(job)} is removed."),
             _ when _overview!.Modules.Any(m => m.Id == job.ModuleId && !m.Rules.Enabled)
-                => $"{TitleOf(job)} {job.Version} ist eingespielt und bleibt abgeschaltet.",
-            _ => $"{TitleOf(job)} {job.Version} läuft.",
+                => T($"{TitleOf(job)} {job.Version} is installed and stays turned off."),
+            _ => T($"{TitleOf(job)} {job.Version} is running."),
         };
         _runningTitle = null;
         Session.Announce(job?.Error ?? _notice);
@@ -274,7 +274,7 @@ else if (_loadError is null && _me is not { Admin: false })
         _leftoverError = await Session.TryAsync(async () =>
         {
             await Toolbox.DeleteModuleDataAsync(id, CancellationToken.None);
-            Session.Announce("Gelöscht");
+            Session.Announce(T($"Deleted"));
         });
         await ReloadAsync();
     }

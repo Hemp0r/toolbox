@@ -2,7 +2,7 @@ namespace Toolbox.Desktop.Services;
 
 public static class SecretStoreCheck
 {
-    public const string NotKept = "Die Anmeldung lässt sich auf diesem Rechner nicht aufbewahren.";
+    public static string NotKept => T($"The sign-in cannot be kept on this computer.");
 
     /// <summary>
     /// Probiert es mit einem eigenen Eintrag. Der vorhandene bleibt außen vor: ist er nicht freigegeben, hilft

@@ -160,9 +160,8 @@ public sealed class MacKeychain(string service) : ISecretStore
         if (status == Success)
             return;
         throw new SecretStoreException(status is UserCanceled or AuthFailed or InteractionNotAllowed
-            ? "Der Schlüsselbund gibt die Anmeldung nicht frei. Starte die App noch einmal und wähle „Immer erlauben“, "
-                + "oder melde dich hier neu an."
-            : $"Der Schlüsselbund meldet einen Fehler ({status}).");
+            ? T($"The keychain does not release the sign-in. Start the app again and choose “Always Allow”, or sign in again here.")
+            : T($"The keychain reports an error ({status})."));
     }
 
     /// <summary>Womit ein Eintrag gefunden wird, ohne Nummer alle.</summary>

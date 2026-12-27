@@ -54,10 +54,14 @@ public abstract class UiTest : IDisposable
 
     protected Settings? SavedSettings => new SettingsStore(_directory.Path).Load();
 
+    /// <summary>Was der Nutzer in seinem System eingestellt hat, das Liebste zuerst.</summary>
+    protected string[] SystemLanguages { get; set; } = ["de-DE"];
+
     /// <summary>Startet die App und führt den Test auf dem UI-Thread aus.</summary>
     protected async Task RunAsync(Func<Shell, Task> test, AppCommand command = AppCommand.Show)
         => await HeadlessUnitTestSession.GetOrStartForAssembly(typeof(UiTest).Assembly).Dispatch(async () =>
         {
+            CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = Texts.Languages.Choose(SystemLanguages);
             using var shell = new Shell(
                 new Connection(new SettingsStore(_directory.Path), Secrets, _ => Api), Clipboard,
                 new PlatformServices(Secrets, Hotkeys, Autostart), Clock, Browser);

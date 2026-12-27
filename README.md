@@ -92,7 +92,7 @@ dotnet test   # needs qpdf, on macOS: brew install qpdf
 
 ## Planned
 
-- More languages for the website, the app and the guides
+- English versions of the guides
 
 ## License
 

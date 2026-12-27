@@ -7,23 +7,21 @@ namespace Toolbox.Host.Catalogs;
 /// <param name="Version">null, wenn hier keine davon läuft. Dann sagt <paramref name="Note"/>, warum.</param>
 /// <param name="Installed">Die Version, die es ersetzt; null, wenn das Modul nicht installiert ist.</param>
 public sealed record CatalogOffer(
-    string Id, string Name, string Description, string? Version, long Size, string? Installed, string? Note);
+    string Id, Text Name, Text Description, string? Version, long Size, string? Installed, Text? Note);
 
 /// <param name="Package">Geprüft und bereit zum Bestätigen; null, solange es lädt oder nach einem Fehler.</param>
-public sealed record CatalogLoad(string Id, string Version, long Received, long Size, string? Error, PackagePreview? Package);
+public sealed record CatalogLoad(string Id, string Version, long Received, long Size, Text? Error, PackagePreview? Package);
 
 /// <param name="FetchedAt">Wann der Katalog zuletzt geantwortet hat.</param>
 /// <param name="Offers">Neues und Updates, nach Namen. Was schon aktuell ist oder genauso im Image liegt, fehlt.</param>
 /// <param name="Load">Das Paket, das sich gerade ein Admin ansieht.</param>
 public sealed record CatalogView(
-    DateTimeOffset? FetchedAt, string? Error, IReadOnlyList<string> Problems, IReadOnlyList<CatalogOffer> Offers, CatalogLoad? Load);
+    DateTimeOffset? FetchedAt, Text? Error, IReadOnlyList<Text> Problems, IReadOnlyList<CatalogOffer> Offers, CatalogLoad? Load);
 
 /// <summary>Was die Seite „Module“ vom Katalog zeigt.</summary>
 public sealed class CatalogViews(
     CatalogSource source, CatalogPackages packages, PackageStore store, ModuleCatalog modules, PackageViews views)
 {
-    private static readonly StringComparer ByName = StringComparer.Create(CultureInfo.GetCultureInfo("de"), ignoreCase: true);
-
     /// <returns>null, wenn der Katalog ausgeschaltet ist.</returns>
     public CatalogView? Describe()
     {
@@ -32,7 +30,7 @@ public sealed class CatalogViews(
         var state = source.State;
         return new CatalogView(
             state.FetchedAt, state.Error, state.Index?.Problems ?? [],
-            [.. Offers().OrderBy(offer => offer.Name, ByName).ThenBy(offer => offer.Id, StringComparer.Ordinal)],
+            [.. Offers().OrderBy(offer => offer.Name.ToString(), StringComparer.CurrentCultureIgnoreCase).ThenBy(offer => offer.Id, StringComparer.Ordinal)],
             packages.Current is { } load
                 ? new CatalogLoad(load.Id, load.Entry.Version.ToString(), load.Received, load.Entry.Size, load.Error,
                     load.Package is { } package ? views.Preview(package) : null)

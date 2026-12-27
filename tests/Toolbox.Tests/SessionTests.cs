@@ -536,7 +536,7 @@ public sealed class SessionTests : IDisposable
         Assert.Contains("Authelia", await response.Content.ReadAsStringAsync(Ct));
         Assert.False(response.Headers.Contains("Set-Cookie"));
         var log = string.Join('\n', _factory.LogMessages);
-        Assert.Contains("Anmeldung bei Authelia nicht möglich", log);
+        Assert.Contains("Cannot sign in with Authelia", log);
         Assert.DoesNotContain(secret, log);
     }
 

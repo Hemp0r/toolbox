@@ -59,8 +59,8 @@ public sealed class ModuleIntroducer(
     }
 
     /// <returns>Warum das Modul mit diesen Werkzeugen nicht laufen darf; null, wenn alles stimmt.</returns>
-    public string? FindError(InstalledModule module, ModuleInfo info)
-        => info.Tools is null ? $"Die Antwort auf {ModuleProtocol.InfoPath} ist ungültig." : mcp.FindError(module, info.Tools);
+    public Text? FindError(InstalledModule module, ModuleInfo info)
+        => info.Tools is null ? T($"The answer to {ModuleProtocol.InfoPath} is invalid.") : mcp.FindError(module, info.Tools);
 
     /// <summary>Übernimmt die Werkzeuge eines Moduls. Stimmt daran etwas nicht, läuft das ganze Modul nicht.</summary>
     private void Accept(ModuleEntry entry, ModuleInfo info)
@@ -68,7 +68,7 @@ public sealed class ModuleIntroducer(
         var error = FindError(entry.Installed!, info);
         if (error is not null)
         {
-            logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
+            logger.LogError("Module {ModuleId} not mounted: {Error}", entry.Id, error);
             mcp.Remove(entry.Id);
             entry.Fail(error);
         }
@@ -94,7 +94,7 @@ public sealed class ModuleIntroducer(
             {
                 if (stoppingToken.IsCancellationRequested)
                     return;
-                logger.LogError(ex, "Neue Module ließen sich nicht einrichten");
+                logger.LogError(ex, "New modules could not be set up");
             }
 
             using var due = new CancellationTokenSource(wait, time);
@@ -142,8 +142,8 @@ public sealed class ModuleIntroducer(
                 wait = wait < LongestRetry ? wait : LongestRetry;
                 _retries[entry.Id] = (wait, time.GetUtcNow() + wait);
                 entry.SetupError = ex is ModuleStartException or RejectedException
-                    ? ex.Message : $"Unerwarteter Fehler: {ex.Message}";
-                logger.LogError(ex, "Modul {ModuleId} ließ sich nicht einrichten, nächster Versuch in {Minutes} Minuten",
+                    ? Text.From(ex) : T($"Unexpected error: {ex.Message}");
+                logger.LogError(ex, "Module {ModuleId} could not be set up, next attempt in {Minutes} minutes",
                     entry.Id, wait.TotalMinutes);
             }
         }

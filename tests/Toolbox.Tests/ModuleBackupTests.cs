@@ -312,7 +312,7 @@ public sealed class ModuleBackupTests : IAsyncLifetime
         for (var i = 0; i < 2; i++)
         {
             await Assert.ThrowsAsync<RejectedException>(() => _processes.AcquireAsync("a", Ct));
-            Assert.Contains("Code 3", _processes.ErrorOf("a"));
+            Assert.Contains("Code 3", _processes.ErrorOf("a")?.ToString());
             Assert.Equal(1, ModuleData.ReadVersion(_module));
             Assert.Equal(["eins"], Notes(Database));
             _clock.Advance(TimeSpan.FromMinutes(1));

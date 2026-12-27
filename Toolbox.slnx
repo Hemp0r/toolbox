@@ -5,6 +5,7 @@
     <Project Path="src/Toolbox.Desktop/Toolbox.Desktop.csproj" />
     <Project Path="src/Toolbox.Host/Toolbox.Host.csproj" />
     <Project Path="src/Toolbox.Module/Toolbox.Module.csproj" />
+    <Project Path="src/Toolbox.Texts/Toolbox.Texts.csproj" />
     <Project Path="src/Toolbox.Web/Toolbox.Web.csproj" />
     <Project Path="src/Toolbox.Worker/Toolbox.Worker.csproj" />
     <Project Path="src/Modules/Toolbox.Bilder/Toolbox.Bilder.csproj" />

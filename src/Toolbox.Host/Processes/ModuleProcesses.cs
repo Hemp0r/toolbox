@@ -203,7 +203,7 @@ public sealed class ModuleProcesses(
             }
             catch (TimeoutException)
             {
-                await run!.RefuseAsync(ModuleErrors.Updating(catalog.Find(slot.ModuleId)?.Installed?.Name ?? slot.ModuleId));
+                await run!.RefuseAsync(ModuleErrors.Updating(catalog.Find(slot.ModuleId)?.Installed?.Name ?? Text.Verbatim(slot.ModuleId)));
             }
 
         Task stop;
@@ -284,7 +284,7 @@ public sealed class ModuleProcesses(
     }
 
     /// <summary>Warum der letzte Start scheiterte; null, wenn er gelang.</summary>
-    public string? ErrorOf(string moduleId)
+    public Text? ErrorOf(string moduleId)
     {
         if (!_slots.TryGetValue(moduleId, out var slot))
             return null;
@@ -345,7 +345,7 @@ public sealed class ModuleProcesses(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Modul {ModuleId} ließ sich nicht sauber beenden", slot.ModuleId);
+                logger.LogError(ex, "Module {ModuleId} could not be stopped cleanly", slot.ModuleId);
                 await run.Process.Exited;
             }
             finally
@@ -384,8 +384,9 @@ public sealed class ModuleProcesses(
     /// <summary>Wirft nie, den Grund hält <see cref="Slot.Error"/> fest.</summary>
     private async Task<StartResult> StartAsync(Slot slot, InstalledModule module, CancellationTokenSource cancel)
     {
+        Languages.UseEnglish();
         RunningModule? run = null;
-        string? error = null;
+        Text? error = null;
         try
         {
             Task stopping;
@@ -396,7 +397,7 @@ public sealed class ModuleProcesses(
             await stopping;
             if (crashed is not null)
             {
-                logger.LogWarning("Modul {ModuleId} war beendet, Code {ExitCode}", module.Id, await crashed.Process.Exited);
+                logger.LogWarning("Module {ModuleId} had ended, code {ExitCode}", module.Id, await crashed.Process.Exited);
                 crashed.Dispose();
             }
             cancel.Token.ThrowIfCancellationRequested();
@@ -411,8 +412,8 @@ public sealed class ModuleProcesses(
         }
         catch (Exception ex)
         {
-            error = ex is ModuleStartException ? ex.Message : $"Unerwarteter Fehler beim Start: {ex.Message}";
-            logger.LogError(ex, "Modul {ModuleId} startet nicht: {Error}", module.Id, error);
+            error = ex is ModuleStartException ? Text.From(ex) : T($"Unexpected error while starting: {ex.Message}");
+            logger.LogError(ex, "Module {ModuleId} does not start: {Error}", module.Id, error);
         }
 
         lock (slot)
@@ -439,7 +440,7 @@ public sealed class ModuleProcesses(
             }
         }
         if (run is not null)
-            logger.LogInformation("Modul {ModuleId} {Version} läuft", module.Id, module.Manifest!.Version);
+            logger.LogInformation("Module {ModuleId} {Version} is running", module.Id, module.Manifest!.Version);
         return run is null ? StartResult.Failed : StartResult.Running;
     }
 
@@ -455,7 +456,7 @@ public sealed class ModuleProcesses(
                 Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         if (System.Text.Encoding.UTF8.GetByteCount(module.Socket) > 100)
             throw new ModuleStartException(
-                $"Der Pfad \"{module.Socket}\" ist für einen Socket zu lang. Stell mit Modules__TempDirectory einen kürzeren Ordner ein.");
+                T($"The path \"{module.Socket}\" is too long for a socket. Set a shorter folder with Modules__TempDirectory."));
     }
 
     /// <summary>
@@ -485,9 +486,9 @@ public sealed class ModuleProcesses(
             await MigrateAsync(slot, module, ct);
 
         var version = ModuleData.ReadVersion(module)
-            ?? throw new ModuleStartException($"Das Modul hat {ModuleProtocol.DatabaseFile} nicht eingerichtet.");
+            ?? throw new ModuleStartException(T($"The module did not set up {ModuleProtocol.DatabaseFile}."));
         if (version != expected)
-            throw new ModuleStartException($"Die Daten sind auf Stand {version}, das Modul erwartet {expected}.");
+            throw new ModuleStartException(T($"The data is at level {version}, the module expects {expected}."));
     }
 
     private async Task MigrateAsync(Slot slot, InstalledModule module, CancellationToken ct)
@@ -497,11 +498,11 @@ public sealed class ModuleProcesses(
         {
             var code = await process.Exited.WaitAsync(MigrateWithin, time, ct);
             if (code != 0)
-                throw new ModuleStartException($"Die Daten ließen sich nicht einrichten, das Modul endete mit Code {code}.");
+                throw new ModuleStartException(T($"The data could not be set up, the module ended with code {code}."));
         }
         catch (TimeoutException ex)
         {
-            throw new ModuleStartException("Das Einrichten der Daten dauerte länger als 10 Minuten.", ex);
+            throw new ModuleStartException(T($"Setting up the data took longer than 10 minutes."), ex);
         }
         finally
         {
@@ -535,7 +536,7 @@ public sealed class ModuleProcesses(
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
-            throw new ModuleStartException($"Der Prozess ließ sich nicht starten: {ex.Message}", ex);
+            throw new ModuleStartException(T($"The process could not be started: {ex.Message}"), ex);
         }
     }
 
@@ -547,15 +548,14 @@ public sealed class ModuleProcesses(
         {
             if (run.Process.Exited.IsCompleted)
                 throw new ModuleStartException(
-                    $"Das Modul hat sich beim Start beendet, Code {await run.Process.Exited}.");
+                    T($"The module ended while starting, code {await run.Process.Exited}."));
             try
             {
                 if (await ReadInfoAsync(run, either.Token) is { } info)
                 {
                     if (info.Id != module.Id || info.Version != module.Manifest!.Version.ToString())
                         throw new ModuleStartException(
-                            $"Das Modul meldet sich als \"{Short(info.Id)}\" {Short(info.Version)}, installiert ist "
-                            + $"\"{module.Id}\" {module.Manifest!.Version}.");
+                            T($"The module reports itself as \"{Short(info.Id)}\" {Short(info.Version)}, but \"{module.Id}\" {module.Manifest!.Version} is installed."));
                     return info;
                 }
                 // Echte Zeit, auch wenn Tests die Uhr stellen: Hier wird nur gewartet, bis der Prozess so weit ist.
@@ -563,7 +563,7 @@ public sealed class ModuleProcesses(
             }
             catch (OperationCanceledException ex) when (timeout.IsCancellationRequested)
             {
-                throw new ModuleStartException("Das Modul war nach 20 Sekunden nicht bereit.", ex);
+                throw new ModuleStartException(T($"The module was not ready after 20 seconds."), ex);
             }
         }
     }
@@ -576,7 +576,7 @@ public sealed class ModuleProcesses(
             using var request = new HttpRequestMessage(HttpMethod.Get, "http://localhost" + ModuleProtocol.InfoPath);
             using var response = await run.Http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
-                throw new ModuleStartException($"Das Modul antwortet auf {ModuleProtocol.InfoPath} mit {(int)response.StatusCode}.");
+                throw new ModuleStartException(T($"The module answers {ModuleProtocol.InfoPath} with {(int)response.StatusCode}."));
             await response.Content.LoadIntoBufferAsync(MaxInfoBytes, ct);
             return await response.Content.ReadFromJsonAsync<ModuleInfo>(ct);
         }
@@ -586,7 +586,7 @@ public sealed class ModuleProcesses(
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException)
         {
-            throw new ModuleStartException($"Die Antwort auf {ModuleProtocol.InfoPath} ist ungültig.", ex);
+            throw new ModuleStartException(T($"The answer to {ModuleProtocol.InfoPath} is invalid."), ex);
         }
     }
 
@@ -637,6 +637,6 @@ public sealed class ModuleProcesses(
 
         public int Failures { get; set; }
         public DateTimeOffset NextAttempt { get; set; }
-        public string? Error { get; set; }
+        public Text? Error { get; set; }
     }
 }

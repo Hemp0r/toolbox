@@ -43,10 +43,10 @@ public sealed class FirstInstallTests : IDisposable
         Assert.Equal("hallo", await client.GetStringAsync("/api/snippets/latest/raw", Ct));
         Assert.Contains("/api/snippets/{id}", await client.GetStringAsync("/openapi/modules/snippets.json", Ct));
         var state = PackageState.Read(Folder)!;
-        Assert.Equal(("1.0.0", PackageSource.Image), (state.Current!.Version, state.Current.Source));
+        Assert.Equal(("1.1.0", PackageSource.Image), (state.Current!.Version, state.Current.Source));
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(Modules, ".neu")));
         // In Tests gibt es keinen Starter, also auch keinen Schutz. Das steht gleich beim ersten Start im Log.
-        Assert.Contains(factory.LogMessages, line => line.Contains("nur zum Teil") && line.Contains("snippets"));
+        Assert.Contains(factory.LogMessages, line => line.Contains("only isolates modules in part") && line.Contains("snippets"));
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class FirstInstallTests : IDisposable
             var client = await factory.CreateSessionClient("anna");
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health", Ct)).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/snippets", Ct)).StatusCode);
-            Assert.Contains(factory.LogMessages, line => line.Contains("snippets") && line.Contains("nächsten Start"));
+            Assert.Contains(factory.LogMessages, line => line.Contains("snippets") && line.Contains("next start"));
         }
 
         // Ist wieder Platz, holt es der nächste Start nach.

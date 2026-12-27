@@ -59,7 +59,7 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
 
     /// <summary>Was ein Admin erfährt, wenn <see cref="PrepareAsync"/> nicht schreiben konnte.</summary>
     public static RejectedException CannotWrite(Exception ex) => new(
-        $"Das Paket ließ sich auf dem Server nicht entpacken. Ist dort noch genug Platz? ({ex.Message})",
+        T($"The package could not be unpacked on the server. Is there enough space left? ({ex.Message})"),
         StatusCodes.Status507InsufficientStorage);
 
     public static void Discard(PreparedPackage package)
@@ -84,7 +84,7 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
             }
             catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
             {
-                logger.LogError(ex, "Das Paket {File} im Image ist nicht in Ordnung", file);
+                logger.LogError(ex, "The package {File} in the image is not in order", file);
             }
         _image = [.. found.GroupBy(package => package.Manifest.Id).Select(own => own.MaxBy(package => package.Manifest.Version)!)];
     }
@@ -98,7 +98,7 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogError(ex, "Der Ordner {Folder} mit den Paketen im Image ist nicht lesbar", imageDirectory);
+            logger.LogError(ex, "The folder {Folder} with the packages in the image is not readable", imageDirectory);
             return [];
         }
     }

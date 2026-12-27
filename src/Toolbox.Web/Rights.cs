@@ -9,7 +9,6 @@ namespace Toolbox.Web;
 public sealed class Rights(ToolboxClient toolbox)
 {
     private IReadOnlyList<ModuleInfo> _modules = [];
-    private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de");
     private int _load;
 
     /// <param name="Title">Bei Modulen der Name vom Autor.</param>
@@ -64,7 +63,7 @@ public sealed class Rights(ToolboxClient toolbox)
 
     /// <summary>Die Module mit eigener Webseite, nach Namen.</summary>
     public IEnumerable<ModuleInfo> Pages => _modules.Where(m => m.HasPage)
-        .OrderBy(m => m.Title(), StringComparer.Create(German, ignoreCase: true));
+        .OrderBy(m => m.Title(), StringComparer.Create(CultureInfo.CurrentCulture, ignoreCase: true));
 
     /// <summary>
     /// Die Einträge der Leiste in ihrer Reihenfolge: Snippets, die Bereiche, dann die übrigen Module nach Namen.

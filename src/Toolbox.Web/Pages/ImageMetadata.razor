@@ -1,5 +1,5 @@
 @page "/bilder/metadaten"
-@attribute [ToolPage("bilder", "Metadaten", 3)]
+@attribute [ToolPage("bilder", "Metadata", 3)]
 @using System.Diagnostics.CodeAnalysis
 @using System.Globalization
 @implements IAsyncDisposable
@@ -7,7 +7,7 @@
 @inject Session Session
 @inject ToolboxClient Toolbox
 
-<PageTitle>Metadaten – Toolbox</PageTitle>
+<PageTitle>@T($"Metadata") – Toolbox</PageTitle>
 @if (_inactive)
 {
     <ModuleHint Id="bilder" Module="_module" />
@@ -15,11 +15,11 @@
 else
 {
     <section class="neu">
-        <h1>Metadaten ansehen</h1>
+        <h1>@T($"View metadata")</h1>
         <div class="ablage" @ref="_zone">
-            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">Bild auswählen</button>
+            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">@T($"Choose picture")</button>
             <input type="file" hidden accept=".heic,.heif,.jpg,.jpeg,.png,.webp,.avif,.tif,.tiff,.gif,.bmp" @ref="_input" />
-            <span class="nebentext" id="erlaubt">oder hierher ziehen. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF und BMP, bis 30 MB</span>
+            <span class="nebentext" id="erlaubt">@T($"or drag it here. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF and BMP, up to 30 MB")</span>
         </div>
         @if (_several)
         {
@@ -27,7 +27,7 @@ else
         }
         @if (_name is null)
         {
-            <span class="nebentext">Die Toolbox speichert keine Bilder.</span>
+            <span class="nebentext">@T($"Toolbox does not store pictures.")</span>
         }
         else
         {
@@ -43,7 +43,7 @@ else
                         {
                             <li class="zeile zeile-kopf ort">
                                 <div class="zeile-text">
-                                    <strong>GPS-Ort</strong>
+                                    <strong>@T($"GPS location")</strong>
                                     <div class="nebentext" id="ort">@location</div>
                                 </div>
                                 <CopyButton Read="() => Task.FromResult(location)" DescribedBy="ort" OnResult="error => _error = error" />
@@ -62,7 +62,7 @@ else
                     @if (found.Other is { Count: > 0 } other)
                     {
                         <details class="zeile">
-                            <summary>Alles Übrige (@other.Count)</summary>
+                            <summary>@T($"Everything else ({other.Count})")</summary>
                             <dl>
                                 @foreach (var entry in other)
                                 {
@@ -94,20 +94,21 @@ else
         @if (_found is not null && !IsEmpty(_found))
         {
             <div class="neu-fuss">
-                <span class="nebentext" id="neu-gespeichert">@(_found.OnlyFirstStays ? "Das Bild wird dabei neu gespeichert. Die Datei enthält mehrere Bilder, nur das erste bleibt." : "Das Bild wird dabei neu gespeichert.")</span>
-                <button type="button" class="knopf" aria-describedby="neu-gespeichert" aria-disabled="@(_saving ? "true" : "false")" @onclick="SaveAsync">@(_saving ? "Wird gespeichert …" : Strip)</button>
+                <span class="nebentext" id="neu-gespeichert">@(_found.OnlyFirstStays ? T($"The picture is saved again. The file contains several pictures; only the first one stays.") : T($"The picture is saved again."))</span>
+                <button type="button" class="knopf" aria-describedby="neu-gespeichert" aria-disabled="@(_saving ? "true" : "false")" @onclick="SaveAsync">@(_saving ? T($"Saving …") : Strip)</button>
             </div>
         }
     </section>
 }
 
 @code {
-    private const string Again = "Erneut lesen";
-    private const string Strip = "Ohne Metadaten herunterladen";
-    private const string OnlyFirst = "Hier geht nur ein Bild auf einmal, gezeigt wird das erste.";
-    private const string Nothing = "Dieses Bild enthält keine Metadaten";
+    private static string Again => T($"Read again");
+    private static string Strip => T($"Download without metadata");
+    private static string OnlyFirst => T($"Only one picture at a time works here; the first one is shown.");
+    private static string Nothing => T($"This picture contains no metadata");
 
     private DotNetObjectReference<ImageMetadata>? _self;
+    private bool _disposed;
     private IJSObjectReference? _script;
     private ElementReference _zone;
     private ElementReference _input;
@@ -138,21 +139,29 @@ else
     {
         if (!firstRender)
             return;
-        _self = DotNetObjectReference.Create(this);
         try
         {
-            _script = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/ImageMetadata.razor.js");
+            var script = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/ImageMetadata.razor.js");
+            // Wer inzwischen weitergeklickt hat, braucht es nicht mehr.
+            if (_disposed)
+            {
+                await script.DisposeAsync();
+                return;
+            }
+            _script = script;
+            _self = DotNetObjectReference.Create(this);
             await _script.InvokeVoidAsync("attach", _zone, _input, _pick, _self);
         }
         catch (JSException)
         {
-            _error = "Das Skript der Seite fehlt. Lade die Seite neu.";
+            _error = T($"The script of the page is missing. Reload the page.");
             StateHasChanged();
         }
     }
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         // Damit ist auch das Bild weg, und keine Antwort kommt mehr an.
         _picture++;
         try
@@ -210,7 +219,7 @@ else
             _canRetry = result.Status == 401 || ImageErrors.CanRetry(result.Status);
         }
         else
-            Session.Announce((IsEmpty(_found) ? Nothing : "Metadaten gelesen") + (_several ? $". {OnlyFirst}" : ""));
+            Session.Announce((IsEmpty(_found) ? Nothing : T($"Metadata read")) + (_several ? $". {OnlyFirst}" : ""));
         StateHasChanged();
     }
 
@@ -235,11 +244,11 @@ else
         try
         {
             await _script!.InvokeVoidAsync("save", ImageQueue.NameFor(_name!, format));
-            Session.Announce("Heruntergeladen");
+            Session.Announce(T($"Downloaded"));
         }
         catch (JSException)
         {
-            _error = "Der Browser hat das nicht erlaubt.";
+            _error = T($"The browser did not allow this.");
         }
     }
 
@@ -262,7 +271,7 @@ else
     private string Summary()
     {
         var size = ImageQueue.Megabytes(_size);
-        return _reading ? $"{size}, Wird gelesen …"
+        return _reading ? T($"{size}, Reading …")
             : _found is null ? size
             : $"{_found.Format}, {_found.Width} × {_found.Height}, {size}";
     }
@@ -279,9 +288,9 @@ else
     {
         (string Title, string? Value)[] all =
         [
-            ("Aufnahmedatum", Date(found.Taken)), ("Kamera", found.Camera), ("Objektiv", found.Lens),
-            ("Belichtung", found.Exposure), ("Software", found.Software), ("Urheber", found.Artist),
-            ("Beschreibung", found.Description),
+            (T($"Date taken"), Date(found.Taken)), (T($"Camera"), found.Camera), (T($"Lens"), found.Lens),
+            (T($"Exposure"), found.Exposure), ("Software", found.Software), (T($"Creator"), found.Artist),
+            (T($"Description"), found.Description),
         ];
         return all.Where(field => field.Value is not null).Select(field => (field.Title, field.Value!));
     }
@@ -293,6 +302,6 @@ else
             return null;
         var local = DateTime.ParseExact(taken[..19], "s", CultureInfo.InvariantCulture);
         var zone = taken[19..] is "Z" ? "+00:00" : taken[19..];
-        return local.ToString("dd.MM.yyyy, HH:mm", CultureInfo.InvariantCulture) + (zone.Length > 0 ? $" (UTC{zone})" : "");
+        return $"{local.ToString("d", CultureInfo.CurrentCulture)}, {local.ToString("t", CultureInfo.CurrentCulture)}" + (zone.Length > 0 ? $" (UTC{zone})" : "");
     }
 }

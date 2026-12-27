@@ -66,7 +66,12 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleDevelopmentRegion</key>
-  <string>de</string>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>de</string>
+  </array>
   <key>CFBundleShortVersionString</key>
   <string>1.0</string>
   <key>CFBundleVersion</key>
@@ -78,10 +83,14 @@ cat >"$app/Contents/Info.plist" <<'PLIST'
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Die App verbindet sich mit deiner Toolbox, wenn sie im eigenen Netz steht.</string>
+  <string>The app connects to your Toolbox when it is on your own network.</string>
 </dict>
 </plist>
 PLIST
+mkdir "$app/Contents/Resources/de.lproj"
+cat > "$app/Contents/Resources/de.lproj/InfoPlist.strings" <<'STRINGS'
+NSLocalNetworkUsageDescription = "Die App verbindet sich mit deiner Toolbox, wenn sie im eigenen Netz steht.";
+STRINGS
 
 # Ad hoc, also ohne Entwicklerzertifikat. Zuerst die Bibliotheken, dann das Paket.
 codesign --force --sign - "$app"/Contents/MacOS/*.dylib

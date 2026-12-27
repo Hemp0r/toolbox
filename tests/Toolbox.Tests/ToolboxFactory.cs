@@ -125,6 +125,12 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Ersetzt Dienste der Module im eigenen Prozess; muss vor dem ersten Client gesetzt werden.</summary>
     public Action<IServiceCollection>? ReplaceModuleServices { set => _launcher.ReplaceServices = value; }
 
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(TestLanguage.Name);
+    }
+
     public HttpClient CreateAnonymousClient() => CreateClient();
 
     /// <param name="groups">Was der Nutzer aus Authelia mitbringt; zählt nur mit "Auth:Groups".</param>

@@ -35,11 +35,11 @@ public static partial class ApiDescription
                 return null;
             response.EnsureSuccessStatusCode();
             await response.Content.LoadIntoBufferAsync(MaxBytes, either.Token);
-            return Check(await response.Content.ReadAsByteArrayAsync(either.Token), module.Id, module.Name, module.Manifest!.Version.ToString());
+            return Check(await response.Content.ReadAsByteArrayAsync(either.Token), module.Id, module.Name.In(Languages.English), module.Manifest!.Version.ToString());
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Modul {ModuleId} beschreibt seine API nicht brauchbar, in /docs fehlt es", module.Id);
+            logger.LogWarning(ex, "Module {ModuleId} does not describe its API in a usable way, it is missing in /docs", module.Id);
             return null;
         }
     }

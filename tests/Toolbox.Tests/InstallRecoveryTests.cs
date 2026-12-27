@@ -126,7 +126,7 @@ public sealed class InstallRecoveryTests : IDisposable
             using var second = Restart();
             var client = await second.CreateSessionClient("anna");
             Assert.NotEqual(HttpStatusCode.OK, (await client.GetAsync("/api/neu/version", Ct)).StatusCode);
-            Assert.Contains("pre-migration-", second.Services.GetRequiredService<ModuleCatalog>().Find("neu")!.Error);
+            Assert.Contains("pre-migration-", second.Services.GetRequiredService<ModuleCatalog>().Find("neu")!.Error?.ToString());
             Assert.True(File.Exists(Path.Combine(Folder, "data", "module.db")));
         }
 

@@ -261,7 +261,7 @@ public sealed class SetupTests : UiTest
 
         Press(setup, Key.Escape);
         await UntilAsync(() => Find<Button>(setup, "SignIn").IsEnabled);
-        Assert.False(Browser.CanConnect());
+        Assert.True(Browser.StopsListening());
         Assert.False(Find<Button>(setup, "Cancel").IsVisible);
         Assert.False(Find<TextBlock>(setup, "Error").IsVisible);
         Assert.True(Find<Button>(setup, "SignIn").IsFocused);

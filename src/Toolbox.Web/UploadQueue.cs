@@ -218,8 +218,7 @@ public sealed class UploadQueue(IJSRuntime js, ToolboxClient toolbox, TimeProvid
                 if (await IsModuleActiveAsync())
                     (item.FileId, item.Received, item.Sent) = (null, 0, 0);
                 else
-                    message = "Das Modul „dateien“ ist nicht verfügbar. "
-                        + "Sobald es wieder da ist, geht es mit „Erneut versuchen“ weiter.";
+                    message = T($"The module “dateien” is not available. Once it is back, “Retry” continues.");
             }
             (item.State, item.Error) = (UploadState.Failed, message);
             return true;
@@ -258,13 +257,12 @@ public sealed class UploadQueue(IJSRuntime js, ToolboxClient toolbox, TimeProvid
         item.State = UploadState.Failed;
         item.Error = result.Status switch
         {
-            401 => "Die Anmeldung ist abgelaufen. Melde dich in einem neuen Tab an und klicke dann hier auf "
-                + "„Erneut versuchen“. Es geht an derselben Stelle weiter.",
-            -2 => "Die Datei lässt sich nicht lesen. Ist es ein Ordner, oder wurde sie inzwischen geändert?",
+            401 => T($"Your sign-in has expired. Sign in in a new tab, then click “Retry” here. It continues where it stopped."),
+            -2 => T($"The file cannot be read. Is it a folder, or has it changed in the meantime?"),
             _ when result.Detail is { } detail => detail,
-            413 => "Der Reverse Proxy lässt keine Teile von 20 MB durch (client_max_body_size).",
-            _ when IsTemporary(result.Status) => "Die Toolbox ist gerade nicht erreichbar.",
-            _ => $"Unerwartete Antwort (Status {result.Status}).",
+            413 => T($"The reverse proxy does not let parts of 20 MB through (client_max_body_size)."),
+            _ when IsTemporary(result.Status) => T($"Toolbox cannot be reached right now."),
+            _ => T($"Unexpected answer (status {result.Status})."),
         };
         return result.Status != 401;
     }

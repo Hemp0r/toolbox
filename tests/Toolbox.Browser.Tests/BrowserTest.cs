@@ -46,6 +46,9 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
 
     protected string Origin { get; private set; } = "";
 
+    /// <summary>Die Sprache des Browsers. Vor <see cref="OpenAsync"/> setzen.</summary>
+    protected string Language { get; set; } = "de-DE";
+
     public ValueTask InitializeAsync()
     {
         Toolbox.ReplaceServices = services => services.AddSingleton<IStartupFilter>(new Recorder(_requests, Toolbox.Authelia));
@@ -93,6 +96,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         {
             BaseURL = Origin,
             IgnoreHTTPSErrors = true,
+            Locale = Language,
             ViewportSize = new() { Width = width, Height = height },
         });
         _context.SetDefaultTimeout(15_000);

@@ -41,7 +41,7 @@ public sealed class TokenAuthenticationHandler(
         var address = Context.Connection.RemoteIpAddress;
         // Vor dem Nachsehen, sonst ließe sich trotz Sperre weiter raten.
         if (_limited = limiter.IsBlocked(address))
-            return AuthenticateResult.Fail("Zu viele Fehlversuche.");
+            return AuthenticateResult.Fail("Too many failed attempts.");
 
         var secret = Request.Headers.Authorization.ToString()[Bearer.Length..].Trim();
         var principal = await tokens.AuthenticateAsync(secret, McpGate.IsMcpRequest(Context), Context.RequestAborted);
@@ -49,7 +49,7 @@ public sealed class TokenAuthenticationHandler(
             return AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName));
 
         limiter.RecordFailure(address);
-        return AuthenticateResult.Fail("Ungültiges Token.");
+        return AuthenticateResult.Fail("Invalid token.");
     }
 
     protected override async Task HandleChallengeAsync(AuthenticationProperties properties)

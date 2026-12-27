@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using Toolbox.Client;
 using Toolbox.Desktop.Services;
-using Toolbox.Web;
 
 namespace Toolbox.Desktop.ViewModels;
 
@@ -54,7 +53,7 @@ public sealed class PanelViewModel(
             return;
         var load = ++_loads;
         if (Items.Count == 0)
-            Status = "Wird geladen …";
+            Status = T($"Loading …");
         try
         {
             var page = await toolbox.ListSnippetsAsync(1, ItemCount, stopping);
@@ -70,7 +69,7 @@ public sealed class PanelViewModel(
                     SingleLine.Of(snippet.Preview, MaxTextLength),
                     snippet.Title is { } title ? $"{SingleLine.Of(title, MaxTextLength)}, {ago}" : ago));
             }
-            Status = Items.Count == 0 ? "Noch keine Snippets." : null;
+            Status = Items.Count == 0 ? T($"No snippets yet.") : null;
             NeedsSignIn = false;
             if (latestCopied && Items.Count > 0)
                 MarkCopied(Items[0].Id);

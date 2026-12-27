@@ -35,14 +35,13 @@ public static class TrustedProxies
         var section = config.GetSection(Key);
         if (section.Value is { Length: > 0 })
             throw new InvalidOperationException(
-                $"Die Einstellung \"{Key}\" ist eine Liste, zum Beispiel \"{Key}:0\".");
+                $"The setting \"{Key}\" is a list, for example \"{Key}:0\".");
 
         return section.GetChildren()
             .Select(entry => IPNetwork.TryParse(entry.Value, out var network)
                 ? network
                 : throw new InvalidOperationException(
-                    $"Die Einstellung \"{entry.Path}\" ({Key}) ist kein Netz in CIDR-Schreibweise "
-                    + $"wie 172.18.0.0/16: \"{entry.Value}\""))
+                    $"The setting \"{entry.Path}\" ({Key}) is not a network in CIDR notation such as 172.18.0.0/16: \"{entry.Value}\""))
             .ToList();
     }
 }

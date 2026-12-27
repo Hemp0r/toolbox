@@ -1,11 +1,16 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 
 namespace Toolbox.Web;
 
 /// <param name="Path">Ohne Schrägstrich am Anfang, denn Links gelten ab der Basisadresse.</param>
-public sealed record ToolLink(string Path, string Tab);
+/// <param name="Tab">Auf Englisch.</param>
+public sealed record ToolLink(string Path, string Tab)
+{
+    public string Title => T(FormattableStringFactory.Create(Tab));
+}
 
 /// <summary>Leiste und Reiter, gelesen aus den Seiten mit <see cref="ToolPageAttribute"/>.</summary>
 public sealed partial class Navigation
@@ -26,9 +31,9 @@ public sealed partial class Navigation
         {
             // Der Router bräche sonst bei jeder Adresse ab.
             if (area.GroupBy(tool => tool.Link.Path).FirstOrDefault(same => same.Count() > 1) is { } twice)
-                throw Broken(twice.First().Type, $"„/{twice.Key}“ gehört schon zur Seite {twice.Last().Type.Name}");
+                throw Broken(twice.First().Type, $"“/{twice.Key}” already belongs to the page {twice.Last().Type.Name}");
             if (!area.Any(tool => tool.Link.Path == area.Key))
-                throw Broken(area.First().Type, $"im Bereich „{area.Key}“ hat keine Seite die Adresse „/{area.Key}“");
+                throw Broken(area.First().Type, $"no page in the area “{area.Key}” has the address “/{area.Key}”");
             _tools.Add(area.Key, [.. area.Select(tool => tool.Link)]);
         }
         Areas = [.. Web.Areas.All.Where(area => _tools.ContainsKey(area.Path))];
@@ -53,18 +58,18 @@ public sealed partial class Navigation
     private static string PathOf(Type type, ToolPageAttribute page)
     {
         if (!Web.Areas.All.Any(area => area.Path == page.Area))
-            throw Broken(type, $"den Bereich „{page.Area}“ gibt es in Areas.cs nicht");
+            throw Broken(type, $"the area “{page.Area}” does not exist in Areas.cs");
         if (type.GetCustomAttributes<RouteAttribute>().ToList() is not [var route])
-            throw Broken(type, "sie braucht genau eine Adresse");
+            throw Broken(type, "it needs exactly one address");
         var path = route.Template.TrimStart('/');
         if (path != page.Area && (!path.StartsWith($"{page.Area}/", StringComparison.Ordinal)
             || !ToolName().IsMatch(path[(page.Area.Length + 1)..])))
-            throw Broken(type, $"„{route.Template}“ ist nicht „/{page.Area}“ und auch keine Adresse direkt darunter");
+            throw Broken(type, $"“{route.Template}” is neither “/{page.Area}” nor an address directly below it");
         return path;
     }
 
     private static InvalidOperationException Broken(Type type, string reason)
-        => new($"Die Seite {type.Name} passt nicht in die Navigation: {reason}.");
+        => new($"The page {type.Name} does not fit into the navigation: {reason}.");
 
     [GeneratedRegex("^[a-z0-9-]+$")]
     private static partial Regex ToolName();

@@ -2,7 +2,7 @@
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /src
-COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY global.json Directory.Build.props Directory.Build.targets Directory.Packages.props ./
 COPY src/ src/
 RUN dotnet publish src/Toolbox.Host -c Release -o /out/app
 # Alle Module unter src/Modules; die ID ist der Projektname ohne "Toolbox." in Kleinbuchstaben.

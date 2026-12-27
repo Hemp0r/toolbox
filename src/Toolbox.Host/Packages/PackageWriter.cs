@@ -53,7 +53,7 @@ internal sealed class PackageWriter(string folder, PackageLimits limits, Func<st
         }
         catch (InvalidDataException ex)
         {
-            throw new PackageException("Das Paket ist keine lesbare ZIP-Datei.", ex);
+            throw new PackageException(T($"The package is not a readable ZIP file."), ex);
         }
     }
 
@@ -72,7 +72,7 @@ internal sealed class PackageWriter(string folder, PackageLimits limits, Func<st
     }
 
     public static PackageException NoRegularFile(string name)
-        => new($"\"{ModulePackage.Printable(name)}\" ist keine normale Datei, sondern etwa eine Verknüpfung.");
+        => new(T($"\"{ModulePackage.Printable(name)}\" is not a regular file but, for example, a link."));
 
     public static void CreateFolder(string path)
     {
@@ -93,9 +93,9 @@ internal sealed class PackageWriter(string folder, PackageLimits limits, Func<st
     private void CheckPath(string name)
     {
         if (++_entries > limits.Files)
-            throw new PackageException($"Es sind mehr als {limits.Files} Dateien.");
+            throw new PackageException(T($"There are more than {limits.Files} files."));
         if (!PackagePath.IsValid(name))
-            throw new PackageException($"Der Pfad \"{ModulePackage.Printable(name)}\" ist nicht erlaubt.");
+            throw new PackageException(T($"The path \"{ModulePackage.Printable(name)}\" is not allowed."));
     }
 
     private void AddParents(string path, string name)
@@ -108,7 +108,7 @@ internal sealed class PackageWriter(string folder, PackageLimits limits, Func<st
         }
     }
 
-    private static PackageException Twice(string name) => new($"\"{ModulePackage.Printable(name)}\" ist doppelt.");
+    private static PackageException Twice(string name) => new(T($"\"{ModulePackage.Printable(name)}\" appears twice."));
 
     /// <summary>Zählt, was wirklich ankommt. Die Größe im Archiv kann falsch sein.</summary>
     private async Task WriteAsync(string name, Stream content, CancellationToken ct)
@@ -123,7 +123,7 @@ internal sealed class PackageWriter(string folder, PackageLimits limits, Func<st
             {
                 Bytes += read;
                 if (Bytes > limits.UnpackedBytes)
-                    throw new PackageException("Entpackt ist es zu groß.");
+                    throw new PackageException(T($"It is too large when unpacked."));
                 await file.WriteAsync(buffer.AsMemory(0, read), ct);
             }
             // Sonst stünde nach einem Stromausfall vielleicht eine leere Datei im Paket.

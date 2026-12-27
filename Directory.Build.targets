@@ -1,0 +1,17 @@
+<Project>
+  <!-- Ein Projekt mit einer de.json hat Texte für Nutzer: im Code Englisch als T($"…"), Deutsch in dieser Datei. -->
+  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)/de.json')">
+    <DefineConstants>$(DefineConstants);TOOLBOX_TEXTS</DefineConstants>
+    <!-- "Now" bei genau einem Nutzer, also in Webseite und Desktop-App. -->
+    <TextsClass Condition="'$(TextsClass)' == ''">Later</TextsClass>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/de.json')">
+    <!-- Das Web-SDK legte sie sonst auch neben das Programm, und dort stießen die Dateien mehrerer Projekte zusammen. -->
+    <Content Remove="de.json" />
+    <EmbeddedResource Include="de.json" LogicalName="de.json" />
+    <Compile Include="$(MSBuildThisFileDirectory)src/Toolbox.Texts/Register.cs" Link="Register.cs" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)src/Toolbox.Texts/Toolbox.Texts.csproj" />
+    <Using Include="Toolbox.Texts" />
+    <Using Include="Toolbox.Texts.$(TextsClass)" Static="true" />
+  </ItemGroup>
+</Project>

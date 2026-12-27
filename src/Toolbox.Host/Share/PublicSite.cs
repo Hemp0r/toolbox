@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Mime;
 using System.Text;
 using Microsoft.Extensions.Primitives;
@@ -99,11 +100,11 @@ public static class PublicSite
             return;
         // Auch 405: Die Antwort verriete sonst, dass es den Weg gibt.
         if (response.StatusCode is StatusCodes.Status404NotFound or StatusCodes.Status405MethodNotAllowed)
-            await WritePageAsync(response, StatusCodes.Status404NotFound, "Diesen Link gibt es nicht oder nicht mehr.");
+            await WritePageAsync(response, StatusCodes.Status404NotFound, T($"This link does not exist, or no longer exists."));
         else if (response.StatusCode == StatusCodes.Status413PayloadTooLarge)
-            await WritePageAsync(response, response.StatusCode, "Die Anfrage ist zu groß.");
+            await WritePageAsync(response, response.StatusCode, T($"The request is too large."));
         else if (response.StatusCode == StatusCodes.Status429TooManyRequests)
-            await WritePageAsync(response, response.StatusCode, "Zu viele Anfragen. Bitte warte eine Minute.");
+            await WritePageAsync(response, response.StatusCode, T($"Too many requests. Please wait a minute."));
     }
 
     private static async Task LimitAsync(HttpContext context, RequestDelegate next)
@@ -139,12 +140,12 @@ public static class PublicSite
     }
 
     // Ohne Verweis auf die Toolbox: Wer hier landet, soll nicht erfahren, was dahinter steht.
-    private static Task WritePageAsync(HttpResponse response, int status, string text)
+    private static Task WritePageAsync(HttpResponse response, int status, Text text)
     {
         var page = Encoding.UTF8.GetBytes(
             $"""
             <!DOCTYPE html>
-            <html lang="de">
+            <html lang="{CultureInfo.CurrentUICulture.Code()}">
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width">

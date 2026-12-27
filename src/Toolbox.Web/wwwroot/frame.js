@@ -28,14 +28,14 @@ class Refusal extends Error {
  */
 export function resolve(base, path) {
     if (typeof path !== 'string' || path.length > 2000)
-        throw new Refusal(400, 'Der Pfad ist kein Text oder zu lang.');
+        throw new Refusal(400, toolbox.say('The path is not a text or is too long.', 'Der Pfad ist kein Text oder zu lang.'));
     let url;
     try {
         url = new URL(path, location.origin + base);
     } catch {
-        throw new Refusal(400, 'Der Pfad ist ungültig.');
+        throw new Refusal(400, toolbox.say('The path is invalid.', 'Der Pfad ist ungültig.'));
     }
-    const outside = new Refusal(400, 'Der Pfad führt aus dem Modul hinaus. Er beginnt ohne Schrägstrich.');
+    const outside = new Refusal(400, toolbox.say('The path leads out of the module. It starts without a slash.', 'Der Pfad führt aus dem Modul hinaus. Er beginnt ohne Schrägstrich.'));
     if (url.origin !== location.origin || url.username || url.password || !url.pathname.startsWith(base))
         throw outside;
     // Manche Proxys lösen auch "%2f" auf, manche mehrmals. Dann würde aus "..%2f" doch noch ein Weg hinaus.
@@ -50,7 +50,7 @@ export function resolve(base, path) {
             // "100%25" ist nach dem ersten Mal fertig, "%zz" war nie richtig.
             if (i > 0)
                 break;
-            throw new Refusal(400, 'Der Pfad ist ungültig.');
+            throw new Refusal(400, toolbox.say('The path is invalid.', 'Der Pfad ist ungültig.'));
         }
         if (next === decoded)
             break;
@@ -176,8 +176,8 @@ export function attach(iframe, blazor, page) {
 
     function prepare(args) {
         if (sizeOf(args.body) > MAX_BODY)
-            throw new Refusal(413, 'Die Anfrage ist zu groß, erlaubt sind 30 MB.');
-        return { target: resolve(api, args.path), headers: { ...args.headers, 'Toolbox-Page': page.userId } };
+            throw new Refusal(413, toolbox.say('The request is too large, the limit is 30 MB.', 'Die Anfrage ist zu groß, erlaubt sind 30 MB.'));
+        return { target: resolve(api, args.path), headers: { 'Accept-Language': toolbox.language, ...args.headers, 'Toolbox-Page': page.userId } };
     }
 
     async function send(args, signal) {
@@ -187,7 +187,7 @@ export function attach(iframe, blazor, page) {
         });
         // Der Kern lässt schon keine durch. Hier zählt es doppelt, denn dahinter kämen fremde Daten.
         if (response.type === 'opaqueredirect')
-            throw new Refusal(502, 'Das Modul wollte weiterleiten. Auf seiner Webseite geht das nicht.');
+            throw new Refusal(502, toolbox.say('The module wanted to redirect. This is not possible on its website.', 'Das Modul wollte weiterleiten. Auf seiner Webseite geht das nicht.'));
         if (response.status === 401)
             await checkSession();
         if (!response.ok)
@@ -205,7 +205,7 @@ export function attach(iframe, blazor, page) {
             }
         const seconds = Number(header('Retry-After') ?? NaN);
         return new Refusal(
-            status, typeof detail === 'string' ? detail : `Das Modul antwortet mit ${status}.`,
+            status, typeof detail === 'string' ? detail : toolbox.say(`The module answers with ${status}.`, `Das Modul antwortet mit ${status}.`),
             Number.isFinite(seconds) ? seconds : undefined);
     }
 
@@ -226,13 +226,13 @@ export function attach(iframe, blazor, page) {
                 reported = event.timeStamp;
                 progress([event.loaded, event.total]);
             };
-            request.onerror = () => fail(new TypeError('Keine Verbindung'));
+            request.onerror = () => fail(new TypeError('No connection'));
             request.onabort = () => fail(signal.reason);
             request.onload = async () => {
                 try {
                     const header = name => request.getResponseHeader(name);
                     if (request.responseURL !== location.origin + target)
-                        throw new Refusal(502, 'Das Modul wollte weiterleiten. Auf seiner Webseite geht das nicht.');
+                        throw new Refusal(502, toolbox.say('The module wanted to redirect. This is not possible on its website.', 'Das Modul wollte weiterleiten. Auf seiner Webseite geht das nicht.'));
                     if (request.status === 401)
                         await checkSession();
                     if (request.status < 200 || request.status > 299)
@@ -253,7 +253,8 @@ export function attach(iframe, blazor, page) {
 
     async function stream(args, signal, _, id) {
         if (streams.size >= MAX_STREAMS)
-            throw new Refusal(429, `Höchstens ${MAX_STREAMS} fortlaufende Antworten zugleich.`);
+            throw new Refusal(429, toolbox.say(`At most ${MAX_STREAMS} streamed answers at the same time.`,
+                `Höchstens ${MAX_STREAMS} fortlaufende Antworten zugleich.`));
         streams.set(id, null);
         const end = () => streams.delete(id);
         signal.addEventListener('abort', end);
@@ -271,7 +272,7 @@ export function attach(iframe, blazor, page) {
     async function read({ call }) {
         const reader = streams.get(call);
         if (!reader)
-            throw new Refusal(400, 'Diese Antwort gibt es nicht mehr.');
+            throw new Refusal(400, toolbox.say('This answer no longer exists.', 'Diese Antwort gibt es nicht mehr.'));
         try {
             const { done, value } = await reader.read();
             if (done)
@@ -279,7 +280,7 @@ export function attach(iframe, blazor, page) {
             return { done, value };
         } catch {
             finish(call);
-            throw new Refusal(0, 'Die Antwort brach ab.');
+            throw new Refusal(0, toolbox.say('The answer broke off.', 'Die Antwort brach ab.'));
         }
     }
 
@@ -299,14 +300,14 @@ export function attach(iframe, blazor, page) {
                 await checkSession();
             const now = renewed?.ok ? await renewed.json() : null;
             if (now?.version !== page.version)
-                throw new Refusal(404, 'Diese Datei gibt es im Paket nicht.');
+                throw new Refusal(404, toolbox.say('This file does not exist in the package.', 'Diese Datei gibt es im Paket nicht.'));
             files = now.url.slice(0, now.url.lastIndexOf('/') + 1);
         }
     }
 
     async function navigate(args) {
         if (args.path.includes('#'))
-            throw new Refusal(400, 'Eine Unterseite hat kein „#“.');
+            throw new Refusal(400, toolbox.say('A subpage has no “#”.', 'Eine Unterseite hat kein „#“.'));
         const target = resolve(root, args.path);
         const relative = target.slice(root.length);
         if (relative !== path)
@@ -318,12 +319,12 @@ export function attach(iframe, blazor, page) {
         try {
             link = new URL(url);
         } catch {
-            throw new Refusal(400, 'Das ist keine vollständige Adresse.');
+            throw new Refusal(400, toolbox.say('This is not a complete address.', 'Das ist keine vollständige Adresse.'));
         }
         if (link.protocol !== 'https:' && link.protocol !== 'http:' || link.username || link.password || link.href.length > 2000)
-            throw new Refusal(400, 'Erlaubt sind nur Adressen mit http und https, ohne Nutzernamen.');
+            throw new Refusal(400, toolbox.say('Only addresses with http and https are allowed, without a user name.', 'Erlaubt sind nur Adressen mit http und https, ohne Nutzernamen.'));
         if (linkOpen)
-            throw new Refusal(409, 'Es ist schon eine Adresse offen.');
+            throw new Refusal(409, toolbox.say('An address is already open.', 'Es ist schon eine Adresse offen.'));
         linkOpen = true;
         try {
             // "href" schreibt Umlaute im Namen als "xn--…", so fallen nachgemachte Adressen auf.
@@ -342,10 +343,10 @@ export function attach(iframe, blazor, page) {
             change(all);
             const text = JSON.stringify([...all]);
             if (sizeOf(text) > MAX_STORAGE)
-                throw new Refusal(413, 'Die Einstellungen eines Moduls dürfen zusammen höchstens 64 KB groß sein.');
+                throw new Refusal(413, toolbox.say('The settings of a module may be at most 64 KB in total.', 'Die Einstellungen eines Moduls dürfen zusammen höchstens 64 KB groß sein.'));
             localStorage.setItem(storageKey, text);
         } catch (error) {
-            throw error instanceof Refusal ? error : new Refusal(507, 'Der Browser speichert hier nichts.');
+            throw error instanceof Refusal ? error : new Refusal(507, toolbox.say('The browser does not store anything here.', 'Der Browser speichert hier nichts.'));
         }
     }
 
@@ -353,7 +354,7 @@ export function attach(iframe, blazor, page) {
         try {
             await navigator.clipboard.writeText(text);
         } catch {
-            throw new Refusal(403, 'Der Browser hat das Kopieren nicht erlaubt.');
+            throw new Refusal(403, toolbox.say('The browser did not allow copying.', 'Der Browser hat das Kopieren nicht erlaubt.'));
         }
     }
 
@@ -370,7 +371,8 @@ export function attach(iframe, blazor, page) {
 
     async function register({ id, name }) {
         if (!actions.has(id) && actions.size >= MAX_ACTIONS)
-            throw new Refusal(400, `Ein Modul darf höchstens ${MAX_ACTIONS} Aktionen anbieten.`);
+            throw new Refusal(400, toolbox.say(`A module may offer at most ${MAX_ACTIONS} actions.`,
+                `Ein Modul darf höchstens ${MAX_ACTIONS} Aktionen anbieten.`));
         actions.set(id, name.trim());
         await showActions();
     }
@@ -399,7 +401,7 @@ export function attach(iframe, blazor, page) {
         getDraft: [{}, () => drafts.get(draftKey) ?? ''],
         setDraft: [{ text: value => typeof value === 'string' }, ({ text }) => {
             if (sizeOf(text) > MAX_DRAFT)
-                throw new Refusal(413, 'Ein Entwurf darf höchstens 1 MB groß sein.');
+                throw new Refusal(413, toolbox.say('A draft may be at most 1 MB.', 'Ein Entwurf darf höchstens 1 MB groß sein.'));
             if (text === '')
                 drafts.delete(draftKey);
             else
@@ -422,7 +424,7 @@ export function attach(iframe, blazor, page) {
         if (!isNumber(id) || typeof data.f !== 'string' || typeof data.args !== 'object' || data.args === null)
             return;
         if (data.f === 'abort') {
-            calls.get(data.args.call)?.abort(new DOMException('Abgebrochen', 'AbortError'));
+            calls.get(data.args.call)?.abort(new DOMException('Aborted', 'AbortError'));
             finish(data.args.call);
             return;
         }
@@ -430,13 +432,13 @@ export function attach(iframe, blazor, page) {
         const reply = message => mine === port && port.postMessage({ id, ...message });
         try {
             if (!Object.hasOwn(functions, data.f))
-                throw new Refusal(501, `Die Funktion „${data.f.slice(0, 40)}“ kennt diese Toolbox nicht.`);
+                throw new Refusal(501, toolbox.say(`This Toolbox does not know the function “${data.f.slice(0, 40)}”.`, `Die Funktion „${data.f.slice(0, 40)}“ kennt diese Toolbox nicht.`));
             if (calls.has(id))
-                throw new Refusal(400, 'Diese Nummer ist schon vergeben.');
+                throw new Refusal(400, toolbox.say('This number is already taken.', 'Diese Nummer ist schon vergeben.'));
             const [fields, run] = functions[data.f];
             for (const name of new Set([...Object.keys(fields), ...Object.keys(data.args)]))
                 if (!Object.hasOwn(fields, name) || !fields[name](data.args[name]))
-                    throw new Refusal(400, `Die Angabe „${name.slice(0, 40)}“ passt nicht zu „${data.f}“.`);
+                    throw new Refusal(400, toolbox.say(`The value “${name.slice(0, 40)}” does not fit “${data.f}”.`, `Die Angabe „${name.slice(0, 40)}“ passt nicht zu „${data.f}“.`));
             calls.set(id, call);
             const ok = await run(data.args, call.signal, progress => reply({ progress }), id);
             reply({ ok });
@@ -444,7 +446,7 @@ export function attach(iframe, blazor, page) {
             if (calls.get(id) === call)
                 calls.delete(id);
             const { status, detail, retryAfter } = error instanceof Refusal ? error
-                : new Refusal(0, error instanceof TypeError ? 'Die Toolbox ist gerade nicht erreichbar.' : 'Das hat nicht geklappt.');
+                : new Refusal(0, error instanceof TypeError ? toolbox.say('Toolbox cannot be reached right now.', 'Die Toolbox ist gerade nicht erreichbar.') : toolbox.say('This did not work.', 'Das hat nicht geklappt.'));
             reply({ error: { status, detail, retryAfter } });
         } finally {
             // Ein Stream läuft noch, bis er gelesen ist.
@@ -457,7 +459,7 @@ export function attach(iframe, blazor, page) {
         port?.close();
         port = null;
         for (const call of calls.values())
-            call.abort(new DOMException('Abgebrochen', 'AbortError'));
+            call.abort(new DOMException('Aborted', 'AbortError'));
         calls.clear();
         streams.clear();
         for (const finished of runs.values())

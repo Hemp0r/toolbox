@@ -7,18 +7,18 @@ public static class Explanation
 {
     public static string Of(ToolboxException error) => error.Error switch
     {
-        ToolboxError.NotSignedIn => "Das Token ist abgelaufen oder widerrufen. Verbinde die App neu.",
+        ToolboxError.NotSignedIn => T($"The token has expired or was revoked. Reconnect the app."),
         ToolboxError.Forbidden =>
-            "Snippets sind für dich nicht freigegeben, oder das Token gilt nicht für das Modul „snippets“.",
+            T($"You do not have access to snippets, or the token is not valid for the module “snippets”."),
         // Von einem einzelnen Snippet ist hier nie die Rede, das erklärt schon Actions.
-        ToolboxError.NotFound => "Auf der Toolbox läuft das Modul „snippets“ nicht.",
+        ToolboxError.NotFound => T($"The module “snippets” is not running on Toolbox."),
         ToolboxError.Unreachable when error.InnerException is HttpRequestException http => http.HttpRequestError switch
         {
             HttpRequestError.NameResolutionError =>
-                "Die Adresse der Toolbox ist nicht zu finden. Besteht eine Verbindung zum Netz?",
+                T($"The Toolbox address cannot be found. Are you connected to the network?"),
             HttpRequestError.SecureConnectionError =>
-                "Die Toolbox hat kein gültiges Zertifikat, deshalb wurde nichts übertragen.",
-            _ => $"{error.Message} Besteht eine Verbindung zum Netz?",
+                T($"Toolbox has no valid certificate, so nothing was transmitted."),
+            _ => T($"{error.Message} Are you connected to the network?"),
         },
         _ => error.Message,
     };

@@ -74,6 +74,8 @@ var app = builder.Build();
 
 await app.Services.GetRequiredService<DatabaseMigrator>().MigrateAsync(app.Lifetime.ApplicationStopping);
 
+// Ganz vorn: Auch Besucher ohne Anmeldung und KI-Agenten sollen Meldungen verstehen.
+app.UseRequestLanguage();
 app.UsePublicSite(share, config);
 // Ohne diese Zeile stünde das Routing von selbst ganz vorn, noch vor dem öffentlichen Bereich.
 app.UseRouting();

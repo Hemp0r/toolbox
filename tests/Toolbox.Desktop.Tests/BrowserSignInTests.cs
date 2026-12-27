@@ -87,7 +87,7 @@ public sealed class BrowserSignInTests : IDisposable
         Assert.True(page.Headers.CacheControl!.NoStore);
         Assert.Equal("no-referrer", Assert.Single(page.Headers.GetValues("Referrer-Policy")));
         Assert.StartsWith("default-src 'none'; style-src 'sha256-", Assert.Single(page.Headers.GetValues("Content-Security-Policy")));
-        Assert.False(_browser.CanConnect());
+        Assert.True(_browser.StopsListening());
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class BrowserSignInTests : IDisposable
 
         _clock.Advance(TimeSpan.FromSeconds(1));
         Assert.StartsWith("Im Browser kam fünf Minuten lang keine Bestätigung.", await signIn.WaitAsync(TimeSpan.FromSeconds(10), Ct));
-        Assert.False(_browser.CanConnect());
+        Assert.True(_browser.StopsListening());
         AssertNothingSaved();
     }
 
@@ -163,7 +163,7 @@ public sealed class BrowserSignInTests : IDisposable
         var signIn = await SignInOpened(cancel.Token);
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => signIn);
-        Assert.False(_browser.CanConnect());
+        Assert.True(_browser.StopsListening());
         AssertNothingSaved();
     }
 
@@ -172,7 +172,7 @@ public sealed class BrowserSignInTests : IDisposable
     {
         _browser.Broken = true;
         Assert.StartsWith("Der Browser ließ sich nicht öffnen.", await SignIn());
-        Assert.False(_browser.CanConnect());
+        Assert.True(_browser.StopsListening());
     }
 
     /// <summary>Sonst entstünde bei jedem Versuch ein Token, das niemand benutzt.</summary>

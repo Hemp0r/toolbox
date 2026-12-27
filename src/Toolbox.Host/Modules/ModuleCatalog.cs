@@ -14,20 +14,20 @@ public sealed class ModuleEntry
     /// <summary>Gesetzt, wenn das Modul als Paket installiert ist und im eigenen Prozess läuft.</summary>
     public InstalledModule? Installed { get; init; }
 
-    public string? Error { get; private set; }
+    public Text? Error { get; private set; }
 
     /// <summary>Der Kern kennt die Werkzeuge des Moduls noch nicht. Seine Routen gehen trotzdem schon.</summary>
     public bool Pending { get; set; }
 
     /// <summary>Warum das Einrichten zuletzt scheiterte. Es wird wiederholt, anders als nach <see cref="Error"/>.</summary>
-    public string? SetupError { get; set; }
+    public Text? SetupError { get; set; }
 
     /// <summary>In Modules:Enabled genannt, aber nirgends da. Ein Paket darf diesen Platz einnehmen.</summary>
     public bool Missing { get; init; }
 
     public bool IsActive => (Module is not null || Installed is not null) && Error is null;
 
-    public void Fail(string error) => Error = error;
+    public void Fail(Text error) => Error = error;
 }
 
 /// <summary>Alle Module, auch die fehlgeschlagenen. Die im Kern stehen seit dem Start fest, installierte kommen und gehen.</summary>
@@ -60,7 +60,7 @@ public sealed partial class ModuleCatalog
         lock (_changing)
         {
             if (Find(entry.Id) is { Installed: null, Missing: false })
-                throw new InvalidOperationException($"Ein Modul mit der ID \"{entry.Id}\" läuft schon im Kern.");
+                throw new InvalidOperationException($"A module with the ID \"{entry.Id}\" already runs inside Toolbox.");
             _entries = [.. _entries.Where(e => e.Id != entry.Id), entry];
         }
     }
@@ -83,14 +83,14 @@ public sealed partial class ModuleCatalog
 
         foreach (var id in enabled.Distinct()
             .Where(id => !folders.ContainsKey(id) && installed.All(module => module.Id != id)))
-            entries.Add(Failed(id, "Modul ist aktiviert, aber in keinem Modulpfad vorhanden.", logger, missing: true));
+            entries.Add(Failed(id, T($"The module is enabled but not present in any module path."), logger, missing: true));
 
         foreach (var module in installed)
         {
             if (folders.ContainsKey(module.Id))
             {
                 logger.LogError(
-                    "Das Paket {ModuleId} wird nicht geladen: Ein Modul mit dieser ID läuft schon im Kern", module.Id);
+                    "Package {ModuleId} is not loaded: a module with this ID already runs inside Toolbox", module.Id);
                 continue;
             }
             var entry = new ModuleEntry { Id = module.Id, Installed = module };
@@ -117,8 +117,8 @@ public sealed partial class ModuleCatalog
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Modul {ModuleId} konnte nicht konfiguriert werden", entry.Id);
-                entry.Fail($"ConfigureServices fehlgeschlagen: {ex.Message}");
+                _logger.LogError(ex, "Module {ModuleId} could not be configured", entry.Id);
+                entry.Fail(T($"ConfigureServices failed: {ex.Message}"));
                 continue;
             }
 
@@ -127,9 +127,8 @@ public sealed partial class ModuleCatalog
             // Ein Hintergrunddienst läuft am Kern vorbei: stürzt er ab, beendet er den ganzen Host.
             if (added.Any(d => d.ServiceType == typeof(IHostedService)))
             {
-                const string error = "Module dürfen keinen IHostedService registrieren. "
-                    + "Für regelmäßige Arbeit gibt es ICleanupTask.";
-                _logger.LogError("Modul {ModuleId} nicht konfiguriert: {Error}", entry.Id, error);
+                var error = T($"Modules must not register an IHostedService. ICleanupTask is there for recurring work.");
+                _logger.LogError("Module {ModuleId} not configured: {Error}", entry.Id, error);
                 entry.Fail(error);
                 continue;
             }
@@ -140,9 +139,8 @@ public sealed partial class ModuleCatalog
                 .FirstOrDefault(r => r.ModuleId != entry.Id);
             if (foreign is not null)
             {
-                var error = $"{foreign.ContextType.Name} ist für die Modul-ID \"{foreign.ModuleId}\" registriert, "
-                    + $"das Modul heißt \"{entry.Id}\".";
-                _logger.LogError("Modul {ModuleId} nicht konfiguriert: {Error}", entry.Id, error);
+                var error = T($"{foreign.ContextType.Name} is registered for the module ID \"{foreign.ModuleId}\", but the module is called \"{entry.Id}\".");
+                _logger.LogError("Module {ModuleId} not configured: {Error}", entry.Id, error);
                 entry.Fail(error);
                 continue;
             }
@@ -177,7 +175,7 @@ public sealed partial class ModuleCatalog
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                unreadable.Add(Failed(path, $"Modulpfad nicht lesbar: {ex.Message}", logger, ex));
+                unreadable.Add(Failed(path, T($"Module path not readable: {ex.Message}"), logger, ex));
                 continue;
             }
 
@@ -189,7 +187,7 @@ public sealed partial class ModuleCatalog
 
                 if (!folders.TryAdd(id, folder))
                     throw new InvalidOperationException(
-                        $"Modul-ID \"{id}\" ist doppelt vorhanden: {folders[id]} und {folder}");
+                        $"Module ID \"{id}\" exists twice: {folders[id]} and {folder}");
             }
         }
 
@@ -199,22 +197,22 @@ public sealed partial class ModuleCatalog
     private static ModuleEntry LoadEntry(string id, string folder, ILogger logger)
     {
         if (!ValidId().IsMatch(id))
-            return Failed(id, "Ungültige Modul-ID: erlaubt sind a-z und 0-9, beginnend mit einem Buchstaben.", logger);
+            return Failed(id, T($"Invalid module ID: allowed are a-z and 0-9, starting with a letter."), logger);
         if (ReservedIds.Contains(id))
-            return Failed(id, "Diese Modul-ID ist für den Kern reserviert.", logger);
+            return Failed(id, T($"This module ID is reserved for Toolbox itself."), logger);
 
         try
         {
             var module = CreateModule(folder);
             if (module.Id != id)
-                return Failed(id, $"Modul meldet die ID \"{module.Id}\", der Ordner heißt \"{id}\".", logger);
+                return Failed(id, T($"The module reports the ID \"{module.Id}\", but the folder is called \"{id}\"."), logger);
 
-            logger.LogInformation("Modul {ModuleId} geladen aus {Folder}", id, folder);
+            logger.LogInformation("Module {ModuleId} loaded from {Folder}", id, folder);
             return new ModuleEntry { Id = id, Module = module };
         }
         catch (Exception ex)
         {
-            return Failed(id, $"Laden fehlgeschlagen: {ex.Message}", logger, ex);
+            return Failed(id, T($"Loading failed: {ex.Message}"), logger, ex);
         }
     }
 
@@ -224,7 +222,7 @@ public sealed partial class ModuleCatalog
         var depsFiles = Directory.GetFiles(folder, "*" + suffix);
         if (depsFiles.Length != 1)
             throw new InvalidOperationException(
-                $"Erwartet genau eine *{suffix} im Ordner, gefunden: {depsFiles.Length}.");
+                $"Expected exactly one *{suffix} in the folder, found: {depsFiles.Length}.");
 
         var assemblyPath = depsFiles[0][..^suffix.Length] + ".dll";
         var assembly = new ModuleLoadContext(assemblyPath).LoadFromAssemblyPath(assemblyPath);
@@ -234,14 +232,14 @@ public sealed partial class ModuleCatalog
             .ToList();
         if (types.Count != 1)
             throw new InvalidOperationException(
-                $"Erwartet genau eine öffentliche IModule-Klasse, gefunden: {types.Count}.");
+                $"Expected exactly one public IModule class, found: {types.Count}.");
 
         return (IModule)Activator.CreateInstance(types[0])!;
     }
 
-    private static ModuleEntry Failed(string id, string error, ILogger logger, Exception? exception = null, bool missing = false)
+    private static ModuleEntry Failed(string id, Text error, ILogger logger, Exception? exception = null, bool missing = false)
     {
-        logger.LogError(exception, "Modul {ModuleId} nicht geladen: {Error}", id, error);
+        logger.LogError(exception, "Module {ModuleId} not loaded: {Error}", id, error);
         var entry = new ModuleEntry { Id = id, Missing = missing };
         entry.Fail(error);
         return entry;

@@ -40,7 +40,7 @@ public static class ModuleMapper
                     ?? McpTools.FindError(entry.Id, tools.All.Select(tool => tool.Name));
                 if (error is not null)
                 {
-                    app.Logger.LogError("Modul {ModuleId} nicht eingehängt: {Error}", entry.Id, error);
+                    app.Logger.LogError("Module {ModuleId} not mounted: {Error}", entry.Id, error);
                     entry.Fail(error);
                     continue;
                 }
@@ -55,8 +55,8 @@ public static class ModuleMapper
             }
             catch (Exception ex)
             {
-                app.Logger.LogError(ex, "Modul {ModuleId} konnte nicht eingehängt werden", entry.Id);
-                entry.Fail($"Einhängen fehlgeschlagen: {ex.Message}");
+                app.Logger.LogError(ex, "Module {ModuleId} could not be mounted", entry.Id);
+                entry.Fail(T($"Could not be mounted: {ex.Message}"));
             }
         }
 
@@ -73,17 +73,17 @@ public static class ModuleMapper
     /// ASP.NET Core prüft die Routentabelle erst bei der ersten Anfrage, und ein Fehler darin trifft dann alle
     /// Routen. Deshalb hier je Modul, bevor es dazukommt.
     /// </summary>
-    private static string? FindError(
+    private static Text? FindError(
         List<Endpoint> endpoints, List<RouteEndpoint> publicEndpoints, HashSet<string> taken, ParameterPolicyFactory policies)
     {
         if (endpoints.Any(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null))
-            return "Module dürfen kein AllowAnonymous verwenden.";
+            return T($"Modules must not use AllowAnonymous.");
 
         List<Endpoint> all = [.. endpoints, .. publicEndpoints];
         var own = new HashSet<string>();
         foreach (var name in all.Select(NameOf).OfType<string>())
             if (taken.Contains(name) || !own.Add(name))
-                return $"Der Endpunktname \"{name}\" ist schon vergeben. Namen müssen über alle Module eindeutig sein.";
+                return T($"The endpoint name \"{name}\" is already taken. Names must be unique across all modules.");
 
         foreach (var pattern in all.OfType<RouteEndpoint>().Select(e => e.RoutePattern))
             foreach (var (parameter, references) in pattern.ParameterPolicies)
@@ -95,23 +95,23 @@ public static class ModuleMapper
                     }
                     catch (Exception ex)
                     {
-                        return $"Route \"{pattern.RawText}\" ist ungültig: {ex.Message}";
+                        return T($"Route \"{pattern.RawText}\" is invalid: {ex.Message}");
                     }
                 }
 
         return null;
     }
 
-    private static string? FindPublicError(List<RouteEndpoint> endpoints, Dictionary<string, string> taken)
+    private static Text? FindPublicError(List<RouteEndpoint> endpoints, Dictionary<string, string> taken)
     {
         foreach (var endpoint in endpoints)
         {
             // Beides wäre ein Irrtum: Am öffentlichen Port wird niemand angemeldet, und nur dort gibt es die Route.
             if (endpoint.Metadata.Any(data => data is IAllowAnonymous or IAuthorizeData or AuthorizationPolicy
                 or IAuthorizationRequirementData))
-                return "Öffentliche Routen dürfen weder AllowAnonymous noch RequireAuthorization verwenden.";
+                return T($"Public routes must use neither AllowAnonymous nor RequireAuthorization.");
             if (taken.TryGetValue(PathOf(endpoint.RoutePattern), out var other))
-                return $"Den öffentlichen Weg \"{endpoint.RoutePattern.RawText}\" hat schon das Modul \"{other}\" angemeldet.";
+                return T($"The public path \"{endpoint.RoutePattern.RawText}\" is already registered by the module \"{other}\".");
         }
         return null;
     }

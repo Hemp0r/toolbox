@@ -56,7 +56,7 @@ public sealed class ProtectionTests : IDisposable, ILogger
         var module = Load(new Protection(false, true, true));
         Assert.Equal(
             "Dieser Server kann Module nicht abschotten. Module aus fremden Quellen laufen nur mit Modules__AllowUnprotected=true.",
-            module.Error);
+            module.Error?.ToString());
         Assert.Null(Load(new Protection(true, false, false)).Error);
     }
 

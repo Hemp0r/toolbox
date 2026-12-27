@@ -84,7 +84,7 @@ public static class ApiDocs
             http.Response.Headers.CacheControl = "no-store";
             Configure(options, (string)http.Items[NonceKey]!).AddDocument(DocumentName, "Toolbox", isDefault: true);
             foreach (var module in modules)
-                options.AddDocument($"modul-{module.Id}", ApiDescription.Prose(module.Name), ModuleDocs.AddressOf(module));
+                options.AddDocument($"modul-{module.Id}", ApiDescription.Prose(module.Name.In(Languages.English)), ModuleDocs.AddressOf(module));
         });
     }
 

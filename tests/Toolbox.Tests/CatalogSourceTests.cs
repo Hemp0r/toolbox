@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,6 +39,17 @@ public sealed class CatalogSourceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Source_error_is_explained_in_both_languages()
+    {
+        var source = Create();
+        _server.Answer = http => Bad(http, "404");
+        await source.RefreshAsync(Ct);
+
+        Assert.Equal("There is no toolbox.json there.", source.State.Error!.In(CultureInfo.GetCultureInfo("en")));
+        Assert.Equal("Dort liegt keine toolbox.json.", source.State.Error.In(CultureInfo.GetCultureInfo("de")));
+    }
+
+    [Fact]
     public async Task List_survives_a_restart_without_network()
     {
         var source = Create();
@@ -58,7 +70,7 @@ public sealed class CatalogSourceTests : IAsyncLifetime
         await again.RefreshAsync(Ct);
         Assert.Equal("wetter", Assert.Single(again.State.Index!.Modules).Id);
         Assert.Equal(fetched, again.State.FetchedAt);
-        Assert.Contains("localhost", again.State.Error);
+        Assert.Contains("localhost", again.State.Error?.ToString());
     }
 
     [Fact]
@@ -109,8 +121,8 @@ public sealed class CatalogSourceTests : IAsyncLifetime
                 continue;
             await source.RefreshAsync(Ct);
 
-            Assert.Matches(reason, source.State.Error);
-            Assert.DoesNotContain("geheim", source.State.Error);
+            Assert.Matches(reason, source.State.Error?.ToString());
+            Assert.DoesNotContain("geheim", source.State.Error?.ToString());
             Assert.Equal(before.FetchedAt, source.State.FetchedAt);
             Assert.Same(before.Index, source.State.Index);
             Assert.Equal(before.FetchedAt, Create().State.FetchedAt);
@@ -158,7 +170,7 @@ public sealed class CatalogSourceTests : IAsyncLifetime
         await source.RefreshAsync(Ct);
         Assert.Single(source.State.Index!.Modules);
         Assert.Null(source.State.Error);
-        Assert.Contains(_logs.Messages, message => message.Contains("nicht merken"));
+        Assert.Contains(_logs.Messages, message => message.Contains("cannot be remembered"));
     }
 
     [Fact]
@@ -273,7 +285,7 @@ public sealed class CatalogSourceTests : IAsyncLifetime
         Assert.Single(_logs.Messages, message => message.Contains("500"));
         _server.Answer = http => Bad(http, "404");
         await Quiet(TimeSpan.FromMinutes(61), 3);
-        Assert.Single(_logs.Messages, message => message.Contains("404") || message.Contains("keine toolbox.json"));
+        Assert.Single(_logs.Messages, message => message.Contains("404") || message.Contains("no toolbox.json"));
         _server.Answer = null;
         await Quiet(TimeSpan.FromMinutes(61), 4);
         await Quiet(TimeSpan.FromHours(23), 4);

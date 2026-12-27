@@ -6,7 +6,7 @@ namespace Toolbox.Host.Catalogs;
 
 /// <param name="FetchedAt">Wann die Liste zuletzt geholt oder bestätigt wurde.</param>
 /// <param name="Error">Warum der letzte Versuch scheiterte; null, wenn er klappte. Die Liste ist dann die von davor.</param>
-public sealed record CatalogState(CatalogIndex? Index, DateTimeOffset? FetchedAt, string? Error);
+public sealed record CatalogState(CatalogIndex? Index, DateTimeOffset? FetchedAt, Text? Error);
 
 /// <summary>Holt die Liste des Katalogs und merkt sie sich, damit sie auch ohne Netz und nach einem Neustart da ist.</summary>
 /// <param name="address">null: Der Katalog ist ausgeschaltet.</param>
@@ -59,7 +59,7 @@ public sealed class CatalogSource(
             : bool.TryParse(setting, out var enabled) ? enabled ? new Uri(DefaultAddress) : null
             : Uri.TryCreate(setting, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps && url.UserInfo == "" ? url
             : throw new InvalidOperationException(
-                $"Die Einstellung \"{Setting}\" muss true, false oder die Adresse einer {CatalogIndex.FileName} mit https sein.");
+                $"The setting \"{Setting}\" must be true, false or the https address of a {CatalogIndex.FileName}.");
 
     /// <summary>Fragt jetzt. Scheitert es, steht der Grund in <see cref="State"/>. Läuft schon eine Abfrage, wartet es auf diese.</summary>
     public Task RefreshAsync(CancellationToken ct)
@@ -84,6 +84,7 @@ public sealed class CatalogSource(
     {
         Load();
         AskedAt = time.GetUtcNow();
+        Languages.UseEnglish();
         try
         {
             var answer = await http.ReadAsync(CatalogIndex.FileName, url, _etag, CatalogIndex.MaxBytes, Within, _stopping.Token);
@@ -107,12 +108,12 @@ public sealed class CatalogSource(
         }
         catch (Exception ex)
         {
-            var error = ex is PackageException { NotFound: true } ? $"Dort liegt keine {CatalogIndex.FileName}."
-                : ex is PackageException ? ex.Message
-                : "Die Abfrage scheiterte, der Grund steht im Log.";
+            var error = ex is PackageException { NotFound: true } ? T($"There is no {CatalogIndex.FileName} there.")
+                : ex is PackageException ? Text.From(ex)
+                : T($"The request failed. The log states the reason.");
             // Ohne Internet stünde es sonst jede Stunde da.
             if (error != _state.Error)
-                logger.LogWarning(ex is PackageException ? null : ex, "Der Katalog von {Host} ist nicht erreichbar: {Error}", url.Host, error);
+                logger.LogWarning(ex is PackageException ? null : ex, "The catalog at {Host} is not reachable: {Error}", url.Host, error);
             _state = _state with { Error = error };
         }
     }
@@ -135,7 +136,7 @@ public sealed class CatalogSource(
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or PackageException)
             {
-                logger.LogWarning("Die gemerkte Liste des Katalogs ist nicht lesbar und wird neu geholt: {Error}", ex.Message);
+                logger.LogWarning("The remembered catalog list is not readable and will be fetched again: {Error}", ex.Message);
             }
         }
     }
@@ -151,7 +152,7 @@ public sealed class CatalogSource(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Bis zum nächsten Neustart geht es auch so.
-            logger.LogWarning("Die Liste des Katalogs lässt sich nicht merken: {Error}", ex.Message);
+            logger.LogWarning("The catalog list cannot be remembered: {Error}", ex.Message);
         }
     }
 

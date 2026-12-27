@@ -9,7 +9,7 @@ namespace Toolbox.Desktop.Platform;
 public sealed class AvaloniaClipboard(TopLevel owner, Func<long?> changes) : Services.IClipboard
 {
     private Avalonia.Input.Platform.IClipboard Clipboard
-        => owner.Clipboard ?? throw new InvalidOperationException("Keine Zwischenablage.");
+        => owner.Clipboard ?? throw new InvalidOperationException("No clipboard.");
 
     public long? ChangeCount => changes();
 

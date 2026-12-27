@@ -31,7 +31,7 @@ public sealed class FirstInstall(
                 package = await store.PrepareAsync(file, PackageSource.Image, ct);
                 AfterStep?.Invoke("unpacked");
                 Install(package);
-                logger.LogInformation("Modul {ModuleId} {Version} aus dem Image installiert", manifest.Id, manifest.Version);
+                logger.LogInformation("Module {ModuleId} {Version} installed from the image", manifest.Id, manifest.Version);
                 if (manifest.Run is not null)
                     InstalledModules.WarnIfOpen(storage.Protection, [manifest.Id], logger);
             }
@@ -39,8 +39,7 @@ public sealed class FirstInstall(
             {
                 if (ct.IsCancellationRequested)
                     return;
-                logger.LogError(ex, "Modul {ModuleId} aus dem Image ließ sich nicht installieren. "
-                    + "Die Toolbox versucht es beim nächsten Start wieder", manifest.Id);
+                logger.LogError(ex, "Module {ModuleId} from the image could not be installed. Toolbox will try again at the next start", manifest.Id);
                 Clean(manifest.Id, package);
             }
         }
@@ -56,8 +55,7 @@ public sealed class FirstInstall(
             return false;
         if (Directory.Exists(folder) && !InstallRecovery.IsOnlyPackage(folder))
         {
-            logger.LogWarning("Modul {ModuleId} aus dem Image wird nicht installiert: Unter {Folder} liegen schon Dateien, "
-                + "aber keine {File}", manifest.Id, folder, PackageState.FileName);
+            logger.LogWarning("Module {ModuleId} from the image is not installed: {Folder} already contains files, but no {File}", manifest.Id, folder, PackageState.FileName);
             return false;
         }
         // Mehr als das Nötigste zu dürfen, bestätigt ein Admin.
@@ -65,7 +63,7 @@ public sealed class FirstInstall(
             return false;
         if (InstalledModules.FindError(storage, manifest, PackageSource.Image) is { } error)
         {
-            logger.LogWarning("Modul {ModuleId} aus dem Image wird nicht installiert: {Error}", manifest.Id, error);
+            logger.LogWarning("Module {ModuleId} from the image is not installed: {Error}", manifest.Id, error);
             return false;
         }
         return true;
@@ -109,7 +107,7 @@ public sealed class FirstInstall(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Reste von Modul {ModuleId} ließen sich nicht löschen", id);
+            logger.LogWarning(ex, "Leftovers of module {ModuleId} could not be deleted", id);
         }
     }
 }

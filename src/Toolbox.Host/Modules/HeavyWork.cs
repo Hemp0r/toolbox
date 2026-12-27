@@ -73,7 +73,7 @@ internal sealed class HeavyWork(TimeProvider time, ILogger<HeavyWork> logger) : 
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             throw new RejectedException(
-                "Die Toolbox ist gerade beschäftigt. Versuch es gleich noch einmal.",
+                T($"Toolbox is busy right now. Try again in a moment."),
                 StatusCodes.Status503ServiceUnavailable);
         }
     }
@@ -96,7 +96,7 @@ internal sealed class HeavyWork(TimeProvider time, ILogger<HeavyWork> logger) : 
                 process.StandardOutput.Close();
                 await process.WaitForExitAsync(either.Token);
                 logger.LogWarning(
-                    "{Program} endete ohne Ergebnis mit Code {ExitCode}.", NameOf(job), process.ExitCode);
+                    "{Program} ended without a result, code {ExitCode}.", NameOf(job), process.ExitCode);
                 throw new RejectedException(job.Failed);
             }
         }
@@ -112,11 +112,11 @@ internal sealed class HeavyWork(TimeProvider time, ILogger<HeavyWork> logger) : 
             await process.WaitForExitAsync(either.Token);
             if (process.ExitCode == 0)
                 return;
-            logger.LogWarning("{Program} endete mittendrin mit Code {ExitCode}.", NameOf(job), process.ExitCode);
+            logger.LogWarning("{Program} ended halfway through, code {ExitCode}.", NameOf(job), process.ExitCode);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning("{Program} hing mittendrin und wurde beendet.", NameOf(job));
+            logger.LogWarning("{Program} hung halfway through and was stopped.", NameOf(job));
         }
         // Ein halbes Ergebnis darf nicht als fertig ankommen.
         http.Abort();
@@ -198,6 +198,9 @@ internal sealed class HeavyWork(TimeProvider time, ILogger<HeavyWork> logger) : 
         start.Environment["MALLOC_ARENA_MAX"] = "2";
         // Sonst entstehen Dateien für Diagnosewerkzeuge in /tmp.
         start.Environment["DOTNET_EnableDiagnostics"] = "0";
+        start.Environment[WorkerProgram.Language] = CultureInfo.CurrentUICulture.Code();
+        // Viele dieser Programme laufen ohne Kulturdaten und kennten sonst keine Sprache.
+        start.Environment["DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY"] = "false";
         return Process.Start(start)!;
     }
 

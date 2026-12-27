@@ -28,6 +28,21 @@ Antwort das Modul grundlegend ändert.
 - **Gehört es zur Toolbox?** Alles unter `src/Packages` kommt ins Image und in den Katalog. Für ein eigenes Modul, das nur als Paket
   hochgeladen wird, siehe „Ausliefern“ in `docs/modul-schreiben.md`.
 
+## Englisch zuerst, Deutsch dazu
+
+Alles, was Nutzer lesen, steht auf Englisch im Code und auf Deutsch daneben. Was der Client bevorzugt, bekommt er; das Gerüst
+bringt das schon mit.
+
+| Wo | Englisch | Deutsch |
+|---|---|---|
+| C# | `T($"At most {Max} entries.")`, das `$` immer | `de.json` im Projekt: `"At most {0} entries.": "Höchstens {0} Einträge."` |
+| Seite | `t('Delete')` in Skripten, `data-t` in `index.html` | `web/texte.js` |
+| `module.json` | `name`, `description`, Rollen | `translations` |
+| Werkzeuge für Agenten, Log | nur Englisch | |
+
+`T` ergibt einen `Text`. Er passt in `RejectedException`, JSON und Werkzeuge; für `string` braucht es `.ToString()`. Fehlende und
+überflüssige Übersetzungen findet `TranslationTests`. Kommentare, Tests und Commits bleiben deutsch wie bisher.
+
 ## MCP immer mitdenken
 
 Der **Kern** ist der MCP-Server: eine Adresse (`/mcp`), dazu Port, erlaubte Adressen, Tokens, Rechte, Fehlertexte und
@@ -68,7 +83,7 @@ dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link
 
 1. **Gerüst** anlegen wie oben; ohne `Link` entsteht ein Modul ohne Datenbank. Von den bestehenden Dateien ändert sich
    nur `Toolbox.slnx`.
-2. **Fachliches** ausfüllen, zuerst `name` und `description` in `module.json`. `Title` ist nur ein Beispielfeld: in `Link.cs`, `LinkService.cs`,
+2. **Fachliches** ausfüllen, zuerst `name` und `description` in `module.json`, auch unter `translations`. `Title` ist nur ein Beispielfeld: in `Link.cs`, `LinkService.cs`,
    `LinkTools.cs`, `LinksTests.cs` und unter `web` durch die echten Felder ersetzen. Für jede eigene Regel ein Test.
    Ablehnen mit `RejectedException`. Kommt eine Route dazu, gleich über ihr Werkzeug entscheiden.
 3. **Migration**, erst wenn die Felder stehen. Vorher startet das Modul nicht.
@@ -83,7 +98,7 @@ dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link
    einmal nur mit der Tastatur bedienen.
 5. **Prüfen:** erst das Modul, dann alles.
    ```bash
-   dotnet build && dotnet test --no-build --project tests/Toolbox.Tests --filter-class "*LinksTests"
+   dotnet build && dotnet test --no-build --project tests/Toolbox.Tests --filter-class "*LinksTests" --filter-class "*TranslationTests"
    dotnet test --no-build --solution Toolbox.slnx
    ```
    Die Testausgabe enthält viele Logzeilen; `| grep -v '^{'` blendet sie aus.
@@ -176,8 +191,9 @@ begrenzen. Nach 90 Sekunden ohne Antwort gibt der Kern auf. `IHeavyWork` gibt es
 | Test bekommt unter `/ping` ein `pong` | Die ID in `ToolboxFactory` passt zu keinem Projekt unter `src/Packages` oder `src/Modules`, es läuft das Testmodul. |
 | Verbindung nach außen scheitert nur im Image | `"rights": ["network"]` fehlt. Unter macOS und Windows gibt es keine Abschottung, dort fällt es nicht auf. |
 | Seite bleibt leer, in der Konsole steht „Content Security Policy“ | Skript in der Seite, `onclick="…"`, `fetch` oder etwas von einer fremden Adresse. |
+| Text bleibt englisch, `TranslationTests` scheitert | Der Eintrag in `de.json` oder `web/texte.js` fehlt oder ist anders geschrieben als im Code. |
 | 403 mit Token | Token nennt das Modul nicht. |
-| Modul startet nicht: „Werkzeugname … ungültig“ | Ein Name beginnt nicht mit `<id>_`. |
+| Modul startet nicht: „tool name … is invalid“ | Ein Name beginnt nicht mit `<id>_`. |
 | `CreateTokenClient("anna")` scheitert mit 400 | Ein Token braucht ein aktives Modul; für „falsches Modul“ gibt es `good`. |
 | `Dns.…` oder ein anderer .NET-Typ wird nicht gefunden | Das Modul heißt genauso, gemeint ist sein Namensraum. Voll ausschreiben: `System.Net.Dns`. |
 | Sortieren nach Zeit schlägt fehl | `DateTime` in UTC aus `TimeProvider`, nie `DateTimeOffset`. |

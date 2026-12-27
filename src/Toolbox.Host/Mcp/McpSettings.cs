@@ -31,7 +31,7 @@ public sealed class McpSettings
         var section = config.GetSection(NetworksKey);
         if (section.Value is { Length: > 0 })
             throw new InvalidOperationException(
-                $"Die Einstellung \"{NetworksKey}\" ist eine Liste, zum Beispiel \"{NetworksKey}:0\".");
+                $"The setting \"{NetworksKey}\" is a list, for example \"{NetworksKey}:0\".");
 
         return new McpSettings(port, [.. section.GetChildren().Select(entry => Parse(entry.Path, entry.Value))]);
     }
@@ -49,11 +49,11 @@ public sealed class McpSettings
             : IPNetwork.TryParse(entry, out var parsed)
                 ? parsed
                 : throw new InvalidOperationException(
-                    $"Die Einstellung \"{key}\" ist keine Adresse und kein Netz wie 192.168.1.0/24: \"{entry}\"");
+                    $"The setting \"{key}\" is neither an address nor a network such as 192.168.1.0/24: \"{entry}\"");
         if (network.PrefixLength == 0)
-            throw new InvalidOperationException($"Die Einstellung \"{key}\" würde jede Adresse erlauben: \"{entry}\"");
+            throw new InvalidOperationException($"The setting \"{key}\" would allow every address: \"{entry}\"");
         if (network.BaseAddress.IsIPv4MappedToIPv6)
-            throw new InvalidOperationException($"Die Einstellung \"{key}\" bitte als IPv4 angeben: \"{entry}\"");
+            throw new InvalidOperationException($"Please write the setting \"{key}\" as IPv4: \"{entry}\"");
         return network;
     }
 }

@@ -29,8 +29,8 @@ public static class McpGate
                     ? mapped.MapToIPv4()
                     : context.Connection.RemoteIpAddress;
                 context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(McpGate)).LogWarning(
-                    "MCP-Anfrage von {Address} abgelehnt: {Reason}",
-                    address?.ToString() ?? "unbekannt", reason);
+                    "MCP request from {Address} rejected: {Reason}",
+                    address?.ToString() ?? "unknown", reason);
                 return Refuse(context, StatusCodes.Status403Forbidden);
             }
             if (!isMcpPath)
@@ -46,11 +46,11 @@ public static class McpGate
             ProxyHeaders.Contains(name, StringComparer.OrdinalIgnoreCase)
             || ProxyHeaderPrefixes.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
         if (forwarded is not null)
-            return $"über einen Proxy weitergeleitet (Kopfzeile {forwarded})";
+            return $"forwarded by a proxy (header {forwarded})";
 
         return settings.Allows(context.Connection.RemoteIpAddress)
             ? null
-            : "Adresse steht nicht in Mcp:AllowedNetworks";
+            : "address is not in Mcp:AllowedNetworks";
     }
 
     /// <summary>Genau /mcp, wie das Routing ohne Groß- und Kleinschreibung und auch mit "/" am Ende.</summary>

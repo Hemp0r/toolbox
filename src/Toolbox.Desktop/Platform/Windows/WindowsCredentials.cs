@@ -66,7 +66,7 @@ public sealed class WindowsCredentials(string target) : ISecretStore
     }
 
     private static SecretStoreException Failed() => new(
-        $"Die Anmeldeinformationsverwaltung meldet einen Fehler: {new Win32Exception(Marshal.GetLastPInvokeError()).Message}");
+        T($"The Windows Credential Manager reports an error: {new Win32Exception(Marshal.GetLastPInvokeError()).Message}"));
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct Credential

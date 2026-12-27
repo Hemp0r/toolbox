@@ -24,7 +24,7 @@ internal sealed class ModuleLoadContext(string mainAssemblyPath)
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         // Der Vertrag kommt nie aus dem Modulordner, sonst passen die Typen nicht zum Kern.
-        if (assemblyName.Name == "Toolbox.Abstractions")
+        if (assemblyName.Name is "Toolbox.Abstractions" or "Toolbox.Texts")
             return null;
 
         if (IsShared(assemblyName.Name!) && LoadFromKernel(assemblyName) is { } shared)
@@ -64,8 +64,7 @@ internal sealed class ModuleLoadContext(string mainAssemblyPath)
             }
 
             throw new FileLoadException(
-                $"Modul {Name} verlangt {requested.Name} {requested.Version}. "
-                + $"Der Kern liefert {kernel.GetName().Version}.",
+                $"Module {Name} requires {requested.Name} {requested.Version}. Toolbox provides {kernel.GetName().Version}.",
                 ex);
         }
     }

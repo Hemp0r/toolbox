@@ -26,7 +26,7 @@ public static class ModuleHost
     {
         if (module.Id != settings.Id)
             throw new InvalidOperationException(
-                $"Das Modul meldet die ID \"{module.Id}\", in module.json steht \"{settings.Id}\".");
+                $"The module reports the ID \"{module.Id}\", module.json says \"{settings.Id}\".");
 
         // Leer, damit weder Umgebungsvariablen noch eine appsettings.json das Verhalten ändern.
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
@@ -72,6 +72,8 @@ public static class ModuleHost
 
         var app = builder.Build();
         app.Use(Guard(settings.Secret));
+        // Den Header reicht der Kern durch.
+        app.UseRequestLanguage();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
         app.UseRouting();
@@ -156,7 +158,7 @@ public static class ModuleHost
             }
             catch (Exception ex) when (!http.RequestAborted.IsCancellationRequested)
             {
-                logger.LogError(ex, "Aufräumen fehlgeschlagen");
+                logger.LogError(ex, "Cleanup failed");
                 failed = true;
             }
         }

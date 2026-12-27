@@ -1,12 +1,12 @@
 @page "/bilder/verpixeln"
-@attribute [ToolPage("bilder", "Verpixeln", 2)]
+@attribute [ToolPage("bilder", "Pixelate", 2)]
 @using System.Diagnostics.CodeAnalysis
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject Session Session
 @inject ToolboxClient Toolbox
 
-<PageTitle>Verpixeln – Toolbox</PageTitle>
+<PageTitle>@T($"Pixelate") – Toolbox</PageTitle>
 @if (_inactive)
 {
     <ModuleHint Id="bilder" Module="_module" />
@@ -14,11 +14,11 @@
 else
 {
     <section class="neu">
-        <h1>Stellen unkenntlich machen</h1>
+        <h1>@T($"Hide areas")</h1>
         <div class="ablage" @ref="_zone">
-            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">Bild auswählen</button>
+            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">@T($"Choose picture")</button>
             <input type="file" hidden accept=".heic,.heif,.jpg,.jpeg,.png,.webp,.avif,.tif,.tiff,.gif,.bmp" @ref="_input" />
-            <span class="nebentext" id="erlaubt">oder hierher ziehen. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF und BMP, bis 30 MB</span>
+            <span class="nebentext" id="erlaubt">@T($"or drag it here. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF and BMP, up to 30 MB")</span>
         </div>
         @if (_several)
         {
@@ -26,32 +26,31 @@ else
         }
         @if (_name is null)
         {
-            <span class="nebentext">Die Toolbox speichert keine Bilder.</span>
+            <span class="nebentext">@T($"Toolbox does not store pictures.")</span>
         }
         else
         {
             <section class="kasten zeile" aria-labelledby="bild" tabindex="-1" @ref="_box">
                 <strong id="bild"><bdi>@_name</bdi></strong>
-                <div class="nebentext">@ImageQueue.Megabytes(_size)@(_loading ? ", Wird geladen …" : "")</div>
+                <div class="nebentext">@(_loading ? T($"{ImageQueue.Megabytes(_size)}, Loading …") : ImageQueue.Megabytes(_size))</div>
             </section>
         }
         @if (_ready)
         {
             <p class="nebentext" id="bedienung">
-                Rechteck über die Stelle ziehen. Danach lässt sie sich verschieben und an den Ecken in der Größe ändern.
-                Mit der Tastatur: Pfeile verschieben, mit Umschalttaste ändern sie die Größe, Entf löscht.
+                @T($"Drag a rectangle over the area. You can then move it and resize it at the corners. With the keyboard: arrow keys move it, with Shift they resize it, Delete removes it.")
             </p>
         }
         @* Immer da, denn das Skript meldet sich nur einmal daran an. *@
         <div class="bild" hidden="@(!_ready)">
-            <canvas role="img" aria-label="Vorschau des Bildes" @ref="_canvas"></canvas>
-            <svg viewBox="0 0 100000 100000" preserveAspectRatio="none" role="group" aria-label="Stellen"
+            <canvas role="img" aria-label="@T($"Preview of the picture")" @ref="_canvas"></canvas>
+            <svg viewBox="0 0 100000 100000" preserveAspectRatio="none" role="group" aria-label="@T($"Areas in the picture")"
                  class="@(_saving ? "gesperrt" : _pixelate ? "verpixeln" : "schwaerzen")" @ref="_svg">
                 @for (var i = 0; i < _areas.Count; i++)
                 {
                     var area = _areas[i];
                     <rect @key="area" @ref="area.Element" tabindex="0" role="application" aria-describedby="bedienung"
-                          aria-label="@($"Stelle {i + 1}, {area.Place}, {area.Extent}")" class="@(area == _chosen ? "gewaehlt" : null)"
+                          aria-label="@(T($"Area {i + 1}, {area.Place}, {area.Extent}"))" class="@(area == _chosen ? "gewaehlt" : null)"
                           x="@area.X" y="@area.Y" width="@area.Width" height="@area.Height"
                           @onfocus="() => _chosen = area" @onkeydown="e => Press(area, e)" />
                 }
@@ -68,17 +67,17 @@ else
         @if (_ready)
         {
             <div class="knoepfe">
-                <button type="button" class="knopf-rand" @onclick="Add" @ref="_add">Stelle hinzufügen</button>
+                <button type="button" class="knopf-rand" @onclick="Add" @ref="_add">@T($"Add area")</button>
                 @if (_chosen is not null)
                 {
-                    <button type="button" class="knopf-rand gefahr" @onclick="() => Delete(_chosen)">@($"Stelle {_areas.IndexOf(_chosen) + 1} löschen")</button>
+                    <button type="button" class="knopf-rand gefahr" @onclick="() => Delete(_chosen)">@(T($"Delete area {_areas.IndexOf(_chosen) + 1}"))</button>
                 }
             </div>
             <fieldset class="auswahl" disabled="@_saving">
-                <legend>Art</legend>
-                <label><input type="radio" name="art" aria-describedby="art" checked="@(!_pixelate)" @onchange="() => _pixelate = false" />Schwärzen</label>
-                <label><input type="radio" name="art" aria-describedby="art" checked="@_pixelate" @onchange="() => _pixelate = true" />Verpixeln</label>
-                <span class="nebentext erklaerung" id="art">Text und Nummern lieber schwärzen, verpixelt lassen sie sich manchmal erraten.</span>
+                <legend>@T($"Kind")</legend>
+                <label><input type="radio" name="art" aria-describedby="art" checked="@(!_pixelate)" @onchange="() => _pixelate = false" />@T($"Black out")</label>
+                <label><input type="radio" name="art" aria-describedby="art" checked="@_pixelate" @onchange="() => _pixelate = true" />@T($"Pixelate")</label>
+                <span class="nebentext erklaerung" id="art">@T($"Better black out text and numbers; pixelated ones can sometimes be guessed.")</span>
             </fieldset>
         }
         @if (_error is not null)
@@ -94,20 +93,21 @@ else
         @if (_ready)
         {
             <div class="neu-fuss">
-                <span class="nebentext" id="ergebnis">In der Vorschau scheint das Bild noch durch, in der fertigen Datei nicht. Metadaten sind darin immer entfernt, und von Animationen bleibt nur das erste Bild.</span>
-                <button type="button" class="knopf" aria-describedby="ergebnis" disabled="@(_areas.Count == 0)" aria-disabled="@(_saving ? "true" : "false")" @onclick="SaveAsync">@(_saving ? "Wird bearbeitet …" : Download)</button>
+                <span class="nebentext" id="ergebnis">@T($"The picture still shows through in the preview, but not in the finished file. Metadata is always removed there, and only the first picture of an animation stays.")</span>
+                <button type="button" class="knopf" aria-describedby="ergebnis" disabled="@(_areas.Count == 0)" aria-disabled="@(_saving ? "true" : "false")" @onclick="SaveAsync">@(_saving ? T($"Processing …") : Download)</button>
             </div>
         }
     </section>
 }
 
 @code {
-    private const string Again = "Erneut laden";
-    private const string Download = "Herunterladen";
-    private const string OnlyFirst = "Hier geht nur ein Bild auf einmal, gezeigt wird das erste.";
+    private static string Again => T($"Load again");
+    private static string Download => T($"Download");
+    private static string OnlyFirst => T($"Only one picture at a time works here; the first one is shown.");
     private const int MaxAreas = 100;
 
     private DotNetObjectReference<Redact>? _self;
+    private bool _disposed;
     private IJSObjectReference? _script;
     private ElementReference _zone;
     private ElementReference _input;
@@ -152,21 +152,29 @@ else
         }
         if (!firstRender)
             return;
-        _self = DotNetObjectReference.Create(this);
         try
         {
-            _script = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/Redact.razor.js");
+            var script = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/Redact.razor.js");
+            // Wer inzwischen weitergeklickt hat, braucht es nicht mehr.
+            if (_disposed)
+            {
+                await script.DisposeAsync();
+                return;
+            }
+            _script = script;
+            _self = DotNetObjectReference.Create(this);
             await _script.InvokeVoidAsync("attach", _zone, _input, _pick, _svg, _self);
         }
         catch (JSException)
         {
-            _error = "Das Skript der Seite fehlt. Lade die Seite neu.";
+            _error = T($"The script of the page is missing. Reload the page.");
             StateHasChanged();
         }
     }
 
     public async ValueTask DisposeAsync()
     {
+        _disposed = true;
         // Damit ist auch das Bild weg, und keine Antwort kommt mehr an.
         _picture++;
         try
@@ -232,7 +240,7 @@ else
     {
         if (_areas.Count == MaxAreas)
         {
-            _error = $"Mehr als {MaxAreas} Stellen gehen nicht.";
+            _error = T($"More than {MaxAreas} areas are not possible.");
             return null;
         }
         var area = new Area();
@@ -280,7 +288,7 @@ else
         var index = _areas.IndexOf(area);
         _areas.RemoveAt(index);
         _error = null;
-        Session.Announce($"Stelle {index + 1} gelöscht, {_areas.Count} übrig");
+        Session.Announce(T($"Area {index + 1} deleted, {_areas.Count} left"));
         if (_areas.Count > 0)
             Choose(_areas[Math.Min(index, _areas.Count - 1)]);
         else
@@ -310,7 +318,7 @@ else
         _loading = false;
         _ready = result.Status == 200;
         if (_ready)
-            Session.Announce("Bild geladen" + (_several ? $". {OnlyFirst}" : ""));
+            Session.Announce(T($"Picture loaded") + (_several ? $". {OnlyFirst}" : ""));
         else
         {
             _error = ImageErrors.Describe(result.Status, result.Detail, Again);
@@ -341,12 +349,12 @@ else
         try
         {
             await _script!.InvokeVoidAsync(
-                "save", ImageQueue.NameFor(_name!, format, pixelate ? "-verpixelt" : "-geschwaerzt"));
-            Session.Announce("Heruntergeladen");
+                "save", ImageQueue.NameFor(_name!, format, pixelate ? T($"-pixelated") : T($"-redacted")));
+            Session.Announce(T($"Downloaded"));
         }
         catch (JSException)
         {
-            _error = "Der Browser hat das nicht erlaubt.";
+            _error = T($"The browser did not allow this.");
         }
     }
 
@@ -376,8 +384,8 @@ else
         public int Width { get; private set; }
         public int Height { get; private set; }
 
-        public string Place => $"{Percent(X)} von links, {Percent(Y)} von oben";
-        public string Extent => $"{Percent(Width)} breit, {Percent(Height)} hoch";
+        public string Place => T($"{Percent(X)} from the left, {Percent(Y)} from the top");
+        public string Extent => T($"{Percent(Width)} wide, {Percent(Height)} high");
 
         /// <summary>Für jede Ecke ein Strich ohne Länge, den der Stil als Punkt zeigt.</summary>
         public string Corners => $"M{X} {Y}h.01M{X + Width} {Y}h.01M{X} {Y + Height}h.01M{X + Width} {Y + Height}h.01";
@@ -393,6 +401,6 @@ else
             => (Width, Height) = (
                 Math.Clamp(Width + across, Least, Whole - X), Math.Clamp(Height + down, Least, Whole - Y));
 
-        private static string Percent(int part) => $"{(part + 500) / 1_000} %";
+        private static string Percent(int part) => T($"{(part + 500) / 1_000}%");
     }
 }

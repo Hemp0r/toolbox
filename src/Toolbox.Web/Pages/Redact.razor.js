@@ -48,7 +48,7 @@ export async function show(url, canvas) {
     try {
         picture = await createImageBitmap(blob);
     } catch {
-        return { status: 500, size: 0, detail: 'Der Browser kann die Vorschau nicht anzeigen.' };
+        return { status: 500, size: 0, detail: toolbox.say('The browser cannot show the preview.', 'Der Browser kann die Vorschau nicht anzeigen.') };
     }
     // Inzwischen ein anderes gewählt: Dann darf dieses nicht mehr erscheinen.
     if (signal.aborted)

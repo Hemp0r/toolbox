@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,10 +11,10 @@
     <link rel="stylesheet" href="Toolbox.Web.styles.css">
 </head>
 <body>
-    <div id="app"><p class="laden">Toolbox wird geladen …</p></div>
+    <div id="app"><p class="laden" data-de="Toolbox wird geladen …">Toolbox is loading …</p></div>
     <div id="blazor-error-ui" role="alert">
         <!-- Die Klasse kennt Blazor: ein Klick lädt die aktuelle Seite neu. -->
-        Es ist ein Fehler aufgetreten. <a class="reload" href="">Neu laden</a>
+        <span data-de="Es ist ein Fehler aufgetreten.">An error occurred.</span> <a class="reload" href="" data-de="Neu laden">Reload</a>
     </div>
     <!-- Vor Blazor, damit alles da ist, sobald die Seite startet. -->
     <script src="clipboard.js"></script>
@@ -22,6 +22,7 @@
     <script src="pick.js"></script>
     <script src="images.js"></script>
     <script src="files.js"></script>
-    <script src="_framework/blazor.webassembly.js"></script>
+    <script src="_framework/blazor.webassembly.js" autostart="false"></script>
+    <script src="start.js"></script>
 </body>
 </html>

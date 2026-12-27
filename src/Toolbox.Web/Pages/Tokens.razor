@@ -7,36 +7,36 @@
 
 <PageTitle>Tokens – Toolbox</PageTitle>
 <section class="neu">
-    <h1>Neues Token</h1>
+    <h1>@T($"New token")</h1>
     @if (_modules is { Count: 0 })
     {
-        <div class="hinweis"><strong>Kein Modul ist aktiv.</strong></div>
+        <div class="hinweis"><strong>@T($"No module is active.")</strong></div>
     }
     else if (_modules is not null)
     {
-        <p class="nebentext einleitung">Mit einem Token melden sich Skripte, die Desktop-App und KI-Agenten an.</p>
+        <p class="nebentext einleitung">@T($"Scripts, the desktop app and AI agents sign in with a token.")</p>
         <form class="felder" @onsubmit="CreateAsync">
-            <label class="feld">Name<input type="text" placeholder="z. B. Laptop" autocomplete="off" @bind="_name" @bind:event="oninput" /></label>
-            <label class="feld schmal">Gültig<select @bind="_days">
-                <option value="90">90 Tage</option>
-                <option value="30">30 Tage</option>
-                <option value="365">365 Tage</option>
+            <label class="feld">Name<input type="text" placeholder="@T($"e.g. laptop")" autocomplete="off" @bind="_name" @bind:event="oninput" /></label>
+            <label class="feld schmal">@T($"Valid for")<select @bind="_days">
+                <option value="90">@T($"90 days")</option>
+                <option value="30">@T($"30 days")</option>
+                <option value="365">@T($"365 days")</option>
             </select></label>
             <fieldset class="auswahl">
-                <legend>Für</legend>
-                <label><input type="radio" name="fuer" checked="@(!_agent)" @onchange="() => _agent = false" />Skript oder App</label>
-                <label><input type="radio" name="fuer" checked="@_agent" @onchange="() => _agent = true" />KI-Agent</label>
+                <legend>@T($"For")</legend>
+                <label><input type="radio" name="fuer" checked="@(!_agent)" @onchange="() => _agent = false" />@T($"Script or app")</label>
+                <label><input type="radio" name="fuer" checked="@_agent" @onchange="() => _agent = true" />@T($"AI agent")</label>
             </fieldset>
             @if (_agent)
             {
                 <fieldset class="auswahl">
-                    <legend>Recht</legend>
-                    <label><input type="radio" name="recht" checked="@(!_write)" @onchange="() => _write = false" />Nur lesen</label>
-                    <label><input type="radio" name="recht" checked="@_write" @onchange="() => _write = true" />Lesen und schreiben</label>
+                    <legend>@T($"Permission")</legend>
+                    <label><input type="radio" name="recht" checked="@(!_write)" @onchange="() => _write = false" />@T($"Read only")</label>
+                    <label><input type="radio" name="recht" checked="@_write" @onchange="() => _write = true" />@T($"Read and write")</label>
                 </fieldset>
             }
             <fieldset class="auswahl">
-                <legend>Module</legend>
+                <legend>@T($"Modules")</legend>
                 @foreach (var module in _modules)
                 {
                     <label @key="module.Id"><input type="checkbox" checked="@_chosen.Contains(module.Id)" @onchange="e => Choose(module.Id, e.Value is true)" /><bdi>@module.Title()</bdi></label>
@@ -44,9 +44,9 @@
             </fieldset>
             @if (_agent)
             {
-                <p class="nebentext">Was ein Agent liest, geht an seinen KI-Anbieter.</p>
+                <p class="nebentext">@T($"What an agent reads goes to its AI provider.")</p>
             }
-            <button type="submit" class="knopf">Token erstellen</button>
+            <button type="submit" class="knopf">@T($"Create token")</button>
         </form>
     }
     @if (_createError is not null)
@@ -56,36 +56,36 @@
     @if (_created is not null)
     {
         <div class="neues-token">
-            <strong>Jetzt kopieren, das Token wird nur einmal angezeigt.</strong>
+            <strong>@T($"Copy it now, the token is only shown once.")</strong>
             <code>@_created.Token</code>
             <CopyButton @key="_created.Id" Read="() => Task.FromResult(_created.Token)" OnResult="error => _createError = error" />
             @if (_createdFor is { Access: not TokenAccess.Api })
             {
                 @if (_mcp is { Enabled: true })
                 {
-                    <span>Hierhin verbindet sich der Agent:</span>
-                    <code>@($"http://<Adresse der Toolbox im Heimnetz>:{_mcp.Port}/mcp")</code>
+                    <span>@T($"The agent connects to:")</span>
+                    <code>@(T($"http://<Toolbox address in the home network>:{_mcp.Port}/mcp"))</code>
                 }
                 else
                 {
-                    <span>MCP ist ausgeschaltet. Erlaubte Adressen stehen in <code>Mcp__AllowedNetworks</code>.</span>
+                    <span>@Rich($"MCP is turned off. Allowed addresses are in {Code("Mcp__AllowedNetworks")}.")</span>
                 }
             }
         </div>
     }
 </section>
-<section class="kasten" aria-label="Vorhandene Tokens" tabindex="-1" @ref="_list">
+<section class="kasten" aria-label="@T($"Existing tokens")" tabindex="-1" @ref="_list">
     @if (_loadError is not null)
     {
         <p class="fehler" role="alert">@_loadError</p>
     }
     else if (_tokens is null)
     {
-        <p class="laden">Wird geladen …</p>
+        <p class="laden">@T($"Loading …")</p>
     }
     else if (_tokens.Count == 0)
     {
-        <p class="leer">Noch keine Tokens.</p>
+        <p class="leer">@T($"No tokens yet.")</p>
     }
     else
     {
@@ -95,7 +95,7 @@
                 <li class="zeile" id="@RowId(token.Id)" @key="token.Id">
                     <div class="zeile-kopf">
                         <div class="zeile-text"><strong id="@($"name-{token.Id}")"><bdi>@token.Name</bdi></strong><div class="nebentext">@Info(token)</div></div>
-                        <ConfirmButton Label="Widerrufen" Question="Wirklich widerrufen?" DescribedBy="@($"name-{token.Id}")" OnConfirm="() => RevokeAsync(token.Id)" />
+                        <ConfirmButton Label="@T($"Revoke")" Question="@T($"Really revoke?")" DescribedBy="@($"name-{token.Id}")" OnConfirm="() => RevokeAsync(token.Id)" />
                     </div>
                     @if (_revokeError is { } error && error.Id == token.Id)
                     {
@@ -180,7 +180,7 @@
         string[] modules = [.. _modules!.Select(m => m.Id).Where(_chosen.Contains)];
         if (modules.Length == 0)
         {
-            _createError = "Bitte mindestens ein Modul wählen.";
+            _createError = T($"Please choose at least one module.");
             return;
         }
 
@@ -191,7 +191,7 @@
             _created = created;
             _createdFor = new TokenInfo(created.Id, name, modules, Time.GetUtcNow(), created.ExpiresAt, access);
             _name = "";
-            Session.Announce("Token erstellt. Jetzt kopieren, es wird nur einmal angezeigt.");
+            Session.Announce(T($"Token created. Copy it now, it is only shown once."));
             if (_tokens is null)
                 await LoadAsync();
             else
@@ -220,7 +220,7 @@
             _tokens!.RemoveAll(t => t.Id == id);
             if (_created?.Id == id)
                 _created = null;
-            Session.Announce("Token widerrufen");
+            Session.Announce(T($"Token revoked"));
             if (focused == RowId(id))
                 await _list.FocusAsync(preventScroll: true);
         });
@@ -233,12 +233,12 @@
         var modules = string.Join(", ", token.Modules.Select(id => _modules?.FirstOrDefault(m => m.Id == id)?.Title() ?? ModuleNames.Title(id)));
         var access = token.Access switch
         {
-            TokenAccess.AgentRead => "KI-Agent, nur lesen, ",
-            TokenAccess.AgentWrite => "KI-Agent, lesen und schreiben, ",
+            TokenAccess.AgentRead => $"{T($"AI agent, read only")}, ",
+            TokenAccess.AgentWrite => $"{T($"AI agent, read and write")}, ",
             _ => "",
         };
         return $"{access}{modules}, " + (now - token.CreatedAt < TimeSpan.FromMinutes(1)
-            ? "gerade erstellt"
-            : RelativeTime.Left(token.ExpiresAt, now, "Tagen") is { } left ? $"läuft in {left} ab" : "abgelaufen");
+            ? T($"just created")
+            : RelativeTime.Until(token.ExpiresAt, now) is { } left ? T($"expires {left}") : T($"expired"));
     }
 }

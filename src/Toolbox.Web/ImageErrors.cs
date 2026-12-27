@@ -4,9 +4,9 @@ namespace Toolbox.Web;
 internal static class ImageErrors
 {
     public static string SignedOut(string button)
-        => $"Die Anmeldung ist abgelaufen. Melde dich in einem neuen Tab an und klicke dann hier wieder auf „{button}“.";
+        => T($"Your sign-in has expired. Sign in in a new tab, then click “{button}” here again.");
 
-    public static string TooLarge(long size) => $"Zu groß: {ImageQueue.Megabytes(size)}, erlaubt sind 30 MB je Bild.";
+    public static string TooLarge(long size) => T($"Too large: {ImageQueue.Megabytes(size)}, the limit is 30 MB per picture.");
 
     /// <summary>Ob ein neuer Versuch helfen kann, etwa nach einer Störung im Netz.</summary>
     // So antworten nginx und Cloudflare, wenn die Toolbox dahinter nicht rechtzeitig antwortet.
@@ -17,13 +17,13 @@ internal static class ImageErrors
     /// <param name="button">Womit es sich noch einmal versuchen lässt.</param>
     public static string Describe(int status, string? detail, string button)
         => detail ?? (CanRetry(status)
-            ? $"Die Toolbox ist gerade nicht erreichbar. „{button}“ versucht es noch einmal."
+            ? T($"Toolbox cannot be reached right now. “{button}” tries again.")
             : status switch
             {
                 401 => SignedOut(button),
-                403 => "Dafür fehlt die Berechtigung.",
-                404 => "Das Modul „bilder“ ist nicht aktiv.",
-                413 => "Der Reverse Proxy lässt so große Dateien nicht durch (client_max_body_size).",
-                _ => $"Unerwartete Antwort (Status {status}).",
+                403 => T($"You do not have permission for this."),
+                404 => T($"The module “bilder” is not active."),
+                413 => T($"The reverse proxy does not let files this large through (client_max_body_size)."),
+                _ => T($"Unexpected answer (status {status})."),
             });
 }

@@ -2,27 +2,27 @@
 @if (Overview.GroupsEnabled)
 {
     <fieldset class="auswahl" aria-describedby="@DescribedBy">
-        <legend>Gruppen</legend>
+        <legend>@T($"Groups")</legend>
         @foreach (var group in Overview.Groups.Union(_added).Union(Value.Groups))
         {
             <label @key="group"><input type="checkbox" checked="@Value.Groups.Contains(group)" @onchange="e => ChangeAsync(Value with { Groups = Toggle(Value.Groups, group, e.Value is true) })" /><bdi>@group</bdi></label>
         }
     </fieldset>
     <form class="felder" @onsubmit="AddGroupAsync">
-        <label class="feld schmal">Weitere Gruppe<input type="text" maxlength="200" autocomplete="off" autocapitalize="off" @bind="_group" @bind:event="oninput" /></label>
-        <button type="submit" class="knopf-rand">Hinzufügen</button>
+        <label class="feld schmal">@T($"Another group")<input type="text" maxlength="200" autocomplete="off" autocapitalize="off" @bind="_group" @bind:event="oninput" /></label>
+        <button type="submit" class="knopf-rand">@T($"Add")</button>
     </form>
     @if (Explain)
     {
-        <p class="nebentext">Gruppen gelten erst ab der nächsten Anmeldung. Wer in Authelia eine verliert, behält den Zugriff noch bis zu 7 Tage, mit einem Token bis zur nächsten Anmeldung.</p>
+        <p class="nebentext">@T($"Groups only apply from the next sign-in. Whoever loses one in Authelia keeps access for up to 7 days, with a token until the next sign-in.")</p>
     }
 }
 else if (Explain)
 {
-    <p class="nebentext">Gruppen aus Authelia sind ausgeschaltet (<code>Auth__Groups</code>).</p>
+    <p class="nebentext">@Rich($"Groups from Authelia are turned off ({Code("Auth__Groups")}).")</p>
 }
 <fieldset class="auswahl" aria-describedby="@DescribedBy">
-    <legend>Nutzer</legend>
+    <legend>@T($"Users")</legend>
     @foreach (var user in Overview.Users)
     {
         <label @key="user.Id"><input type="checkbox" checked="@Value.Users.Contains(user.Id)" @onchange="e => ChangeAsync(Value with { Users = Toggle(Value.Users, user.Id, e.Value is true) })" /><span><bdi>@user.Name</bdi>@Suffix(user)</span></label>
@@ -68,5 +68,5 @@ else if (Explain)
     // Authelia lässt gleiche Namen zu, zum Beispiel nach einem Wechsel des Kontos.
     private string Suffix(KnownUser user)
         => (Overview.Users.Count(other => other.Name == user.Name) > 1 ? $" …{user.Id.ToString("D")[^4..]}" : "")
-            + (user.Disabled ? " (gesperrt)" : "");
+            + (user.Disabled ? $" {T($"(blocked)")}" : "");
 }

@@ -27,7 +27,7 @@ public sealed class InstalledModulesTests : IDisposable
         TestPackages.Install(Modules, "probe", "upload");
         var module = Assert.Single(Load());
         Assert.Null(module.Error);
-        Assert.Equal(("probe", "Probe", PackageSource.Upload), (module.Id, module.Name, module.Source));
+        Assert.Equal(("probe", "Probe", PackageSource.Upload), (module.Id, module.Name.ToString(), module.Source));
         Assert.Equal(Path.Combine(Modules, "probe", "packages", TestPackages.FolderName), module.PackageFolder);
         Assert.Equal(Path.Combine(Modules, "probe", "packages", TestPackages.FolderName + ".json"), module.DescriptionFile);
         Assert.Equal(Path.Combine(Modules, "probe", "data"), module.DataFolder);
@@ -35,7 +35,7 @@ public sealed class InstalledModulesTests : IDisposable
     }
 
     [Theory]
-    [InlineData("contract", "1.1", "Vertrag 1.1")]
+    [InlineData("contract", "1.2", "Vertrag 1.2")]
     [InlineData("contract", "2.0", "Vertrag 2.0")]
     [InlineData("id", "andere", "andere")]
     [InlineData("version", "1.0.1", "1.0.1")]
@@ -48,7 +48,7 @@ public sealed class InstalledModulesTests : IDisposable
         var module = Assert.Single(Load());
 
         Assert.Equal("probe", module.Id);
-        Assert.Contains(error, module.Error);
+        Assert.Contains(error, module.Error?.ToString());
         Assert.Equal(before, Snapshot());
     }
 
@@ -60,7 +60,7 @@ public sealed class InstalledModulesTests : IDisposable
         TestPackages.Install(Modules, "schlecht", manifest: json => json["arch"] = other);
         var modules = Load();
         Assert.Null(modules.Single(m => m.Id == "gut").Error);
-        Assert.Contains(other, modules.Single(m => m.Id == "schlecht").Error);
+        Assert.Contains(other, modules.Single(m => m.Id == "schlecht").Error?.ToString());
     }
 
     [Theory]
@@ -76,7 +76,7 @@ public sealed class InstalledModulesTests : IDisposable
     {
         TestPackages.Install(Modules, "probe");
         File.WriteAllText(Path.Combine(Modules, "probe", "state.json"), state.Replace("HASH", TestPackages.Content));
-        Assert.Contains("state.json", Assert.Single(Load()).Error);
+        Assert.Contains("state.json", Assert.Single(Load()).Error?.ToString());
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public sealed class InstalledModulesTests : IDisposable
     {
         TestPackages.Install(Modules, "probe");
         File.WriteAllText(Path.Combine(Modules, "probe", "packages", TestPackages.FolderName, "module.json"), """{"contract":"\ud800"}""");
-        Assert.Contains("module.json", Assert.Single(Load()).Error);
+        Assert.Contains("module.json", Assert.Single(Load()).Error?.ToString());
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class InstalledModulesTests : IDisposable
     {
         TestPackages.Install(Modules, "probe");
         Directory.Delete(Path.Combine(Modules, "probe", "packages"), recursive: true);
-        Assert.Contains("1.0.0", Assert.Single(Load()).Error);
+        Assert.Contains("1.0.0", Assert.Single(Load()).Error?.ToString());
     }
 
     [Fact]

@@ -591,7 +591,7 @@ einer Minute: kurz warten. Trifft es mehrere Nutzer zugleich, `Proxy__KnownNetwo
 | Meldung | Ursache |
 |---|---|
 | `network ... declared as external, but could not be found` | Netzname in `compose.yml` falsch oder Netz noch nicht angelegt |
-| Container startet immer wieder neu, Log: `ist kein Netz in CIDR-Schreibweise` | `Proxy__KnownNetworks__0` ist kein Subnetz, etwa ein stehen gelassener Platzhalter |
-| Container startet immer wieder neu, Log: `"Share:Url" muss eine Adresse mit https und ohne Pfad sein` | `Share__Url` ist etwa `http://…`, hat einen Pfad oder ist ein stehen gelassener Platzhalter |
+| Container startet immer wieder neu, Log: `is not a network in CIDR notation` | `Proxy__KnownNetworks__0` ist kein Subnetz, etwa ein stehen gelassener Platzhalter |
+| Container startet immer wieder neu, Log: `"Share:Url" must be an https address without a path` | `Share__Url` ist etwa `http://…`, hat einen Pfad oder ist ein stehen gelassener Platzhalter |
 | `/health` meldet `Degraded`, ein Modul „läuft nicht“ | Der Grund steht auf der Seite „Module“ und in `docker logs toolbox`; die übrigen Module laufen weiter |
 | Toolbox antwortet mit 502, nginx-Log: `toolbox could not be resolved` | Proxy und Toolbox nicht im selben Netz, etwa nach dem Neuerstellen des Proxys (Schritt 4), oder die Toolbox läuft nicht |

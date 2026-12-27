@@ -17,13 +17,13 @@
                 <span class="aktuell"><bdi>@(Navigation.AreaAt(Path)?.Title ?? Rights.Pages.FirstOrDefault(IsOpen)?.Title())</bdi></span>
                 <button type="button" class="menue" aria-expanded="@(_open ? "true" : "false")" aria-controls="bereiche" @ref="_menu" @onclick="ToggleMenuAsync">
                     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-                    @(_open ? "Schließen" : "Menü")
+                    @(_open ? T($"Close") : T($"Menu"))
                 </button>
             }
         </div>
         @if (!_signedOut)
         {
-            <nav id="bereiche" aria-label="Bereiche" class="@(_open ? "offen" : null)">
+            <nav id="bereiche" aria-label="@T($"Areas")" class="@(_open ? "offen" : null)">
                 @foreach (var entry in Rights.Entries(Navigation))
                 {
                     @LinkTo(entry)
@@ -33,7 +33,7 @@
                     {
                         @LinkTo(new(area.Path, area.Title), area.AdminOnly ? Rights.Me!.Updates : 0)
                     }
-                    <button type="button" class="abmelden" disabled="@_busy" @onclick="LogoutAsync">Abmelden</button>
+                    <button type="button" class="abmelden" disabled="@_busy" @onclick="LogoutAsync">@T($"Sign out")</button>
                 </div>
             </nav>
         }
@@ -47,9 +47,9 @@
         }
         @if (_signedOut)
         {
-            <h1>Abgemeldet</h1>
+            <h1>@T($"Signed out")</h1>
             @* Mit "target" überlässt der Router den Link dem Browser: den Login gibt es nur auf dem Server. *@
-            <p><a class="knopf" href="login" target="_top">Neu anmelden</a></p>
+            <p><a class="knopf" href="login" target="_top">@T($"Sign in again")</a></p>
         }
         else if (Navigation.AreaAt(Path) is { Module: { } module } area && !Rights.Shows(area))
         {
@@ -107,7 +107,7 @@
     private RenderFragment LinkTo(Rights.Entry entry, int updates = 0)
         => @<NavLink @key="entry.Address" href="@entry.Address" @onclick="CloseMenuAsync"><bdi>@entry.Title</bdi>@if (updates > 0)
             {
-                <span class="anzahl" aria-hidden="true">@updates</span><span class="nur-vorleser">, @(updates == 1 ? "1 Update" : $"{updates} Updates")</span>
+                <span class="anzahl" aria-hidden="true">@updates</span><span class="nur-vorleser">, @(updates == 1 ? T($"1 update") : T($"{updates} updates"))</span>
             }</NavLink>;
 
     private Task OnKeyAsync(KeyboardEventArgs key) => key.Key == "Escape" ? CloseMenuAsync() : Task.CompletedTask;
@@ -170,7 +170,7 @@
         catch (Exception ex)
         {
             // Die übrigen müssen trotzdem weg.
-            Logger.LogError(ex, "{State} ließ sich beim Abmelden nicht leeren.", state.GetType().Name);
+            Logger.LogError(ex, "{State} could not be cleared on sign-out.", state.GetType().Name);
         }
     }
 }

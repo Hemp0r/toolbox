@@ -1,8 +1,8 @@
 @* Wer ein Modul benutzen darf und wer darin welche Rolle hat. *@
 <fieldset class="auswahl" aria-describedby="@DescribedBy">
-    <legend>Zugriff</legend>
-    <label><input type="radio" name="@($"zugriff-{Id}")" checked="@Value.Everyone" @onchange="() => ChangeAsync(Value with { Everyone = true })" />Alle</label>
-    <label><input type="radio" name="@($"zugriff-{Id}")" checked="@(!Value.Everyone)" @onchange="() => ChangeAsync(Value with { Everyone = false })" />Auswählen</label>
+    <legend>@T($"Access")</legend>
+    <label><input type="radio" name="@($"zugriff-{Id}")" checked="@Value.Everyone" @onchange="() => ChangeAsync(Value with { Everyone = true })" />@T($"Everyone")</label>
+    <label><input type="radio" name="@($"zugriff-{Id}")" checked="@(!Value.Everyone)" @onchange="() => ChangeAsync(Value with { Everyone = false })" />@T($"Choose")</label>
 </fieldset>
 @if (!Value.Everyone)
 {
@@ -10,13 +10,13 @@
 }
 @if (Roles.Count > 0)
 {
-    <p class="nebentext">Rollen gelten nur für die, die das Modul auch benutzen dürfen.</p>
+    <p class="nebentext">@T($"Roles only apply to people who may also use the module.")</p>
 }
 @foreach (var role in Roles)
 {
     var holders = HoldersOf(role);
     <details class="rolle" @key="role.Id">
-        <summary><span id="@($"rolle-{Id}-{role.Id}")">Rolle „<bdi>@role.Name</bdi>“</span>: <bdi>@Overview.Summary(holders.Users, holders.Groups)</bdi></summary>
+        <summary><span id="@($"rolle-{Id}-{role.Id}")">@Rich($"Role “{Bdi(role.Name)}”")</span>: <bdi>@Overview.Summary(holders.Users, holders.Groups)</bdi></summary>
         <p class="nebentext"><bdi>@role.Description</bdi></p>
         <SubjectPicker Overview="Overview" DescribedBy="@($"rolle-{Id}-{role.Id}")" Value="holders" ValueChanged="chosen => ChangeRoleAsync(role, chosen)" />
     </details>

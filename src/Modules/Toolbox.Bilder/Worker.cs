@@ -97,10 +97,10 @@ internal static partial class Worker
     private static void Open(ArraySegment<byte> data, Action<MagickImage, MagickFormat, Action> work)
     {
         if (data.Count == 0)
-            throw new WorkerException("Die Datei ist leer.");
+            throw new WorkerException(T($"The file is empty."));
         if (ImageFormats.Detect(data) is not { } format)
             throw new WorkerException(
-                $"Dieses Format geht nicht. Möglich sind: {string.Join(", ", ImageFormats.InputNames)}.", 415);
+                T($"This format is not supported. Possible are: {string.Join(", ", ImageFormats.InputNames)}."), 415);
         if (format is MagickFormat.Heic or MagickFormat.Avif && !HeifFile.IsComplete(data))
             throw Damaged();
 
@@ -120,7 +120,7 @@ internal static partial class Worker
             image.Ping(data.Array!, 0, (uint)data.Count, settings);
             if ((long)image.Width * image.Height > ImageConverter.MaxPixels)
                 throw new WorkerException(
-                    $"Das Bild hat zu viele Pixel ({image.Width} × {image.Height}). Erlaubt sind 50 Megapixel.");
+                    T($"The picture has too many pixels ({image.Width} × {image.Height}). The limit is 50 megapixels."));
             work(image, format, () =>
             {
                 image.Read(data.Array!, 0, (uint)data.Count, settings);
@@ -130,7 +130,7 @@ internal static partial class Worker
         }
         catch (MagickResourceLimitErrorException)
         {
-            throw new WorkerException("Das Bild braucht zu viel Speicher.");
+            throw new WorkerException(T($"The picture needs too much memory."));
         }
         catch (MagickException)
         {
@@ -142,8 +142,7 @@ internal static partial class Worker
     {
         if (Math.Max(image.Width, image.Height) > output.MaxSide)
             throw new WorkerException(
-                $"Für dieses Zielformat ist das Bild zu lang ({image.Width} × {image.Height}). "
-                + $"Erlaubt sind {output.MaxSide} Pixel je Seite; mit PNG geht es.");
+                T($"The picture is too long for this target format ({image.Width} × {image.Height}). The limit is {output.MaxSide} pixels per side; PNG works."));
     }
 
     private static void Resize(MagickImage image, ImageSize size)
@@ -279,5 +278,5 @@ internal static partial class Worker
     [GeneratedRegex("""(?<before>(?:tiff:ImageLength|exif:PixelYDimension)(?:\s*=\s*["']|>\s*))\d+""")]
     private static partial Regex XmpHeight();
 
-    private static WorkerException Damaged() => new("Die Datei ist beschädigt oder unvollständig.");
+    private static WorkerException Damaged() => new(T($"The file is damaged or incomplete."));
 }

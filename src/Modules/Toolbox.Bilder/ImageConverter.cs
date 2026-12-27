@@ -10,7 +10,7 @@ internal sealed class ImageConverter(IHeavyWork heavy)
     public const int MaxBytes = 30_000_000;
     public const int MaxPixels = 50_000_000;
 
-    private const string TooLarge = "Die Datei ist zu groß. Erlaubt sind 30 MB je Bild.";
+    private static string TooLarge => T($"The file is too large. The limit is 30 MB per picture.").ToString();
 
     public static readonly string[] FitNames = ["inside", "cover"];
 
@@ -34,8 +34,8 @@ internal sealed class ImageConverter(IHeavyWork heavy)
                 MediaType = output.MediaType,
                 MaxInputBytes = MaxBytes,
                 TooLarge = TooLarge,
-                TooSlow = "Das Umwandeln dauert zu lange. Versuch es mit einem anderen Zielformat.",
-                Failed = "Das Bild ließ sich nicht umwandeln. Es ist beschädigt oder braucht zu viel Speicher.",
+                TooSlow = T($"Converting takes too long. Try another target format.").ToString(),
+                Failed = T($"The picture could not be converted. It is damaged or needs too much memory.").ToString(),
             },
             ct);
     }
@@ -48,14 +48,14 @@ internal sealed class ImageConverter(IHeavyWork heavy)
             "black" => RedactMode.Black,
             "pixelate" => RedactMode.Pixelate,
             _ => throw new RejectedException(
-                $"Unbekannt: mode. Möglich sind: {string.Join(", ", ModeNames)}.", field: "mode"),
+                T($"Unknown: mode. Possible are: {string.Join(", ", ModeNames)}."), field: "mode"),
         };
         if (string.IsNullOrEmpty(areas))
-            throw new RejectedException("Markiere zuerst eine Stelle.", field: "areas");
+            throw new RejectedException(T($"Mark an area first."), field: "areas");
         if (areas.AsSpan().Count('_') >= RedactArea.MaxCount)
-            throw new RejectedException($"Mehr als {RedactArea.MaxCount} Stellen gehen nicht.", field: "areas");
+            throw new RejectedException(T($"More than {RedactArea.MaxCount} areas are not possible."), field: "areas");
         if (RedactArea.Parse(areas) is null)
-            throw new RejectedException("Die Stellen sind ungültig.", field: "areas");
+            throw new RejectedException(T($"The areas are invalid."), field: "areas");
         return heavy.RunAsync(
             http,
             new HeavyJob
@@ -65,8 +65,8 @@ internal sealed class ImageConverter(IHeavyWork heavy)
                 MediaType = output.MediaType,
                 MaxInputBytes = MaxBytes,
                 TooLarge = TooLarge,
-                TooSlow = "Das Verdecken dauert zu lange. Versuch es mit weniger Stellen.",
-                Failed = "Die Stellen ließen sich nicht verdecken. Das Bild ist beschädigt oder braucht zu viel Speicher.",
+                TooSlow = T($"Hiding takes too long. Try fewer areas.").ToString(),
+                Failed = T($"The areas could not be hidden. The picture is damaged or needs too much memory.").ToString(),
             },
             ct);
     }
@@ -81,14 +81,14 @@ internal sealed class ImageConverter(IHeavyWork heavy)
                 MediaType = "application/json",
                 MaxInputBytes = MaxBytes,
                 TooLarge = TooLarge,
-                TooSlow = "Das Lesen der Metadaten dauert zu lange.",
-                Failed = "Die Metadaten ließen sich nicht lesen. Das Bild ist beschädigt oder braucht zu viel Speicher.",
+                TooSlow = T($"Reading the metadata takes too long.").ToString(),
+                Failed = T($"The metadata could not be read. The picture is damaged or needs too much memory.").ToString(),
             },
             ct);
 
     private static OutputFormat ReadOutput(string? to)
         => ImageFormats.FindOutput(to) ?? throw new RejectedException(
-            $"Das Zielformat fehlt oder ist unbekannt. Möglich sind: {string.Join(", ", ImageFormats.OutputNames)}.",
+            T($"The target format is missing or unknown. Possible are: {string.Join(", ", ImageFormats.OutputNames)}."),
             field: "to");
 
     private static ImageSize ReadSize(string? width, string? height, string? fit)
@@ -98,11 +98,11 @@ internal sealed class ImageConverter(IHeavyWork heavy)
             "inside" => Fit.Inside,
             "cover" => Fit.Cover,
             _ => throw new RejectedException(
-                $"Unbekannt: fit. Möglich sind: {string.Join(", ", FitNames)}.", field: "fit"),
+                T($"Unknown: fit. Possible are: {string.Join(", ", FitNames)}."), field: "fit"),
         };
         var size = new ImageSize(ReadSide(width, "width"), ReadSide(height, "height"), chosen);
         if (size.Fit == Fit.Cover && (size.Width is null || size.Height is null))
-            throw new RejectedException("Zum Zuschneiden braucht es Breite und Höhe.");
+            throw new RejectedException(T($"Cropping needs a width and a height."));
         return size;
     }
 
@@ -114,7 +114,7 @@ internal sealed class ImageConverter(IHeavyWork heavy)
         if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var side)
             && side is >= 1 and <= ImageSize.MaxSide)
             return side;
-        throw new RejectedException("Breite und Höhe müssen zwischen 1 und 50.000 Pixel liegen.", field: field);
+        throw new RejectedException(T($"Width and height must be between 1 and 50,000 pixels."), field: field);
     }
 
     private static string Text(int? side) => side?.ToString(CultureInfo.InvariantCulture) ?? "";

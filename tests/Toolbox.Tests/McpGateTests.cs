@@ -145,7 +145,7 @@ public sealed class McpGateTests : IDisposable
         await Call(agent);
         await Call(_factory.CreateMcpPortClient(Stranger));
 
-        var logs = _factory.LogMessages.Where(m => m.Contains("MCP-Anfrage")).ToList();
+        var logs = _factory.LogMessages.Where(m => m.Contains("MCP request")).ToList();
         Assert.Contains(logs, m => m.Contains(ToolboxFactory.AgentAddress) && m.Contains("CF-Ray"));
         Assert.Contains(logs, m => m.Contains(Stranger) && m.Contains("Mcp:AllowedNetworks"));
         Assert.DoesNotContain(token, string.Join('\n', _factory.LogMessages));
@@ -157,7 +157,7 @@ public sealed class McpGateTests : IDisposable
     {
         await Call(_factory.CreateMcpPortClient($"::ffff:{Stranger}"));
 
-        Assert.Contains($" {Stranger} ", Assert.Single(_factory.LogMessages, m => m.Contains("MCP-Anfrage")));
+        Assert.Contains($" {Stranger} ", Assert.Single(_factory.LogMessages, m => m.Contains("MCP request")));
     }
 
     [Theory]

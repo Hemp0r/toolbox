@@ -4,9 +4,13 @@ namespace Toolbox.Host.Packages;
 
 /// <summary>Der Teil passt nicht an das, was schon da ist.</summary>
 /// <param name="offset">Hier geht es weiter.</param>
-public sealed class WrongOffsetException(long offset) : Exception($"Von diesem Paket sind schon {offset} Bytes da.")
+public sealed class WrongOffsetException(long offset) : Exception, IExplained
 {
     public long Offset { get; } = offset;
+
+    public Text Explanation => T($"{Offset} bytes of this package have already arrived.");
+
+    public override string Message => Explanation.ToString();
 }
 
 /// <summary>
@@ -37,12 +41,12 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
     {
         if (!allowed)
             throw new RejectedException(
-                "Pakete hochzuladen ist ausgeschaltet. Auf dem Server erlaubt es Modules__AllowUpload=true.",
+                T($"Uploading packages is turned off. On the server, Modules__AllowUpload=true allows it."),
                 StatusCodes.Status403Forbidden);
         if (size > MaxBytes)
-            throw new RejectedException("Ein Paket darf höchstens 200 MB groß sein.", StatusCodes.Status413PayloadTooLarge);
+            throw new RejectedException(T($"A package can be at most 200 MB."), StatusCodes.Status413PayloadTooLarge);
         if (size < 1)
-            throw new RejectedException("Die Datei ist leer.");
+            throw new RejectedException(T($"The file is empty."));
 
         var file = storage.NewStagingPath();
         RefuseIfFull(storage, size);
@@ -63,7 +67,7 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
     {
         if (new DriveInfo(storage.Staging).AvailableFreeSpace - size < KeepFree)
             throw new RejectedException(
-                "Auf dem Server ist nicht genug Platz für dieses Paket.", StatusCodes.Status507InsufficientStorage);
+                T($"There is not enough space for this package on the server."), StatusCodes.Status507InsufficientStorage);
     }
 
     /// <summary>Hängt einen Teil an. Er zählt erst, wenn er ganz da ist.</summary>
@@ -96,13 +100,13 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
             {
                 if ((written += read) > allowedBytes)
                     throw allowedBytes == MaxPartBytes
-                        ? new RejectedException("Ein Teil darf höchstens 20 MB groß sein.", StatusCodes.Status413PayloadTooLarge)
-                        : new RejectedException("Es kamen mehr Bytes als angekündigt.");
+                        ? new RejectedException(T($"A part can be at most 20 MB."), StatusCodes.Status413PayloadTooLarge)
+                        : new RejectedException(T($"More bytes arrived than announced."));
                 await file.WriteAsync(buffer.AsMemory(0, read), ct);
             }
         }
         if (written == 0)
-            throw new RejectedException("Der Teil ist leer.");
+            throw new RejectedException(T($"The part is empty."));
         upload.Received += written;
         upload.Expiry!.Change(Lifetime, Timeout.InfiniteTimeSpan);
         Find(id);
@@ -115,7 +119,7 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
         var upload = Find(id);
         using var turn = await upload.WaitAsync(ct);
         if (upload.Received < upload.Size)
-            throw new RejectedException("Das Paket ist noch nicht ganz da.", StatusCodes.Status409Conflict);
+            throw new RejectedException(T($"The package has not fully arrived yet."), StatusCodes.Status409Conflict);
         if (upload.Package is not null)
             return upload.Package;
 

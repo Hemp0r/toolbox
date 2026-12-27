@@ -60,8 +60,7 @@ public sealed class DatabaseMigrator(
     {
         if (context is ModuleDbContext module && module.ModuleId != entry.Id)
             throw new InvalidOperationException(
-                $"{context.GetType().Name} nennt im Konstruktor die Modul-ID \"{module.ModuleId}\", "
-                + $"das Modul heißt \"{entry.Id}\".");
+                $"{context.GetType().Name} names the module ID \"{module.ModuleId}\" in its constructor, but the module is called \"{entry.Id}\".");
     }
 
     /// <returns>Die ausstehenden Migrationen, je Kontext eindeutig benannt.</returns>
@@ -82,8 +81,8 @@ public sealed class DatabaseMigrator(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "Modul {ModuleId} konnte nicht migriert werden", entry.Id);
-            entry.Fail($"Migration fehlgeschlagen: {ex.Message}");
+            logger.LogError(ex, "Module {ModuleId} could not be migrated", entry.Id);
+            entry.Fail(T($"Migration failed: {ex.Message}"));
         }
     }
 }

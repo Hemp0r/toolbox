@@ -11,19 +11,19 @@ public sealed record CatalogVersion(Version Version, ContractVersion Contract, s
 }
 
 /// <param name="Versions">Absteigend.</param>
-public sealed record CatalogModule(string Id, string Name, string Description, IReadOnlyList<CatalogVersion> Versions)
+public sealed record CatalogModule(string Id, Text Name, Text Description, IReadOnlyList<CatalogVersion> Versions)
 {
     /// <returns>Die höchste, die hier läuft; null, wenn keine passt.</returns>
     public CatalogVersion? Best(ContractVersion contract, string arch)
         => Versions.FirstOrDefault(version => version.RunsOn(contract, arch));
 
     /// <returns>Warum es eine höhere gibt, die hier nicht läuft; sonst null.</returns>
-    public string? Missed(ContractVersion contract, string arch)
+    public Text? Missed(ContractVersion contract, string arch)
     {
         var newest = Versions[0];
         return newest.Version == Best(contract, arch)?.Version ? null
-            : contract.Supports(newest.Contract) ? $"{newest.Version} läuft nur auf {newest.Arch}"
-            : $"{newest.Version} braucht Vertrag {newest.Contract}";
+            : contract.Supports(newest.Contract) ? T($"{newest.Version} only runs on {newest.Arch}")
+            : T($"{newest.Version} needs contract {newest.Contract}");
     }
 }
 
@@ -32,7 +32,7 @@ public sealed record CatalogModule(string Id, string Name, string Description, I
 /// nicht aussperren. Ist ein Eintrag falsch, fehlt nur dieser.
 /// </summary>
 /// <param name="Problems">Je weggelassenem Eintrag ein Satz mit dem Grund.</param>
-public sealed record CatalogIndex(string Name, IReadOnlyList<CatalogModule> Modules, IReadOnlyList<string> Problems)
+public sealed record CatalogIndex(string Name, IReadOnlyList<CatalogModule> Modules, IReadOnlyList<Text> Problems)
 {
     public const string FileName = "toolbox.json";
     public const int MaxBytes = 1 << 20;
@@ -53,7 +53,7 @@ public sealed record CatalogIndex(string Name, IReadOnlyList<CatalogModule> Modu
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             // InvalidOperationException: Text mit einem halben Zeichen wie "\ud800".
-            throw new PackageException($"Das ist kein JSON, wie es in {FileName} steht.", ex);
+            throw new PackageException(T($"This is not JSON as expected in {FileName}."), ex);
         }
     }
 
@@ -61,23 +61,23 @@ public sealed record CatalogIndex(string Name, IReadOnlyList<CatalogModule> Modu
     {
         if (Field(root, "format") is not { ValueKind: JsonValueKind.Number } format
             || !format.TryGetInt32(out var number) || number < Format)
-            throw new PackageException($"In {FileName} fehlt \"format\", oder es ist ungültig.");
+            throw new PackageException(T($"In {FileName}, \"format\" is missing or invalid."));
         if (number > Format)
-            throw new PackageException("Die Liste braucht eine neuere Toolbox.");
+            throw new PackageException(T($"The list needs a newer Toolbox."));
         if (Field(root, "modules") is not { ValueKind: JsonValueKind.Array } entries)
-            throw new PackageException($"In {FileName} fehlt \"modules\", oder es ist keine Liste.");
+            throw new PackageException(T($"In {FileName}, \"modules\" is missing or not a list."));
         if (entries.GetArrayLength() > MaxModules)
-            throw new PackageException($"In {FileName} stehen mehr als {MaxModules} Module.");
+            throw new PackageException(T($"{FileName} contains more than {MaxModules} modules."));
 
         var modules = new List<CatalogModule>();
-        var problems = new List<string>();
+        var problems = new List<Text>();
         foreach (var (position, entry) in entries.EnumerateArray().Index())
         {
             var id = Text(entry, "id");
             if (id is null || id.Length > 32 || !ModuleCatalog.IsValidId(id))
-                problems.Add($"Eintrag {position + 1}: \"id\" ist ungültig.");
+                problems.Add(T($"Entry {position + 1}: \"id\" is invalid."));
             else if (modules.Any(module => module.Id == id))
-                problems.Add($"„{id}“ steht doppelt da.");
+                problems.Add(T($"“{id}” is listed twice."));
             else if (ReadModule(entry, id, problems) is { } module)
                 modules.Add(module);
         }
@@ -85,17 +85,17 @@ public sealed record CatalogIndex(string Name, IReadOnlyList<CatalogModule> Modu
         return new CatalogIndex(ModuleManifest.IsText(name, 40) ? name! : "", modules, [.. problems.Take(MaxProblems)]);
     }
 
-    private static CatalogModule? ReadModule(JsonElement entry, string id, List<string> problems)
+    private static CatalogModule? ReadModule(JsonElement entry, string id, List<Text> problems)
     {
         var (name, description, list) = (Text(entry, "name"), Text(entry, "description"), Field(entry, "versions"));
-        var error = !ModuleManifest.IsText(name, 40) ? "\"name\" ist ungültig"
-            : !ModuleManifest.IsText(description, 200) ? "\"description\" ist ungültig"
-            : list is not { ValueKind: JsonValueKind.Array } ? "\"versions\" ist keine Liste"
-            : list.Value.GetArrayLength() > MaxVersions ? $"mehr als {MaxVersions} Versionen"
+        var error = !ModuleManifest.IsText(name, 40) ? T($"\"name\" is invalid")
+            : !ModuleManifest.IsText(description, 200) ? T($"\"description\" is invalid")
+            : list is not { ValueKind: JsonValueKind.Array } ? T($"\"versions\" is not a list")
+            : list.Value.GetArrayLength() > MaxVersions ? T($"more than {MaxVersions} versions")
             : null;
         if (error is not null)
         {
-            problems.Add($"„{id}“: {error}.");
+            problems.Add(T($"“{id}”: {error}."));
             return null;
         }
 
@@ -104,19 +104,31 @@ public sealed record CatalogIndex(string Name, IReadOnlyList<CatalogModule> Modu
         {
             var (version, wrong) = ReadVersion(item);
             if (version is null)
-                problems.Add($"„{id}“, Version {position + 1} in der Liste: {wrong}.");
+                problems.Add(T($"“{id}”, version {position + 1} in the list: {wrong}."));
             else if (versions.Any(v => v.Version == version.Version && v.Arch == version.Arch))
-                problems.Add($"„{id}“: Version {version.Version} steht doppelt da.");
+                problems.Add(T($"“{id}”: version {version.Version} is listed twice."));
             else
                 versions.Add(version);
         }
         return versions is [] ? null : new CatalogModule(
-            id, name!, description!,
+            id, Translate("name", name!, 40), Translate("description", description!, 200),
             // Bei gleicher Version zuerst die für eine bestimmte Architektur.
             [.. versions.OrderByDescending(version => version.Version).ThenBy(version => version.Arch is null)]);
+
+        // Taugt eine Übersetzung nichts, gilt das Original. Darauf hinweisen genügt.
+        Text Translate(string field, string original, int max)
+        {
+            var german = Field(entry, "translations") is { } all && Field(all, "de") is { } de ? Field(de, field) : null;
+            if (german is null)
+                return Texts.Text.Verbatim(original);
+            if (german is { ValueKind: JsonValueKind.String } value && ModuleManifest.IsText(value.GetString(), max))
+                return Texts.Text.Translated(original, new Dictionary<string, string> { ["de"] = value.GetString()! });
+            problems.Add(T($"“{id}”: the translation of \"{field}\" is invalid."));
+            return Texts.Text.Verbatim(original);
+        }
     }
 
-    private static (CatalogVersion? Version, string? Error) ReadVersion(JsonElement item)
+    private static (CatalogVersion? Version, Text? Error) ReadVersion(JsonElement item)
     {
         var version = Text(item, "version");
         if (!ModuleManifest.IsVersion(version))
@@ -136,7 +148,7 @@ public sealed record CatalogIndex(string Name, IReadOnlyList<CatalogModule> Modu
             return Wrong("size");
         return (new CatalogVersion(Version.Parse(version!), contract, arch, url, hash!.ToLowerInvariant(), size), null);
 
-        static (CatalogVersion?, string) Wrong(string field) => (null, $"\"{field}\" ist ungültig");
+        static (CatalogVersion?, Text) Wrong(string field) => (null, T($"\"{field}\" is invalid"));
     }
 
     private static JsonElement? Field(JsonElement parent, string name)

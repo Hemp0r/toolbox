@@ -173,8 +173,8 @@ public sealed class ModuleAdministrationTests : IDisposable
 
         await client.SetModuleRulesAsync("good", new ModuleRules(false, false, [id], ["familie"]), Ct);
 
-        Assert.Contains(_factory.LogMessages, m => m.Contains("Modul good") && m.Contains("anna") && m.Contains($"{id}")
-            && m.Contains("an: False") && m.Contains("alle: False") && m.Contains("familie"));
+        Assert.Contains(_factory.LogMessages, m => m.Contains("Module good") && m.Contains("anna") && m.Contains($"{id}")
+            && m.Contains("enabled: False") && m.Contains("everyone: False") && m.Contains("familie"));
     }
 
     private static async Task<ModuleRules> Rules(ToolboxClient client, string id)

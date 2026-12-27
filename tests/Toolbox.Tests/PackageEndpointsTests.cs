@@ -149,10 +149,10 @@ public sealed class PackageEndpointsTests : IDisposable
             json["roles"] = new JsonArray(new JsonObject { ["id"] = "editor", ["name"] = "Bearbeiten", ["description"] = "Darf ändern" });
         }, parts: 3);
         Assert.Equal(("neu", "Probe", "1.0.0", PackageSource.Upload, null, null),
-            (preview.Id, preview.Name, preview.Version, preview.Source, preview.Installed, preview.Error));
+            (preview.Id, preview.Name.ToString(), preview.Version, preview.Source, preview.Installed, preview.Error?.ToString()));
         Assert.Equal("network", Assert.Single(preview.Rights));
         Assert.Equal("network", Assert.Single(preview.NewRights));
-        Assert.Equal("Bearbeiten", Assert.Single(preview.Roles).Name);
+        Assert.Equal("Bearbeiten", Assert.Single(preview.Roles).Name.ToString());
 
         var user = await _factory.UserId("anna");
         await Accepted(admin, "install", new
@@ -331,7 +331,7 @@ public sealed class PackageEndpointsTests : IDisposable
         Assert.Empty(Directory.GetFileSystemEntries(Staging));
 
         // In Ordnung, aber hier kein Platz dafür: Das steht schon in der Vorschau.
-        Assert.Contains("gehört schon zur Toolbox", (await Upload(admin, "1.0.0", id: "good")).Error);
+        Assert.Contains("gehört schon zur Toolbox", (await Upload(admin, "1.0.0", id: "good")).Error?.ToString());
     }
 
     [Fact]
@@ -438,7 +438,7 @@ public sealed class PackageEndpointsTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Accepted, (await Post(admin, "install", new { package.Content, rules = Everyone })).StatusCode);
         // Der Download scheitert. Der Grund steht in der Übersicht.
-        Assert.Contains("tool", (await Finished(admin)).Error);
+        Assert.Contains("tool", (await Finished(admin)).Error?.ToString());
         Assert.Single((await View(admin)).Installable);
 
         static JsonObject Download(string arch) => new()

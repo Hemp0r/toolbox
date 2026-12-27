@@ -101,7 +101,7 @@ public sealed class DatabaseTests : IDisposable
 
         var bad = _toolbox.Catalog.Entries.Single(e => e.Id == "badmigration");
         Assert.False(bad.IsActive);
-        Assert.Contains("Migration", bad.Error);
+        Assert.Contains("Migration", bad.Error?.ToString());
         Assert.True(_toolbox.Catalog.Entries.Single(e => e.Id == "good").IsActive);
         var tables = await Tables();
         Assert.Contains("good_items", tables);
@@ -118,8 +118,8 @@ public sealed class DatabaseTests : IDisposable
 
         var faulty = _toolbox.Catalog.Entries.Single(e => e.Id == module);
         Assert.False(faulty.IsActive);
-        Assert.Contains($"\"{module}\"", faulty.Error);
-        Assert.Contains($"\"{wrongId}\"", faulty.Error);
+        Assert.Contains($"\"{module}\"", faulty.Error?.ToString());
+        Assert.Contains($"\"{wrongId}\"", faulty.Error?.ToString());
 
         Assert.True(_toolbox.Catalog.Entries.Single(e => e.Id == "good").IsActive);
         Assert.Equal(
@@ -236,7 +236,7 @@ public sealed class DatabaseTests : IDisposable
             var error = await Assert.ThrowsAsync<InvalidOperationException>(() => TestToolbox.Migrate(provider));
 
             Assert.Contains(lockFile, error.Message);
-            Assert.Contains("anderer Prozess", error.Message);
+            Assert.Contains("another process", error.Message);
             Assert.False(File.Exists(_toolbox.DatabaseFile));
         }
 

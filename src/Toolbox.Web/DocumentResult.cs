@@ -9,15 +9,15 @@ public sealed record DocumentResult(int Status, string? Detail, DocumentInfo? In
     /// <returns>Was der Nutzer lesen soll.</returns>
     public string Explain(string again) => Detail ?? Status switch
     {
-        -2 => $"Die Antwort kam nicht vollständig an. {again}",
-        -3 => "Die Datei lässt sich nicht mehr lesen. Wähl sie neu aus.",
+        -2 => T($"The answer did not arrive completely. {again}"),
+        -3 => T($"The file can no longer be read. Choose it again."),
         // So antworten nginx und Cloudflare, wenn die Toolbox dahinter nicht rechtzeitig antwortet.
-        0 or 502 or 503 or 504 or (>= 520 and <= 530) => $"Die Toolbox ist gerade nicht erreichbar. {again}",
-        401 => $"Die Anmeldung ist abgelaufen. Melde dich in einem neuen Tab an. {again}",
-        403 => "Dafür fehlt die Berechtigung.",
-        404 => "Das Modul „dokumente“ ist nicht aktiv.",
-        413 => "Der Reverse Proxy lässt so große Dateien nicht durch (client_max_body_size).",
-        _ => $"Unerwartete Antwort (Status {Status}).",
+        0 or 502 or 503 or 504 or (>= 520 and <= 530) => T($"Toolbox cannot be reached right now. {again}"),
+        401 => T($"Your sign-in has expired. Sign in in a new tab. {again}"),
+        403 => T($"You do not have permission for this."),
+        404 => T($"The module “dokumente” is not active."),
+        413 => T($"The reverse proxy does not let files this large through (client_max_body_size)."),
+        _ => T($"Unexpected answer (status {Status})."),
     };
 }
 

@@ -1,6 +1,6 @@
 @page "/bilder"
-@attribute [ToolPage("bilder", "Konvertieren")]
+@attribute [ToolPage("bilder", "Convert")]
 @inject ImageQueue Queue
 
-<PageTitle>Bilder – Toolbox</PageTitle>
-<ImageBatch Queue="Queue" Title="Bilder konvertieren" />
+<PageTitle>@T($"Pictures") – Toolbox</PageTitle>
+<ImageBatch Queue="Queue" Title="@T($"Convert pictures")" />

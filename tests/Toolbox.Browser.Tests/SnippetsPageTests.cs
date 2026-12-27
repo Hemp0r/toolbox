@@ -415,4 +415,29 @@ public sealed class SnippetsPageTests(Browsers browsers) : SnippetsTest(browsers
         await Button(row, "Löschen").ClickAsync();
         await Button(row.GetByRole(AriaRole.Group, new() { Name = "Wirklich löschen?" }), "Löschen").ClickAsync();
     }
+
+    [Theory]
+    [InlineData("en-GB", "en", "New snippet", "Untitled", "Copy", "just now, 7 days left", "Deleted")]
+    [InlineData("de-AT", "de", "Neues Snippet", "Ohne Titel", "Kopieren", "gerade eben, noch 7 Tage", "Gelöscht")]
+    // Weder Englisch noch Deutsch.
+    [InlineData("fr-FR", "en", "New snippet", "Untitled", "Copy", "just now, 7 days left", "Deleted")]
+    public async Task Page_speaks_the_language_of_the_browser(
+        string browser, string code, string heading, string title, string copy, string times, string deleted)
+    {
+        Language = browser;
+        var frame = await OpenSnippetsAsync(Browsers.Chromium);
+        var page = frame.Page;
+
+        await Assertions.Expect(frame.Locator("html")).ToHaveAttributeAsync("lang", code);
+        await frame.GetByLabel(heading).FillAsync("Hallo");
+        await frame.Locator("#speichern").ClickAsync();
+        var row = Rows(frame).First;
+        await Assertions.Expect(row).ToContainTextAsync(times);
+        await Assertions.Expect(row.Locator(".kit-copy button")).ToHaveTextAsync(copy);
+        await row.Locator(".mehr").ClickAsync();
+        await Assertions.Expect(row.GetByPlaceholder(title)).ToBeVisibleAsync();
+        await row.Locator(".kit-button.danger").ClickAsync();
+        await row.Locator(".kit-button.danger").ClickAsync();
+        await HeardAsync(page, deleted);
+    }
 }

@@ -70,7 +70,7 @@ internal static class HiddenParts
                 break;
         }
         if (end < data.Count && data.AsSpan(end).TrimEnd((byte)0).Length is > 0 and var length)
-            yield return ("Hinter dem Bild", length);
+            yield return (T($"Behind the picture").ToString(), length);
     }
 
     /// <summary>Wie viele Bilder außer dem ersten in der Datei stehen, soweit das Format mehrere kennt.</summary>

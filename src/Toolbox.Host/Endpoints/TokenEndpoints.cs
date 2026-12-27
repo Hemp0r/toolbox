@@ -53,15 +53,15 @@ public static class TokenEndpoints
         var errors = new Dictionary<string, string[]>();
 
         if (string.IsNullOrWhiteSpace(request.Name))
-            errors["name"] = ["Ein Name ist erforderlich."];
+            errors["name"] = [T($"A name is required.").ToString()];
         else if (request.Name.Length > MaxNameLength)
-            errors["name"] = [$"Erlaubt sind höchstens {MaxNameLength} Zeichen."];
+            errors["name"] = [T($"At most {MaxNameLength} characters are allowed.").ToString()];
 
         if (request.Modules is not { Length: > 0 } || !request.Modules.All(modules.Contains))
-            errors["modules"] = [$"Mindestens eines dieser Module ist erforderlich: {string.Join(", ", modules)}."];
+            errors["modules"] = [T($"At least one of these modules is required: {string.Join(", ", modules)}.").ToString()];
 
         if (request.ExpiresInDays is < 1 or > MaxDays)
-            errors["expiresInDays"] = [$"Erlaubt sind 1 bis {MaxDays} Tage."];
+            errors["expiresInDays"] = [T($"1 to {MaxDays} days are allowed.").ToString()];
 
         return errors;
     }

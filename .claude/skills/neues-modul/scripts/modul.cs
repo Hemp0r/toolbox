@@ -87,6 +87,7 @@ void Create(string root, string module, string? entity)
         [$"{project}/module.json"] = Fill(entity is null ? Templates.Manifest : Templates.DbManifest),
         [$"{project}/Program.cs"] = Fill(Templates.Program),
         [$"{project}/web/index.html"] = Fill(entity is null ? Templates.Page : Templates.DbPage),
+        [$"{project}/de.json"] = Fill(entity is null ? Templates.German : Templates.DbGerman),
         [$"{project}/web/seite.js"] = Fill(entity is null ? Templates.Script : Templates.DbScript),
         [$"{project}/{module}Module.cs"] = Fill(entity is null ? Templates.Module : Templates.DbModule),
         [tests] = Fill(entity is null ? Templates.Tests : Templates.DbTests),
@@ -94,6 +95,7 @@ void Create(string root, string module, string? entity)
     };
     if (entity is not null)
     {
+        files[$"{project}/web/texte.js"] = Fill(Templates.DbTexts);
         files[$"{project}/{entity}.cs"] = Fill(Templates.Entity);
         files[$"{project}/{module}DbContext.cs"] = Fill(Templates.DbContext);
         files[$"{project}/{entity}Service.cs"] = Fill(Templates.Service);
@@ -187,26 +189,48 @@ static class Templates
 
     public const string Manifest = """
         {
-          "contract": "1.0",
+          "contract": "1.1",
           "id": "__id__",
           "name": "__Module__",
-          "description": "Begrüßt dich.",
+          "description": "Greets you.",
           "version": "1.0.0",
           "run": "Toolbox.__Module__.dll",
-          "page": "web/index.html"
+          "page": "web/index.html",
+          "translations": {
+            "de": { "description": "Begrüßt dich." }
+          }
         }
         """;
 
     public const string DbManifest = """
         {
-          "contract": "1.0",
+          "contract": "1.1",
           "id": "__id__",
           "name": "__Module__",
-          "description": "Merkt sich Einträge mit einem Titel.",
+          "description": "Remembers entries with a title.",
           "version": "1.0.0",
           "run": "Toolbox.__Module__.dll",
           "page": "web/index.html",
-          "dataVersion": 1
+          "dataVersion": 1,
+          "translations": {
+            "de": { "description": "Merkt sich Einträge mit einem Titel." }
+          }
+        }
+        """;
+
+    // Im Code steht Englisch als T($"…"), hier die Übersetzung.
+    public const string German = """
+        {
+          "Hello {0}": "Hallo {0}"
+        }
+        """;
+
+    public const string DbGerman = """
+        {
+          "A title is required.": "Ein Titel ist erforderlich.",
+          "At most {0} characters are allowed.": "Erlaubt sind höchstens {0} Zeichen.",
+          "Deleted.": "Gelöscht.",
+          "Each user can have at most {0} entries. Please delete old ones first.": "Je Nutzer sind höchstens {0} Einträge möglich. Bitte zuerst alte löschen."
         }
         """;
 
@@ -219,7 +243,7 @@ static class Templates
 
     public const string Page = """
         <!doctype html>
-        <html lang="de">
+        <html lang="en">
         <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -235,9 +259,10 @@ static class Templates
         """;
 
     public const string Script = """
-        import { api } from './_toolbox/v1/sdk.js';
+        import { api, language } from './_toolbox/v1/sdk.js';
         import { el, message } from './kit/kit.js';
 
+        document.documentElement.lang = language;
         const greeting = document.getElementById('gruss');
 
         try {
@@ -249,7 +274,7 @@ static class Templates
 
     public const string DbPage = """
         <!doctype html>
-        <html lang="de">
+        <html lang="en">
         <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -257,22 +282,25 @@ static class Templates
             <link rel="stylesheet" href="kit/kit.css">
             <script type="module" src="seite.js"></script>
         </head>
-        <body>
+        <body hidden>
             <h1>__Module__</h1>
             <form class="kit-form" id="neu">
-                <label class="kit-field">Titel<input name="title" autocomplete="off" required maxlength="200"></label>
-                <button class="kit-button primary">Anlegen</button>
+                <label class="kit-field"><span data-t>Title</span><input name="title" autocomplete="off" required maxlength="200"></label>
+                <button class="kit-button primary" data-t>Create</button>
             </form>
             <div id="meldung"></div>
             <ul class="kit-list" id="liste"></ul>
-            <p id="leer" hidden>Noch keine Einträge.</p>
+            <p id="leer" hidden data-t>No entries yet.</p>
         </body>
         </html>
         """;
 
     public const string DbScript = """
-        import { api } from './_toolbox/v1/sdk.js';
+        import { api, language } from './_toolbox/v1/sdk.js';
         import { confirmButton, el, message } from './kit/kit.js';
+        import { t, translatePage } from './texte.js';
+
+        translatePage();
 
         const form = document.getElementById('neu');
         const field = form.elements.title;
@@ -288,7 +316,7 @@ static class Templates
                 await api.post('', { title: field.value });
                 field.value = '';
                 await load();
-                show('Angelegt.');
+                show(t('Created.'));
             } catch (error) {
                 show(error.detail, true);
             } finally {
@@ -306,15 +334,15 @@ static class Templates
         }
 
         function row({ id, title, createdAt }) {
-            // Alle Knöpfe heißen "Löschen". Welcher Eintrag gemeint ist, sagt Vorlesern "describedBy".
+            // Alle Knöpfe heißen gleich. Welcher Eintrag gemeint ist, sagt Vorlesern "describedBy".
             const name = `titel-${id}`;
             return el('li', null,
                 el('span', { class: 'kit-text', id: name }, title),
-                el('span', null, new Date(createdAt).toLocaleDateString('de')),
-                confirmButton('Löschen', 'Diesen Eintrag löschen?', async () => {
+                el('span', null, new Date(createdAt).toLocaleDateString(language, { dateStyle: 'medium' })),
+                confirmButton(t('Delete'), t('Delete this entry?'), async () => {
                     await api.delete(id);
                     await load();
-                    show('Gelöscht.');
+                    show(t('Deleted.'));
                     // Der Knopf mit dem Fokus ist weg.
                     field.focus();
                 }, { describedBy: name }));
@@ -322,6 +350,35 @@ static class Templates
 
         function show(text, error = false) {
             status.replaceChildren(message(text, { error }));
+        }
+        """;
+
+    public const string DbTexts = """
+        // Im Code und in index.html steht Englisch, hier die Übersetzung. Was fehlt, erscheint auf Englisch.
+        import { language } from './_toolbox/v1/sdk.js';
+
+        const GERMAN = {
+            'Create': 'Anlegen',
+            'Created.': 'Angelegt.',
+            'Delete': 'Löschen',
+            'Delete this entry?': 'Diesen Eintrag löschen?',
+            'Deleted.': 'Gelöscht.',
+            'No entries yet.': 'Noch keine Einträge.',
+            'Title': 'Titel',
+        };
+
+        /** Für {0} usw. stehen danach die Werte. */
+        export function t(english, ...values) {
+            const text = language === 'de' ? GERMAN[english] ?? english : english;
+            return text.replace(/\{(\d+)\}/g, (_, index) => values[index]);
+        }
+
+        /** Übersetzt, was in index.html steht, und zeigt die Seite erst dann. */
+        export function translatePage() {
+            document.documentElement.lang = language;
+            for (const element of document.querySelectorAll('[data-t]'))
+                element.textContent = t(element.textContent);
+            document.body.hidden = false;
         }
         """;
 
@@ -343,10 +400,10 @@ static class Templates
             }
 
             public void MapEndpoints(RouteGroupBuilder group)
-                => group.MapGet("/", (ICurrentUser user) => $"Hallo {user.Name}");
+                => group.MapGet("/", (ICurrentUser user) => T($"Hello {user.Name}").ToString());
 
             public void MapTools(ModuleTools tools)
-                => tools.Read("__id___gruss", "Begrüßt den Nutzer.", (ICurrentUser user) => $"Hallo {user.Name}");
+                => tools.Read("__id___greeting", "Greets the user.", (ICurrentUser user) => T($"Hello {user.Name}").ToString());
         }
         """;
 
@@ -444,9 +501,9 @@ static class Templates
             {
                 // Aus JSON kann trotz des Typs auch null ankommen.
                 if (string.IsNullOrWhiteSpace(request.Title))
-                    throw new RejectedException("Ein Titel ist erforderlich.", field: "title");
+                    throw new RejectedException(T($"A title is required."), field: "title");
                 if (request.Title.Length > MaxTitleLength)
-                    throw new RejectedException($"Erlaubt sind höchstens {MaxTitleLength} Zeichen.", field: "title");
+                    throw new RejectedException(T($"At most {MaxTitleLength} characters are allowed."), field: "title");
 
                 var entry = new __Entity__
                 {
@@ -460,7 +517,7 @@ static class Templates
                 await using var transaction = await db.Database.BeginTransactionAsync(ct);
                 if (await Own().CountAsync(ct) >= MaxPerUser)
                     throw new RejectedException(
-                        $"Je Nutzer sind höchstens {MaxPerUser} Einträge möglich. Bitte zuerst alte löschen.", 409);
+                        T($"Each user can have at most {MaxPerUser} entries. Please delete old ones first."), 409);
                 db.__Module__.Add(entry);
                 await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
@@ -528,25 +585,25 @@ static class Templates
         /// <summary>Was KI-Agenten damit tun können. Den MCP-Server stellt der Kern.</summary>
         internal static class __Entity__Tools
         {
-            private const string IdText = "ID aus __id___list";
+            private const string IdText = "ID from __id___list";
 
             public static void Map__Entity__Tools(this ModuleTools tools)
             {
-                tools.Read("__id___list", "Listet die Einträge des Nutzers, neueste zuerst.",
+                tools.Read("__id___list", "Lists the user's entries, newest first.",
                     (__Entity__Service entries, CancellationToken ct) => entries.ListAsync(ct));
 
-                tools.Read("__id___get", "Liefert einen Eintrag.",
+                tools.Read("__id___get", "Returns one entry.",
                     ([Description(IdText)] Guid id, __Entity__Service entries, CancellationToken ct) => entries.GetAsync(id, ct));
 
-                tools.Write("__id___create", "Legt einen Eintrag an.",
-                    ([Description("Titel, höchstens 200 Zeichen")] string title, __Entity__Service entries, CancellationToken ct)
+                tools.Write("__id___create", "Creates an entry.",
+                    ([Description("Title, at most 200 characters")] string title, __Entity__Service entries, CancellationToken ct)
                         => entries.CreateAsync(new Create__Entity__(title), ct));
 
-                tools.Write("__id___delete", "Löscht einen Eintrag endgültig.",
+                tools.Write("__id___delete", "Deletes an entry permanently.",
                     async ([Description(IdText)] Guid id, __Entity__Service entries, CancellationToken ct) =>
                     {
                         await entries.DeleteAsync(id, ct);
-                        return "Gelöscht.";
+                        return T($"Deleted.");
                     },
                     destructive: true);
             }
@@ -574,7 +631,14 @@ static class Templates
             {
                 var client = await _factory.CreateTokenClient("anna", "__id__");
 
-                Assert.Equal("Hallo anna", await client.GetStringAsync(Url, Ct));
+                Assert.Equal("Hello anna", await Greet(client, "en"));
+                Assert.Equal("Hallo anna", await Greet(client, "de"));
+            }
+
+            private static async Task<string> Greet(HttpClient client, string language)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, Url) { Headers = { { "Accept-Language", language } } };
+                return await (await client.SendAsync(request, Ct)).Content.ReadAsStringAsync(Ct);
             }
 
             [Fact]
@@ -582,7 +646,7 @@ static class Templates
             {
                 await using var agent = await _factory.CreateMcpClient("anna", "__id__", write: false);
 
-                var result = await agent.CallToolAsync("__id___gruss", cancellationToken: Ct);
+                var result = await agent.CallToolAsync("__id___greeting", cancellationToken: Ct);
 
                 Assert.Equal("Hallo anna", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
             }

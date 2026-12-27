@@ -14,10 +14,11 @@ public static partial class DocumentDate
                 $"{match.Groups[1].Value}{match.Groups[2].Value}{match.Groups[3].Value}", "yyyyMMdd",
                 CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
             return value;
-        var text = day.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+        var text = day.ToString("d", CultureInfo.CurrentCulture);
         if (!match.Groups[4].Success)
             return text;
-        text += $", {match.Groups[4].Value}:{match.Groups[5].Value}";
+        var minutes = int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture) * 60 + int.Parse(match.Groups[5].Value, CultureInfo.InvariantCulture);
+        text += $", {day.AddMinutes(minutes).ToString("t", CultureInfo.CurrentCulture)}";
         return match.Groups[7].Success ? $"{text} (UTC{match.Groups[7].Value}:{match.Groups[8].Value})"
             : match.Groups[6].Success ? $"{text} (UTC)"
             : text;

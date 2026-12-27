@@ -48,7 +48,7 @@ public sealed class PackageModuleTests : IDisposable
             .Append("runtimes/linux-arm64/native/libe_sqlite3.so")
             .Append("runtimes/linux-x64/native/libe_sqlite3.so");
 
-        using var package = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "packed", "snippets-1.0.0.zip"));
+        using var package = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "packed", "snippets-1.1.0.zip"));
 
         Assert.Equal(expected.Order(StringComparer.Ordinal),
             package.Entries.Select(entry => entry.FullName).Where(name => !name.EndsWith('/')).Order(StringComparer.Ordinal));

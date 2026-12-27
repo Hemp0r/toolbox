@@ -69,6 +69,15 @@ public sealed class SdkApiTests(Browsers browsers) : BrowserTest(browsers)
     }
 
     [Theory, InBoth]
+    public async Task Failure_without_detail_is_worded_in_English_too(string browser)
+    {
+        Language = "en-US";
+        var frame = await ModuleAsync(await OpenAsync(browser));
+
+        Assert.Equal("418 The module answers with 418.", await ErrorAsync(frame, "sdk.api.post('ignore', 'x')"));
+    }
+
+    [Theory, InBoth]
     public async Task No_connection_is_status_0(string browser)
     {
         var frame = await ModuleAsync(await OpenAsync(browser));

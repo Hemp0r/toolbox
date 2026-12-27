@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -34,7 +35,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, ModuleRoles roles, Ti
         }
         catch (RejectedException ex)
         {
-            throw new ModuleStartException(processes.ErrorOf(module.Id) ?? ex.Message, ex);
+            throw new ModuleStartException(processes.ErrorOf(module.Id) ?? Text.From(ex), ex);
         }
         try
         {
@@ -42,7 +43,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, ModuleRoles roles, Ti
             using var response = await SendAsync(module, lease, request, ToolWithin, ModuleProcesses.MaxInfoBytes, ct);
             var info = await response.Content.ReadFromJsonAsync<ModuleInfo>(Json, ct);
             if (!Fits(info, module))
-                throw new ModuleStartException($"Die Antwort auf {ModuleProtocol.InfoPath} ist ungültig.");
+                throw new ModuleStartException(T($"The answer to {ModuleProtocol.InfoPath} is invalid."));
             var api = await ApiDescription.FetchAsync(lease.Http, module, time, logger, ct);
             await WriteDescriptionAsync(module, info!, api, ct);
             return info!;
@@ -61,6 +62,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, ModuleRoles roles, Ti
         using var lease = await processes.AcquireAsync(module.Id, ct);
         using var request = new HttpRequestMessage(HttpMethod.Post, "http://localhost" + ModuleProtocol.ToolsPath + tool);
         request.Content = JsonContent.Create(arguments);
+        request.Headers.AcceptLanguage.ParseAdd(CultureInfo.CurrentUICulture.Code());
         request.AddCaller(agent, ModuleProtocol.CallerAgent, await roles.HeaderAsync(agent, lease.Module, ct));
         using var response = await SendAsync(module, lease, request, ToolWithin, MaxResultBytes, ct);
         if (response.StatusCode == HttpStatusCode.NoContent)
@@ -106,8 +108,8 @@ public sealed class ModuleCalls(ModuleProcesses processes, ModuleRoles roles, Ti
             if (ex is OperationCanceledException)
                 throw ModuleErrors.TooSlow(module);
             if (ex is HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded })
-                throw new RejectedException($"Das Ergebnis ist zu groß, erlaubt sind {maxBytes / 1_000_000} MB.");
-            logger.LogWarning(ex, "Modul {ModuleId} hat die Anfrage abgebrochen", module.Id);
+                throw new RejectedException(T($"The result is too large, {maxBytes / 1_000_000} MB are allowed."));
+            logger.LogWarning(ex, "Module {ModuleId} aborted the request", module.Id);
             await lease.WaitForEndAsync(ct);
             throw ModuleErrors.Crashed(module);
         }
@@ -118,7 +120,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, ModuleRoles roles, Ti
             throw await ReadDetailAsync(response, ct) is { Length: > 0 } detail
                 ? new RejectedException(detail, (int)response.StatusCode)
                 : new InvalidOperationException(
-                    $"Modul \"{module.Id}\" antwortet auf {request.RequestUri!.AbsolutePath} mit {(int)response.StatusCode}.");
+                    $"Module \"{module.Id}\" answers {request.RequestUri!.AbsolutePath} with {(int)response.StatusCode}.");
     }
 
     private static async Task<string?> ReadDetailAsync(HttpResponseMessage response, CancellationToken ct)
@@ -150,7 +152,7 @@ public sealed class ModuleCalls(ModuleProcesses processes, ModuleRoles roles, Ti
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Die Beschreibung von Modul {ModuleId} ist nicht lesbar und wird neu geholt", module.Id);
+            logger.LogWarning(ex, "The description of module {ModuleId} is not readable and will be fetched again", module.Id);
             return null;
         }
     }

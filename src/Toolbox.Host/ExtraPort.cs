@@ -13,7 +13,7 @@ public static class ExtraPort
             return defaultPort;
         return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var port) && port is >= 1 and <= 65535
             ? port
-            : throw new InvalidOperationException($"Die Einstellung \"{key}\" ist kein Port: \"{text}\"");
+            : throw new InvalidOperationException($"The setting \"{key}\" is not a port: \"{text}\"");
     }
 
     /// <summary>
@@ -28,7 +28,7 @@ public static class ExtraPort
         if (urls.Any(url => BindingAddress.Parse(url).Port == port)
             || (urls.Length == 0 && httpPorts.Concat(httpsPorts).Contains($"{port}")))
             throw new InvalidOperationException(
-                $"Die Einstellung \"{key}\" braucht einen eigenen Port, {port} ist schon vergeben.");
+                $"The setting \"{key}\" needs a port of its own, {port} is already taken.");
 
         // Sind Adressen eingestellt, übergeht Kestrel die Ports.
         if (urls.Length == 0 && httpPorts.Length + httpsPorts.Length > 0)

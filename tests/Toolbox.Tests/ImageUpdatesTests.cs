@@ -157,7 +157,7 @@ public sealed class ImageUpdatesTests : IDisposable
         await installer.StopAsync(limit.Token);
 
         Assert.False(limit.IsCancellationRequested);
-        Assert.Contains("beendet", installer.Job!.Error);
+        Assert.Contains("beendet", installer.Job!.Error?.ToString());
         var state = PackageState.Read(Path.Combine(factory.ModulesDirectory, "probe"))!;
         Assert.Equal("1.0.0", state.Current!.Version);
         Assert.Null(state.Pending);

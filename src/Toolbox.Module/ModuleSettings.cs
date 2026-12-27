@@ -32,5 +32,5 @@ public sealed record ModuleSettings(
     private static string Variable(string name)
         => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value
             ? value
-            : throw new InvalidOperationException("Dieses Programm startet nur die Toolbox.");
+            : throw new InvalidOperationException("This program is started by Toolbox only.");
 }
