@@ -40,8 +40,8 @@ public sealed class MacHotkeys(Func<Key, ushort> codeOf) : IHotkeys
         error = status switch
         {
             0 => null,
-            AlreadyExists => "Eine andere App benutzt diese Kombination schon.",
-            _ => $"macOS nimmt diese Kombination nicht an ({status}).",
+            AlreadyExists => T($"Another app already uses this shortcut."),
+            _ => T($"macOS does not accept this shortcut ({status})."),
         };
         return status == 0;
     }

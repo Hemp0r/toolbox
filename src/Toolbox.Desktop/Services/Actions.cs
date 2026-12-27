@@ -10,8 +10,8 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
 {
     private const int MaxBytes = 1024 * 1024;
     private const int ExcerptLength = 34;
-    private const string NotSent = "Nichts gesendet";
-    private const string NotFetched = "Nichts geholt";
+    private static string NotSent => T($"Nothing sent");
+    private static string NotFetched => T($"Nothing copied");
 
     // Eine nach der anderen: wer sendet und gleich danach holt, meint das eben Gesendete.
     private readonly SemaphoreSlim _turn = new(1);
@@ -54,8 +54,8 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
         {
             await toolbox.CreateSnippetAsync(text, ct);
             return new Notice(
-                "An die Toolbox gesendet",
-                latestKey() is { } key ? $"Auf jedem Gerät mit {key} abrufbar" : "Auf jedem Gerät abrufbar",
+                T($"Sent to Toolbox"),
+                latestKey() is { } key ? T($"Available on every device with {key}") : T($"Available on every device"),
                 IsError: false);
         });
         _lastSend = (text, send);
@@ -77,7 +77,7 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
             return content;
         // Entweder gibt es keines, oder das Modul läuft nicht. Dann scheitert auch das hier.
         await toolbox.ListSnippetsAsync(1, 1, ct);
-        throw new ActionException("Es gibt noch kein Snippet.");
+        throw new ActionException(T($"There is no snippet yet."));
     }, ct);
 
     public Task<Notice> FetchAsync(Guid id, CancellationToken ct) => FetchAsync(id, async toolbox =>
@@ -90,7 +90,7 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
         {
             // Läuft das Modul nicht, kommt dieselbe Antwort. Dann scheitert auch das hier.
             await toolbox.ListSnippetsAsync(1, 1, ct);
-            throw new ActionException("Das Snippet gibt es nicht mehr.");
+            throw new ActionException(T($"The snippet no longer exists."));
         }
     }, ct);
 
@@ -141,7 +141,7 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
         {
             var content = await load(toolbox);
             if (await UseClipboardAsync(StateAsync) != fetch.Replaces)
-                throw new ActionException("Die Zwischenablage hat sich inzwischen geändert und bleibt, wie sie ist.");
+                throw new ActionException(T($"The clipboard has changed in the meantime and stays as it is."));
             var state = await UseClipboardAsync(async () =>
             {
                 await clipboard.SetTextAsync(content);
@@ -150,7 +150,7 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
             // Für wartende Abrufe zählt das nicht als Änderung durch den Nutzer.
             foreach (var waiting in _fetches)
                 waiting.Replaces = state;
-            return new Notice("In die Zwischenablage kopiert", SingleLine.Of(content, ExcerptLength), IsError: false);
+            return new Notice(T($"Copied to the clipboard"), SingleLine.Of(content, ExcerptLength), IsError: false);
         });
 
     // Gelesen wird nur, wenn das System nicht mitzählt: macOS kann beim Lesen erst den Nutzer fragen.
@@ -161,9 +161,9 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
     {
         var text = await UseClipboardAsync(clipboard.GetTextAsync);
         if (string.IsNullOrEmpty(text))
-            throw new ActionException("In der Zwischenablage ist kein Text.");
+            throw new ActionException(T($"There is no text in the clipboard."));
         if (Encoding.UTF8.GetByteCount(text) > MaxBytes)
-            throw new ActionException("Der Text ist größer als 1 MiB.");
+            throw new ActionException(T($"The text is larger than 1 MiB."));
         return text;
     }
 
@@ -180,7 +180,7 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
         {
             return toolbox() is { } client
                 ? await action(client)
-                : throw new ActionException("Die App ist noch nicht mit der Toolbox verbunden.");
+                : throw new ActionException(T($"The app is not connected to Toolbox yet."));
         }
         catch (ActionException ex)
         {
@@ -196,7 +196,7 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
         }
     }
 
-    private static async Task<T> UseClipboardAsync<T>(Func<Task<T>> use)
+    private static async Task<TResult> UseClipboardAsync<TResult>(Func<Task<TResult>> use)
     {
         try
         {
@@ -205,7 +205,7 @@ public sealed class Actions(Func<ToolboxClient?> toolbox, IClipboard clipboard, 
         catch (Exception ex)
         {
             // Je nach System kommt etwas anderes, meist weil eine andere App sie gerade benutzt.
-            throw new ActionException("Die Zwischenablage ist gerade nicht verfügbar.", ex);
+            throw new ActionException(T($"The clipboard is not available right now."), ex);
         }
     }
 

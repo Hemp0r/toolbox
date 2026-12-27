@@ -190,9 +190,8 @@ public sealed class Shell : IDisposable
 
     /// <summary>Bleibt übrig, wenn eine neuere Anmeldung den Hinweis ersetzt, der von diesem Token sprach.</summary>
     public static Notice OldToken(Uri address) => new(
-        "Altes Token widerrufen",
-        $"Auf {address.GetLeftPart(UriPartial.Authority)} gilt möglicherweise noch ein altes Token dieses Rechners. Widerrufe "
-            + "es dort unter „Tokens“. Lass das stehen, mit dem du dich zuletzt verbunden hast.",
+        T($"Revoke old token"),
+        T($"An old token of this computer may still be valid on {address.GetLeftPart(UriPartial.Authority)}. Revoke it there under “Tokens”. Keep the one you connected with last."),
         IsError: false, Stays: true);
 
     /// <summary>Nur das neueste Ergebnis stimmt, und es kommt vor allem anderen, was noch wartet.</summary>
@@ -263,7 +262,7 @@ public sealed class Shell : IDisposable
     private void RegisterShortcuts()
     {
         if (_shortcuts.Register(_connection.Settings!) is { } error)
-            ShowNotice(new Notice("Tastenkombination nicht verfügbar", error, IsError: true));
+            ShowNotice(new Notice(T($"Shortcut not available"), error, IsError: true));
     }
 
     private void SetAutostart(bool enabled)
@@ -275,7 +274,7 @@ public sealed class Shell : IDisposable
         }
         catch (IOException ex)
         {
-            ShowNotice(new Notice("Start beim Anmelden nicht geändert", ex.Message, IsError: true));
+            ShowNotice(new Notice(T($"Start at login not changed"), ex.Message, IsError: true));
         }
     }
 }

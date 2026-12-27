@@ -25,15 +25,15 @@ public sealed class SetupViewModel : ViewModel
         Address = connection.Settings?.Address.GetLeftPart(UriPartial.Authority) ?? "";
         Send = connection.Settings?.Send ?? Hotkey.DefaultSend;
         Latest = connection.Settings?.Latest ?? Hotkey.DefaultLatest;
-        TokenPlaceholder = connection.Toolbox is null ? "tbx_…" : "unverändert";
-        ConnectText = connection.Toolbox is null ? "Mit Token verbinden" : "Speichern";
+        TokenPlaceholder = connection.Toolbox is null ? "tbx_…" : T($"unchanged");
+        ConnectText = connection.Toolbox is null ? T($"Connect with token") : T($"Save");
         HotkeysSupported = platform.Hotkeys.Supported;
         AutostartSupported = platform.Autostart.Supported;
         // Beim ersten Einrichten vorgeschlagen, danach so, wie es ist.
         StartAtLogin = connection.Settings is null || platform.Autostart.Enabled;
         Error = error;
         TokenFirst = _isConnected;
-        Account = _isConnected && connection.Settings?.Account is { } account ? $"Verbunden als {account}" : null;
+        Account = _isConnected && connection.Settings?.Account is { } account ? T($"Connected as {account}") : null;
     }
 
     /// <summary>Mit wessen Konto die App verbunden ist; null, wenn sie es nicht ist.</summary>
@@ -62,7 +62,7 @@ public sealed class SetupViewModel : ViewModel
 
     public string TokenPlaceholder { get; }
     public string TokenHint { get; } =
-        "Nur nötig, wenn du dich nicht im Browser anmeldest. Es landet im Schlüsselbund deines Systems.";
+        T($"Only needed if you do not sign in with the browser. It is stored in the keychain of your system.");
     public Hotkey Send { get; set => Set(ref field, value); }
     public Hotkey Latest { get; set => Set(ref field, value); }
     public bool HotkeysSupported { get; }
@@ -80,8 +80,7 @@ public sealed class SetupViewModel : ViewModel
     /// <summary>Erklärt, warum die gedrückte Kombination nicht geht, oder räumt die Erklärung wieder weg.</summary>
     public void CheckHotkey(Hotkey pressed) => Error = pressed.IsUsable
         ? null
-        : $"{Shortcuts.Display(pressed)} tippt ein Zeichen oder gehört schon dem System oder anderen Apps. Nimm eine "
-            + $"andere mit zwei Zusatztasten, zum Beispiel {Shortcuts.Display(Example)}.";
+        : T($"{Shortcuts.Display(pressed)} types a character or already belongs to the system or other apps. Choose another one with two modifier keys, for example {Shortcuts.Display(Example)}.");
 
     /// <returns>true, wenn die Toolbox Adresse und Token angenommen hat und beides gespeichert ist.</returns>
     public async Task<bool> ConnectAsync(CancellationToken ct)
@@ -112,12 +111,12 @@ public sealed class SetupViewModel : ViewModel
         _waiting = waiting;
         var previous = _isConnected ? _connection.Settings?.Address : null;
         Error = null;
-        WaitingText = "Schlüsselbund wird geprüft …";
+        WaitingText = T($"Checking the keychain …");
         IsBusy = IsWaiting = true;
         try
         {
             Error = await _connection.SignInAsync(
-                Address, Send, Latest, _browser, _time, () => WaitingText = "Bestätige im Browser …", () => IsWaiting = false, waiting.Token);
+                Address, Send, Latest, _browser, _time, () => WaitingText = T($"Confirm in the browser …"), () => IsWaiting = false, waiting.Token);
             if (Error is null)
                 SignedIn = DescribeSignIn(_connection.Settings!, previous);
             return Error is null;
@@ -138,14 +137,13 @@ public sealed class SetupViewModel : ViewModel
     /// <param name="previous">Die Adresse, zu der das ersetzte Token gehört; null, wenn es keines gab.</param>
     private static Notice DescribeSignIn(Settings settings, Uri? previous)
     {
-        var detail = "Ist das nicht dein Konto, melde dich unter „Einstellungen“ neu an.";
+        var detail = T($"If this is not your account, sign in again under “Settings”.");
         // Ob es noch gilt, weiß die App nicht, und widerrufen kann sie es nicht.
         if (previous == settings.Address)
-            detail += " Das bisherige Token gilt möglicherweise noch. Auf der Webseite unter „Tokens“ kannst du es widerrufen.";
+            detail += " " + T($"The previous token may still be valid. You can revoke it on the website under “Tokens”.");
         else if (previous is not null)
-            detail += $" Das bisherige Token gilt auf {previous.GetLeftPart(UriPartial.Authority)} möglicherweise noch. "
-                + "Dort kannst du es unter „Tokens“ widerrufen.";
-        return new Notice($"Verbunden als {settings.Account}", detail, IsError: false, Stays: true, IsSignIn: true,
+            detail += " " + T($"The previous token may still be valid on {previous.GetLeftPart(UriPartial.Authority)}. You can revoke it there under “Tokens”.");
+        return new Notice(T($"Connected as {settings.Account}"), detail, IsError: false, Stays: true, IsSignIn: true,
             Remains: previous is null ? null : Shell.OldToken(previous));
     }
 }

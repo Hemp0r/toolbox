@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -61,10 +62,9 @@ public sealed class BrowserAnswer : IDisposable
     public async Task ShowAsync(string? error, string? account)
     {
         _result.SetResult(error is null
-            ? Page("Verbunden, du kannst das Fenster schließen",
-                $"Verbunden als <bdi>{WebUtility.HtmlEncode(account)}</bdi>. Ist das nicht dein Konto, melde dich in der "
-                    + "Desktop-App unter „Einstellungen“ neu an.")
-            : Page("Nicht verbunden", WebUtility.HtmlEncode(error)));
+            ? Page(T($"Connected, you can close this window"),
+                T($"Connected as <bdi>{WebUtility.HtmlEncode(account)}</bdi>. If this is not your account, sign in again in the desktop app under “Settings”."))
+            : Page(T($"Not connected"), WebUtility.HtmlEncode(error)));
         await Task.WhenAny(_shown.Task, Task.Delay(ShowTimeout));
     }
 
@@ -161,7 +161,7 @@ public sealed class BrowserAnswer : IDisposable
 
     /// <param name="html">Fremder Text darin muss schon kodiert sein.</param>
     private static string Page(string title, string html) => Http("200 OK", PageHeaders,
-        $"<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>{title} – Toolbox</title>"
+        $"<!DOCTYPE html><html lang=\"{CultureInfo.CurrentUICulture.Name}\"><head><meta charset=\"utf-8\"><title>{title} – Toolbox</title>"
         + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         + $"<style>{Style}</style></head><body><main><h1>{title}</h1><p>{html}</p></main></body></html>");
 

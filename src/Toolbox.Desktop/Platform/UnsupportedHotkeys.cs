@@ -10,7 +10,7 @@ public sealed class UnsupportedHotkeys : IHotkeys
 
     public bool TryRegister(HotkeyAction action, Hotkey key, out string? error)
     {
-        error = "Auf diesem System gibt es keine Tastenkombinationen für die App.";
+        error = T($"There are no shortcuts for the app on this system.");
         return false;
     }
 

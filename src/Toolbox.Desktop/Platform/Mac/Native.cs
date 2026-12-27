@@ -145,6 +145,24 @@ internal static class CoreFoundation
         return bundle == 0 ? null : Text(CFBundleGetIdentifier(bundle));
     }
 
+    /// <summary>Die Liste aus den Systemeinstellungen. Eine eigene Sprache nur für diese App steht darin vorn.</summary>
+    public static IReadOnlyList<string> PreferredLanguages()
+    {
+        var languages = CFLocaleCopyPreferredLanguages();
+        if (languages == 0)
+            return [];
+        try
+        {
+            return [.. Enumerable.Range(0, (int)CFArrayGetCount(languages)).Select(i => Text(CFArrayGetValueAtIndex(languages, i))).OfType<string>()];
+        }
+        finally
+        {
+            CFRelease(languages);
+        }
+    }
+
+    [DllImport(Library)]
+    private static extern IntPtr CFLocaleCopyPreferredLanguages();
     [DllImport(Library)]
     public static extern int CFRunLoopRunInMode(
         IntPtr mode, double seconds, [MarshalAs(UnmanagedType.I1)] bool returnAfterSourceHandled);

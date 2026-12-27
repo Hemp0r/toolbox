@@ -39,7 +39,7 @@ public sealed class SecretTool(string name, string program = "secret-tool") : IS
     }
 
     // Ohne die Meldung des Programms: sie ist englisch und hilft hier nicht weiter.
-    private static SecretStoreException Failed() => new("Der Schlüsselbund ist gesperrt oder läuft nicht.");
+    private static SecretStoreException Failed() => new(T($"The keyring is locked or not running."));
 
     private (int ExitCode, string Output, string Errors) Run(string[] arguments, string input = "")
     {
@@ -70,7 +70,7 @@ public sealed class SecretTool(string name, string program = "secret-tool") : IS
         }
         catch (Win32Exception ex)
         {
-            throw new SecretStoreException("Das Programm „secret-tool“ fehlt. Installiere es und versuche es noch einmal.", ex);
+            throw new SecretStoreException(T($"The program “secret-tool” is missing. Install it and try again."), ex);
         }
     }
 }

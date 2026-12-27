@@ -2,9 +2,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Toolbox.Desktop.ViewModels"
         xmlns:v="using:Toolbox.Desktop.Views"
+        xmlns:l="using:Toolbox.Desktop"
         x:Class="Toolbox.Desktop.Views.SetupWindow"
         x:DataType="vm:SetupViewModel"
-        Title="Toolbox einrichten"
+        Title="{l:T 'Toolbox setup'}"
         Icon="/Assets/icon.png"
         Width="480"
         SizeToContent="Height"
@@ -21,7 +22,7 @@
                 HorizontalContentAlignment="Center" IsDefault="{Binding !TokenFirst}" IsEnabled="{Binding !IsBusy}"
                 Click="OnSignIn">
           <Panel>
-            <TextBlock Text="Im Browser anmelden" IsVisible="{Binding !IsWaiting}" />
+            <TextBlock Text="{l:T 'Sign in with browser'}" IsVisible="{Binding !IsWaiting}" />
             <TextBlock Text="{Binding WaitingText}" IsVisible="{Binding IsWaiting}" />
           </Panel>
         </Button>
@@ -30,51 +31,51 @@
                 IsVisible="{Binding !IsWaiting}" Click="OnConnect">
           <Panel>
             <TextBlock Text="{Binding ConnectText}" IsVisible="{Binding !IsBusy}" />
-            <TextBlock Text="Wird geprüft …" IsVisible="{Binding IsBusy}" />
+            <TextBlock Text="{l:T 'Checking …'}" IsVisible="{Binding IsBusy}" />
           </Panel>
         </Button>
         <Button Name="Cancel" Classes="outline" MinHeight="48" HorizontalContentAlignment="Center" IsCancel="True"
-                IsVisible="{Binding IsWaiting}" Click="OnCancel" Content="Abbrechen" />
+                IsVisible="{Binding IsWaiting}" Click="OnCancel" Content="{l:T 'Cancel'}" />
       </StackPanel>
     </StackPanel>
     <ScrollViewer>
       <StackPanel Margin="32,32,32,0" Spacing="20">
         <StackPanel Spacing="6">
-          <TextBlock FontSize="24" FontWeight="SemiBold" Text="Mit der Toolbox verbinden"
+          <TextBlock FontSize="24" FontWeight="SemiBold" Text="{l:T 'Connect to Toolbox'}"
                      AutomationProperties.HeadingLevel="1" />
-          <TextBlock Foreground="{StaticResource Muted}" Text="Das machst du auf jedem Rechner einmal." />
+          <TextBlock Foreground="{StaticResource Muted}" Text="{l:T 'You do this once on every computer.'}" />
           <TextBlock Name="Account" FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Account}"
                      IsVisible="{Binding Account, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </StackPanel>
         <StackPanel Spacing="4">
-          <TextBlock Name="AddressLabel" Classes="label" Text="Adresse" />
+          <TextBlock Name="AddressLabel" Classes="label" Text="{l:T 'Address'}" />
           <TextBox Name="Address" Text="{Binding Address}" PlaceholderText="https://toolbox.example.com"
                    AutomationProperties.LabeledBy="{Binding #AddressLabel}" />
         </StackPanel>
         <StackPanel Spacing="4">
-          <TextBlock Name="TokenLabel" Classes="label" Text="Token von Hand eintragen" />
+          <TextBlock Name="TokenLabel" Classes="label" Text="{l:T 'Enter token by hand'}" />
           <TextBox Name="Token" Text="{Binding Token}" PasswordChar="•" PlaceholderText="{Binding TokenPlaceholder}"
                    AutomationProperties.LabeledBy="{Binding #TokenLabel}"
                    AutomationProperties.HelpText="{Binding TokenHint}" />
           <TextBlock Classes="label" TextWrapping="Wrap" Text="{Binding TokenHint}" />
         </StackPanel>
         <StackPanel Spacing="8">
-          <TextBlock FontWeight="SemiBold" Text="Tastenkombinationen" />
+          <TextBlock FontWeight="SemiBold" Text="{l:T 'Shortcuts'}" />
           <DockPanel IsVisible="{Binding HotkeysSupported}">
             <v:HotkeyBox x:Name="SendKey" DockPanel.Dock="Right" Hotkey="{Binding Send, Mode=TwoWay}"
                          AutomationProperties.LabeledBy="{Binding #SendLabel}" />
-            <TextBlock Name="SendLabel" VerticalAlignment="Center" Text="Zwischenablage senden" />
+            <TextBlock Name="SendLabel" VerticalAlignment="Center" Text="{l:T 'Send clipboard'}" />
           </DockPanel>
           <DockPanel IsVisible="{Binding HotkeysSupported}">
             <v:HotkeyBox x:Name="LatestKey" DockPanel.Dock="Right" Hotkey="{Binding Latest, Mode=TwoWay}"
                          AutomationProperties.LabeledBy="{Binding #LatestLabel}" />
-            <TextBlock Name="LatestLabel" VerticalAlignment="Center" Text="Neuestes holen" />
+            <TextBlock Name="LatestLabel" VerticalAlignment="Center" Text="{l:T 'Get latest'}" />
           </DockPanel>
           <TextBlock Name="NoHotkeys" Classes="label" TextWrapping="Wrap" IsVisible="{Binding !HotkeysSupported}"
-                     Text="Hier kann die App selbst keine einrichten. Lege in den Einstellungen deines Systems welche an, die „toolbox-desktop send“ und „toolbox-desktop latest“ aufrufen." />
+                     Text="{l:T 'The app cannot set up any here itself. Create some in the settings of your system that run “toolbox-desktop send” and “toolbox-desktop latest”.'}" />
         </StackPanel>
         <CheckBox Name="Autostart" IsVisible="{Binding AutostartSupported}" IsChecked="{Binding StartAtLogin}"
-                  Content="Beim Anmelden am Rechner starten" />
+                  Content="{l:T 'Start when you log in'}" />
       </StackPanel>
     </ScrollViewer>
   </DockPanel>

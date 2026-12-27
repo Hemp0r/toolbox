@@ -11,9 +11,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        SystemLanguages.Use();
         if (SingleInstance.ParseArguments(args) is not { } command)
         {
-            Console.Error.WriteLine("Aufruf: toolbox-desktop [send | latest]");
+            Console.Error.WriteLine(T($"Usage: toolbox-desktop [send | latest]"));
             return 2;
         }
 
@@ -27,8 +28,8 @@ internal static class Program
         }
         catch (IOException ex)
         {
-            Console.Error.WriteLine($"Der Ordner der App ist nicht benutzbar: {ex.Message}");
-            return Run(null, command, _ => new App { Failure = $"Der Ordner „{directory}“ ist nicht benutzbar." });
+            Console.Error.WriteLine(T($"The folder of the app cannot be used: {ex.Message}"));
+            return Run(null, command, _ => new App { Failure = T($"The folder “{directory}” cannot be used.") });
         }
 
         using (instance)
@@ -41,8 +42,8 @@ internal static class Program
         if (answer == HandOver.Accepted)
             return 0;
         Console.Error.WriteLine(answer == HandOver.NoDisplay
-            ? "Der Bildschirm ist aus. Die Toolbox-App startet erst, wenn er an ist; versuche es dann noch einmal."
-            : "Die laufende Toolbox-App antwortet nicht.");
+            ? T($"The screen is off. The Toolbox app only starts when it is on; try again then.")
+            : T($"The running Toolbox app does not answer."));
         return 1;
     }
 
@@ -51,7 +52,7 @@ internal static class Program
         var first = DisplayWait.UntilActive(
             instance, command, PlatformServices.HasDisplay, PlatformServices.WaitForDisplay);
         if (first != command)
-            Console.Error.WriteLine("Der Bildschirm war aus. Die Toolbox-App ist jetzt gestartet; rufe den Befehl noch einmal auf.");
+            Console.Error.WriteLine(T($"The screen was off. The Toolbox app has started now; run the command again."));
         return AppBuilder.Configure(() => app(first))
             .UsePlatformDetect()
             // Nur in der Menüleiste, nicht im Dock.

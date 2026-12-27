@@ -179,6 +179,9 @@ internal sealed class FakeToolbox : HttpMessageHandler
     public List<Snippet> Snippets { get; } = [];
     public List<string> Requests { get; } = [];
 
+    /// <summary>In welcher Sprache die App jede Antwort will.</summary>
+    public List<string> Languages { get; } = [];
+
     /// <summary>Was die App zum Abholen des Tokens geschickt hat.</summary>
     public List<string> Redeemed { get; } = [];
 
@@ -210,6 +213,7 @@ internal sealed class FakeToolbox : HttpMessageHandler
     {
         var path = request.RequestUri!.PathAndQuery;
         Requests.Add($"{request.Method} {request.RequestUri}");
+        Languages.Add(request.Headers.AcceptLanguage.ToString());
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct);
         await Delay.WaitAsync(ct);
         Answered++;

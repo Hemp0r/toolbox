@@ -43,7 +43,7 @@ public sealed class App : Application
         catch (Exception ex)
         {
             // Nur die Art des Fehlers: in seiner Meldung könnte etwas Vertrauliches stehen.
-            var message = $"Beim Starten gab es einen unerwarteten Fehler ({ex.GetType().Name}).";
+            var message = T($"There was an unexpected error at startup ({ex.GetType().Name}).");
             Console.Error.WriteLine(message);
             try
             {
@@ -74,13 +74,13 @@ public sealed class App : Application
 
         var tray = platform.ShowTray(shell.TogglePanel,
         [
-            new TrayEntry("Toolbox öffnen", shell.ShowPanel),
+            new TrayEntry(T($"Open Toolbox"), shell.ShowPanel),
             null,
-            new TrayEntry("Zwischenablage senden", () => _ = shell.ExecuteAsync(AppCommand.Send)),
-            new TrayEntry("Neuestes Snippet holen", () => _ = shell.ExecuteAsync(AppCommand.Latest)),
+            new TrayEntry(T($"Send clipboard"), () => _ = shell.ExecuteAsync(AppCommand.Send)),
+            new TrayEntry(T($"Get latest snippet"), () => _ = shell.ExecuteAsync(AppCommand.Latest)),
             null,
-            new TrayEntry("Einstellungen", () => shell.ShowSetup()),
-            new TrayEntry("Beenden", () => desktop.Shutdown()),
+            new TrayEntry(T($"Settings"), () => shell.ShowSetup()),
+            new TrayEntry(T($"Quit"), () => desktop.Shutdown()),
         ]);
         shell.TrayArea = () => tray.Area;
         desktop.Exit += (_, _) => tray.Dispose();
@@ -96,14 +96,14 @@ public sealed class App : Application
             command => Dispatcher.UIThread.Post(() => _ = shell.ExecuteAsync(command)),
             // Ohne den Pfad aus der Meldung des Systems: mit ihm lässt sich hier nichts anfangen.
             _ => Dispatcher.UIThread.Post(() => shell.ShowNotice(new Notice(
-                "Aufträge kommen nicht an", "Ein weiterer Start, „send“ und „latest“ gehen gerade nicht.", IsError: true))),
+                T($"Commands do not arrive"), T($"Another start, “send” and “latest” do not work right now."), IsError: true))),
             stopping.Token));
     }
 
     /// <summary>Sagt, warum die App nicht starten kann, und beendet sie.</summary>
     private static void ShowFailure(string message, IClassicDesktopStyleApplicationLifetime desktop)
     {
-        var window = new NoticeWindow { DataContext = new Notice("Die Toolbox-App startet nicht", message, IsError: true) };
+        var window = new NoticeWindow { DataContext = new Notice(T($"The Toolbox app does not start"), message, IsError: true) };
         window.Closed += (_, _) => desktop.Shutdown(1);
         Placement.KeepAtTray(window, () => null);
         window.Show();

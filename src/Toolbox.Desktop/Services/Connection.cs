@@ -10,7 +10,7 @@ namespace Toolbox.Desktop.Services;
 public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<Uri, HttpMessageHandler> handler)
 {
     /// <summary>Damit beginnt der Satz, wenn eine Meldung von einem übrigen Token handelt.</summary>
-    public const string RevokeHint = "Widerrufe auf der Webseite";
+    public static string RevokeHint => T($"On the website, revoke");
 
     private const int MaxComputerName = 80;
 
@@ -46,7 +46,12 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
     {
         BaseAddress = address,
         Timeout = TimeSpan.FromSeconds(10),
-        DefaultRequestHeaders = { Authorization = token is null ? null : new AuthenticationHeaderValue("Bearer", token) },
+        DefaultRequestHeaders =
+        {
+            Authorization = token is null ? null : new AuthenticationHeaderValue("Bearer", token),
+            // Damit Meldungen der Toolbox zu denen der App passen.
+            AcceptLanguage = { new StringWithQualityHeaderValue(CultureInfo.CurrentUICulture.Name) },
+        },
     };
 
     /// <summary>Der Name, wie ihn die Toolbox annimmt: ohne unsichtbare Zeichen und nicht zu lang.</summary>
@@ -57,7 +62,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
             if (Rune.GetUnicodeCategory(rune) is not (UnicodeCategory.Control or UnicodeCategory.Format)
                 && clean.Length + rune.Utf16SequenceLength <= MaxComputerName)
                 clean.Append(rune.ToString());
-        return clean.ToString().Trim() is { Length: > 0 } text ? text : "Unbekannter Rechner";
+        return clean.ToString().Trim() is { Length: > 0 } text ? text : T($"Unknown computer");
     }
 
     /// <returns>Die Meldung zum Anzeigen; null, wenn nichts schiefging.</returns>
@@ -93,7 +98,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         if (token.Length == 0 && _token is not null)
         {
             if (settings.Address != Settings?.Address)
-                return "Für eine andere Adresse ist das Token noch einmal nötig.";
+                return T($"The token is needed again for a different address.");
             token = _token;
         }
         return await UseIfAcceptedAsync(settings, token, ct);
@@ -134,7 +139,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         {
             using var answer = new BrowserAnswer();
             if (!await browser.OpenAsync(answer.ConfirmAddress(settings.Address, name)))
-                return "Der Browser ließ sich nicht öffnen. Trage stattdessen ein Token von Hand ein.";
+                return T($"The browser could not be opened. Enter a token by hand instead.");
             var code = await answer.CodeAsync(waiting.Token);
             confirmed();
             var error = await RedeemAsync(settings, code, answer.Verifier, name);
@@ -143,11 +148,11 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return "Im Browser kam fünf Minuten lang keine Bestätigung. Versuche es noch einmal.";
+            return T($"There was no confirmation in the browser for five minutes. Try again.");
         }
         catch (SocketException)
         {
-            return "Die Antwort des Browsers lässt sich hier nicht empfangen. Trage stattdessen ein Token von Hand ein.";
+            return T($"The answer of the browser cannot be received here. Enter a token by hand instead.");
         }
     }
 
@@ -171,8 +176,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
             error = ex.Error == ToolboxError.Unreachable ? Explanation.Of(ex) : ex.Message;
         }
         // Selbst widerrufen kann die App nicht, das geht nur mit Browser-Sitzung.
-        return error is null ? null : $"{error} {RevokeHint} unter „Tokens“ den neuesten Eintrag "
-            + $"„Desktop-App ({name})“, falls er dort steht.";
+        return error is null ? null : T($"{error} {RevokeHint} the newest entry “Desktop-App ({name})” under “Tokens” if it is there.");
     }
 
     /// <returns>Die Meldung zum Anzeigen; null, wenn die Angaben in Ordnung sind.</returns>
@@ -180,11 +184,11 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
     {
         settings = null!;
         if (Settings.ParseAddress(address) is not { } uri)
-            return "Die Adresse muss mit https:// beginnen.";
+            return T($"The address must start with https://.");
         if (!send.IsUsable || !latest.IsUsable)
-            return "Diese Tastenkombination ist schon überall vergeben.";
+            return T($"This shortcut is already taken everywhere.");
         if (send == latest)
-            return "Beide Tastenkombinationen sind gleich.";
+            return T($"Both shortcuts are the same.");
         settings = new Settings(uri, send, latest);
         return null;
     }
@@ -203,7 +207,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
             // Auf dem Weg über den Browser kann auch jemand anders mit seinem Konto bestätigt haben.
             var account = (await toolbox.GetMeAsync(ct)).Name;
             if (string.IsNullOrWhiteSpace(account))
-                return "Die Toolbox sagt nicht, zu welchem Konto das Token gehört.";
+                return T($"Toolbox does not say which account the token belongs to.");
             settings = settings with { Account = account };
             await Task.Run(() => Save(settings, token), ct);
             Use(settings, token);
@@ -212,7 +216,7 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         catch (ToolboxException ex)
         {
             return ex.Error == ToolboxError.NotSignedIn
-                ? "Das Token ist falsch oder abgelaufen. Erstelle auf der Webseite ein neues."
+                ? T($"The token is wrong or has expired. Create a new one on the website.")
                 : Explanation.Of(ex);
         }
         catch (SecretStoreException ex)
@@ -221,14 +225,14 @@ public sealed class Connection(SettingsStore store, ISecretStore secrets, Func<U
         }
         catch (IOException)
         {
-            return "Die Einstellungen ließen sich nicht speichern.";
+            return T($"The settings could not be saved.");
         }
     }
 
     private static string? TokenError(string token)
-        => token.Length == 0 ? "Das Token fehlt."
-            : !token.StartsWith("tbx_", StringComparison.Ordinal) ? "Ein Token beginnt mit „tbx_“."
-            : !token.All(c => c is > ' ' and <= '~') ? "Das Token enthält ungültige Zeichen."
+        => token.Length == 0 ? T($"The token is missing.")
+            : !token.StartsWith("tbx_", StringComparison.Ordinal) ? T($"A token starts with “tbx_”.")
+            : !token.All(c => c is > ' ' and <= '~') ? T($"The token contains invalid characters.")
             : null;
 
     // Adresse und Token stehen zusammen in einem Eintrag: so passt das Token auch nach einem Absturz mitten im
