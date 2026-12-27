@@ -5,8 +5,10 @@ import * as sdk from '../_toolbox/v1/sdk.js';
 const texts = sdk.language === 'de' ? {
     failed: 'Das hat nicht geklappt.', copy: 'Kopieren', copied: 'Kopiert', copyAgain: 'Noch einmal kopieren',
     textToCopy: 'Text zum Kopieren', cancel: 'Abbrechen',
+    byte: 'Byte', bytes: 'Byte',
 } : {
     failed: 'That did not work.', copy: 'Copy', copied: 'Copied', copyAgain: 'Copy again', textToCopy: 'Text to copy', cancel: 'Cancel',
+    byte: 'byte', bytes: 'bytes',
 };
 
 /** Baut ein Element. Text bleibt immer Text, "on…" ist eine Funktion, null und false fallen weg. */
@@ -145,4 +147,13 @@ export function confirmButton(label, question, run, { describedBy } = {}) {
             }
         });
     }
+}
+
+/** 1536 → "1.5 KB", auf Deutsch "1,5 KB". Wie FileSize.cs in der Toolbox. */
+export function size(bytes) {
+    if (bytes < 1000)
+        return `${bytes} ${bytes === 1 ? texts.byte : texts.bytes}`;
+    // Die Grenzen liegen so, dass nie "1000 KB" dasteht.
+    const [unit, name] = bytes < 999_950 ? [1e3, 'KB'] : bytes < 999_950_000 ? [1e6, 'MB'] : [1e9, 'GB'];
+    return `${new Intl.NumberFormat(sdk.language, { maximumFractionDigits: 1, useGrouping: false }).format(bytes / unit)} ${name}`;
 }

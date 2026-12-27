@@ -129,4 +129,20 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         await row.WaitForAsync(new() { State = WaitForSelectorState.Detached });
         Assert.NotEqual("none", await frame.EvaluateAsync<string>("(() => { document.querySelector('input').focus(); return getComputedStyle(document.activeElement).outlineStyle; })()"));
     }
+
+    /// <summary>Dieselben Texte wie FileSize.cs, damit eine Größe überall gleich aussieht.</summary>
+    [Theory]
+    [InlineData(Browsers.Chromium, "de-DE", "0 Byte|1 Byte|999 Byte|1 KB|1,5 KB|1,2 KB|999,9 KB|1 MB|20 MB|999,9 MB|1 GB|1,1 GB|1234 GB")]
+    [InlineData(Browsers.WebKit, "de-DE", "0 Byte|1 Byte|999 Byte|1 KB|1,5 KB|1,2 KB|999,9 KB|1 MB|20 MB|999,9 MB|1 GB|1,1 GB|1234 GB")]
+    [InlineData(Browsers.Chromium, "en-US", "0 bytes|1 byte|999 bytes|1 KB|1.5 KB|1.2 KB|999.9 KB|1 MB|20 MB|999.9 MB|1 GB|1.1 GB|1234 GB")]
+    [InlineData(Browsers.WebKit, "en-US", "0 bytes|1 byte|999 bytes|1 KB|1.5 KB|1.2 KB|999.9 KB|1 MB|20 MB|999.9 MB|1 GB|1.1 GB|1234 GB")]
+    public async Task Sizes_read_like_in_the_toolbox(string browser, string language, string expected)
+    {
+        Language = language;
+        var frame = await OpenKitAsync(browser);
+
+        Assert.Equal(expected, await frame.EvaluateAsync<string>("""
+            () => [0, 1, 999, 1000, 1536, 1150, 999_949, 999_950, 20_000_000, 999_949_999, 999_950_000, 2 ** 30, 1.234e12].map(kit.size).join('|')
+            """));
+    }
 }
