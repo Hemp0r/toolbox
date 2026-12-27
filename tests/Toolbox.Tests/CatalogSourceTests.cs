@@ -381,6 +381,8 @@ public sealed class CatalogSourceTests : IAsyncLifetime
         for (var i = 0; i < 500 && _server.ListRequests < times; i++)
             await Task.Delay(10, Ct);
         Assert.Equal(times, _server.ListRequests);
+        // Gezählt wird beim Eintreffen. Bis die Antwort verarbeitet ist, vergeht noch etwas.
+        await Task.WhenAll(_open.OfType<CatalogSource>().Select(source => source.Running)).WaitAsync(TimeSpan.FromSeconds(10), Ct);
     }
 
     /// <summary>Stellt die Uhr vor. Danach darf genau so oft gefragt worden sein.</summary>
