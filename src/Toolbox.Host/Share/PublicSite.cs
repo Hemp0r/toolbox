@@ -97,7 +97,6 @@ public static class PublicSite
     public static IServiceCollection AddToolboxShare(this IServiceCollection services, ShareSettings settings)
         => services
             .AddSingleton(settings)
-            .AddSingleton<PublicRoutes>()
             .AddSingleton<PublicLimiter>()
             .AddSingleton<PublicForwarder>()
             .AddScoped<IPublicAccess, PublicAccess>();
