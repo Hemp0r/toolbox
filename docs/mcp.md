@@ -39,7 +39,7 @@ curl -i -X POST http://<lan-ip-des-servers>:8081/mcp
 ```
 
 - **401:** Die Adresse ist erlaubt, es fehlt nur das Token. Weiter mit Schritt 3.
-- **403:** Die Adresse, die ankam, steht im Log: `docker logs toolbox 2>&1 | grep MCP-Anfrage`
+- **403:** Die Adresse, die ankam, steht im Log: `docker logs toolbox 2>&1 | grep 'MCP request'`
 
 **Achtung:** Steht dort die Gateway-Adresse, diese **nicht** eintragen. Dahinter verbirgt sich jeder, der den Port
 erreicht, und die Liste wäre wirkungslos. Dann stattdessen dem Container eine eigene LAN-Adresse geben.
@@ -82,8 +82,8 @@ KI-Anbieter. Aus demselben Grund können Agenten abgelegte Dateien nur auflisten
 |---|---|
 | keine Verbindung | `Mcp__AllowedNetworks` fehlt, `ports` fehlt oder die LAN-Adresse stimmt nicht |
 | 401 | Token fehlt, ist abgelaufen, widerrufen oder für „Skript oder App“ |
-| 403, Log: `Adresse steht nicht in Mcp:AllowedNetworks` | siehe Schritt 2 |
-| 403, Log: `über einen Proxy weitergeleitet` | der Agent geht über einen Proxy statt direkt an den Port |
+| 403, Log: `address is not in Mcp:AllowedNetworks` | siehe Schritt 2 |
+| 403, Log: `forwarded by a proxy` | der Agent geht über einen Proxy statt direkt an den Port |
 | 404 | der normale Port statt 8081 oder die alte Adresse `/api/<id>/mcp`: Agent mit `/mcp` neu eintragen, das Token gilt weiter |
 | verbunden, aber Werkzeuge fehlen | das Token nennt das Modul nicht, hat nur Leserecht, oder das Modul ist nicht aktiv, abgeschaltet oder für den Nutzer nicht freigegeben |
 | 429 | zu viele falsche Tokens von dieser Adresse, kurz warten |

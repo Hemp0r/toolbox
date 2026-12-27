@@ -12,8 +12,8 @@ heißt `hallo`.
 dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link
 ```
 
-Von Hand gehört außer den Schritten unten nur das Projekt in `Toolbox.slnx` dazu. Tests und Image nehmen jedes Projekt
-unter `src/Packages`.
+Von Hand gehört außer den Schritten unten nur das Projekt in `Toolbox.slnx` dazu (`dotnet sln add` braucht dafür
+`--include-references false`). Tests und Image nehmen jedes Projekt unter `src/Packages`.
 
 ## Regeln
 
@@ -45,13 +45,24 @@ Das SDK, der Baukasten für die Webseite und das Packen kommen aus `src/Packages
 
 ```json
 {
-  "contract": "1.0",
+  "contract": "1.1",
   "id": "hallo",
-  "name": "Hallo",
-  "description": "Begrüßt dich.",
+  "name": "Hello",
+  "description": "Greets you.",
   "version": "1.0.0",
   "run": "Toolbox.Hallo.dll",
-  "page": "web/index.html"
+  "page": "web/index.html",
+  "translations": {
+    "de": { "name": "Hallo", "description": "Begrüßt dich." }
+  }
+}
+```
+
+`src/Packages/Toolbox.Hallo/de.json`, siehe [Sprachen](#sprachen):
+
+```json
+{
+  "Hello {0}": "Hallo {0}"
 }
 ```
 
@@ -86,10 +97,10 @@ public sealed class HalloModule : IModule
     }
 
     public void MapEndpoints(RouteGroupBuilder group)
-        => group.MapGet("/", (ICurrentUser user) => $"Hallo {user.Name}");
+        => group.MapGet("/", (ICurrentUser user) => T($"Hello {user.Name}").ToString());
 
     public void MapTools(ModuleTools tools)
-        => tools.Read("hallo_gruss", "Begrüßt den Nutzer.", (ICurrentUser user) => $"Hallo {user.Name}");
+        => tools.Read("hallo_greeting", "Greets the user.", (ICurrentUser user) => T($"Hello {user.Name}"));
 }
 ```
 
@@ -105,16 +116,15 @@ Drei Dateien reichen, ein Build für JavaScript ist nicht nötig. `src/Packages/
 
 ```html
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Hallo</title>
+    <title>Hello</title>
     <link rel="stylesheet" href="kit/kit.css">
     <script type="module" src="seite.js"></script>
 </head>
 <body>
-    <h1>Hallo</h1>
     <div id="gruss"></div>
 </body>
 </html>
@@ -123,13 +133,14 @@ Drei Dateien reichen, ein Build für JavaScript ist nicht nötig. `src/Packages/
 `src/Packages/Toolbox.Hallo/web/seite.js`:
 
 ```js
-import { api } from './_toolbox/v1/sdk.js';
+import { api, language } from './_toolbox/v1/sdk.js';
 import { el, message } from './kit/kit.js';
 
+document.documentElement.lang = language;
 const greeting = document.getElementById('gruss');
 
 try {
-    greeting.replaceChildren(el('p', null, await (await api.get('')).text()));
+    greeting.replaceChildren(el('h1', null, await (await api.get('')).text()));
 } catch (error) {
     greeting.replaceChildren(message(error.detail, { error: true }));
 }
@@ -138,6 +149,21 @@ try {
 Die Seite läuft abgeschottet: kein `fetch`, keine Skripte und Schriften von anderen Adressen. Was stattdessen geht, steht
 unter [Webseite](modul-vertrag.md#webseite) im Vertrag, mit allen Funktionen des SDK und dem Baukasten. Der Ordner `web`
 ist für jeden lesbar, der das Modul benutzen darf. Eine größere Seite als Vorbild: `src/Packages/Toolbox.Snippets/web`.
+
+## Sprachen
+
+Im Code steht Englisch, Deutsch in Dateien daneben. Welche Sprache gilt, entscheidet die
+[Anfrage](modul-vertrag.md#sprachen).
+
+- **C#:** `T($"…")` ergibt einen `Text`, der seine Sprache erst bei der Ausgabe bekommt. Er passt in eine `RejectedException`, in
+  JSON und als Ergebnis eines Werkzeugs; `ToString()` macht daraus einen `string`. Das `$` muss immer stehen. Mit `de.json`
+  im Projekt ist `T` überall da, ohne `using`.
+- **`de.json`:** links der englische Text mit `{0}`, `{1}` für die Werte, rechts der deutsche. Fehlt ein Eintrag oder ist einer
+  übrig, scheitert `TranslationTests`, ebenso bei deutschem Text im Code.
+- **Webseite:** mit `language` aus dem SDK, die Übersetzungen in `texte.js` neben der Seite. Vorbild ist
+  `src/Packages/Toolbox.Snippets/web/texte.js`.
+- **`module.json`:** Übersetzungen unter `translations`.
+- **Nur Englisch:** Beschreibungen für KI-Agenten und Texte fürs Log.
 
 ## 4. Ausliefern
 
@@ -181,10 +207,10 @@ erlaubte Adressen, Tokens, Rechte und Fehlertexte. Ein Modul hängt in `MapTools
 selbst kein MCP-Paket mit:
 
 ```csharp
-tools.Read("hallo_list", "Listet die Grüße des Nutzers.",
+tools.Read("hallo_list", "Lists the user's greetings.",
     (GrussService gruesse, CancellationToken ct) => gruesse.ListAsync(ct));
-tools.Write("hallo_delete", "Löscht einen Gruß endgültig.",
-    ([Description("ID aus hallo_list")] Guid id, GrussService gruesse, CancellationToken ct) => gruesse.DeleteAsync(id, ct),
+tools.Write("hallo_delete", "Deletes a greeting permanently.",
+    ([Description("ID from hallo_list")] Guid id, GrussService gruesse, CancellationToken ct) => gruesse.DeleteAsync(id, ct),
     destructive: true);
 ```
 
@@ -310,7 +336,7 @@ gestellter Uhr. Das Skript legt passende Tests an, `SnippetTests` ist das große
 
 Bilder, Dateien und Dokumente liegen noch unter `src/Modules` und laufen im Prozess des Kerns. Sie ziehen nach und nach um,
 neue entstehen dort nicht mehr. **Einzige Ausnahme:** Ein Modul braucht [öffentliche Routen](#öffentliche-routen), denn die
-kennt Vertrag 1.0 noch nicht. Vorbild für Projektdatei und Aufbau ist `src/Modules/Toolbox.Dateien`.
+kennt der Vertrag noch nicht. Vorbild für Projektdatei und Aufbau ist `src/Modules/Toolbox.Dateien`.
 
 **Diese Module haben die vollen Rechte der Toolbox** und können alle Daten lesen. Die Modulklasse sieht gleich aus, sonst gilt:
 
@@ -396,9 +422,9 @@ group.MapPost("/verkleinern", (HttpContext http, IHeavyWork heavy, CancellationT
         Arguments = ["1600"],
         MediaType = "image/jpeg",
         MaxInputBytes = 30_000_000,
-        TooLarge = "Die Datei ist zu groß. Erlaubt sind 30 MB.",
-        TooSlow = "Das Verkleinern dauert zu lange.",
-        Failed = "Das Bild ließ sich nicht verkleinern.",
+        TooLarge = T($"The file is too large. The limit is 30 MB.").ToString(),
+        TooSlow = T($"Resizing takes too long.").ToString(),
+        Failed = T($"The picture could not be resized.").ToString(),
     }, ct));
 ```
 
@@ -410,7 +436,7 @@ internal static class Verkleinern
     public static int Main(string[] args) => WorkerProgram.Run(args, (own, data, result) =>
     {
         if (data.Count == 0)
-            throw new WorkerException("Die Datei ist leer.");
+            throw new WorkerException(T($"The file is empty."));
         // own ist ["1600"], data die ganze Eingabe, result nimmt das Ergebnis an.
     });
 }
@@ -431,16 +457,17 @@ Vollständiges Beispiel: `ImageConverter.cs` und `Worker.cs` in `src/Modules/Too
 
 ### Seite
 
-Sie wird in `src/Toolbox.Web` übersetzt. Leiste, Reiter und Adressen entstehen aus der Seite selbst, einzutragen ist nichts.
+Sie wird in `src/Toolbox.Web` gebaut, ihre deutschen Texte stehen in der `de.json` dort. Leiste, Reiter und
+Adressen entstehen aus der Seite selbst, einzutragen ist nichts.
 
 `src/Toolbox.Web/Pages/Groesse.razor`:
 
 ```razor
 @page "/bilder/groesse"
-@attribute [ToolPage("bilder", "Größe", 1)]
+@attribute [ToolPage("bilder", "Size", 1)]
 
-<PageTitle>Bildgröße – Toolbox</PageTitle>
-<h1>Bildgröße ändern</h1>
+<PageTitle>@T($"Picture size") – Toolbox</PageTitle>
+<h1>@T($"Resize pictures")</h1>
 ```
 
 - **`[ToolPage]`** nennt Bereich, Reiter und Reihenfolge. Reiter erscheinen erst ab zwei Seiten im Bereich.

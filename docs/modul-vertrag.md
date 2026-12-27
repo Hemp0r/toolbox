@@ -1,6 +1,6 @@
 # Vertrag für Module im eigenen Prozess
 
-Das ist Vertrag 1.0. Als Erstes läuft Snippets danach, sein Quelltext liegt in `src/Packages/Toolbox.Snippets`.
+Das ist Vertrag 1.1. Als Erstes läuft Snippets danach, sein Quelltext liegt in `src/Packages/Toolbox.Snippets`.
 
 Ein Modul im eigenen Prozess ist ein Paket: ein Programm für .NET 11 und eine Datei `module.json`. Der Kern startet es, wenn
 jemand es braucht, spricht mit ihm HTTP über einen Unix-Socket und schottet es ab. Mit `Toolbox.Module` und
@@ -41,16 +41,19 @@ Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte oder Downlo
 
 ```json
 {
-  "contract": "1.0",
+  "contract": "1.1",
   "id": "wetter",
   "name": "Wetter",
-  "description": "Zeigt die Vorhersage.",
+  "description": "Shows the forecast.",
   "version": "1.4.0",
   "run": "Mein.Wetter.dll",
   "page": "web/index.html",
   "dataVersion": 3,
   "cleanupHours": 24,
-  "rights": ["network"]
+  "rights": ["network"],
+  "translations": {
+    "de": { "description": "Zeigt die Vorhersage." }
+  }
 }
 ```
 
@@ -58,7 +61,7 @@ Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte oder Downlo
 |---|---|---|
 | `contract` | ja | kleinste Version dieses Vertrags, die das Modul braucht |
 | `id` | ja | `a-z` und `0-9`, beginnt mit einem Buchstaben, höchstens 32 Zeichen, keine reservierte ID |
-| `name`, `description` | ja | höchstens 40 und 200 Zeichen |
+| `name`, `description` | ja | höchstens 40 und 200 Zeichen, auf Englisch |
 | `version` | ja | genau drei Zahlen |
 | `arch` | | `amd64` oder `arm64`, wenn das Paket nur dort läuft |
 | `run` | `run` oder `page` | Name einer DLL im Wurzelverzeichnis. Ohne sie hat das Modul weder API noch Daten |
@@ -68,6 +71,7 @@ Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte oder Downlo
 | `rights` | | nur `network`: Verbindungen nach außen |
 | `roles` | | höchstens 20, je `id`, `name` und `description`, siehe [Rollen](#rollen) |
 | `downloads` | | Programme zum Nachladen, je `name`, `arch`, `url` (https), `sha256` und `size` (höchstens 200 MB) |
+| `translations` | | `name`, `description` und `roles` in anderen Sprachen, siehe [Sprachen](#sprachen). Braucht Vertrag 1.1 |
 
 Die Datei ist höchstens 256 KB groß. Der Kern liest sie streng: Ein unbekanntes Feld ist ein Fehler.
 
@@ -120,6 +124,7 @@ Socket auch.
 | `Toolbox-User-Name` | sein Name in Prozentschreibweise, nur zum Anzeigen |
 | `Toolbox-Caller` | `session` (Browser), `token` (API) oder `agent` (KI-Agent) |
 | `Toolbox-Roles` | IDs seiner [Rollen](#rollen), mit Komma getrennt; leer, wenn er keine hat |
+| `Accept-Language` | wie vom Client, bei Werkzeugen von KI-Agenten schon `en` oder `de`, siehe [Sprachen](#sprachen) |
 
 Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `Authorization` und `Host`.
 
@@ -136,6 +141,27 @@ Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `A
   eine HTML-Antwort nichts ausführen kann.
 - WebSockets gibt es nicht.
 - **Fehler** sind [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) mit einem `detail`, das der Nutzer versteht.
+
+## Sprachen
+
+Die Toolbox spricht Englisch und Deutsch. Es gilt die erste der beiden, die der Client in seiner Liste nennt, auch mit Region
+wie `de-AT`, sonst Englisch. Halte es im Modul genauso, dann passt alles zusammen:
+
+- **API:** Meldungen richten sich nach `Accept-Language`. Mit dem SDK für C# geht das [von selbst](modul-schreiben.md#sprachen).
+- **Webseite:** `language` aus dem SDK ist `en` oder `de`.
+- **Nur Englisch** sind Beschreibungen für KI-Agenten, die Beschreibung der API und Ausgaben fürs Log.
+- **`module.json`:** Englisch in `name`, `description` und `roles`, andere Sprachen in `translations`. Jeder Teil darf fehlen,
+  dann gilt das Original:
+
+```json
+"translations": {
+  "de": {
+    "name": "Wetter",
+    "description": "Zeigt die Vorhersage.",
+    "roles": { "edit": { "name": "Bearbeiten", "description": "Darf Orte ändern." } }
+  }
+}
+```
 
 ## Rollen
 
@@ -155,12 +181,15 @@ Mit `page` bekommt ein Modul einen Eintrag in der Leiste und die Adresse `/m/<id
 
 ```json
 {
-  "contract": "1.0",
+  "contract": "1.1",
   "id": "zaehler",
-  "name": "Zähler",
-  "description": "Zählt, wie oft du gedrückt hast.",
+  "name": "Counter",
+  "description": "Counts how often you pressed.",
   "version": "1.0.0",
-  "page": "web/index.html"
+  "page": "web/index.html",
+  "translations": {
+    "de": { "name": "Zähler", "description": "Zählt, wie oft du gedrückt hast." }
+  }
 }
 ```
 
@@ -168,11 +197,11 @@ Mit `page` bekommt ein Modul einen Eintrag in der Leiste und die Adresse `/m/<id
 
 ```html
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Zähler</title>
+  <title>Counter</title>
 </head>
 <body>
   <button id="mehr" type="button" disabled>0</button>
@@ -224,6 +253,7 @@ Verbindung.
 | `api.stream(pfad)` | die Antwort kommt Stück für Stück, höchstens 4 zugleich, höchstens 10 Minuten |
 | `file(pfad)` | eine Datei des Pakets als `ArrayBuffer`, etwa WebAssembly |
 | `worker(pfad)` | ein klassischer Worker aus einer Datei ohne `import` |
+| `language` | `en` oder `de`, die Sprache der Toolbox für diesen Nutzer |
 | `user` | Versprechen auf `{ name, roles }`, nur für die Anzeige. Rechte prüft das Backend |
 | `navigate(pfad, { replace })` | wechselt zur Unterseite `/m/<id>/<pfad>`. Danach kommt `navigate`, wie auch bei „Zurück“ |
 | `on('navigate', …)`, `on('theme', …)` | den letzten Stand gibt es sofort. Zurück kommt das Abmelden |
@@ -283,12 +313,12 @@ sie muss bei jedem Start gleich sein. Höchstens 1 MB.
   "tools": [
     {
       "name": "wetter_heute",
-      "description": "Nennt das Wetter für einen Ort.",
+      "description": "Tells the weather for a place.",
       "writes": false,
       "destructive": false,
       "inputSchema": {
         "type": "object",
-        "properties": { "ort": { "type": "string", "description": "Name des Orts" } },
+        "properties": { "ort": { "type": "string", "description": "Name of the place" } },
         "required": ["ort"]
       }
     }
@@ -303,9 +333,9 @@ Zeichen. Stimmt einer nicht, läuft das ganze Modul nicht.
 
 ```text
 {"ort": "Kiel"}
-→ 200 "Regen, 8 Grad"          Text oder beliebiges JSON, höchstens 10 MB
+→ 200 "Rain, 8 degrees"        Text oder beliebiges JSON, höchstens 10 MB
 → 204                          kein Ergebnis
-→ 404 {"detail": "Diesen Ort gibt es nicht."}      als application/problem+json
+→ 404 {"detail": "This place does not exist."}     als application/problem+json
 ```
 
 Das `detail` liest der Agent. Bei jeder anderen Antwort erfährt er nur, dass etwas schiefging. Er hat 90 Sekunden Geduld.
@@ -359,6 +389,7 @@ der Schutz der Dateien, laufen nur Module, die mit dem Image kamen, mit einer Wa
 
 - Der Kern lädt ein Modul, wenn die Hauptversion von `contract` seiner eigenen gleicht und die Nebenversion nicht höher ist.
 - Eine neue Nebenversion ergänzt nur. Module ignorieren deshalb Kopfzeilen und Variablen, die sie nicht kennen.
+- **1.1** ergänzt `translations` in `module.json`, `language` im SDK für Seiten und die Zusage zu `Accept-Language`.
 - Alles auf dieser Seite Zugesagte ändert sich nur mit einer neuen Hauptversion.
 - `version` nennt den Stand des Moduls, `dataVersion` den seiner Daten. Ändert sich der Aufbau von `module.db`, steigt
   `dataVersion`.

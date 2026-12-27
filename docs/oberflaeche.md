@@ -10,6 +10,9 @@ Die Bereiche der Webseite stehen links, Tokens und „Abmelden“ unten in derse
 öffnet sie der Knopf „Menü“ oben rechts. Hat ein Bereich mehrere Werkzeuge, stehen sie als Reiter über der Seite.
 Fehlt ein Bereich, ist sein Modul abgeschaltet oder für dich nicht freigegeben. Die Startseite führt gleich zum obersten Eintrag.
 
+**Sprache:** Webseite und Desktop-App gibt es auf Englisch und Deutsch. Es gilt die erste der beiden aus der Sprachliste des
+Browsers oder des Systems, sonst Englisch. Einen Schalter in der Toolbox gibt es nicht. Diese Anleitungen nennen die deutschen Namen.
+
 ## Seiten von Modulen
 
 Installierte Module mit eigener Webseite stehen in der Leiste unter den Bereichen der Toolbox, nach Namen. Nur Snippets steht

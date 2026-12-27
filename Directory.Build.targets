@@ -6,6 +6,8 @@
     <TextsClass Condition="'$(TextsClass)' == ''">Later</TextsClass>
   </PropertyGroup>
   <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/de.json')">
+    <!-- Das Web-SDK legte sie sonst auch neben das Programm, und dort stießen die Dateien mehrerer Projekte zusammen. -->
+    <Content Remove="de.json" />
     <EmbeddedResource Include="de.json" LogicalName="de.json" />
     <Compile Include="$(MSBuildThisFileDirectory)src/Toolbox.Texts/Register.cs" Link="Register.cs" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)src/Toolbox.Texts/Toolbox.Texts.csproj" />
