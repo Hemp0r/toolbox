@@ -28,7 +28,7 @@ wieder abbrechen, oder wenn der Container unter Last öfter an den Speicher stö
 | Thema | Entscheidung |
 |---|---|
 | Version | Zurück auf 1.0. Die Toolbox läuft nur beim Nutzer selbst, fremde Installationen gibt es nicht. Snippets erscheint mit höherer Modulversion neu, alte Katalogeinträge kommen weg |
-| Reihenfolge | erst der Vertrag samt Umzug, dann der Skill `neues-modul`, dann das parallele Bauen neuer Module |
+| Reihenfolge | erst der Vertrag samt Umzug, dann die Module in ein eigenes Repository (entschieden am 27.12.2026), dann der Skill `neues-modul`, dann das parallele Bauen neuer Module |
 | Oberflächen | JavaScript mit SDK und Baukasten. Keine neuen Blazor-Seiten. Langfristig auch der Kern ohne Blazor |
 | Kern | schlank. Er übernimmt nur, was ein Modul nicht selbst kann oder nicht selbst dürfen soll. Module rufen weder einander noch den Kern auf |
 | Desktop | Ein lokaler Modus wird eine eigene Umgebung mit eigenen Daten, ohne Abgleich mit einem Server. Auf Windows und Mac sind Module dort nicht abgeschottet, die App sagt das. Module nennen die Systeme, auf denen sie laufen |
@@ -141,6 +141,20 @@ Der Container hat 768 MB. Eine Bildumwandlung darf allein 450 MB belegen, also r
 dafür nicht. Die Fassung in `Toolbox.Module` startet denselben Rechenprozess (`Toolbox.Worker`), hat aber keine eigene Sperre. Fehlt `Toolbox-Heavy`,
 wirft sie `InvalidOperationException`: `The route "POST /convert" is missing under "heavy" in module.json.` So fällt ein vergessener Eintrag beim ersten Test auf. Ihre
 Frist ist der Wert aus `Toolbox-Heavy` minus 2 Sekunden. Dann bekommt der Nutzer den Text des Moduls und nicht den des Kerns.
+
+### Speicher und Warten
+
+Ergänzt am 27.12.2026 auf Wunsch des Nutzers: Arbeiten mehrere Nutzer zugleich, darf kein Modul sterben, weil ein anderes rechnet.
+
+- **Der Speicher des Containers ist einstellbar:** `mem_limit: ${TOOLBOX_MEMORY:-1536m}` in `compose.example.yml` und `startpaket/compose.yml`. Die Vorgabe 1536m ist geschätzt und gilt erst, wenn die
+  Messungen in Paket B sie stützen. Eine Obergrenze bleibt, damit ein Fehler nicht den ganzen Host trifft.
+- **Der Kern richtet sich nach dem vorhandenen Speicher:** Er liest beim Start die Grenze des Containers, ohne Grenze den Speicher des Hosts. Ist er knapp, beendet er vor einer schweren Aufgabe die Module, die gerade
+  nichts tun. Reicht er, bleiben alle wach. Die Schwelle kommt aus den Messungen und steht mit Begründung im Code. Lässt sich der Speicher nicht ermitteln, gilt er als knapp.
+- **Ein Modul mit laufender Anfrage beendet der Kern dafür nie.** Trifft eine Anfrage genau beim Schlafenlegen ein, kommt sie trotzdem durch.
+- **Eine gemeinsame Warteschlange im Kern,** keine je Modul: Sonst rechneten zwei Module zugleich. Es bleibt bei einer schweren Aufgabe über alle Module, auch mit viel Speicher.
+- **Die Seiten warten sichtbar:** Bei 503 mit `Retry-After` zeigen „Bilder“ und „Dokumente“, dass gerade eine andere Aufgabe läuft, und versuchen es von selbst weiter, bis sie dran sind oder der Nutzer abbricht. Jede Seite
+  schickt nur eine Aufgabe zugleich.
+- **Nicht dabei:** gespeicherte Aufträge, deren Ergebnis man später abholt, und mehrere schwere Aufgaben zugleich. Beides lässt sich ergänzen, ohne 1.0 zu brechen.
 
 ### Einstellungen des Betreibers
 
@@ -281,7 +295,8 @@ der Entwurf geändert und nicht umgangen.
 2. entfällt, noch nichts deployed
 3. Alle Backend-Tests der drei Module laufen gegen die Pakete, ohne geänderte Erwartungen an Routen, Texte und Werkzeuge.
 4. Zwei gleichzeitige Umwandlungen, eine in Bilder und eine in Dokumente, rechnen nachweislich nacheinander.
-5. Im Container mit 768 MB läuft das größte erlaubte Bild durch, während alle fünf Module wach sind und eine Datei hochlädt. Kein Prozess stirbt am Speicher.
+5. Im Container mit der Vorgabe aus `compose.example.yml` läuft das größte erlaubte Bild durch, während alle fünf Module arbeiten und eine Datei hochlädt. Kein Prozess stirbt am Speicher. Mit 768 MB gilt dasselbe,
+   wenn die übrigen Module nichts tun.
 6. Eine Datei mit 1 GB lädt hoch, während der Nutzer zu einer anderen Seite und zurück wechselt, und danach wieder herunter, ohne dass der Speicher des Tabs mitwächst.
 7. Ein Testmodul mit öffentlichen Routen: An Port 8082 antwortet nur, was im Manifest steht; am normalen Port nichts davon.
 8. `docs/modul-vertrag.md` beschreibt genau Vertrag 1.0, jedes Beispiel darin läuft. Die ganze Suite ist grün.
@@ -290,12 +305,14 @@ der Entwurf geändert und nicht umgangen.
 
 In dieser Reihenfolge, je mit eigenem Plan:
 
-1. **Skill `neues-modul`** nach dem Vertrag 1.0: Gerüst auch für Module nur mit Seite, Auftragsvorlage mit „Fertig, wenn“ und festem Abschlussbericht, lokale Vorschau, Regeln für
+1. **Eigenes Repository für die Module,** eines für alle fünf. Vorher zu lösen: SDK für C# und Baukasten als Paket mit Version statt Verweis auf den Quellcode; das Image holt fertige Pakete in festgelegter
+   Version; die Tests der Module brauchen den Kern als Testpaket oder Image; der Katalog entsteht im neuen Repository. Neue Module entstehen dann gleich dort.
+2. **Skill `neues-modul`** nach dem Vertrag 1.0: Gerüst auch für Module nur mit Seite, Auftragsvorlage mit „Fertig, wenn“ und festem Abschlussbericht, lokale Vorschau, Regeln für
    gemeinsame Dateien und für mitgelieferte JavaScript-Bibliotheken. Wichtig: Ein Merge auf `main` mit höherer `version` **veröffentlicht** ein Modul.
-2. **Probe mit zwei Agenten zugleich:** ein Modul nur mit Seite (JSON und YAML prüfen) und eines mit Prozess und Netz (DNS).
-3. **Kernseiten in JavaScript**, Blazor fällt weg. Sie benutzen den Baukasten, sprechen aber direkt mit der API des Kerns. Das Modul-SDK kommt dafür nicht in Frage: Es
+3. **Probe mit zwei Agenten zugleich:** ein Modul nur mit Seite (JSON und YAML prüfen) und eines mit Prozess und Netz (DNS).
+4. **Kernseiten in JavaScript**, Blazor fällt weg. Sie benutzen den Baukasten, sprechen aber direkt mit der API des Kerns. Das Modul-SDK kommt dafür nicht in Frage: Es
    gibt absichtlich keinen Zugang zu Verwaltung, Tokens und Anmeldung.
-4. Kurzlinks und Secret Drop.
+5. Kurzlinks und Secret Drop.
 
 **Backlog:** Weg für Module im Kern entfernen. Module auf Windows und Mac abschotten. Pakete mit Bibliotheken für Windows und macOS bauen. `qpdf` ins Paket
 `dokumente` statt ins Image.
