@@ -15,6 +15,8 @@ public static class ProcessSetup
         services.AddSingleton<IModuleLauncher, ProcessLauncher>();
         services.AddSingleton(provider => new ModuleBackups(
             provider.GetRequiredService<DataDirectory>().BackupDirectory, provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<OperatorSettings>();
+        services.AddHostedService<OperatorSettingsCheck>();
         services.AddSingleton<ModuleProcesses>();
         services.AddSingleton<DailyModuleBackup>();
         services.AddHostedService(provider => provider.GetRequiredService<ModuleProcesses>());
