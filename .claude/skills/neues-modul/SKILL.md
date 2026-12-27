@@ -96,12 +96,12 @@ dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link
 4. **Seite** in `web/` fertig machen. Sie ist reines HTML und JavaScript, läuft abgeschottet und spricht nur über `sdk.js` mit
    ihrem Modul. Aussehen und Rückfragen kommen aus `kit/kit.js` und `kit/kit.css`. Im Browser ansehen, breit und schmal, und
    einmal nur mit der Tastatur bedienen.
-5. **Prüfen:** erst das Modul, dann alles.
+5. **Prüfen:** erst das Modul, dann alles. Was die Ausgabe bedeutet, steht im Skill `testen`; die Fragen aus dem Skill
+   `absichern` vorher durchgehen.
    ```bash
-   dotnet build && dotnet test --no-build --project tests/Toolbox.Tests --filter-class "*LinksTests" --filter-class "*TranslationTests"
-   dotnet test --no-build --solution Toolbox.slnx
+   bash .claude/skills/testen/scripts/testen.sh LinksTests TranslationTests
+   bash .claude/skills/testen/scripts/testen.sh
    ```
-   Die Testausgabe enthält viele Logzeilen; `| grep -v '^{'` blendet sie aus.
    Tests für die Seite sind freiwillig, bei mehr als Anlegen und Löschen aber sinnvoll. Vorbild: `SnippetsPageTests` in
    `tests/Toolbox.Browser.Tests`.
 

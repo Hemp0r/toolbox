@@ -1,0 +1,46 @@
+---
+name: wackelnde-tests
+description: Verwenden, wenn in der Toolbox das CI rot ist, obwohl lokal alles grün war, wenn ein Test nur manchmal, nur unter Last, nur unter Linux oder nur in WebKit scheitert, bei „wird nicht fertig“, Timeout, ENHANCE_YOUR_CALM oder vertauschter Reihenfolge, und bevor eine Frist erhöht, ein Test wiederholt oder übersprungen wird. Auch beim Schreiben von Tests mit Uhr, Browser, Prozessen oder Gleichzeitigkeit.
+---
+
+# Wackelnde Tests
+
+Ein Test, der manchmal scheitert, hat eine Ursache. **Erst nachstellen, dann ändern.** Eine höhere Frist ohne Nachweis versteckt
+den Fehler nur, und manchmal steckt er in der Toolbox selbst: So fielen ein 502 nach dem Absturz eines Moduls und eine
+Fehlerleiste beim schnellen Weiterklicken auf.
+
+## Ablauf
+
+1. **Log lesen.** Namen, Meldung und Dauer jedes gescheiterten Tests, nicht nur die Zusammenfassung. Im Log stehen Farbcodes als `^[[31m`, ohne
+   das `perl` findet kein Filter etwas:
+   ```bash
+   gh run view <Lauf> --log-failed | perl -pe 's/(\e|\^\[)\[[0-9;]*m//g; s/^.*?Z //' | grep -aE -A12 "^failed "
+   ```
+2. **Vermutung aufschreiben**, samt dem, was sie widerlegen würde. Die erste ist oft falsch.
+3. **Nachstellen**, in dieser Reihenfolge:
+   - viele Durchgänge: `testen.sh -n 10 <Klasse>`
+   - Linux mit wenig Rechenzeit:
+     `bash .claude/skills/wackelnde-tests/scripts/linux.sh -c 1 -n 3 <Klasse>`
+   - die vermutete Lücke künstlich verlängern, etwa eine Antwort um 500 ms verzögern. Das macht aus „manchmal“ ein „immer“.
+4. **Entscheiden, wo der Fehler steckt.** Könnte ein Nutzer dasselbe erleben? Dann die Toolbox beheben und die künstliche Lücke als Test
+   behalten.
+5. **Beheben und gegenprüfen**: gleiche Bedingungen, vorher rot, nachher mehrfach grün.
+6. Ließ es sich nicht nachstellen, genau das sagen. „Vermutlich“ bleibt „vermutlich“, auch im PR.
+
+## Bekannte Ursachen
+
+| Zeichen | Ursache | Abhilfe |
+|---|---|---|
+| Seite „wird nicht fertig“, nur im CI | Der Test startet Blazor sehr oft oder mehrfach zugleich | einmal starten und innerhalb der Seite wechseln, wie `LanguageTests` |
+| Zeitüberschreitung oder verlorener Zeitsprung | Testuhr vorgestellt, während noch etwas startet | erst auf den fertigen Zustand warten, dann in kleinen Schritten vorstellen |
+| Zu wenige Ereignisse in fester Zeit | `Task.Delay` als Maß | auf die Anzahl warten, mit großzügiger Obergrenze |
+| Reihenfolge vertauscht | gleiche Millisekunde, auch bei `CreateVersion7` | verschiedene Zeiten setzen oder ohne Reihenfolge vergleichen |
+| Desktop: falscher Text oder „Collection was modified“ | Klasse „nur vom UI-Thread“ ohne ihn benutzt | `UiTest.RunAsync` oder `HeadlessUnitTestSession … Dispatch` |
+| WebKit unter Linux hängt nach abgebrochener Antwort | Fehler in dessen HTTP/2 | `BrowserTest` nimmt dort HTTP/1.1; `NeedsHttp2` nur bei mehr als 6 Verbindungen |
+| `ENHANCE_YOUR_CALM`, die nächste Seite lädt nicht | Seite geöffnet und gleich wieder verlassen | `prepare` in `OpenAsync` |
+| Ein früher Klick geht verloren | Skript der Seite noch nicht bereit | auf ein Zeichen warten, das erst das Skript setzt |
+| Abmelden wirkt nicht | nur das Cookie gelöscht, eine laufende Antwort setzt es neu | Sitzung auf dem Server beenden |
+| Nur unter Linux: Zugriff verweigert | AppArmor oder Tests als root | erlaubte Dateiendungen nehmen, ohne root testen |
+| Lauf hängt ohne Ende | `evaluate` im Browser hat keine Frist | `BrowserTest` benutzen, es begrenzt jeden Test |
+
+Neue Ursache gefunden und bewiesen? Eine Zeile hier ergänzen.
