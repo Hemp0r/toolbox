@@ -14,8 +14,6 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
             window.done = sdk.busy();
             (async () => {
                 while (true) {
-                    while (window.pause)
-                        await new Promise(next => { window.paused = true; setTimeout(next, 20); });
                     try {
                         await sdk.api.upload('echo/a', new Blob([new Uint8Array(100_000)]), { method: 'PUT' });
                         parts++;
@@ -31,18 +29,6 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
     /// <summary>Sonst wartete Playwright auf das nächste Bild, und in einem unsichtbaren iframe kommt keines.</summary>
     private static async Task UntilAsync(IFrame frame, string condition, object? arg = null)
         => await frame.WaitForFunctionAsync(condition, arg, new() { PollingInterval = 50 });
-
-    /// <summary>
-    /// Meldet in einem anderen Tab Berta an, zwischen zwei Teilen des Uploads. Mitten in einem setzte dessen Antwort Annas Cookie wieder
-    /// über das neue, denn der Kern erneuert es bei jeder Antwort.
-    /// </summary>
-    private async Task SwitchUserAsync(IFrame frame)
-    {
-        await frame.EvaluateAsync("() => { window.paused = false; window.pause = true; }");
-        await UntilAsync(frame, "() => paused");
-        await SignInAsync("berta");
-        await frame.EvaluateAsync("() => { window.pause = false; }");
-    }
 
     private static async Task<IFrame> StartAsync(IPage page)
     {
@@ -189,6 +175,10 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         Assert.Equal("a.txt", saved.SuggestedFilename);
         var loaded = await page.RunAndWaitForDownloadAsync(() => frame.EvaluateAsync("sdk.download('ping', 'b.txt')"));
         Assert.Equal("b.txt", loaded.SuggestedFilename);
+
+        // Der Knopf wartet, bis die Seite wieder da ist.
+        await ReturnAsync(page);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Knopf" }).WaitForAsync();
     }
 
     /// <summary>Ein Dialog des Browsers sperrt sonst die ganze Toolbox, auch wenn die Seite dahinter nicht mehr zu sehen ist.</summary>
@@ -229,7 +219,8 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         var frame = await StartAsync(page);
         await LeaveAsync(page);
 
-        await SwitchUserAsync(frame);
+        // In einem anderen Tab, mitten im Upload.
+        await SignInAsync("berta");
         await UntilAsync(frame, "() => errors.length > 0");
         Assert.Equal(
             "409 In diesem Browser ist jetzt jemand anderes angemeldet. Lade die Seite neu.",
@@ -251,7 +242,8 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         var page = await OpenAsync(browser);
         var frame = await StartAsync(page);
         await LeaveAsync(page);
-        await SwitchUserAsync(frame);
+        // In einem anderen Tab, mitten im Upload.
+        await SignInAsync("berta");
 
         await page.EvaluateAsync("() => { document.dispatchEvent(new Event('visibilitychange')); }");
 
