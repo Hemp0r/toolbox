@@ -11,7 +11,6 @@ namespace Toolbox.Web.Tests;
 /// <summary>Die Seiten mit nachgestellter API, festen Zeiten und ohne Browser.</summary>
 public abstract class WebTest : BunitContext
 {
-    protected const string DraftKey = "toolbox-entwurf";
     protected const string SetupKey = "toolbox-einrichtung-spaeter";
 
     protected WebTest()
@@ -25,9 +24,7 @@ public abstract class WebTest : BunitContext
         Services.AddScoped<BrowserPage>();
         Services.AddPageStates(typeof(App).Assembly);
         Services.AddSingleton(_ => new Navigation(typeof(App).Assembly.GetTypes()));
-        JSInterop.Setup<string?>("sessionStorage.getItem", DraftKey).SetResult(null);
         JSInterop.SetupVoid("sessionStorage.setItem", _ => true).SetVoidResult();
-        JSInterop.SetupVoid("sessionStorage.removeItem", DraftKey).SetVoidResult();
         JSInterop.Setup<string?>("sessionStorage.getItem", SetupKey).SetResult(null);
         JSInterop.SetupVoid("sessionStorage.removeItem", SetupKey).SetVoidResult();
         JSInterop.SetupVoid("toolbox.watch", _ => true).SetVoidResult();

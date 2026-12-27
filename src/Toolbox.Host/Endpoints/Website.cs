@@ -22,8 +22,9 @@ public static class Website
     // Werkzeuge ein Bereich hat, weiß der Kern nicht; ohne Punkt im Namen ist es zumindest keine Datei.
     private static readonly string[] Pages =
     [
+        StartPage,
         .. Areas.All.Select(area => $"/{area.Path}"),
-        .. Areas.All.Where(area => area.Path.Length > 0).Select(area => $"/{area.Path}/{{tool:regex(^[a-z0-9-]+$)}}"),
+        .. Areas.All.Select(area => $"/{area.Path}/{{tool:regex(^[a-z0-9-]+$)}}"),
         "/connect",
         "/setup",
         // Ob es das Modul gibt, sagt die Seite.

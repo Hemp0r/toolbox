@@ -287,17 +287,14 @@ public sealed class TokensPageTests : WebTest
     }
 
     [Fact]
-    public async Task Ended_session_leads_back_here_and_keeps_the_draft()
+    public void Ended_session_leads_back_here()
     {
-        await Services.GetRequiredService<Session>().RestoreDraftAsync();
-        Services.GetRequiredService<Session>().Draft = "halb getippt";
         Services.GetRequiredService<NavigationManager>().NavigateTo("tokens");
         Api.SessionEnded = true;
 
         var page = Render<Tokens>();
 
         page.WaitForAssertion(() => Assert.Equal("http://localhost/login?returnUrl=%2Ftokens", Address));
-        Assert.Equal(1, Calls("sessionStorage.setItem"));
     }
 
     [Theory]

@@ -7,13 +7,10 @@ using Toolbox.Client;
 
 namespace Toolbox.Web.Tests;
 
-/// <summary>Die Toolbox, soweit die Webseite sie benutzt. Antwortet wie SnippetEndpoints und TokenEndpoints.</summary>
+/// <summary>Die Toolbox, soweit die Webseite sie benutzt.</summary>
 internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 {
     public const string Secret = "tbx_test-token";
-
-    /// <summary>Neueste zuerst, wie in der API.</summary>
-    public List<Snippet> Snippets { get; } = [];
 
     public List<TokenInfo> Tokens { get; } = [];
 
@@ -25,7 +22,7 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 
     public bool SessionEnded { get; set; }
 
-    public ModuleInfo Module { get; set; } = new("snippets", true);
+    public ModuleInfo Module { get; set; } = new("snippets", true, HasPage: true);
 
     public List<ModuleInfo> OtherModules { get; } = [];
 
@@ -38,6 +35,9 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 
     /// <summary>Damit antwortet jede schreibende Anfrage.</summary>
     public (HttpStatusCode Status, string Detail)? WriteError { get; set; }
+
+    /// <summary>Damit antwortet jede Anfrage.</summary>
+    public (HttpStatusCode Status, string Detail)? Fails { get; set; }
 
     /// <summary>Was die Antwort auf eine Anfrage ("PATCH /api/…") noch aufhält. Ausgeführt ist sie da schon.</summary>
     public Func<string, Task> Delay { get; set; } = _ => Task.CompletedTask;
@@ -60,15 +60,6 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     public List<string> Output { get; } = [];
 
     private DateTimeOffset Now => time.GetUtcNow() + ClockOffset;
-
-    public Snippet Add(string content, string? title = null, TimeSpan age = default, bool pinned = false)
-    {
-        var created = Now - age;
-        var snippet = new Snippet(
-            Guid.NewGuid(), title, content, created, pinned ? null : created.AddDays(7), pinned);
-        Snippets.Add(snippet);
-        return snippet;
-    }
 
     public StoredFile AddFile(string name, long size, TimeSpan age = default)
     {
@@ -111,12 +102,13 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     {
         if (SessionEnded)
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        if (Fails is { } failure)
+            return Problem(failure.Status, failure.Detail);
         if (request.Method != HttpMethod.Get && WriteError is { } error)
             return Problem(error.Status, error.Detail);
 
         var parts = request.RequestUri!.AbsolutePath.Trim('/').Split('/');
-        if (parts is ["api", "snippets", ..] && !Module.Active
-            || parts is ["api", "dateien", ..] && OtherModules.Find(m => m.Id == "dateien") is { Active: false })
+        if (parts is ["api", "dateien", ..] && OtherModules.Find(m => m.Id == "dateien") is { Active: false })
             return Problem(HttpStatusCode.NotFound);
         var id = parts is ["api", _, _, ..] && Guid.TryParse(parts[2], out var parsed) ? parsed : Guid.Empty;
         return (request.Method.Method, parts) switch
@@ -137,13 +129,6 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("GET", ["api", "modules", _, "output"]) => Json(Output),
             ("POST", ["api", "modules", _, "install" or "update" or "back" or "remove"])
                 => new HttpResponseMessage(HttpStatusCode.Accepted),
-            ("GET", ["api", "snippets"]) => List(HttpUtility.ParseQueryString(request.RequestUri.Query)),
-            ("POST", ["api", "snippets"]) => Create(body),
-            ("GET", ["api", "snippets", _, "raw"]) => Snippets.Find(s => s.Id == id) is { } snippet
-                ? new HttpResponseMessage { Content = new StringContent(snippet.Content, Encoding.UTF8, "text/plain") }
-                : Problem(HttpStatusCode.NotFound),
-            ("PATCH", ["api", "snippets", _]) => Update(id, JsonDocument.Parse(body).RootElement),
-            ("DELETE", ["api", "snippets", _]) => Deleted(Snippets.RemoveAll(s => s.Id == id)),
             ("GET", ["api", "dateien"]) => Json(new StoredFiles(
                 [.. Files.Where(f => f.Received == f.Size)], Files.Sum(f => f.Size), 10L << 30, 1L << 30, 7)),
             ("POST", ["api", "dateien"]) => CreateFile(JsonDocument.Parse(body).RootElement),
@@ -193,38 +178,6 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     {
         User = User with { Admin = true, Setup = false };
         return new HttpResponseMessage(HttpStatusCode.NoContent);
-    }
-
-    private HttpResponseMessage List(System.Collections.Specialized.NameValueCollection query)
-    {
-        var (page, size) = (int.Parse(query["page"]!), int.Parse(query["pageSize"]!));
-        var items = Snippets.Skip((page - 1) * size).Take(size).Select(s => new SnippetListItem(
-            s.Id, s.Title, s.Content[..Math.Min(200, s.Content.Length)], s.CreatedAt, s.ExpiresAt, s.Pinned));
-        return Json(new SnippetPage([.. items], page, size, Snippets.Count));
-    }
-
-    private HttpResponseMessage Create(string content)
-    {
-        var snippet = Add(content);
-        Snippets.Remove(snippet);
-        Snippets.Insert(0, snippet);
-        return Json(snippet, HttpStatusCode.Created);
-    }
-
-    private HttpResponseMessage Update(Guid id, JsonElement change)
-    {
-        var index = Snippets.FindIndex(s => s.Id == id);
-        if (index < 0)
-            return Problem(HttpStatusCode.NotFound);
-        var snippet = Snippets[index];
-        if (change.GetProperty("title").GetString() is { } title)
-            snippet = snippet with { Title = title.Length == 0 ? null : title };
-        if (change.GetProperty("pinned") is { ValueKind: not JsonValueKind.Null } pinned)
-            snippet = pinned.GetBoolean()
-                ? snippet with { Pinned = true, ExpiresAt = null }
-                : snippet with { Pinned = false, ExpiresAt = Now.AddDays(7) };
-        Snippets[index] = snippet;
-        return Json(snippet);
     }
 
     private HttpResponseMessage CreateFile(JsonElement request)

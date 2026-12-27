@@ -1,7 +1,5 @@
-using System.Net;
 using AngleSharp.Dom;
 using Bunit;
-using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Web.Layout;
@@ -11,8 +9,6 @@ namespace Toolbox.Web.Tests;
 public sealed class MainLayoutTests : WebTest
 {
     public MainLayoutTests() => Api.OtherModules.AddRange([new("dateien", true), new("bilder", true), new("dokumente", true)]);
-
-    private BunitNavigationManager Browser => (BunitNavigationManager)Services.GetRequiredService<NavigationManager>();
 
     private IRenderedComponent<MainLayout> RenderLoaded()
     {
@@ -89,19 +85,6 @@ public sealed class MainLayoutTests : WebTest
     }
 
     [Fact]
-    public void Start_page_moves_on_when_snippets_is_not_usable()
-    {
-        Api.Module = new("dateien", true);
-        Api.OtherModules.Clear();
-
-        RenderLoaded();
-
-        Assert.Equal("http://localhost/dateien", Address);
-        // Sonst führte "Zurück" im Browser immer wieder hierher.
-        Assert.True(Browser.History.First().Options.ReplaceHistoryEntry);
-    }
-
-    [Fact]
     public void Address_of_an_unusable_module_explains_itself()
     {
         Api.OtherModules.RemoveAll(m => m.Id == "bilder");
@@ -116,36 +99,6 @@ public sealed class MainLayoutTests : WebTest
         Assert.DoesNotContain("Inhalt der Seite", layout.Markup);
         Assert.Empty(Links(layout, "Werkzeuge"));
         Assert.EndsWith("/bilder/groesse", Address);
-    }
-
-    [Fact]
-    public void Start_page_leads_to_the_setup_once()
-    {
-        Api.User = Api.User with { Setup = true };
-        // Die Einrichtung geht vor, auch wenn die Startseite selbst nicht ginge.
-        Api.Module = new("dateien", true);
-
-        var layout = RenderLoaded();
-
-        layout.WaitForAssertion(() => Assert.Equal("http://localhost/setup", Address));
-        Assert.True(Browser.History.First().Options.ReplaceHistoryEntry);
-        Assert.Contains("Inhalt der Seite", layout.Markup);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Postponed_setup_leaves_the_start_page(bool reloaded)
-    {
-        Api.User = Api.User with { Setup = true };
-        if (reloaded)
-            JSInterop.Setup<string?>("sessionStorage.getItem", SetupKey).SetResult("1");
-        else
-            await Services.GetRequiredService<Session>().PostponeSetupAsync();
-
-        RenderLoaded();
-
-        Assert.Equal("http://localhost/", Address);
     }
 
     /// <summary>Gilt dann bis zum Neuladen.</summary>
@@ -194,7 +147,7 @@ public sealed class MainLayoutTests : WebTest
 
         var layout = Render<MainLayout>(parameters => parameters.Add(l => l.Body, "<p>Inhalt der Seite</p>"));
 
-        layout.WaitForAssertion(() => Assert.Contains(Api.Requests, r => r == "GET /api/me"));
+        layout.WaitForAssertion(() => Assert.NotNull(Services.GetRequiredService<Rights>().Error));
         Assert.Contains("Bilder", Links(layout, "Bereiche"));
         Assert.DoesNotContain("Module", Links(layout, "Bereiche"));
         Assert.Contains("Inhalt der Seite", layout.Markup);
@@ -210,38 +163,6 @@ public sealed class MainLayoutTests : WebTest
         Button(layout, "Abmelden").Click();
 
         layout.WaitForAssertion(() => Assert.Null(Services.GetRequiredService<Rights>().Me));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Signing_out_removes_the_draft(bool sessionEnded)
-    {
-        var session = Services.GetRequiredService<Session>();
-        session.Draft = "halb getippt";
-        Api.SessionEnded = sessionEnded;
-        var layout = Render<MainLayout>();
-
-        Button(layout, "Abmelden").Click();
-
-        layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
-        Assert.Equal("", session.Draft);
-        Assert.Single(JSInterop.Invocations["sessionStorage.removeItem"], i => Equals(i.Arguments[0], DraftKey));
-        Assert.Equal(0, Calls("sessionStorage.setItem"));
-    }
-
-    [Fact]
-    public void Failed_signing_out_keeps_the_draft()
-    {
-        var session = Services.GetRequiredService<Session>();
-        session.Draft = "halb getippt";
-        Api.WriteError = (HttpStatusCode.ServiceUnavailable, "Gerade nicht.");
-        var layout = Render<MainLayout>();
-
-        Button(layout, "Abmelden").Click();
-
-        layout.WaitForAssertion(() => Assert.Equal("Gerade nicht.", layout.Find("[role=alert]").TextContent));
-        Assert.Equal("halb getippt", session.Draft);
     }
 
     [Fact]
@@ -261,15 +182,11 @@ public sealed class MainLayoutTests : WebTest
     {
         Services.Insert(0, ServiceDescriptor.Scoped<IPageState, FailingState>());
         var (images, uploads) = await FillAsync();
-        var session = Services.GetRequiredService<Session>();
-        session.Draft = "halb getippt";
         var layout = Render<MainLayout>();
 
         Button(layout, "Abmelden").Click();
 
         layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
-        Assert.Equal("", session.Draft);
-        Assert.Single(JSInterop.Invocations["sessionStorage.removeItem"], i => Equals(i.Arguments[0], DraftKey));
         Assert.Empty(images.Items);
         Assert.Empty(uploads.Items);
     }
@@ -359,7 +276,7 @@ public sealed class MainLayoutTests : WebTest
 
         // Nur diese vier, damit neue Bereiche hier nichts ändern müssen.
         string[] first = ["Snippets", "Dateien", "Bilder", "Tokens"];
-        Assert.Equal(first, Links(layout, "Bereiche").Intersect(first));
+        layout.WaitForAssertion(() => Assert.Equal(first, Links(layout, "Bereiche").Intersect(first)));
         Assert.Equal("Bilder", layout.Find("a.active").TextContent);
         // Am Handy sind die Links meist zu, dann sagt es nur die Kopfzeile.
         Assert.Equal("Bilder", layout.Find(".aktuell").TextContent);
@@ -380,7 +297,7 @@ public sealed class MainLayoutTests : WebTest
     }
 
     [Theory]
-    [InlineData("Snippets")]
+    [InlineData("Generatoren")]
     [InlineData("Dateien")]
     [InlineData("Tokens")]
     public void Menu_closes_after_choosing_even_the_current_area(string area)

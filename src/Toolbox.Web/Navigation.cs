@@ -57,7 +57,7 @@ public sealed partial class Navigation
         if (type.GetCustomAttributes<RouteAttribute>().ToList() is not [var route])
             throw Broken(type, "sie braucht genau eine Adresse");
         var path = route.Template.TrimStart('/');
-        if (path != page.Area && (page.Area.Length == 0 || !path.StartsWith($"{page.Area}/", StringComparison.Ordinal)
+        if (path != page.Area && (!path.StartsWith($"{page.Area}/", StringComparison.Ordinal)
             || !ToolName().IsMatch(path[(page.Area.Length + 1)..])))
             throw Broken(type, $"„{route.Template}“ ist nicht „/{page.Area}“ und auch keine Adresse direkt darunter");
         return path;

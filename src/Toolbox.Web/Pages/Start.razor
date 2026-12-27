@@ -1,0 +1,95 @@
+@page "/"
+@implements IDisposable
+@inject Navigation Navigation
+@inject NavigationManager Manager
+@inject Rights Rights
+@inject Session Session
+
+@* Führt zum ersten Eintrag der Leiste und bleibt nur stehen, wenn das nicht geht. *@
+<PageTitle>Toolbox</PageTitle>
+@if (_empty)
+{
+    <section class="neu">
+        <h1>Noch kein Modul da</h1>
+        <div class="hinweis">
+            @if (Rights.Me is { Admin: true })
+            {
+                <span>Unter <a href="module">Module</a> installierst du eins oder schaltest es ein.</span>
+            }
+            else
+            {
+                <span>Frag einen Admin nach einem Modul für dich.</span>
+            }
+        </div>
+    </section>
+}
+else if (_error is not null)
+{
+    <section class="neu">
+        <h1>Toolbox</h1>
+        <p class="fehler" role="alert">@_error</p>
+        <div class="knoepfe">
+            <button type="button" class="knopf-rand" disabled="@_busy" @onclick="RetryAsync">Noch einmal versuchen</button>
+        </div>
+    </section>
+}
+else
+{
+    <p class="laden">Wird geladen …</p>
+}
+
+@code {
+    private bool _empty;
+    private bool _busy;
+    private bool _left;
+    private string? _error;
+
+    protected override Task OnInitializedAsync()
+    {
+        Rights.Changed += OnRightsChanged;
+        return LeaveAsync();
+    }
+
+    public void Dispose()
+    {
+        _left = true;
+        Rights.Changed -= OnRightsChanged;
+    }
+
+    private void OnRightsChanged() => _ = InvokeAsync(async () =>
+    {
+        await LeaveAsync();
+        StateHasChanged();
+    });
+
+    private async Task RetryAsync()
+    {
+        _busy = true;
+        await Rights.LoadAsync();
+        _busy = false;
+    }
+
+    private async Task LeaveAsync()
+    {
+        if (!Rights.Loaded)
+        {
+            _error = Rights.Error switch
+            {
+                null => null,
+                { Error: ToolboxError.NotSignedIn } ended => await Session.SignInAgainAsync() ?? ended.Message,
+                var error => error.Message,
+            };
+            return;
+        }
+
+        var target = Rights.Me is { Setup: true } && !await Session.IsSetupPostponedAsync()
+            ? "setup"
+            : Rights.Entries(Navigation).FirstOrDefault()?.Address;
+        _empty = target is null;
+        // Wer inzwischen schon weitergeklickt hat, bleibt dort.
+        if (target is null || _left)
+            return;
+        _left = true;
+        Manager.NavigateTo(target, replace: true);
+    }
+}

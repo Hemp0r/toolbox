@@ -8,12 +8,12 @@ Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkom
 
 Die Bereiche der Webseite stehen links, Tokens und „Abmelden“ unten in derselben Leiste. In schmalen Fenstern und am Handy
 öffnet sie der Knopf „Menü“ oben rechts. Hat ein Bereich mehrere Werkzeuge, stehen sie als Reiter über der Seite.
-Fehlt ein Bereich, ist sein Modul abgeschaltet oder für dich nicht freigegeben.
+Fehlt ein Bereich, ist sein Modul abgeschaltet oder für dich nicht freigegeben. Die Startseite führt gleich zum obersten Eintrag.
 
 ## Seiten von Modulen
 
-Installierte Module mit eigener Webseite stehen in der Leiste unter den Bereichen der Toolbox, nach Namen. Die Seite stammt vom
-Autor des Moduls. Sie läuft abgeschottet und erreicht nur ihr eigenes Modul, nicht deine Anmeldung und nicht den Rest der
+Installierte Module mit eigener Webseite stehen in der Leiste unter den Bereichen der Toolbox, nach Namen. Nur Snippets steht
+ganz oben. Die Seite stammt vom Autor des Moduls. Sie läuft abgeschottet und erreicht nur ihr eigenes Modul, nicht deine Anmeldung und nicht den Rest der
 Toolbox.
 
 - Möchte ein Modul eine andere Seite öffnen, zeigt die Toolbox vorher die ganze Adresse. Erst „Öffnen“ führt dorthin.

@@ -137,17 +137,20 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Die Sitzung eines Admins, die Einrichtung ist schon abgeschlossen.</summary>
     public async Task<HttpClient> CreateAdminClient(string name, params string[] groups)
     {
-        var ct = TestContext.Current.CancellationToken;
         var client = await CreateSessionClient(name, groups);
-        await WithDatabase(async db =>
-        {
-            var user = await db.Users.SingleAsync(u => u.Name == name, ct);
-            user.IsAdmin = true;
-            db.Setup.Add(new CompletedSetup { CompletedAt = Clock.GetUtcNow().UtcDateTime, CompletedBy = user.Id });
-            await db.SaveChangesAsync(ct);
-        });
+        await CompleteSetup(name);
         return client;
     }
+
+    /// <summary>Macht den Nutzer zum Admin; er muss sich schon einmal angemeldet haben.</summary>
+    public Task CompleteSetup(string name) => WithDatabase(async db =>
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var user = await db.Users.SingleAsync(u => u.Name == name, ct);
+        user.IsAdmin = true;
+        db.Setup.Add(new CompletedSetup { CompletedAt = Clock.GetUtcNow().UtcDateTime, CompletedBy = user.Id });
+        await db.SaveChangesAsync(ct);
+    });
 
     /// <summary>Die ID dieses Nutzers; er muss sich schon einmal angemeldet haben.</summary>
     public async Task<Guid> UserId(string name)

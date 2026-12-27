@@ -46,7 +46,7 @@ public sealed record ZipEntry(int Id, string Name);
 
 /// <summary>
 /// Die Bilder der Seite "Konvertieren" und ihr Durchgang, eines nach dem anderen. Hier statt auf der Seite, damit beides
-/// einen Wechsel zu den Snippets übersteht.
+/// einen Wechsel der Seite übersteht.
 /// </summary>
 public class ImageQueue(IJSRuntime js) : IPageState
 {
