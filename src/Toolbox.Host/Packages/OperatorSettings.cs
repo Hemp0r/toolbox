@@ -41,7 +41,8 @@ public sealed partial class OperatorSettings(IConfiguration config)
         foreach (var manifest in installed)
             foreach (var (key, value) in config.GetSection($"{Section}:{manifest.Id}").AsEnumerable(makePathsRelative: true))
                 if (value is not null && !manifest.Settings.Any(setting => setting.Id.Equals(key, StringComparison.OrdinalIgnoreCase)))
-                    yield return $"The module \"{manifest.Id}\" has no setting \"{Variable(key)}\", {Variable($"{Section}:{manifest.Id}:{key}")} has no effect";
+                    // Nicht "wirkungslos": Vielleicht bringt das Image gleich eine Version, die sie kennt.
+                    yield return $"Version {manifest.Version} of the module \"{manifest.Id}\" does not know the setting {Variable($"{Section}:{manifest.Id}:{key}")}";
 
         // Ohne das Paket gelten sie noch, oder es ist ohnehin niemand da, den sie betreffen.
         if (installed.All(manifest => manifest.Id != "dateien"))
@@ -66,9 +67,10 @@ public sealed partial class OperatorSettings(IConfiguration config)
 /// Modul mit falschem Wert läuft nicht, bleibt aber installiert: Nach der Korrektur und einem Neustart geht es weiter.
 /// </summary>
 internal sealed class OperatorSettingsCheck(
-    OperatorSettings settings, ModuleCatalog catalog, ModuleIntroducer introducer, ILogger<OperatorSettings> logger) : IHostedService
+    OperatorSettings settings, ModuleCatalog catalog, ModuleIntroducer introducer, ILogger<OperatorSettings> logger) : IHostedLifecycleService
 {
-    public Task StartAsync(CancellationToken cancellationToken)
+    /// <summary>Läuft, bevor irgendein Dienst startet, auch einer, der früher eingetragen ist.</summary>
+    public Task StartingAsync(CancellationToken cancellationToken)
     {
         var installed = catalog.Entries.Select(entry => entry.Installed).Where(module => module?.Manifest is not null).ToList();
         foreach (var warning in settings.Warnings([.. installed.Select(module => module!.Manifest!)]))
@@ -83,5 +85,13 @@ internal sealed class OperatorSettingsCheck(
         return Task.CompletedTask;
     }
 
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

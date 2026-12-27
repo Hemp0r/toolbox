@@ -534,7 +534,7 @@ public sealed class ModuleProcesses(
 
     private IModuleProcess Launch(Slot slot, InstalledModule module, string mode, string secret)
     {
-        // Beim Start der Toolbox schon geprüft, aber ein Update kann andere Einstellungen mitbringen.
+        // Beim Start der Toolbox und vor jedem Auftrag schon geprüft. Eine appsettings.json kann sich aber auch danach noch ändern.
         var (values, error) = _settings.For(module.Manifest!);
         if (error is not null)
             throw new ModuleStartException(error);

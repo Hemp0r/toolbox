@@ -2,10 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Toolbox.Abstractions;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
+using Toolbox.Host.Processes;
 using Toolbox.Texts;
 
 namespace Toolbox.Tests;
@@ -80,16 +84,16 @@ public sealed class OperatorSettingsTests : IDisposable
     }
 
     [Fact]
-    public void Unknown_entries_of_installed_modules_are_named_without_their_value()
+    public void Unknown_entries_name_the_version_but_not_their_value()
     {
         var settings = Settings(
             (Days, "30"), ("Modules:Settings:probe:day", "geheim"), ("Modules:Settings:probe:days:0", "4711"),
             ("Modules:Settings:weg:days", "1"), ("Modules:Settings:other:x", "1"));
         Assert.Equal(
             [
-                "The module \"other\" has no setting \"x\", Modules__Settings__other__x has no effect",
-                "The module \"probe\" has no setting \"day\", Modules__Settings__probe__day has no effect",
-                "The module \"probe\" has no setting \"days__0\", Modules__Settings__probe__days__0 has no effect",
+                "Version 1.0.0 of the module \"other\" does not know the setting Modules__Settings__other__x",
+                "Version 1.0.0 of the module \"probe\" does not know the setting Modules__Settings__probe__day",
+                "Version 1.0.0 of the module \"probe\" does not know the setting Modules__Settings__probe__days__0",
             ],
             settings.Warnings([Manifest("probe", ("days", 1, 3650, 7)), Manifest("other")]).Order(StringComparer.Ordinal));
     }
@@ -126,7 +130,7 @@ public sealed class OperatorSettingsTests : IDisposable
         Assert.Equal(
             new Dictionary<string, string> { ["days"] = "30", ["maxSize"] = "5" },
             await client.GetFromJsonAsync<Dictionary<string, string>>("/api/probe/settings", Ct));
-        Assert.Single(factory.LogMessages, line => line.Contains("Modules__Settings__probe__day has no effect"));
+        Assert.Single(factory.LogMessages, line => line.Contains("does not know the setting Modules__Settings__probe__day"));
         Assert.DoesNotContain(factory.LogMessages, line => line.Contains("geheim"));
     }
 
@@ -187,26 +191,133 @@ public sealed class OperatorSettingsTests : IDisposable
         Assert.Contains("nicht \"0\"", error);
     }
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public async Task Update_with_a_new_setting_that_does_not_fit_is_refused(int dataVersion)
+    /// <summary>Die alte Version kennt die Einstellung noch nicht, die neue liegt schon im Image. Das Log darf sie nicht für wirkungslos erklären.</summary>
+    [Fact]
+    public async Task Setting_that_comes_with_the_image_is_not_called_useless()
+    {
+        var image = Path.Combine(_folder, "image");
+        TestPackages.Zip(image, "probe", "1.1.0", manifest: json => Declare(json, ("days", 1, 3650, 7)));
+        using var factory = new ToolboxFactory
+        {
+            Packages = ["probe"], Settings = { ["Modules:Packages"] = image, [Days] = "30" },
+        };
+        var client = await factory.CreateSessionClient("anna");
+        for (var i = 0; i < 1000 && await client.GetStringAsync("/api/probe/version", Ct) != "1.1.0"; i++)
+            await Task.Delay(20, Ct);
+
+        Assert.Equal("30", (await client.GetFromJsonAsync<Dictionary<string, string>>("/api/probe/settings", Ct))!["days"]);
+        Assert.DoesNotContain(factory.LogMessages, line => line.Contains("no effect"));
+    }
+
+    /// <summary>Etwa das Aufräumen begänne sonst, bevor der Kern das Modul gesperrt hat.</summary>
+    [Fact]
+    public async Task No_service_starts_before_the_check()
+    {
+        var first = new FirstService();
+        using var factory = new ToolboxFactory
+        {
+            Packages = ["probe"], Settings = { [Days] = "abc" }, Manifest = json => Declare(json, ("days", 1, 3650, 7)),
+            ReplaceServices = services => services.Insert(0, ServiceDescriptor.Singleton<IHostedService>(provider =>
+            {
+                first.Catalog = provider.GetRequiredService<ModuleCatalog>();
+                return first;
+            })),
+        };
+        await factory.CreateSessionClient("anna");
+        Assert.False(first.WasActive);
+    }
+
+    private sealed class FirstService : IHostedService
+    {
+        public ModuleCatalog? Catalog { get; set; }
+
+        public bool? WasActive { get; private set; }
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            WasActive = Catalog!.Find("probe")!.IsActive;
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Update_with_a_new_setting_that_does_not_fit_leaves_the_running_module_alone()
     {
         using var factory = new ToolboxFactory { Packages = ["probe"], Settings = { [Days] = "abc" } };
         var client = await factory.CreateSessionClient("anna");
-        (await client.PostAsync("/api/probe/notes", new StringContent("bleibt"), Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("1.0.0", await client.GetStringAsync("/api/probe/version", Ct));
+        var starts = factory.ModuleStarts;
         var installer = factory.Services.GetRequiredService<ModuleInstaller>();
-        var package = await factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
-            TestPackages.Zip(_folder, "probe", "1.1.0", dataVersion, manifest: json => Declare(json, ("days", 1, 3650, 7))),
+        var package = await PrepareAsync(factory, "probe", "1.1.0", 2);
+
+        var refused = await RefusedAsync(() => installer.Update(package, new JobOwner("anna")));
+
+        Assert.Contains("1 to 3650, not \"abc\"", refused);
+        Assert.True(factory.ModuleIsRunning("probe"));
+        Assert.Equal("1.0.0", await client.GetStringAsync("/api/probe/version", Ct));
+        Assert.Equal(starts, factory.ModuleStarts);
+        Assert.False(Directory.Exists(Path.Combine(factory.DataDirectory, "backups", "probe")));
+    }
+
+    [Fact]
+    public async Task Refused_installation_leaves_nothing_behind()
+    {
+        using var factory = new ToolboxFactory { Settings = { ["Modules:Settings:neu:days"] = "abc" } };
+        await factory.CreateSessionClient("anna");
+        var package = await PrepareAsync(factory, "neu", "1.0.0", 1);
+
+        var refused = await RefusedAsync(() => factory.Services.GetRequiredService<ModuleInstaller>().Install(
+            package, new ModuleRules(true, true, [], []), new JobOwner("anna")));
+
+        Assert.Contains("not \"abc\"", refused);
+        Assert.False(Directory.Exists(Path.Combine(factory.ModulesDirectory, "neu")));
+        Assert.Null(factory.Services.GetRequiredService<ModuleCatalog>().Find("neu"));
+        await factory.WithDatabase(async db => Assert.False(await db.Modules.AnyAsync(m => m.ModuleId == "neu", Ct)));
+    }
+
+    /// <summary>Zurück geht es nur zu einer Version, die mit den Werten von heute läuft.</summary>
+    [Fact]
+    public async Task Going_back_to_a_version_the_value_does_not_fit_is_refused()
+    {
+        using var factory = new ToolboxFactory { Packages = ["probe"], Manifest = json => Declare(json, ("days", 1, 10, 7)) };
+        var client = await factory.CreateSessionClient("anna");
+        var installer = factory.Services.GetRequiredService<ModuleInstaller>();
+        await installer.Update(await PrepareAsync(factory, "probe", "1.1.0", 1), new JobOwner("anna"));
+        Assert.Null(installer.Job!.Error);
+        // Nach der Probe beim Einspielen schläft es.
+        Assert.Equal("1.1.0", await client.GetStringAsync("/api/probe/version", Ct));
+        factory.Services.GetRequiredService<IConfiguration>()[Days] = "30";
+        var starts = factory.ModuleStarts;
+
+        Assert.Contains("1 to 10, not \"30\"", await RefusedAsync(() => installer.GoBack("probe", new JobOwner("anna"))));
+
+        Assert.Equal("1.1.0", await client.GetStringAsync("/api/probe/version", Ct));
+        Assert.Equal(starts, factory.ModuleStarts);
+    }
+
+    /// <summary>Eine appsettings.json liest .NET auch im Betrieb neu.</summary>
+    [Fact]
+    public async Task Value_that_stops_fitting_later_prevents_the_next_start()
+    {
+        using var factory = new ToolboxFactory { Packages = ["probe"], Manifest = json => Declare(json, ("days", 1, 10, 7)) };
+        var client = await factory.CreateSessionClient("anna");
+        await factory.Services.GetRequiredService<ModuleProcesses>().StopAsync("probe", Ct);
+        factory.Services.GetRequiredService<IConfiguration>()[Days] = "abc";
+        var starts = factory.ModuleStarts;
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/api/probe/ping", Ct)).StatusCode);
+        Assert.Equal(starts, factory.ModuleStarts);
+    }
+
+    private Task<PreparedPackage> PrepareAsync(ToolboxFactory factory, string id, string version, int dataVersion)
+        => factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
+            TestPackages.Zip(_folder, id, version, dataVersion, manifest: json => Declare(json, ("days", 1, 3650, 7))),
             PackageOrigin.Image, NetworkReach.Anywhere, Ct);
 
-        await installer.Update(package, new JobOwner("anna"));
-
-        Assert.Contains("1 to 3650, not \"abc\"", installer.Job!.Error?.In(Languages.English));
-        Assert.Equal("1.0.0", await client.GetStringAsync("/api/probe/version", Ct));
-        Assert.Contains("bleibt", await client.GetStringAsync("/api/probe/notes", Ct));
-        Assert.Equal("Healthy", await client.GetStringAsync("/health", Ct));
-    }
+    /// <summary>Abgelehnt wird sofort, bevor ein Auftrag beginnt.</summary>
+    private static async Task<string> RefusedAsync(Func<Task<InstallJob>> start)
+        => Text.From(await Assert.ThrowsAsync<RejectedException>(start)).In(Languages.English);
 
     private static async Task<(bool Active, string? Error)> StateOf(HttpClient admin, string id)
     {
