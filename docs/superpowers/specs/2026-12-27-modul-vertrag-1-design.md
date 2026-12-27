@@ -142,6 +142,20 @@ dafür nicht. Die Fassung in `Toolbox.Module` startet denselben Rechenprozess (`
 wirft sie `InvalidOperationException`: `The route "POST /convert" is missing under "heavy" in module.json.` So fällt ein vergessener Eintrag beim ersten Test auf. Ihre
 Frist ist der Wert aus `Toolbox-Heavy` minus 2 Sekunden. Dann bekommt der Nutzer den Text des Moduls und nicht den des Kerns.
 
+### Speicher und Warten
+
+Ergänzt am 27.12.2026 auf Wunsch des Nutzers: Arbeiten mehrere Nutzer zugleich, darf kein Modul sterben, weil ein anderes rechnet.
+
+- **Der Speicher des Containers ist einstellbar:** `mem_limit: ${TOOLBOX_MEMORY:-1536m}` in `compose.example.yml` und `startpaket/compose.yml`. Die Vorgabe 1536m ist geschätzt und gilt erst, wenn die
+  Messungen in Paket B sie stützen. Eine Obergrenze bleibt, damit ein Fehler nicht den ganzen Host trifft.
+- **Der Kern richtet sich nach dem vorhandenen Speicher:** Er liest beim Start die Grenze des Containers, ohne Grenze den Speicher des Hosts. Ist er knapp, beendet er vor einer schweren Aufgabe die Module, die gerade
+  nichts tun. Reicht er, bleiben alle wach. Die Schwelle kommt aus den Messungen und steht mit Begründung im Code. Lässt sich der Speicher nicht ermitteln, gilt er als knapp.
+- **Ein Modul mit laufender Anfrage beendet der Kern dafür nie.** Trifft eine Anfrage genau beim Schlafenlegen ein, kommt sie trotzdem durch.
+- **Eine gemeinsame Warteschlange im Kern,** keine je Modul: Sonst rechneten zwei Module zugleich. Es bleibt bei einer schweren Aufgabe über alle Module, auch mit viel Speicher.
+- **Die Seiten warten sichtbar:** Bei 503 mit `Retry-After` zeigen „Bilder“ und „Dokumente“, dass gerade eine andere Aufgabe läuft, und versuchen es von selbst weiter, bis sie dran sind oder der Nutzer abbricht. Jede Seite
+  schickt nur eine Aufgabe zugleich.
+- **Nicht dabei:** gespeicherte Aufträge, deren Ergebnis man später abholt, und mehrere schwere Aufgaben zugleich. Beides lässt sich ergänzen, ohne 1.0 zu brechen.
+
 ### Einstellungen des Betreibers
 
 - Der Betreiber setzt `Modules__Settings__<id>__<einstellung>`, etwa `Modules__Settings__dateien__maxFileMegabytes: "2048"`. **Nie** liest der Kern dafür einen
@@ -269,7 +283,8 @@ der Entwurf geändert und nicht umgangen.
 2. entfällt, noch nichts deployed
 3. Alle Backend-Tests der drei Module laufen gegen die Pakete, ohne geänderte Erwartungen an Routen, Texte und Werkzeuge.
 4. Zwei gleichzeitige Umwandlungen, eine in Bilder und eine in Dokumente, rechnen nachweislich nacheinander.
-5. Im Container mit 768 MB läuft das größte erlaubte Bild durch, während alle fünf Module wach sind und eine Datei hochlädt. Kein Prozess stirbt am Speicher.
+5. Im Container mit der Vorgabe aus `compose.example.yml` läuft das größte erlaubte Bild durch, während alle fünf Module arbeiten und eine Datei hochlädt. Kein Prozess stirbt am Speicher. Mit 768 MB gilt dasselbe,
+   wenn die übrigen Module nichts tun.
 6. Eine Datei mit 1 GB lädt hoch, während der Nutzer zu einer anderen Seite und zurück wechselt, und danach wieder herunter, ohne dass der Speicher des Tabs mitwächst.
 7. Ein Testmodul mit öffentlichen Routen: An Port 8082 antwortet nur, was im Manifest steht; am normalen Port nichts davon.
 8. `docs/modul-vertrag.md` beschreibt genau Vertrag 1.0, jedes Beispiel darin läuft. Die ganze Suite ist grün.
