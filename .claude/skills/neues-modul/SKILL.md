@@ -26,7 +26,7 @@ Antwort das Modul grundlegend ändert.
 - **Soll etwas ohne Anmeldung erreichbar sein?** Das können Pakete noch nicht. Dann ist es ein Modul im Kern, siehe
   „Module im Kern“ in `docs/modul-schreiben.md`; das Skript legt so eines nicht an.
 - **Gehört es zur Toolbox?** Alles unter `src/Packages` kommt ins Image und in den Katalog. Für ein eigenes Modul, das nur als Paket
-  hochgeladen wird, siehe „Ausliefern“ in `docs/modul-schreiben.md`.
+  hochgeladen wird oder aus einem fremden Repository kommt, siehe „Ausliefern“ in `docs/modul-schreiben.md`.
 
 ## Englisch zuerst, Deutsch dazu
 

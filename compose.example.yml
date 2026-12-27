@@ -51,6 +51,9 @@ services:
       # Den Katalog abschalten. Sonst fragt der Server einmal am Tag bei GitHub nach neuen Modulen und Updates
       # (docs/authelia.md).
       # Modules__Catalog: "false"
+      # Admins dürfen Module aus fremden Git-Repositories eintragen. Das ist fremder Code, den niemand von der Toolbox
+      # geprüft hat (docs/authelia.md).
+      # Modules__AllowCommunity: "true"
       # Admins dürfen eigene Module hochladen. Damit führt der Server Programme aus, die ein Admin hochlädt
       # (docs/authelia.md).
       # Modules__AllowUpload: "true"
