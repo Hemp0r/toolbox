@@ -47,7 +47,7 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
         builder.Services.AddRouting().AddProblemDetails();
         _core = builder.Build();
         var forwarder = new ModuleForwarder(
-            _processes, new ModuleRoles(_core.Services.GetRequiredService<IServiceScopeFactory>(), new GroupSettings(false, null)), new HeavyTurn(_clock), _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
+            _processes, new ModuleRoles(_core.Services.GetRequiredService<IServiceScopeFactory>(), new GroupSettings(false, null)), new HeavyTurn(_processes, new HostMemory(null), _clock), _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
         _core.Use((context, next) =>
         {
             context.User = new ClaimsPrincipal(new ClaimsIdentity(

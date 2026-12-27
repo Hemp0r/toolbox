@@ -371,6 +371,96 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         Assert.Equal(ModuleState.Running, _processes.StateOf("a"));
     }
 
+    [Fact]
+    public async Task Idle_modules_sleep_before_a_heavy_job()
+    {
+        foreach (var id in (string[])["a", "b", "c"])
+            (await Acquire(Module(id), Ct)).Dispose();
+
+        using (await Turn(768).EnterAsync("a", Ct))
+        {
+            Assert.Equal(ModuleState.Running, _processes.StateOf("a"));
+            Assert.Equal(ModuleState.Asleep, _processes.StateOf("b"));
+            Assert.Equal(ModuleState.Asleep, _processes.StateOf("c"));
+            // Der Speicher ist schon frei, nicht erst bald.
+            Assert.Equal(2, _launcher.Served.Count(p => p.Exited.IsCompleted));
+        }
+
+        // Rechnet ein Modul im Kern, bleibt keines wach.
+        using (await Turn(768).EnterAsync(null, Ct))
+            Assert.Equal(ModuleState.Asleep, _processes.StateOf("a"));
+        Assert.DoesNotContain(_launcher.Served, p => p.Killed);
+    }
+
+    [Fact]
+    public async Task A_module_with_an_open_request_stays_awake()
+    {
+        using var open = await Acquire(Module("b"), Ct);
+        (await Acquire(Module("b"), Ct)).Dispose();
+
+        (await Turn(768).EnterAsync("a", Ct)).Dispose();
+
+        Assert.Equal(ModuleState.Running, _processes.StateOf("b"));
+        Assert.False(_launcher.Served[0].StopRequested);
+    }
+
+    [Fact]
+    public async Task With_enough_memory_all_modules_stay_awake()
+    {
+        (await Acquire(Module("b"), Ct)).Dispose();
+        (await Turn(8192).EnterAsync("a", Ct)).Dispose();
+        Assert.Equal(ModuleState.Running, _processes.StateOf("b"));
+    }
+
+    [Fact]
+    public async Task Without_a_known_limit_memory_counts_as_scarce()
+    {
+        (await Acquire(Module("b"), Ct)).Dispose();
+        (await Turn(null).EnterAsync("a", Ct)).Dispose();
+        Assert.Equal(ModuleState.Asleep, _processes.StateOf("b"));
+    }
+
+    [Fact]
+    public async Task A_request_while_falling_asleep_gets_a_new_process()
+    {
+        _launcher.Behaviors = [Behavior.HangsOnStop, Behavior.Ready];
+        (await Acquire(Module("b"), Ct)).Dispose();
+        var turn = Turn(768).EnterAsync("a", Ct);
+        await Until(() => _launcher.Served[0].StopRequested);
+        var call = Acquire(Module("b"), Ct);
+        await Task.Delay(100, Ct);
+        Assert.False(turn.IsCompleted);
+        Assert.False(call.IsCompleted);
+
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        (await turn).Dispose();
+        (await call).Dispose();
+        Assert.Equal(2, _launcher.Served.Count);
+        Assert.Equal(1, _launcher.MostAtOnce);
+    }
+
+    [Fact]
+    public async Task Leaving_while_modules_fall_asleep_gives_the_turn_back()
+    {
+        _launcher.Behaviors = [Behavior.HangsOnStop];
+        (await Acquire(Module("b"), Ct)).Dispose();
+        var turns = Turn(768);
+        using var leave = new CancellationTokenSource();
+        var leaving = turns.EnterAsync("a", leave.Token);
+        await Until(() => _launcher.Served[0].StopRequested);
+        await leave.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaving);
+
+        // Auch der Nächste wartet, bis der Speicher wirklich frei ist.
+        var next = turns.EnterAsync("a", Ct);
+        await Task.Delay(100, Ct);
+        Assert.False(next.IsCompleted);
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        (await next).Dispose();
+    }
+
+    private HeavyTurn Turn(long? megabytes) => new(_processes, new HostMemory(megabytes * 1024 * 1024), _clock);
+
     private Task<ModuleLease> Acquire(InstalledModule module, CancellationToken ct) => _processes.AcquireAsync(_catalog, module, ct);
 
     private InstalledModule Module(string id = "a", int? dataVersion = null)

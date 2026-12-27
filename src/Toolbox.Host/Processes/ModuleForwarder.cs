@@ -94,7 +94,7 @@ public sealed class ModuleForwarder(
             {
                 // Vor dem Wecken: Wer wartet, soll keinen Speicher belegen.
                 if (heavy)
-                    place ??= await turn.EnterAsync(http.RequestAborted);
+                    place ??= await turn.EnterAsync(module.Id, http.RequestAborted);
                 lease = await processes.AcquireAsync(module.Id, http.RequestAborted);
                 // Kam inzwischen ein Update, zählt, was in der neuen Version steht.
                 if (heavy || !IsHeavy(http, lease.Module))

@@ -15,7 +15,7 @@ internal sealed class HeavyWork(HeavyTurn turn, TimeProvider time, ILogger<Heavy
         HeavyProcess.CheckLength(http, job);
         // Zählt ab hier, also auch das Warten.
         var start = time.GetTimestamp();
-        using var place = await turn.EnterAsync(ct);
+        using var place = await turn.EnterAsync(moduleId: null, ct);
         await HeavyProcess.RunAsync(http, job, HeavyTurn.MaxDuration - time.GetElapsedTime(start), time, logger, ct);
     }
 }

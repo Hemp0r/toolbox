@@ -272,6 +272,26 @@ public sealed class ModuleProcesses(
         await stop;
     }
 
+    /// <summary>
+    /// Beendet alle Module, die gerade nichts tun, und wartet, bis ihr Speicher frei ist. Eine Anfrage, die dabei eintrifft,
+    /// startet ihr Modul neu.
+    /// </summary>
+    /// <param name="except">Dieses Modul bleibt wach.</param>
+    public Task SleepIdleAsync(string? except, CancellationToken ct)
+    {
+        var stops = new List<Task>();
+        foreach (var slot in _slots.Values.Where(slot => slot.ModuleId != except))
+            lock (slot)
+            {
+                // Wer angehalten ist, um den kümmert sich schon jemand.
+                if (slot.Alive is { Users: 0 } run && slot.Hold is null)
+                    BeginStop(slot, run);
+                // Auch ein Ende, das schon vorher begann.
+                stops.Add(slot.Stop);
+            }
+        return Task.WhenAll(stops).WaitAsync(ct);
+    }
+
     public ModuleState StateOf(string moduleId)
     {
         if (!_slots.TryGetValue(moduleId, out var slot))

@@ -61,7 +61,7 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
         _core = builder.Build();
         var forwarder = new ModuleForwarder(
             _processes, new ModuleRoles(_core.Services.GetRequiredService<IServiceScopeFactory>(), new GroupSettings(false, null)),
-            new HeavyTurn(_clock), _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
+            new HeavyTurn(_processes, new HostMemory(null), _clock), _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
         _core.Use((context, next) =>
         {
             context.User = new ClaimsPrincipal(new ClaimsIdentity(
@@ -317,6 +317,38 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
         await Assert.ThrowsAnyAsync<IOException>(() => rest.WaitAsync(Patience, Ct));
         await process.WaitForExitAsync(Ct).WaitAsync(Patience, Ct);
         await FreeAfterTwoSecondsAsync("zwei");
+    }
+
+    // ---- Knapper Speicher
+
+    /// <summary>
+    /// Während das eine Modul rechnet, ruft jemand laufend das andere auf, das der Kern vor jeder Aufgabe schlafen legt. Keine
+    /// dieser Anfragen darf scheitern.
+    /// </summary>
+    [Fact]
+    public async Task A_request_during_falling_asleep_gets_through()
+    {
+        using var end = new CancellationTokenSource();
+        var calls = Enumerable.Range(0, 4).Select(async _ =>
+        {
+            while (!end.IsCancellationRequested)
+            {
+                using var response = await _http.GetAsync("/api/zwei/ping", Ct);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                await Task.Delay(Random.Shared.Next(20), Ct);
+            }
+        }).ToArray();
+        await FinishAsync("eins");
+        for (var i = 0; i < 40; i++)
+        {
+            await Until(() => _processes.StateOf("zwei") == ModuleState.Running);
+            using var heavy = await _http.GetAsync("/api/eins/heavy/wait?go=" + Go("eins"), Ct);
+            Assert.Equal(HttpStatusCode.OK, heavy.StatusCode);
+        }
+        await end.CancelAsync();
+        await Task.WhenAll(calls);
+        // Sonst hätte der Test nichts geprüft.
+        Assert.InRange(_launcher.Starts, 5, int.MaxValue);
     }
 
     // ---- Der Rechenprozess im Modul
