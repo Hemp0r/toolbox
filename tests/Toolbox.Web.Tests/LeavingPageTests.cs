@@ -10,31 +10,34 @@ namespace Toolbox.Web.Tests;
 /// <summary>Wer weiterklickt, während das Skript einer Seite noch lädt, soll keine Fehlerleiste sehen.</summary>
 public sealed class LeavingPageTests : WebTest
 {
-    [Fact]
-    public Task Image_metadata() => Script_is_put_away<ImageMetadata>();
+    /// <summary>Jede Seite mit eigenem Skript, auch künftige.</summary>
+    public static TheoryData<string> Pages()
+    {
+        var folder = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(folder, "Toolbox.slnx")))
+            folder = Path.GetDirectoryName(folder)!;
+        return [.. Directory.EnumerateFiles(Path.Combine(folder, "src", "Toolbox.Web", "Pages"), "*.razor.js")
+            .Select(file => Path.GetFileName(file)[..^".razor.js".Length])];
+    }
 
-    [Fact]
-    public Task Redact() => Script_is_put_away<Redact>();
-
-    [Fact]
-    public Task Document_metadata() => Script_is_put_away<DocumentMetadata>();
-
-    [Fact]
-    public Task Pdf() => Script_is_put_away<Pdf>();
-
-    [Fact]
-    public Task Qr_codes() => Script_is_put_away<QrCodes>();
-
-    private async Task Script_is_put_away<TPage>() where TPage : IComponent, IAsyncDisposable
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task Script_is_put_away(string name)
     {
         foreach (var id in new[] { "bilder", "dokumente" })
             Api.OtherModules.Add(new ModuleInfo(id, true));
         var script = new Script();
         Services.AddSingleton<IJSRuntime>(script);
-        var page = Render<TPage>();
+        IComponent? instance = null;
+        var page = Render(builder =>
+        {
+            builder.OpenComponent(0, typeof(Pdf).Assembly.GetType($"Toolbox.Web.Pages.{name}", throwOnError: true)!);
+            builder.AddComponentReferenceCapture(1, component => instance = (IComponent)component);
+            builder.CloseComponent();
+        });
         Assert.Equal(["import"], script.Calls);
 
-        await page.InvokeAsync(async () => await page.Instance.DisposeAsync());
+        await page.InvokeAsync(async () => await Assert.IsAssignableFrom<IAsyncDisposable>(instance).DisposeAsync());
         await page.InvokeAsync(script.Loaded.SetResult);
 
         Assert.Equal(["import", "weg"], script.Calls);
