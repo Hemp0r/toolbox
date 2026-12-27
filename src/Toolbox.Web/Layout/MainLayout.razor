@@ -31,7 +31,7 @@
                 <div class="unten">
                     @foreach (var area in Navigation.Areas.Where(area => area.Below && Rights.Shows(area)))
                     {
-                        @LinkTo(new(area.Path, area.Title))
+                        @LinkTo(new(area.Path, area.Title), area.AdminOnly ? Rights.Me!.Updates : 0)
                     }
                     <button type="button" class="abmelden" disabled="@_busy" @onclick="LogoutAsync">Abmelden</button>
                 </div>
@@ -104,8 +104,11 @@
     }
 
     // Der eigene Klick zählt, nicht der Seitenwechsel: beim offenen Bereich gibt es keinen.
-    private RenderFragment LinkTo(Rights.Entry entry)
-        => @<NavLink @key="entry.Address" href="@entry.Address" @onclick="CloseMenuAsync"><bdi>@entry.Title</bdi></NavLink>;
+    private RenderFragment LinkTo(Rights.Entry entry, int updates = 0)
+        => @<NavLink @key="entry.Address" href="@entry.Address" @onclick="CloseMenuAsync"><bdi>@entry.Title</bdi>@if (updates > 0)
+            {
+                <span class="anzahl" aria-hidden="true">@updates</span><span class="nur-vorleser">, @(updates == 1 ? "1 Update" : $"{updates} Updates")</span>
+            }</NavLink>;
 
     private Task OnKeyAsync(KeyboardEventArgs key) => key.Key == "Escape" ? CloseMenuAsync() : Task.CompletedTask;
 

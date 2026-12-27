@@ -84,6 +84,17 @@ public sealed class MainLayoutTests : WebTest
         layout.WaitForAssertion(() => Assert.Equal(admin, Links(layout, "Bereiche").Contains("Module")));
     }
 
+    [Theory]
+    [InlineData(0, "Module")]
+    [InlineData(1, "Module1, 1 Update")]
+    [InlineData(12, "Module12, 12 Updates")]
+    public void Number_of_updates_stands_at_the_module_page(int updates, string text)
+    {
+        Api.User = Api.User with { Admin = true, Updates = updates };
+        var layout = RenderLoaded();
+        Assert.Equal(text, string.Concat(layout.Find("nav a[href=module]").TextContent.Split('\n').Select(line => line.Trim())));
+    }
+
     [Fact]
     public void Address_of_an_unusable_module_explains_itself()
     {

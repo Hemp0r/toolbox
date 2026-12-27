@@ -1,0 +1,121 @@
+@* Ein Modul oder Update aus dem Katalog. Das Paket lädt der Server; die Seite fragt nach, wie es steht. *@
+@inject Session Session
+@inject ToolboxClient Toolbox
+
+@if (Load?.Package is { } package)
+{
+    <InstallDialog @key="package.Content" Package="package" Overview="Overview" Blocked="Blocked" MoveFocus="_asked" OnStarted="StartedAsync" OnCancel="DropAsync" />
+}
+else
+{
+    <div class="zeile-kopf">
+        <div class="zeile-text">
+            @if (Offer.Installed is null)
+            {
+                <div class="zeile-info"><strong id="@NameId"><bdi>@Offer.Name</bdi></strong><span>@Offer.Version</span></div>
+                <span class="nebentext"><bdi>@Offer.Description</bdi></span>
+                <span class="nebentext herkunft">@PackageSource.Catalog.Text()@(Offer.Version is null ? null : $", {FileSize.Text(Offer.Size)}")</span>
+            }
+            else if (Offer.Version is not null)
+            {
+                <span class="nebentext">Update @Offer.Version verfügbar, @FileSize.Text(Offer.Size)</span>
+            }
+            @if (Offer.Note is not null)
+            {
+                <span class="nebentext herkunft">@Offer.Note</span>
+            }
+            @if (Loading)
+            {
+                <span class="herkunft">@(Load!.Received < Load.Size ? $"Wird geladen … {Load.Received * 100 / Load.Size} %" : "Wird geprüft …")</span>
+                <progress max="@Load.Size" value="@Load.Received" aria-label="Fortschritt"></progress>
+            }
+            else if ((_error ?? Load?.Error) is { } error)
+            {
+                <p class="fehler" role="alert"><bdi>@error</bdi></p>
+            }
+        </div>
+        @if (Offer.Version is not null || Load is not null)
+        {
+            @* Ein einziger Knopf, damit der Fokus bleibt, wo er ist. *@
+            <button type="button" class="knopf-rand" disabled="@(Blocked && !Loading)" aria-describedby="@(DescribedBy ?? NameId)" @ref="_button" @onclick="ClickAsync">
+                @(Loading ? "Abbrechen" : (_error ?? Load?.Error) is not null ? "Noch einmal versuchen" : "Ansehen")
+            </button>
+        }
+    </div>
+}
+
+@code {
+    private ElementReference _button;
+    private bool _asked;
+    private bool _busy;
+    private bool _moveFocus;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public required CatalogOffer Offer { get; set; }
+
+    [Parameter, EditorRequired]
+    public required ModuleOverview Overview { get; set; }
+
+    /// <summary>Gerade läuft ein Auftrag.</summary>
+    [Parameter]
+    public bool Blocked { get; set; }
+
+    /// <summary>Die id des Namens, wenn er schon woanders steht.</summary>
+    [Parameter]
+    public string? DescribedBy { get; set; }
+
+    /// <summary>Der Auftrag hat begonnen.</summary>
+    [Parameter]
+    public EventCallback OnStarted { get; set; }
+
+    /// <summary>Lädt die Übersicht neu; false, wenn das nicht ging.</summary>
+    [Parameter, EditorRequired]
+    public required Func<Task<bool>> Reload { get; set; }
+
+    private string NameId => $"katalog-{Offer.Id}";
+
+    /// <summary>Vielleicht hat es ein anderer Admin geladen, oder diese Seite vor dem Neuladen.</summary>
+    private CatalogLoad? Load => Overview.Catalog?.Load is { } load && load.Id == Offer.Id ? load : null;
+
+    private bool Loading => Load is { Error: null, Package: null };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_moveFocus || Load?.Package is not null)
+            return;
+        _moveFocus = false;
+        await _button.FocusAsync();
+    }
+
+    private Task ClickAsync() => Loading ? DropAsync() : SendAsync(async () =>
+    {
+        _asked = true;
+        await Toolbox.LoadCatalogPackageAsync(Offer.Id, Offer.Version!, CancellationToken.None);
+        Session.Announce("Wird geladen");
+    });
+
+    private Task DropAsync() => SendAsync(async () =>
+    {
+        // Mit der Rückfrage verschwindet auch der Knopf, auf dem der Fokus lag.
+        _moveFocus = Load?.Package is not null;
+        _asked = false;
+        await Toolbox.DropCatalogPackageAsync(CancellationToken.None);
+    });
+
+    private async Task SendAsync(Func<Task> action)
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        _error = await Session.TryAsync(action);
+        await Reload();
+        _busy = false;
+    }
+
+    private Task StartedAsync()
+    {
+        _asked = false;
+        return OnStarted.InvokeAsync();
+    }
+}

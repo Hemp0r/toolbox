@@ -1,0 +1,66 @@
+@* Wie aktuell die Angebote aus dem Katalog sind, und der Knopf, um gleich zu fragen. *@
+@inject Rights Rights
+@inject Session Session
+@inject TimeProvider Time
+@inject ToolboxClient Toolbox
+
+@if (Overview.Catalog is { } catalog)
+{
+    <div class="quelle">
+        <span class="nebentext">Katalog der Toolbox: @(catalog.FetchedAt is { } fetched ? $"zuletzt gefragt {RelativeTime.Ago(fetched, Time.GetLocalNow())}" : "noch nicht gefragt")</span>
+        <button type="button" class="knopf-rand" aria-busy="@(_busy ? "true" : "false")" @onclick="RefreshAsync">@(_busy ? "Sucht …" : "Nach Updates suchen")</button>
+    </div>
+    @if ((_error ?? catalog.Error) is { } error)
+    {
+        <p class="fehler"><bdi>@error</bdi></p>
+    }
+    @if (catalog.Problems.Count > 0)
+    {
+        <details class="nebentext">
+            <summary>@(catalog.Problems.Count == 1 ? "1 Eintrag im Katalog ist fehlerhaft" : $"{catalog.Problems.Count} Einträge im Katalog sind fehlerhaft")</summary>
+            <ul>
+                @foreach (var problem in catalog.Problems)
+                {
+                    <li><bdi>@problem</bdi></li>
+                }
+            </ul>
+        </details>
+    }
+}
+else
+{
+    <p class="nebentext">Der Katalog der Toolbox ist ausgeschaltet. <code>Modules__Catalog=true</code> schaltet ihn ein.</p>
+}
+
+@code {
+    private bool _busy;
+    private string? _error;
+
+    [Parameter, EditorRequired]
+    public required ModuleOverview Overview { get; set; }
+
+    /// <summary>Lädt die Übersicht neu und gibt sie zurück, denn hier kommt sie erst mit dem Zeichnen an. null, wenn das nicht ging.</summary>
+    [Parameter, EditorRequired]
+    public required Func<Task<ModuleOverview?>> Reload { get; set; }
+
+    private async Task RefreshAsync()
+    {
+        if (_busy)
+            return;
+        _busy = true;
+        _error = await Session.TryAsync(() => Toolbox.RefreshCatalogAsync(CancellationToken.None));
+        if (_error is null && await Reload() is { Catalog: { } catalog })
+        {
+            // Die Zahl in der Leiste.
+            await Rights.LoadAsync();
+            var count = catalog.Offers.Count(offer => offer.Version is not null);
+            Session.Announce(catalog.Error ?? count switch
+            {
+                0 => "Nichts Neues",
+                1 => "1 Angebot im Katalog",
+                _ => $"{count} Angebote im Katalog",
+            });
+        }
+        _busy = false;
+    }
+}

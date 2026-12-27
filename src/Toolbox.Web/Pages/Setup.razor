@@ -101,6 +101,19 @@ else
         Navigation.NavigateTo("");
     }
 
+    /// <summary>Gleich nach der Einrichtung zeigen, was es noch gibt. Der Katalog antwortete vielleicht erst inzwischen.</summary>
+    private async Task<bool> HasMoreAsync()
+    {
+        try
+        {
+            return (await Toolbox.GetModuleOverviewAsync(CancellationToken.None)).More().Any(row => row.Image is not null || row.Offer!.Version is not null);
+        }
+        catch (ToolboxException)
+        {
+            return false;
+        }
+    }
+
     private async Task CompleteAsync()
     {
         if (_busy)
@@ -124,7 +137,7 @@ else
             await Session.PostponeSetupAsync();
             await Rights.LoadAsync();
             Session.Announce("Einrichtung abgeschlossen");
-            Navigation.NavigateTo("");
+            Navigation.NavigateTo(await HasMoreAsync() ? "module" : "");
         });
         _busy = false;
     }
