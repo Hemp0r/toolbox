@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Toolbox.Host.Modules;
 
 namespace Toolbox.Host.Packages;
 
@@ -58,4 +59,29 @@ public sealed partial class OperatorSettings(IConfiguration config)
     // Strenger als TryParse, das auch Nullzeichen am Ende und "+" annimmt.
     [GeneratedRegex(@"^-?[0-9]+\z")]
     private static partial Regex WholeNumber();
+}
+
+/// <summary>
+/// Prüft beim Start der Toolbox die Einstellungen aller installierten Module, auch derer, die gerade erst aus dem Image kamen. Ein
+/// Modul mit falschem Wert läuft nicht, bleibt aber installiert: Nach der Korrektur und einem Neustart geht es weiter.
+/// </summary>
+internal sealed class OperatorSettingsCheck(
+    OperatorSettings settings, ModuleCatalog catalog, ModuleIntroducer introducer, ILogger<OperatorSettings> logger) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        var installed = catalog.Entries.Select(entry => entry.Installed).Where(module => module?.Manifest is not null).ToList();
+        foreach (var warning in settings.Warnings([.. installed.Select(module => module!.Manifest!)]))
+            logger.LogWarning("{Warning}", warning);
+        foreach (var module in installed)
+            // Kann es schon aus einem anderen Grund nicht laufen, bleibt der stehen.
+            if (module!.Error is null && settings.For(module.Manifest!).Error is { } error)
+            {
+                logger.LogError("Module {ModuleId} cannot run: {Error}", module.Id, error.In(Languages.English));
+                introducer.Show(module with { Error = error }, null);
+            }
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

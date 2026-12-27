@@ -112,6 +112,109 @@ public sealed class OperatorSettingsTests : IDisposable
         Assert.Empty(Settings().Warnings([Manifest("dateien")]));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Module_reads_them_from_config(bool realProcess)
+    {
+        using var factory = new ToolboxFactory
+        {
+            Packages = ["probe"], RealProcesses = realProcess, Manifest = json => Declare(json, ("days", 1, 3650, 7), ("maxSize", 1, 10, 5)),
+            Settings = { [Days] = "30", ["Modules:Settings:probe:day"] = "geheim" },
+        };
+        var client = await factory.CreateSessionClient("anna");
+        Assert.Equal(
+            new Dictionary<string, string> { ["days"] = "30", ["maxSize"] = "5" },
+            await client.GetFromJsonAsync<Dictionary<string, string>>("/api/probe/settings", Ct));
+        Assert.Single(factory.LogMessages, line => line.Contains("Modules__Settings__probe__day has no effect"));
+        Assert.DoesNotContain(factory.LogMessages, line => line.Contains("geheim"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_invalid_value_stops_only_this_module(bool knownBefore)
+    {
+        const string error = "Die Einstellung \"Modules:Settings:probe:days\" muss eine ganze Zahl von 1 bis 3650 sein, nicht \"abc\".";
+        if (knownBefore)
+            using (var before = Start(null))
+                await (await before.CreateSessionClient("anna")).GetStringAsync("/api/probe/ping", Ct);
+
+        using (var factory = Start("abc"))
+        {
+            var admin = await factory.CreateAdminClient("anna");
+            Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/probe/ping", Ct)).StatusCode);
+            Assert.Equal("pong", await admin.GetStringAsync("/api/other/ping", Ct));
+            Assert.Equal((false, error), await StateOf(admin, "probe"));
+            Assert.Equal((true, null), await StateOf(admin, "other"));
+            Assert.Single(factory.LogMessages, line => line.Contains("must be a whole number from 1 to 3650, not \"abc\""));
+            Assert.Equal("Degraded", await admin.GetStringAsync("/health", Ct));
+            await factory.SetModule("probe", disabled: true);
+            Assert.Equal("Healthy", await admin.GetStringAsync("/health", Ct));
+            await factory.SetModule("probe");
+        }
+
+        using (var factory = Start("30"))
+        {
+            var client = await factory.CreateSessionClient("anna");
+            Assert.Equal("30", (await client.GetFromJsonAsync<Dictionary<string, string>>("/api/probe/settings", Ct))!["days"]);
+            Assert.Equal("Healthy", await client.GetStringAsync("/health", Ct));
+        }
+
+        ToolboxFactory Start(string? days)
+        {
+            var factory = new ToolboxFactory(dataDirectory: Path.Combine(_folder, "data"))
+            {
+                ModulesDirectory = Path.Combine(_folder, "modules"), Packages = ["probe", "other"],
+                Manifest = json => Declare(json, ("days", 1, 3650, 7)),
+            };
+            if (days is not null)
+                factory.Settings[Days] = days;
+            return factory;
+        }
+    }
+
+    /// <summary>Was das Image mitbringt, wird trotzdem installiert. Sonst fehlte es auf der Seite „Module“ ohne ein Wort.</summary>
+    [Fact]
+    public async Task An_invalid_value_shows_up_for_a_module_from_the_image_too()
+    {
+        var image = Path.Combine(_folder, "image");
+        TestPackages.Zip(image, "probe", manifest: json => Declare(json, ("days", 1, 3650, 7)));
+        using var factory = new ToolboxFactory { Settings = { ["Modules:Packages"] = image, [Days] = "0" } };
+        var admin = await factory.CreateAdminClient("anna");
+        var (active, error) = await StateOf(admin, "probe");
+        Assert.False(active);
+        Assert.Contains("nicht \"0\"", error);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Update_with_a_new_setting_that_does_not_fit_is_refused(int dataVersion)
+    {
+        using var factory = new ToolboxFactory { Packages = ["probe"], Settings = { [Days] = "abc" } };
+        var client = await factory.CreateSessionClient("anna");
+        (await client.PostAsync("/api/probe/notes", new StringContent("bleibt"), Ct)).EnsureSuccessStatusCode();
+        var installer = factory.Services.GetRequiredService<ModuleInstaller>();
+        var package = await factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
+            TestPackages.Zip(_folder, "probe", "1.1.0", dataVersion, manifest: json => Declare(json, ("days", 1, 3650, 7))),
+            PackageOrigin.Image, NetworkReach.Anywhere, Ct);
+
+        await installer.Update(package, new JobOwner("anna"));
+
+        Assert.Contains("1 to 3650, not \"abc\"", installer.Job!.Error?.In(Languages.English));
+        Assert.Equal("1.0.0", await client.GetStringAsync("/api/probe/version", Ct));
+        Assert.Contains("bleibt", await client.GetStringAsync("/api/probe/notes", Ct));
+        Assert.Equal("Healthy", await client.GetStringAsync("/health", Ct));
+    }
+
+    private static async Task<(bool Active, string? Error)> StateOf(HttpClient admin, string id)
+    {
+        var module = (await admin.GetFromJsonAsync<JsonElement>("/api/modules/admin", Ct))
+            .GetProperty("modules").EnumerateArray().Single(m => m.GetProperty("id").GetString() == id);
+        return (module.GetProperty("active").GetBoolean(), module.GetProperty("error").GetString());
+    }
+
     private static OperatorSettings Settings(params (string Key, string? Value)[] entries)
         => new(new ConfigurationBuilder().AddInMemoryCollection(entries.ToDictionary(e => e.Key, e => e.Value)).Build());
 
