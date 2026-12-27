@@ -3,9 +3,11 @@
 @inject ModuleFrames Frames
 @inject NavigationManager Manager
 @inject OpenFrames Open
+@inject Rights Rights
 @inject Session Session
 
-<div class="modul">
+@* "inert" nimmt eine unsichtbare Seite auch der Tastatur und Vorlesern weg. *@
+<div class="modul" hidden="@(!Frame.Visible)" inert="@(!Frame.Visible)">
     @if (_outdated || Updated)
     {
         <div class="hinweis" role="status">
@@ -44,6 +46,7 @@
     private IJSObjectReference? _channel;
     private Link? _link;
     private string? _shown;
+    private bool _hidden;
     private bool _outdated;
     private bool _failed;
     private bool _disposed;
@@ -57,13 +60,29 @@
 
     private Toolbox.Client.ModulePage Page => Frame.Page;
 
+    // Ein offener Dialog sperrte sonst auch die Seite, auf der der Nutzer jetzt ist.
+    protected override void OnParametersSet()
+    {
+        if (!Frame.Visible)
+            CloseLink(false);
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
             await AttachAsync();
-        if (_channel is not null && !_disposed && _shown != Frame.Path)
+        if (_channel is null || _disposed)
+            return;
+        if (!Frame.Visible)
         {
-            _shown = Frame.Path;
+            if (_hidden)
+                return;
+            _hidden = true;
+            await ModuleFrames.CallAsync(_channel, "hide");
+        }
+        else if (_hidden || _shown != Frame.Path)
+        {
+            (_hidden, _shown) = (false, Frame.Path);
             await ModuleFrames.CallAsync(_channel, "show", _shown);
         }
     }
@@ -134,20 +153,39 @@
     [JSInvokable]
     public Task<string?> SignInAsync() => Session.SignInAgainAsync();
 
+    /// <returns>false, wenn die Seite nicht zu sehen ist. Sie holte den Nutzer sonst von dort weg, wo er gerade ist.</returns>
     [JSInvokable]
-    public void Navigate(string path, bool replace)
-        => Manager.NavigateTo($"{ModuleFrames.AddressOf(Frame.Id)}/{path}", replace: replace);
-
-    [JSInvokable]
-    public Task<bool> OpenLinkAsync(string url)
+    public bool Navigate(string path, bool replace)
     {
+        if (Frame.Visible)
+            Manager.NavigateTo($"{ModuleFrames.AddressOf(Frame.Id)}/{path}", replace: replace);
+        return Frame.Visible;
+    }
+
+    /// <returns>Ob der Nutzer sie geöffnet hat; null, wenn die Seite nicht zu sehen ist.</returns>
+    [JSInvokable]
+    public async Task<bool?> OpenLinkAsync(string url)
+    {
+        if (!Frame.Visible)
+            return null;
         _link = new(url, new(TaskCreationOptions.RunContinuationsAsynchronously));
         StateHasChanged();
-        return _link.Answer.Task;
+        return await _link.Answer.Task;
     }
 
     [JSInvokable]
-    public void Announce(string text) => Session.Announce(text);
+    public void Announce(string text)
+    {
+        if (Frame.Visible)
+            Session.Announce(text);
+    }
+
+    [JSInvokable]
+    public void SetBusy(bool busy) => Open.SetBusy(Frame.Id, busy);
+
+    /// <summary>Der Tab ist wieder zu sehen, diese Seite aber nicht: Darf sie noch offen sein?</summary>
+    [JSInvokable]
+    public Task CheckAsync() => Rights.LoadAsync();
 
     [JSInvokable]
     public void ShowActions(IReadOnlyList<ModuleAction> actions)

@@ -188,6 +188,25 @@ public sealed class MainLayoutTests : WebTest
         Assert.Empty(images.Items);
     }
 
+    /// <summary>Ein Modul, das im Hintergrund weiterarbeitet, bekommt 401, noch bevor das Abmelden fertig ist.</summary>
+    [Fact]
+    public async Task Signing_out_does_not_lead_back_to_the_login()
+    {
+        var answer = new TaskCompletionSource();
+        Api.Delay = line => line.Contains("logout", StringComparison.Ordinal) ? answer.Task : Task.CompletedTask;
+        var session = Services.GetRequiredService<Session>();
+        var layout = RenderLoaded();
+        var before = Address;
+
+        Button(layout, "Abmelden").Click();
+        Assert.Equal("Abgemeldet", await session.SignInAgainAsync());
+        answer.SetResult();
+        layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
+
+        Assert.Equal("Abgemeldet", await session.SignInAgainAsync());
+        Assert.Equal(before, Address);
+    }
+
     [Fact]
     public async Task One_failing_state_does_not_keep_the_others()
     {

@@ -22,6 +22,7 @@ const handlers = { navigate: new Set(), theme: new Set() };
 const last = {};
 const registered = new Map();
 let nextId = 1;
+let nextBusy = 1;
 
 const connected = new Promise((resolve, reject) => {
     if (window.parent === window) {
@@ -232,6 +233,18 @@ export async function save(name, data) {
 }
 
 export const download = (path, name) => call('download', { path, name });
+
+export function busy() {
+    const token = nextBusy++;
+    let over = false;
+    call('busy', { token }).catch(() => { });
+    return () => {
+        if (over)
+            return;
+        over = true;
+        call('idle', { token }).catch(() => { });
+    };
+}
 
 export function announce(text) {
     const short = String(text).replace(/\s+/g, ' ').trim().slice(0, 200);

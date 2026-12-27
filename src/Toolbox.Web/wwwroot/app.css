@@ -216,17 +216,18 @@ code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 }
 
 /* Die Webseite eines Moduls füllt alles neben oder unter der Leiste. Scrollen soll nur sie selbst. */
-.rahmen:has(.modul) { height: 100vh; height: 100dvh; }
-.rahmen:has(.modul) > main { display: flex; flex-direction: column; max-width: none; min-height: 0; padding: 0; }
+.rahmen:has(.modul:not([hidden])) { height: 100vh; height: 100dvh; }
+.rahmen:has(.modul:not([hidden])) > main { display: flex; flex-direction: column; max-width: none; min-height: 0; padding: 0; }
 .modul { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.modul[hidden] { display: none; }
 .modul > iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }
 .modul > .hinweis { flex: none; margin: 12px; }
 .modul > .fehler { padding: 12px; }
 .modul-aktionen { display: flex; flex: none; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #B9C6C2; }
 @media (max-width: 799.98px) {
-    .rahmen:has(.modul) { display: flex; flex-direction: column; }
-    .rahmen:has(.modul) > .leiste { flex: none; }
-    .rahmen:has(.modul) > main { flex: 1; }
+    .rahmen:has(.modul:not([hidden])) { display: flex; flex-direction: column; }
+    .rahmen:has(.modul:not([hidden])) > .leiste { flex: none; }
+    .rahmen:has(.modul:not([hidden])) > main { flex: 1; }
 }
 
 .link-dialog { width: min(520px, calc(100vw - 32px)); padding: 20px; border: 1px solid #B9C6C2; border-radius: 8px; color: var(--text); }

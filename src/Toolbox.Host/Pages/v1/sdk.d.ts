@@ -86,6 +86,12 @@ export function save(name: string, data: Body): Promise<void>;
  */
 export function download(path: string, name?: string): Promise<void>;
 
+/**
+ * Meldet die Seite als beschäftigt: Wechselt der Nutzer in der Toolbox zu einer anderen Seite, arbeitet diese unsichtbar weiter, bis
+ * alle Aufrufe beendet sind. Zurück kommt die Funktion, die diesen beendet. Unsichtbar ergeben navigate, openLink und copy den Fehler 409.
+ */
+export function busy(): () => void;
+
 /** Eine Meldung für Vorleser, höchstens 200 Zeichen. */
 export function announce(text: string): void;
 

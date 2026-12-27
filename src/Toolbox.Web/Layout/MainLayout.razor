@@ -139,6 +139,7 @@
     {
         _busy = true;
         _error = null;
+        Session.SigningOut = true;
         try
         {
             await Toolbox.LogoutAsync(CancellationToken.None);
@@ -150,6 +151,7 @@
         }
         catch (ToolboxException ex)
         {
+            Session.SigningOut = false;
             _error = ex.Message;
         }
         finally
