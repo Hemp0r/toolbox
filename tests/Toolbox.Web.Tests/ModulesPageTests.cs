@@ -451,6 +451,19 @@ public sealed class ModulesPageTests : WebTest
         page.WaitForAssertion(() => Assert.True(Services.GetRequiredService<Rights>().Loaded));
     }
 
+    [Fact]
+    public void Updating_a_disabled_module_does_not_say_it_runs()
+    {
+        Install(Package(available: Update([])), Open with { Enabled = false });
+        var page = OpenPage();
+        Job(InstallStep.Starting, done: true);
+
+        Button(Row(page, "Notizen"), "Aktualisieren").Click();
+
+        page.WaitForAssertion(() => Assert.Contains(
+            "Notizen 1.1.0 ist eingespielt und bleibt abgeschaltet.", page.Find(".auftrag").TextContent));
+    }
+
     /// <summary>Ein alter Auftrag, der gut ging, ist keine Nachricht mehr.</summary>
     [Fact]
     public void Old_job_is_not_news()

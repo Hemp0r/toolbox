@@ -52,6 +52,13 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
             request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase)));
         group.MapGet("/reject", string () => throw new RejectedException("Testablehnung", 409));
         group.MapGet("/fail", string () => throw new InvalidOperationException("geheime Einzelheit"));
+        // Auch mit Methode und Body, wie bei 307.
+        group.Map("/redirect", (string to, int status, HttpContext http) =>
+        {
+            http.Response.StatusCode = status;
+            http.Response.Headers.Location = to;
+        });
+        group.MapGet("/status/{status:int}", (int status) => Results.Problem(detail: "Vom Modul", statusCode: status));
         group.MapGet("/process", () => new ProcessView(
             [.. Environment.GetEnvironmentVariables().Keys.Cast<string>().Order(StringComparer.Ordinal)],
             Environment.GetCommandLineArgs()));
@@ -141,6 +148,8 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
         });
 
         group.MapGet("/notes", (NotesDbContext db, CancellationToken ct) => db.Notes.OrderBy(n => n.Id).ToListAsync(ct));
+        group.MapDelete("/notes/{note:guid}", (Guid note, NotesDbContext db, CancellationToken ct)
+            => db.Notes.Where(n => n.Id == note).ExecuteDeleteAsync(ct));
         group.MapPost("/notes", async (HttpRequest request, NotesDbContext db, TimeProvider time, CancellationToken ct) =>
         {
             using var reader = new StreamReader(request.Body);

@@ -34,6 +34,48 @@ public sealed class MainLayoutTests : WebTest
         Assert.Subset(Links(layout, "Bereiche").ToHashSet(), new HashSet<string> { "Snippets", "Dateien", "Generatoren", "Tokens" });
     }
 
+    [Fact]
+    public void Modules_with_a_page_are_in_the_bar_by_name()
+    {
+        Api.OtherModules.AddRange(
+            [new("a1", true, Name: "Wetter", HasPage: true, Version: "1.0"), new("b2", true, Name: "Äpfel", HasPage: true, Version: "1.0")]);
+        GoTo("m/a1/berlin?tag=2");
+
+        var layout = RenderLoaded();
+
+        layout.WaitForAssertion(() => Assert.Equal(
+            ["Snippets", "Dateien", "Bilder", "Dokumente", "Generatoren", "Äpfel", "Wetter", "Tokens"], Links(layout, "Bereiche")));
+        Assert.Equal("m/a1", Link(layout, "Wetter").GetAttribute("href"));
+        Assert.Equal("Wetter", Assert.Single(layout.FindAll("nav a.active")).TextContent);
+        Assert.Equal("Wetter", layout.Find(".aktuell").TextContent);
+    }
+
+    [Fact]
+    public void Module_without_a_page_is_not()
+    {
+        Api.OtherModules.Add(new("a1", true, Name: "Wetter", Version: "1.0"));
+
+        var layout = RenderLoaded();
+
+        Assert.DoesNotContain("Wetter", Links(layout, "Bereiche"));
+    }
+
+    [Fact]
+    public async Task Bar_changes_after_an_installation()
+    {
+        var layout = RenderLoaded();
+        Assert.DoesNotContain("Wetter", Links(layout, "Bereiche"));
+
+        // Das tut die Seite "Module" nach jeder Änderung.
+        Api.OtherModules.Add(new("a1", true, Name: "Wetter", HasPage: true, Version: "1.0"));
+        await layout.InvokeAsync(Services.GetRequiredService<Rights>().LoadAsync);
+        layout.WaitForAssertion(() => Assert.Contains("Wetter", Links(layout, "Bereiche")));
+
+        Api.OtherModules.RemoveAll(m => m.Id == "a1");
+        await layout.InvokeAsync(Services.GetRequiredService<Rights>().LoadAsync);
+        layout.WaitForAssertion(() => Assert.DoesNotContain("Wetter", Links(layout, "Bereiche")));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -281,7 +323,6 @@ public sealed class MainLayoutTests : WebTest
     private static IElement Link(IRenderedComponent<MainLayout> layout, string title)
         => layout.FindAll("nav a").Single(a => a.TextContent == title);
 
-    private void GoTo(string path) => Services.GetRequiredService<NavigationManager>().NavigateTo(path);
 
     private string? _menuButton;
 

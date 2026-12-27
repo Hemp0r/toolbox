@@ -1,0 +1,126 @@
+// Baukasten für die Webseite eines Moduls. Das Paket nimmt eine eigene Kopie im Ordner "kit" neben seiner Seite mit, siehe
+// docs/modul-vertrag.md. Das SDK ist dieselbe Datei, die auch die Seite selbst lädt.
+import * as sdk from '../_toolbox/v1/sdk.js';
+
+/** Baut ein Element. Text bleibt immer Text, "on…" ist eine Funktion, null und false fallen weg. */
+export function el(tag, attributes, ...children) {
+    const element = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes ?? {})) {
+        if (value === null || value === undefined || value === false)
+            continue;
+        if (/^on/i.test(name)) {
+            if (typeof value !== 'function')
+                throw new TypeError(`„${name}“ braucht eine Funktion.`);
+            element.addEventListener(name.slice(2).toLowerCase(), value);
+        } else {
+            element.setAttribute(name, value === true ? '' : value);
+        }
+    }
+    element.append(...children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false));
+    return element;
+}
+
+/** Eine Meldung zum Einfügen. Vorleser bekommen sie sofort. */
+export function message(text, { error = false } = {}) {
+    sdk.announce(text);
+    return el('p', { class: error ? 'kit-message error' : 'kit-message' }, String(text));
+}
+
+const textOf = error => error?.detail ?? 'Das hat nicht geklappt.';
+
+/**
+ * Kopiert, was "read" liefert. Klappt es nicht, erscheinen der Text und ein zweiter Knopf: Dann ist der Text schon da, und
+ * auch strenge Browser erlauben es.
+ */
+export function copyButton(read, { label = 'Kopieren', copy = sdk.copy } = {}) {
+    const box = el('span', { class: 'kit-copy' });
+    const first = el('button', { type: 'button', class: 'kit-button', onclick: start }, label);
+    box.append(first);
+    return box;
+
+    async function start() {
+        reset();
+        first.disabled = true;
+        const text = Promise.resolve().then(read);
+        // Beide warten auf denselben Text; scheitert er, meldet ihn die zweite Stelle.
+        text.catch(() => { });
+        try {
+            // Ohne vorher zu warten, sonst zählt der Klick in Safari nicht mehr.
+            await copy(text);
+            done(first, label);
+        } catch {
+            try {
+                offer(await text);
+            } catch (error) {
+                box.append(message(textOf(error), { error: true }));
+            }
+        } finally {
+            first.disabled = false;
+        }
+    }
+
+    function offer(text) {
+        const field = el('textarea', { readonly: true, rows: 4 });
+        field.value = text;
+        const again = el('button', { type: 'button', class: 'kit-button', onclick: async () => {
+            try {
+                await copy(text);
+                reset();
+                first.focus();
+                done(first, label);
+            } catch {
+                field.focus();
+                field.select();
+            }
+        } }, 'Noch einmal kopieren');
+        box.classList.add('open');
+        box.append(el('label', { class: 'kit-field' }, 'Text zum Kopieren', field), again);
+        field.focus();
+        field.select();
+    }
+
+    function reset() {
+        box.classList.remove('open');
+        box.replaceChildren(first);
+    }
+}
+
+function done(button, label) {
+    sdk.announce('Kopiert');
+    button.textContent = 'Kopiert';
+    setTimeout(() => button.textContent = label, 2000);
+}
+
+/** Fragt an Ort und Stelle nach. Der Fokus springt auf "Abbrechen", damit zweimal Enter nichts löscht. */
+export function confirmButton(label, question, run) {
+    const box = el('span', { class: 'kit-confirm' });
+    const button = el('button', { type: 'button', class: 'kit-button danger', onclick: ask }, label);
+    box.append(button);
+    return box;
+
+    function ask() {
+        const cancel = el('button', { type: 'button', class: 'kit-button', onclick: back }, 'Abbrechen');
+        box.replaceChildren(el('span', {
+            class: 'kit-confirm', role: 'group', 'aria-label': question,
+            onkeydown: event => event.key === 'Escape' && back(),
+        }, el('span', null, question), el('button', { type: 'button', class: 'kit-button danger', onclick: confirm }, label), cancel));
+        cancel.focus();
+    }
+
+    function back() {
+        box.replaceChildren(button);
+        button.focus();
+    }
+
+    async function confirm() {
+        back();
+        button.disabled = true;
+        try {
+            await run();
+        } catch (error) {
+            box.append(message(textOf(error), { error: true }));
+        } finally {
+            button.disabled = false;
+        }
+    }
+}

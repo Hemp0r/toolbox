@@ -10,6 +10,8 @@
     <ProjectReference Include="..\..\src\Toolbox.Module\Toolbox.Module.csproj" />
     <!-- Liegt im Projekt unter "programme", weil .gitignore jeden Ordner "bin" auslässt. -->
     <None Include="programme/hallo" Link="bin/hallo" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="web/index.html;module.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Der Baukasten kommt als eigene Kopie mit ins Paket. -->
+    <None Include="../../src/Toolbox.Kit/*" Link="web/kit/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="web/**;module.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -1,8 +1,7 @@
 # Vertrag für Module im eigenen Prozess
 
-**Vorläufig.** Das ist Vertrag 1.0, so weit er steht. Es fehlt noch das JavaScript-SDK für die Webseite eines Moduls, und
-`page` zeigt die Toolbox noch nicht an: Ein Modul hat bisher nur API und Werkzeuge. Bis beides da ist, kann sich hier noch
-etwas ändern.
+**Vorläufig.** Das ist Vertrag 1.0, so weit er steht. Bis das erste Modul der Toolbox selbst so umgezogen ist, kann sich hier
+noch etwas ändern.
 
 Ein Modul im eigenen Prozess ist ein Paket: ein Programm für .NET 11 und eine Datei `module.json`. Der Kern startet es, wenn
 jemand es braucht, spricht mit ihm HTTP über einen Unix-Socket und schottet es ab. Mit `Toolbox.Module` und
@@ -147,6 +146,126 @@ dem SDK `user.HasRole("bearbeiten")`, sonst aus `Toolbox-Roles`.
 - Nach dem Installieren hat sie niemand, auch kein Admin. Das Modul muss auch ohne sie verständlich antworten.
 - Sie gelten im Browser, mit Token und für KI-Agenten, ab der nächsten Anfrage.
 - Fällt eine Rolle mit einer neuen Version weg, vergisst die Toolbox, wer sie hatte.
+
+## Webseite
+
+Mit `page` bekommt ein Modul einen Eintrag in der Leiste und die Adresse `/m/<id>`. Ein Modul nur mit Webseite braucht kein
+`run` und besteht aus drei Dateien. `module.json`:
+
+```json
+{
+  "contract": "1.0",
+  "id": "zaehler",
+  "name": "Zähler",
+  "description": "Zählt, wie oft du gedrückt hast.",
+  "version": "1.0.0",
+  "page": "web/index.html"
+}
+```
+
+`web/index.html`:
+
+```html
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zähler</title>
+</head>
+<body>
+  <button id="mehr" type="button" disabled>0</button>
+  <script type="module" src="zaehler.js"></script>
+</body>
+</html>
+```
+
+`web/zaehler.js`:
+
+```js
+import { storage } from './_toolbox/v1/sdk.js';
+
+const button = document.getElementById('mehr');
+let count = await storage.get('anzahl') ?? 0;
+button.textContent = count;
+button.addEventListener('click', async () => {
+  await storage.set('anzahl', ++count);
+  button.textContent = count;
+});
+// Erst jetzt, sonst ginge ein früher Klick verloren.
+button.disabled = false;
+```
+
+Die Seite läuft in einem iframe ohne eigene Herkunft: Sie hat weder die Sitzung des Nutzers noch Zugriff auf den Rest der
+Toolbox. Was sie braucht, erledigt für sie das SDK. Die Dateien liefert der Kern selbst, dafür startet er das Modul nicht.
+**Vertrauliches gehört nicht in den Ordner von `page`:** Jeder, der das Modul benutzen darf, kann ihn ganz lesen.
+
+### Was die Seite nicht darf
+
+- Skripte und Stile kommen aus Dateien des Pakets. Stile dürfen auch in der Seite stehen, Skripte nicht, auch nicht als
+  `onclick="…"`. `eval` geht nicht, WebAssembly schon.
+- Nichts von anderen Adressen laden, auch keine Schriften und Bilder. Bibliotheken gehören ins Paket.
+- `fetch`, Cookies, `localStorage`, `indexedDB`, neue Fenster und weitere iframes gehen nicht. Dafür ist das SDK da.
+- Ein `<form>` darf es geben, sein `submit` verarbeitet das Skript mit `preventDefault()`.
+- Ein Link mit `download` geht in Safari nicht, `save()` geht überall.
+- Tickets für die Dateien gelten 8 Stunden. Lädt die Seite danach noch eigene Dateien nach, nimmt sie `file()`.
+
+### SDK
+
+Es liegt neben der Seite unter `_toolbox/v1/sdk.js`, mit Typen in `_toolbox/v1/sdk.d.ts`, und gehört nicht ins Paket. Fehler
+sind ein `ToolboxError` mit `status`, `detail` (für Menschen) und manchmal `retryAfter` in Sekunden. Status 0 heißt: keine
+Verbindung.
+
+| Funktion | |
+|---|---|
+| `api.get(pfad)`, `delete`, `post(pfad, inhalt)`, `put`, `patch` | die eigene API, ab `/api/<id>/`, Pfade ohne Schrägstrich am Anfang. Ergibt eine `Response`; ein Status ab 300 wird zum Fehler. Ein gewöhnliches Objekt geht als JSON hinaus. Höchstens 30 MB, 32 Anfragen zugleich, weitere warten |
+| `api.upload(pfad, datei, { onProgress })` | mit `POST` und Fortschritt |
+| `api.stream(pfad)` | die Antwort kommt Stück für Stück, höchstens 4 zugleich, höchstens 10 Minuten |
+| `file(pfad)` | eine Datei des Pakets als `ArrayBuffer`, etwa WebAssembly |
+| `worker(pfad)` | ein klassischer Worker aus einer Datei ohne `import` |
+| `user` | Versprechen auf `{ name, roles }`, nur für die Anzeige. Rechte prüft das Backend |
+| `navigate(pfad, { replace })` | wechselt zur Unterseite `/m/<id>/<pfad>`. Danach kommt `navigate`, wie auch bei „Zurück“ |
+| `on('navigate', …)`, `on('theme', …)` | den letzten Stand gibt es sofort. Zurück kommt das Abmelden |
+| `openLink(adresse)` | zeigt dem Nutzer die Adresse und öffnet sie nach seinem Klick in einem neuen Tab |
+| `storage.get`, `set`, `remove` | Einstellungen in diesem Browser, je Nutzer, zusammen 64 KB. Nichts Vertrauliches |
+| `draft.get()`, `draft.set(text)` | ein ungespeicherter Text bis 1 MB. Übersteht Seitenwechsel und neue Anmeldung |
+| `copy(text)` | siehe unten |
+| `save(name, inhalt)` | speichert eine Datei beim Nutzer |
+| `announce(text)` | Meldung für Vorleser, höchstens 200 Zeichen |
+| `actions.register(id, name, lauf)` | ein Knopf über der Seite, höchstens 10. Zurück kommt das Entfernen |
+
+- Alle Anfragen nehmen `headers` (nur `Content-Type` und `Accept`) und `signal` zum Abbrechen. Verlässt der Nutzer die Seite,
+  bricht die Toolbox laufende Anfragen ab.
+- Weiterleitungen gehen nicht, sie werden zu einem Fehler 502. Von den Kopfzeilen der Antwort kommen `Content-Type`,
+  `Content-Disposition`, `Content-Language`, `ETag`, `Last-Modified` und `Retry-After` an.
+- Meldet sich im selben Browser jemand anderes an, bekommt die offene Seite 409, und die Toolbox lädt sie für ihn neu.
+- Ist die Sitzung zu Ende, führt die Toolbox zur Anmeldung und zurück auf dieselbe Unterseite. Der Aufruf bleibt solange offen.
+- **Kopieren in Safari** geht nur direkt im Klick. Muss der Text erst geladen werden, übergib das Versprechen, statt darauf zu
+  warten: `copy(api.get('text').then(antwort => antwort.text()))`.
+- Nach einem Update des Moduls lädt eine offene Seite nicht von selbst neu. Der Nutzer sieht einen Hinweis.
+
+### Baukasten
+
+Knöpfe, Felder, Listen, Meldungen und Rückfragen, die aussehen wie in der Toolbox, liegen in `src/Toolbox.Kit`. Das Paket
+nimmt sie als eigene Kopie mit, dann ändert ein Update der Toolbox nichts daran. Der Ordner muss `kit` heißen und neben der
+Seite liegen:
+
+```xml
+<None Include="…/Toolbox.Kit/*" Link="web/kit/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+```
+
+`kit.css` bringt die Klassen mit, `kit.js` vier Funktionen: `el` baut Elemente, und Text darin bleibt immer Text. `copyButton`
+kopiert und zeigt sonst den Text mit einem zweiten Knopf. `confirmButton` fragt vorher nach. `message` zeigt eine Meldung und
+liest sie vor. Wie das zusammenspielt, zeigt `tests/Toolbox.TestPackage/web`.
+
+### Was offen bleibt
+
+- Eine Seite kann den Browser des Nutzers belasten.
+- Kleine Datenmengen könnte sie womöglich doch hinausschicken, über Namensauflösung oder WebRTC. Kein Browser sperrt das
+  zuverlässig.
+- Browser von vor 2023 sagen der Toolbox nicht, woher eine Anfrage kommt. Dort kann eine Seite über Bilder und Skripte lesende
+  Anfragen an die Toolbox auslösen, die Antwort aber nicht lesen.
+- Sie kann aussehen wie die Toolbox selbst. Passwörter fragt die Toolbox nie auf einer Seite ab.
 
 ## Interne Aufrufe
 

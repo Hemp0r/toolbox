@@ -126,6 +126,8 @@ internal sealed class PackageWriter(string folder, PackageLimits limits, Func<st
                     throw new PackageException("Entpackt ist es zu groß.");
                 await file.WriteAsync(buffer.AsMemory(0, read), ct);
             }
+            // Sonst stünde nach einem Stromausfall vielleicht eine leere Datei im Paket.
+            file.Flush(flushToDisk: true);
         }
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(path, executable(name) ? Executable : Readable);

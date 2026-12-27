@@ -6,6 +6,7 @@ using Toolbox.Host.Endpoints;
 using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
+using Toolbox.Host.Pages;
 using Toolbox.Host.Processes;
 using Toolbox.Host.Share;
 
@@ -60,6 +61,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck<ModuleHealth>("modules");
 builder.Services.AddSingleton<IHeavyWork, HeavyWork>();
+builder.Services.AddSingleton<PageTickets>();
 builder.Services.AddModuleProcesses(new ProcessStarter(File.Exists(starter) ? starter : null, protection));
 builder.Services.AddModulePackages(
     storage, config["Modules:Packages"], config.GetValue("Modules:AllowUpload", false));
@@ -82,14 +84,23 @@ app.Use((context, next) =>
     var api = context.Request.Path.StartsWithSegments("/api");
     context.Response.OnStarting(() =>
     {
+        if (PageEndpoints.IsFile(context))
+        {
+            PageEndpoints.SetHeaders(context);
+            return Task.CompletedTask;
+        }
         // Ohne Angabe behält Cloudflare Adressen wie *.js von sich aus, auch Fehler und Weiterleitungen.
         if (api || context.Response.Headers.CacheControl.Count == 0)
             context.Response.Headers.CacheControl = "no-store";
         if (api)
+        {
             context.Response.Headers.XContentTypeOptions = "nosniff";
+            // WebKit schickt auch dann das Cookie mit, wenn ein Modul seinen iframe hierhin lenkt.
+            context.Response.Headers.TryAdd("Content-Security-Policy", "frame-ancestors 'none'");
+        }
         // Direkt im Browser geöffnet, liefe eine HTML-Antwort des Moduls sonst mit der Sitzung des Nutzers.
         if (context.GetEndpoint()?.Metadata.GetMetadata<ModuleRoute>() is { Isolated: true })
-            context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
+            context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; frame-ancestors 'none'";
         return Task.CompletedTask;
     });
     return next(context);
@@ -105,6 +116,7 @@ app.UseAuthorization();
 app.MapCoreEndpoints();
 app.MapModuleEndpoints();
 app.MapPackageEndpoints();
+app.MapPageEndpoints();
 app.MapTokenEndpoints();
 app.MapConnectEndpoints();
 app.MapToolboxMcp();

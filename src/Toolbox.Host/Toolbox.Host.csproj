@@ -13,5 +13,7 @@
          bekämen Module sie als gemeinsame Bibliotheken. -->
     <ProjectReference Include="..\Toolbox.Web\Toolbox.Web.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" ExcludeAssets="all" />
     <Compile Include="..\Toolbox.Web\Areas.cs" Link="Endpoints\Areas.cs" />
+    <!-- Das SDK für Modulseiten, eine Fassung je Hauptversion des Vertrags. -->
+    <EmbeddedResource Include="Pages/v1/sdk.js;Pages/v1/sdk.d.ts" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

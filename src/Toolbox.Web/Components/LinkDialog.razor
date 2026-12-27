@@ -1,0 +1,40 @@
+@* Zeigt die ganze Adresse, bevor ein Modul den Nutzer dorthin schickt. *@
+@inject ModuleFrames Frames
+
+<dialog class="link-dialog" aria-labelledby="link-titel" @ref="_dialog" @onclose="() => OnClose.InvokeAsync(_opened)">
+    <h2 id="link-titel">Diese Seite öffnen?</h2>
+    <p><bdi>@ModuleName</bdi> möchte dich hierhin schicken:</p>
+    <p class="umbrechen"><bdi>@Url</bdi></p>
+    <div class="knoepfe">
+        <button type="button" class="knopf-rand" @onclick="CloseAsync">Abbrechen</button>
+        <a class="knopf" href="@Url" target="_blank" rel="noopener noreferrer" @onclick="OpenAsync">Öffnen</a>
+    </div>
+</dialog>
+
+@code {
+    private ElementReference _dialog;
+    private bool _opened;
+
+    [Parameter, EditorRequired]
+    public required string ModuleName { get; set; }
+
+    /// <summary>Wie der Browser sie liest. Geprüft hat sie frame.js.</summary>
+    [Parameter, EditorRequired]
+    public required string Url { get; set; }
+
+    /// <summary>Ob der Nutzer sie geöffnet hat.</summary>
+    [Parameter]
+    public EventCallback<bool> OnClose { get; set; }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+        => firstRender ? Frames.ShowDialogAsync(_dialog) : Task.CompletedTask;
+
+    // Den neuen Tab öffnet der Browser über den Link selbst.
+    private Task OpenAsync()
+    {
+        _opened = true;
+        return CloseAsync();
+    }
+
+    private Task CloseAsync() => Frames.CloseDialogAsync(_dialog);
+}

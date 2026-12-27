@@ -39,7 +39,7 @@
                 <legend>Module</legend>
                 @foreach (var module in _modules)
                 {
-                    <label @key="module"><input type="checkbox" checked="@_chosen.Contains(module)" @onchange="e => Choose(module, e.Value is true)" />@ModuleNames.Title(module)</label>
+                    <label @key="module.Id"><input type="checkbox" checked="@_chosen.Contains(module.Id)" @onchange="e => Choose(module.Id, e.Value is true)" /><bdi>@module.Title()</bdi></label>
                 }
             </fieldset>
             @if (_agent)
@@ -120,7 +120,7 @@
     private McpInfo? _mcp;
 
     /// <summary>Alle aktiven Module; null, solange sie unbekannt sind.</summary>
-    private List<string>? _modules;
+    private List<ModuleInfo>? _modules;
     private readonly HashSet<string> _chosen = [];
     private string? _loadError;
     private string? _createError;
@@ -153,9 +153,9 @@
     {
         _mcp = await Toolbox.GetMcpInfoAsync(CancellationToken.None);
         var modules = await Toolbox.GetModulesAsync(CancellationToken.None);
-        _modules = [.. modules.Where(m => m.Active).Select(m => m.Id)];
+        _modules = [.. modules.Where(m => m.Active)];
         if (_modules is [var only])
-            _chosen.Add(only);
+            _chosen.Add(only.Id);
         // Das Formular muss nicht auf die Liste warten.
         StateHasChanged();
     }
@@ -175,7 +175,7 @@
 
         var name = _name;
         var access = !_agent ? TokenAccess.Api : _write ? TokenAccess.AgentWrite : TokenAccess.AgentRead;
-        string[] modules = [.. _modules!.Where(_chosen.Contains)];
+        string[] modules = [.. _modules!.Select(m => m.Id).Where(_chosen.Contains)];
         if (modules.Length == 0)
         {
             _createError = "Bitte mindestens ein Modul wählen.";
@@ -228,7 +228,7 @@
     private string Info(TokenInfo token)
     {
         var now = Time.GetLocalNow();
-        var modules = string.Join(", ", token.Modules.Select(ModuleNames.Title));
+        var modules = string.Join(", ", token.Modules.Select(id => _modules?.FirstOrDefault(m => m.Id == id)?.Title() ?? ModuleNames.Title(id)));
         var access = token.Access switch
         {
             TokenAccess.AgentRead => "KI-Agent, nur lesen, ",

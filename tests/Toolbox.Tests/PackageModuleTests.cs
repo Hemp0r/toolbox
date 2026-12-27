@@ -38,7 +38,7 @@ public sealed class PackageModuleTests : IDisposable
             var starts = _factory.ModuleStarts;
             var response = await client.GetAsync("/api/probe/ping", Ct);
             Assert.Equal(expected, (int)response.StatusCode);
-            Assert.Equal("sandbox; default-src 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+            Assert.Equal("sandbox; default-src 'none'; frame-ancestors 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
             if (expected == 200)
                 Assert.Equal("pong", await response.Content.ReadAsStringAsync(Ct));
             else
@@ -89,7 +89,7 @@ public sealed class PackageModuleTests : IDisposable
         Assert.Equal("a.html", response.Content.Headers.ContentDisposition!.FileName);
         Assert.Equal("no-store", response.Headers.CacheControl!.ToString());
         Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
-        Assert.Equal("sandbox; default-src 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
+        Assert.Equal("sandbox; default-src 'none'; frame-ancestors 'none'", Assert.Single(response.Headers.GetValues("Content-Security-Policy")));
         // Der Kern selbst darf hier seine Sitzung verlängern.
         Assert.DoesNotContain(
             response.Headers.NonValidated.Where(header => header.Key == "Set-Cookie").SelectMany(header => header.Value),

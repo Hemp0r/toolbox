@@ -24,6 +24,11 @@ public sealed class ModuleForwarder(
     // Sonst hielte ein offener Stream das Ende der Toolbox 30 Sekunden auf. Kurze Antworten ohne Länge kommen noch durch.
     private static readonly TimeSpan StreamEndsWithin = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// Setzt der Rahmen bei Anfragen, die er für die Webseite eines Moduls stellt. Darin steht der Nutzer, für den sie offen ist.
+    /// </summary>
+    public const string PageHeader = "Toolbox-Page";
+
     /// <summary>Gelten nur für die einzelne Verbindung.</summary>
     private static readonly HashSet<string> ConnectionHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -56,6 +61,14 @@ public sealed class ModuleForwarder(
         if (!target.StartsWith('/'))
         {
             await ProblemAsync(http, StatusCodes.Status400BadRequest, "Diese Form der Adresse geht hier nicht.");
+            return;
+        }
+        // In einem anderen Fenster hat sich jemand anderes angemeldet. Was diese Seite speichert, gehörte sonst ihm.
+        if (Guid.TryParse(http.Request.Headers[PageHeader], out var user)
+            && http.User.FindFirst(ToolboxClaims.UserId)?.Value is { } current && Guid.Parse(current) != user)
+        {
+            await ProblemAsync(
+                http, StatusCodes.Status409Conflict, "In diesem Browser ist jetzt jemand anderes angemeldet. Lade die Seite neu.");
             return;
         }
         if (http.Request.ContentLength > ModuleProtocol.MaxBodyBytes)
@@ -181,6 +194,15 @@ public sealed class ModuleForwarder(
         HttpContext http, InstalledModule module, ModuleLease lease, HttpResponseMessage response,
         CancellationTokenSource limit, CancellationToken ct)
     {
+        // Der Browser folgte beim Hochladen von selbst, bei 307 mit Methode, Body und Cookie. Das Modul löste so als der Nutzer
+        // Anfragen an den Kern aus.
+        if ((int)response.StatusCode is >= 300 and < 400 && response.StatusCode != HttpStatusCode.NotModified
+            && http.Request.Headers.ContainsKey(PageHeader))
+        {
+            await ProblemAsync(http, StatusCodes.Status502BadGateway, "Das Modul wollte weiterleiten. Auf seiner Webseite geht das nicht.");
+            return;
+        }
+
         http.Response.StatusCode = (int)response.StatusCode;
         foreach (var (name, values) in response.Headers.NonValidated.Concat(response.Content.Headers.NonValidated))
             // Andere Zeichen nimmt Kestrel nicht an, dann scheiterte die ganze Antwort.

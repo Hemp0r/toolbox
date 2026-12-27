@@ -15,7 +15,8 @@ public static class Website
     private const string ContentSecurityPolicy =
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; "
         + "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; "
-        + "frame-ancestors 'none'";
+        // Die Seiten der Module. So können sie sich auch nicht selbst zu einer fremden Adresse schicken.
+        + "frame-src 'self'; frame-ancestors 'none'";
 
     // Die Seiten selbst wählt Blazor im Browser. Nur bekannte Bereiche, damit Unbekanntes ein 404 bleibt. Welche
     // Werkzeuge ein Bereich hat, weiß der Kern nicht; ohne Punkt im Namen ist es zumindest keine Datei.
@@ -25,6 +26,8 @@ public static class Website
         .. Areas.All.Where(area => area.Path.Length > 0).Select(area => $"/{area.Path}/{{tool:regex(^[a-z0-9-]+$)}}"),
         "/connect",
         "/setup",
+        // Ob es das Modul gibt, sagt die Seite.
+        "/m/{id:regex(^[a-z][a-z0-9]*$)}/{**path}",
     ];
 
     /// <summary>Ob die Anfrage einer Datei der Webseite gilt und keiner Seite.</summary>

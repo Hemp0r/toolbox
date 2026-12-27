@@ -12,6 +12,7 @@ using Toolbox.Host.Data;
 using Toolbox.Host.Endpoints;
 using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
+using Toolbox.Host.Pages;
 
 namespace Toolbox.Host.Auth;
 
@@ -145,7 +146,7 @@ public static class AuthSetup
         // Dateien der Webseite erneuern nie: mit einem Cookie darin dürfte sie auch der Browser nicht behalten.
         options.Events.OnCheckSlidingExpiration = context =>
         {
-            context.ShouldRenew = !Website.IsFile(context.HttpContext);
+            context.ShouldRenew = !Website.IsFile(context.HttpContext) && !PageEndpoints.IsFile(context.HttpContext);
             return Task.CompletedTask;
         };
         options.Events.OnValidatePrincipal = async context =>

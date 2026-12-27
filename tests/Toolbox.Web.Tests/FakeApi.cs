@@ -29,6 +29,11 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 
     public List<ModuleInfo> OtherModules { get; } = [];
 
+    /// <summary>Die Webseiten von Modulen. Fehlt eine, antwortet die Toolbox mit <see cref="NoPage"/>.</summary>
+    public Dictionary<string, ModulePage> ModulePages { get; } = [];
+
+    public HttpStatusCode NoPage { get; set; } = HttpStatusCode.NotFound;
+
     public McpInfo Mcp { get; set; } = new(true, 8081);
 
     /// <summary>Damit antwortet jede schreibende Anfrage.</summary>
@@ -120,6 +125,8 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("GET", ["api", "me"]) => Json(User),
             ("GET", ["api", "modules"]) => Json(OtherModules.Prepend(Module)),
             ("GET", ["api", "modules", "admin"]) => User.Admin || User.Setup ? Json(Overview) : Problem(HttpStatusCode.Forbidden),
+            ("GET", ["api", "modules", var module, "page"])
+                => ModulePages.TryGetValue(module, out var page) ? Json(page) : Problem(NoPage),
             ("POST", ["api", "modules", "setup"]) => CompleteSetup(),
             ("PUT", ["api", "modules", var module, "access"]) => SetRules(module, body),
             ("POST", ["api", "modules", "uploads"]) => Json(new CreatedPackageUpload(PackageId), HttpStatusCode.Created),

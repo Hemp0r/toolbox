@@ -12,7 +12,7 @@ public sealed partial class WebsiteTests : IDisposable
     private const string Policy =
         "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; "
         + "font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self'; "
-        + "frame-ancestors 'none'";
+        + "frame-src 'self'; frame-ancestors 'none'";
 
     private readonly ToolboxFactory _factory = new();
 
@@ -25,6 +25,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/tokens", "%2Ftokens")]
     [InlineData("/tokens?a=b", "%2Ftokens%3Fa%3Db")]
     [InlineData("/bilder/groesse", "%2Fbilder%2Fgroesse")]
+    [InlineData("/m/neu/a/b.c?d=e", "%2Fm%2Fneu%2Fa%2Fb.c%3Fd%3De")]
     [InlineData("/connect?port=54321&name=a%20b", "%2Fconnect%3Fport%3D54321%26name%3Da%2520b")]
     public async Task Page_without_session_redirects_to_login_and_back(string path, string returnUrl)
     {
@@ -45,6 +46,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/module")]
     [InlineData("/setup")]
     [InlineData("/connect")]
+    [InlineData("/m/neu")]
+    [InlineData("/m/neu/a/b.c")]
     public async Task Page_with_session_is_html(string path)
     {
         var client = await _factory.CreateSessionClient("anna");
@@ -78,6 +81,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/module")]
     [InlineData("/setup")]
     [InlineData("/connect")]
+    [InlineData("/m/neu")]
+    [InlineData("/m/neu/a/b.c")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]
     [InlineData("/Toolbox.Web.styles.css")]
@@ -135,6 +140,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/module")]
     [InlineData("/setup")]
     [InlineData("/connect")]
+    [InlineData("/m/neu")]
+    [InlineData("/m/neu/a/b.c")]
     public async Task Page_with_token_is_forbidden(string path)
     {
         var client = await _factory.CreateTokenClient("anna", "good");
@@ -246,6 +253,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/module")]
     [InlineData("/setup")]
     [InlineData("/connect")]
+    [InlineData("/m/neu")]
+    [InlineData("/m/neu/a/b.c")]
     public async Task Pages_answer_head_requests(string path)
     {
         var head = new HttpRequestMessage(HttpMethod.Head, path);
@@ -280,6 +289,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/module")]
     [InlineData("/setup")]
     [InlineData("/connect")]
+    [InlineData("/m/neu")]
+    [InlineData("/m/neu/a/b.c")]
     [InlineData("/index.html")]
     [InlineData("/app.css")]
     [InlineData(Script)]

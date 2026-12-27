@@ -35,6 +35,7 @@ internal sealed record Problem(string? Detail = null, Dictionary<string, string[
     JsonSerializerDefaults.Web, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(Me))]
 [JsonSerializable(typeof(IReadOnlyList<ModuleInfo>))]
+[JsonSerializable(typeof(ModulePage))]
 [JsonSerializable(typeof(ModuleOverview))]
 [JsonSerializable(typeof(ModuleRules))]
 [JsonSerializable(typeof(CompleteSetupRequest))]

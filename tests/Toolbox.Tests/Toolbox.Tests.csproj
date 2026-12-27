@@ -8,48 +8,11 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="xunit.v3" />
-    <ProjectReference Include="..\..\src\Toolbox.Client\Toolbox.Client.csproj" />
-    <ProjectReference Include="..\..\src\Toolbox.Host\Toolbox.Host.csproj" />
-    <ProjectReference Include="..\..\src\Toolbox.Module\Toolbox.Module.csproj" />
-    <!-- Läuft im Testprozess mit und liegt als Paket in package-src, siehe CopyPackage. -->
-    <ProjectReference Include="..\Toolbox.TestPackage\Toolbox.TestPackage.csproj" />
     <!-- Steht für eine Bibliothek, die der Kern selbst mitbringt. -->
     <ProjectReference Include="..\Microsoft.Extensions.KernelShared\Microsoft.Extensions.KernelShared.csproj" />
     <Using Include="Xunit" />
     <None Include="bilder/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- Module, die nur zur Laufzeit geladen werden. Was unter src/Modules liegt, kommt von selbst dazu. -->
-  <ItemGroup>
-    <ModuleProject Include="..\Toolbox.TestModule\Toolbox.TestModule.csproj" />
-    <ModuleProject Include="..\..\src\Modules\*\*.csproj" />
-    <ProjectReference Include="@(ModuleProject)" ReferenceOutputAssembly="false" />
-  </ItemGroup>
-
-  <!-- Läuft je Modulprojekt einmal und kopiert dessen Ausgabe nach module-src/<projekt>/. -->
-  <Target Name="CopyModules" AfterTargets="Build" Outputs="%(ModuleProject.Identity)">
-    <PropertyGroup>
-      <_ModuleTarget>$(OutDir)module-src/%(ModuleProject.Filename)/</_ModuleTarget>
-    </PropertyGroup>
-    <MSBuild Projects="%(ModuleProject.Identity)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
-      <Output TaskParameter="TargetOutputs" PropertyName="_ModuleAssembly" />
-    </MSBuild>
-    <ItemGroup>
-      <_ModuleFile Remove="@(_ModuleFile)" />
-      <_ModuleFile Include="$([System.IO.Path]::GetDirectoryName('$(_ModuleAssembly)'))/**/*" />
-    </ItemGroup>
-    <RemoveDir Directories="$(_ModuleTarget)" />
-    <Copy SourceFiles="@(_ModuleFile)" DestinationFiles="@(_ModuleFile->'$(_ModuleTarget)%(RecursiveDir)%(Filename)%(Extension)')" />
-  </Target>
-
-  <!-- Das Testpaket mit allem, was dazugehört, als Vorlage für installierte Module. -->
-  <Target Name="CopyPackage" AfterTargets="Build">
-    <MSBuild Projects="..\Toolbox.TestPackage\Toolbox.TestPackage.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
-      <Output TaskParameter="TargetOutputs" PropertyName="_PackageAssembly" />
-    </MSBuild>
-    <ItemGroup>
-      <_PackageFile Include="$([System.IO.Path]::GetDirectoryName('$(_PackageAssembly)'))/**/*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(_PackageFile)" DestinationFiles="@(_PackageFile->'$(OutDir)package-src/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
-  </Target>
+  <Import Project="..\Testmodule.targets" />
 </Project>

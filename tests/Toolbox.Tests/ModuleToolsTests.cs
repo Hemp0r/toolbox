@@ -53,9 +53,9 @@ public sealed class ModuleToolsTests : IDisposable
         Assert.Equal("agent", Text(await Call(agent, "probe_caller")));
         Assert.Equal("""{"text":"Größe von „ä“","count":1}""", Text(await Call(agent, "probe_add", ("text", "ä"))));
         await Call(agent, "probe_add", ("text", "zwei"));
-        // Wie im Kern wird aus jedem Text ein eigener Abschnitt.
+        // Wie im Kern wird aus jedem Text ein eigener Abschnitt. Die Reihenfolge ist in derselben Millisekunde zufällig.
         Assert.Equal(["ä", "zwei"],
-            (await Call(agent, "probe_list")).Content.Select(block => Assert.IsType<TextContentBlock>(block).Text));
+            (await Call(agent, "probe_list")).Content.Select(block => Assert.IsType<TextContentBlock>(block).Text).Order());
         Assert.Single((await Call(agent, "probe_list", ("max", 1))).Content);
         var nothing = await Call(agent, "probe_nothing");
         Assert.Empty(nothing.Content);
