@@ -53,7 +53,7 @@ public sealed class ImageUpdates(
 
     private async Task UpdateAsync(ImagePackage package, CancellationToken ct)
     {
-        var prepared = await store.PrepareAsync(package.File, PackageSource.Image, ct);
+        var prepared = await store.PrepareAsync(package.File, PackageSource.Image, NetworkReach.Anywhere, ct);
         Task job;
         while (true)
             try

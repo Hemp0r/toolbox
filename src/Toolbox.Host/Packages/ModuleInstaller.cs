@@ -112,7 +112,7 @@ public sealed class ModuleInstaller(
     {
         try
         {
-            Check(new PreparedPackage("", manifest, source, content), catalog.Find(manifest.Id)?.Installed is not null);
+            Check(new PreparedPackage("", manifest, source, content, NetworkReach.Internet), catalog.Find(manifest.Id)?.Installed is not null);
             return null;
         }
         catch (RejectedException ex)
@@ -372,7 +372,7 @@ public sealed class ModuleInstaller(
             package.Folder, package.Manifest.Downloads, InstalledModules.Arch,
             limits with { UnpackedBytes = limits.UnpackedBytes - files.Sum(file => file.Length), Files = limits.Files - files.Length },
             // Nicht aus einem beschädigten Paket.
-            catalog.Find(package.Manifest.Id) is { Installed: { Manifest: not null } installed } ? installed.PackageFolder : null, ct);
+            catalog.Find(package.Manifest.Id) is { Installed: { Manifest: not null } installed } ? installed.PackageFolder : null, package.Reach, ct);
     }
 
     /// <summary>Bringt die Daten auf den neuen Stand und startet das Modul zur Probe.</summary>

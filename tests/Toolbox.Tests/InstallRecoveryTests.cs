@@ -194,7 +194,7 @@ public sealed class InstallRecoveryTests : IDisposable
 
     private PreparedPackage Prepare(ToolboxFactory factory, string version, int dataVersion = 1)
         => factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
-            TestPackages.Zip(Path.Combine(_temp, "zips"), "neu", version, dataVersion), PackageSource.Image, Ct).GetAwaiter().GetResult();
+            TestPackages.Zip(Path.Combine(_temp, "zips"), "neu", version, dataVersion), PackageSource.Image, NetworkReach.Anywhere, Ct).GetAwaiter().GetResult();
 
     private static void CopyFolder(string from, string to)
     {

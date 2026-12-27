@@ -28,7 +28,7 @@ public sealed class FirstInstall(
                 // Zuerst, denn ohne Regel dürfte niemand das Modul benutzen, und nach dem Umschalten holte sie keiner mehr nach.
                 await AllowEveryoneAsync(manifest.Id, ct);
                 AfterStep?.Invoke("rule");
-                package = await store.PrepareAsync(file, PackageSource.Image, ct);
+                package = await store.PrepareAsync(file, PackageSource.Image, NetworkReach.Anywhere, ct);
                 AfterStep?.Invoke("unpacked");
                 Install(package);
                 logger.LogInformation("Module {ModuleId} {Version} installed from the image", manifest.Id, manifest.Version);

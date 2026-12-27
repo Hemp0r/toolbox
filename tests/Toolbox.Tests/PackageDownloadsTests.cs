@@ -52,9 +52,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         await _server.StartAsync(Ct);
         _url = _server.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()
             .Replace("127.0.0.1", "localhost");
-        var handler = HttpsDownload.CreateHandler();
-        handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
-        _http = new HttpsDownload(handler, _clock);
+        _http = FakeCatalog.CreateDownload(_clock);
         _downloads = new PackageDownloads(_http);
     }
 
@@ -206,7 +204,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         };
         var file = what.Contains("zip") ? "tool.zip" : "tool.tar.gz";
         var refused = await Assert.ThrowsAsync<PackageException>(() => _downloads.AddAsync(
-            Package, [Offer(file, content)], "amd64", new PackageLimits(UnpackedBytes: 50_000, Files: 10), null, Ct));
+            Package, [Offer(file, content)], "amd64", new PackageLimits(UnpackedBytes: 50_000, Files: 10), null, NetworkReach.Anywhere, Ct));
         Assert.Contains("tool", refused.Message);
         AssertNothingLeft();
         Assert.False(File.Exists(Path.Combine(Package, "bin", "x")));
@@ -226,7 +224,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         var one = Offer("a.zip", Zip(("x", new string('0', 600))), "eins");
         var two = Offer("b.zip", Zip(("x", new string('0', 600))), "zwei");
         await Assert.ThrowsAsync<PackageException>(() => _downloads.AddAsync(
-            Package, [one, two], "amd64", new PackageLimits(UnpackedBytes: 1000), null, Ct));
+            Package, [one, two], "amd64", new PackageLimits(UnpackedBytes: 1000), null, NetworkReach.Anywhere, Ct));
         await Add(one, two);
         Assert.True(File.Exists(Path.Combine(Package, "bin", "zwei", "x")));
     }
@@ -252,7 +250,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         Directory.Move(Package, before);
         Directory.CreateDirectory(Package);
 
-        await _downloads.AddAsync(Package, [download], "amd64", new PackageLimits(), before, Ct);
+        await _downloads.AddAsync(Package, [download], "amd64", new PackageLimits(), before, NetworkReach.Anywhere, Ct);
         Assert.Single(_requests);
         Assert.Equal("hallo", await File.ReadAllTextAsync(Path.Combine(Program, "sub", "x"), Ct));
         if (!OperatingSystem.IsWindows())
@@ -265,7 +263,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
             Directory.CreateDirectory(Package);
             if (next == download)
                 File.CreateSymbolicLink(Path.Combine(before, "bin", "tool", "link"), "/etc/passwd");
-            await _downloads.AddAsync(Package, [next], "amd64", new PackageLimits(), before, Ct);
+            await _downloads.AddAsync(Package, [next], "amd64", new PackageLimits(), before, NetworkReach.Anywhere, Ct);
             Assert.False(File.Exists(Path.Combine(Program, "link")));
         }
         Assert.Equal(3, _requests.Count);
@@ -282,7 +280,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
             await Task.Delay(Timeout.Infinite, http.RequestAborted).ContinueWith(_ => { }, TaskScheduler.Default);
         };
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => _downloads.AddAsync(Package, [download], "amd64", new PackageLimits(), null, stop.Token));
+            () => _downloads.AddAsync(Package, [download], "amd64", new PackageLimits(), null, NetworkReach.Anywhere, stop.Token));
         AssertNothingLeft();
     }
 
@@ -293,7 +291,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
     }
 
     private Task Add(params ModuleDownload[] downloads)
-        => _downloads.AddAsync(Package, downloads, "amd64", new PackageLimits(), null, Ct);
+        => _downloads.AddAsync(Package, downloads, "amd64", new PackageLimits(), null, NetworkReach.Anywhere, Ct);
 
     private async Task<PackageException> Refused(ModuleDownload download)
     {

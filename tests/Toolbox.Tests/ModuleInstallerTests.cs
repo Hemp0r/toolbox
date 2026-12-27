@@ -427,7 +427,7 @@ public sealed class ModuleInstallerTests : IDisposable
         var server = new ProgramServer();
         using var factory = new ToolboxFactory
         {
-            ReplaceServices = services => services.AddSingleton(new HttpsDownload(server, TimeProvider.System)),
+            ReplaceServices = services => services.AddSingleton(new HttpsDownload(server, server, TimeProvider.System)),
         };
         var client = await factory.CreateSessionClient("anna");
         var installer = factory.Services.GetRequiredService<ModuleInstaller>();
@@ -478,7 +478,7 @@ public sealed class ModuleInstallerTests : IDisposable
                         ["url"] = "https://example.com/tool", ["size"] = 5,
                         ["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("hallo"u8)),
                     });
-            }), PackageSource.Image, Ct);
+            }), PackageSource.Image, NetworkReach.Anywhere, Ct);
     }
 
     private sealed class ProgramServer : HttpMessageHandler
@@ -530,7 +530,7 @@ public sealed class ModuleInstallerTests : IDisposable
         for (var i = 0; i < 500 && processes.StateOf("neu") != ModuleState.Starting; i++)
             await Task.Delay(10, Ct);
         var package = await factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
-            TestPackages.Zip(_zips, "neu", "1.1.0", 2), PackageSource.Image, Ct);
+            TestPackages.Zip(_zips, "neu", "1.1.0", 2), PackageSource.Image, NetworkReach.Anywhere, Ct);
         var installer = factory.Services.GetRequiredService<ModuleInstaller>();
         var update = installer.Update(package, Anna);
         gate.SetResult();
@@ -553,7 +553,7 @@ public sealed class ModuleInstallerTests : IDisposable
         string version, int? dataVersion = 1, string id = "neu", string content = "",
         PackageSource source = PackageSource.Image, Action<JsonObject>? manifest = null)
         => _factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
-            TestPackages.Zip(_zips, id, version, dataVersion, content, manifest), source, Ct);
+            TestPackages.Zip(_zips, id, version, dataVersion, content, manifest), source, NetworkReach.Anywhere, Ct);
 
     private async Task Done(Task job)
     {

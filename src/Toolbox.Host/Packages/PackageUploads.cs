@@ -126,7 +126,7 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
         PreparedPackage package;
         try
         {
-            package = await store.PrepareAsync(upload.File, PackageSource.Upload, ct);
+            package = await store.PrepareAsync(upload.File, PackageSource.Upload, NetworkReach.Anywhere, ct);
         }
         catch (PackageException)
         {

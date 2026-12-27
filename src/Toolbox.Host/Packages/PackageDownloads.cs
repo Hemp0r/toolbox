@@ -16,9 +16,11 @@ public sealed class PackageDownloads(HttpsDownload http)
     /// <summary>Legt jedes Programm nach bin/&lt;name&gt;/. Bei einem Fehler bleibt von keinem etwas übrig.</summary>
     /// <param name="left">Was nach dem Paket selbst noch an Platz und Dateien erlaubt ist.</param>
     /// <param name="reuse">Das bisherige Paket. Was dort mit derselben Prüfsumme liegt, wird kopiert statt geladen.</param>
+    /// <param name="reach">Von wo geladen werden darf.</param>
     /// <exception cref="PackageException">Es ließ sich nicht laden oder ist nicht das, was im Manifest steht.</exception>
     public async Task AddAsync(
-        string packageFolder, IReadOnlyList<ModuleDownload> downloads, string arch, PackageLimits left, string? reuse, CancellationToken ct)
+        string packageFolder, IReadOnlyList<ModuleDownload> downloads, string arch, PackageLimits left, string? reuse,
+        NetworkReach reach, CancellationToken ct)
     {
         if (FindMissing(downloads, arch) is { } missing)
             throw Missing(missing, arch);
@@ -39,7 +41,7 @@ public sealed class PackageDownloads(HttpsDownload http)
             try
             {
                 if (reuse is null || !await CopyAsync(Path.Combine(reuse, ModuleManifest.ProgramFolder, download.Name), download, writer, ct))
-                    await LoadAsync(download, packageFolder + ".download", writer, left, ct);
+                    await LoadAsync(download, packageFolder + ".download", writer, left, reach, ct);
                 await File.WriteAllTextAsync(Path.Combine(target, HashFile), download.Sha256, ct);
             }
             catch (Exception ex)
@@ -73,11 +75,11 @@ public sealed class PackageDownloads(HttpsDownload http)
     }
 
     private async Task LoadAsync(
-        ModuleDownload download, string temporary, PackageWriter writer, PackageLimits left, CancellationToken ct)
+        ModuleDownload download, string temporary, PackageWriter writer, PackageLimits left, NetworkReach reach, CancellationToken ct)
     {
         try
         {
-            await http.FetchAsync(download.Name, download.Url, download.Sha256, download.Size, temporary, ct);
+            await http.FetchAsync(download.Name, download.Url, download.Sha256, download.Size, temporary, reach, ct);
             // Nach der Adresse im Manifest, denn nur die hat der Admin gesehen.
             var path = download.Url.AbsolutePath;
             if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))

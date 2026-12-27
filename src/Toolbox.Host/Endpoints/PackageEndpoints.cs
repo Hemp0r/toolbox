@@ -147,7 +147,7 @@ public static class PackageEndpoints
             PreparedPackage package;
             try
             {
-                package = await store.PrepareAsync(image.File, PackageSource.Image, ct);
+                package = await store.PrepareAsync(image.File, PackageSource.Image, NetworkReach.Anywhere, ct);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

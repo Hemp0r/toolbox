@@ -29,6 +29,9 @@ public sealed class CatalogSource(
 
     public bool Enabled => address is not null;
 
+    /// <summary>Die eigene Adresse legt der Betreiber fest, also darf sie auch im Heimnetz liegen.</summary>
+    internal NetworkReach Reach { get; } = address is null ? NetworkReach.Internet : NetworkReach.InternetAnd(address);
+
     /// <summary>Fragt nie das Netz.</summary>
     public CatalogState State
     {
@@ -87,7 +90,7 @@ public sealed class CatalogSource(
         Languages.UseEnglish();
         try
         {
-            var answer = await http.ReadAsync(CatalogIndex.FileName, url, _etag, CatalogIndex.MaxBytes, Within, _stopping.Token);
+            var answer = await http.ReadAsync(CatalogIndex.FileName, url, _etag, CatalogIndex.MaxBytes, Within, Reach, _stopping.Token);
             var now = time.GetUtcNow();
             if (answer is null)
             {

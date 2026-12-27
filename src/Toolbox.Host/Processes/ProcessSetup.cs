@@ -48,7 +48,8 @@ public static class ProcessSetup
     {
         services.AddSingleton(storage);
         services.AddSingleton(provider => new HttpsDownload(
-            HttpsDownload.CreateHandler(), provider.GetRequiredService<TimeProvider>()));
+            HttpsDownload.CreateHandler(mayGoHome: true), HttpsDownload.CreateHandler(mayGoHome: false),
+            provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<PackageDownloads>();
         services.AddSingleton(provider => new PackageStore(
             storage, imageDirectory, provider.GetRequiredService<ILogger<PackageStore>>()));

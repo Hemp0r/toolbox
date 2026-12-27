@@ -22,6 +22,7 @@ internal sealed class FakeCatalog : IAsyncDisposable
     private readonly ConcurrentDictionary<string, string> _files = new();
     private readonly Lock _changing = new();
     private readonly string _origin;
+    private int _connections;
 
     private FakeCatalog(WebApplication server)
     {
@@ -34,16 +35,27 @@ internal sealed class FakeCatalog : IAsyncDisposable
     public static async Task<FakeCatalog> StartAsync()
     {
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-        builder.WebHost.UseKestrelCore().UseKestrelHttpsConfiguration().ConfigureKestrel(kestrel => kestrel.Listen(
-            IPAddress.Loopback, 0, listen => listen.UseHttps(CreateCertificate())));
-        var server = builder.Build();
         FakeCatalog? catalog = null;
+        builder.WebHost.UseKestrelCore().UseKestrelHttpsConfiguration().ConfigureKestrel(kestrel => kestrel.Listen(
+            IPAddress.Loopback, 0, listen =>
+            {
+                listen.Use(next => connection =>
+                {
+                    Interlocked.Increment(ref catalog!._connections);
+                    return next(connection);
+                });
+                listen.UseHttps(CreateCertificate());
+            }));
+        var server = builder.Build();
         server.Run(http => catalog!.AnswerAsync(http));
         await server.StartAsync(TestContext.Current.CancellationToken);
         return catalog = new FakeCatalog(server);
     }
 
     public Uri Address { get; }
+
+    /// <summary>Auch solche, über die nie eine Anfrage kam.</summary>
+    public int Connections => _connections;
 
     /// <summary>Alle Anfragen, auch die nach einer Weiterleitung.</summary>
     public ConcurrentQueue<(string Path, IHeaderDictionary Headers)> Requests { get; } = new();
@@ -108,11 +120,21 @@ internal sealed class FakeCatalog : IAsyncDisposable
     }
 
     /// <summary>Lädt wie im Betrieb, nimmt aber das Zertifikat dieses Servers an.</summary>
-    public static HttpsDownload CreateDownload(TimeProvider time)
+    /// <param name="internet">Kennt weitere Namen. Ohne es ist jeder Server im Test einer im Heimnetz.</param>
+    public static HttpsDownload CreateDownload(TimeProvider time, FakeInternet? internet = null)
     {
-        var handler = HttpsDownload.CreateHandler();
-        handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
-        return new HttpsDownload(handler, time);
+        internet ??= new FakeInternet();
+        return new HttpsDownload(Create(mayGoHome: true), Create(mayGoHome: false), time);
+
+        SocketsHttpHandler Create(bool mayGoHome)
+        {
+            var handler = HttpsDownload.CreateHandler(mayGoHome);
+            handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+            handler.ConnectCallback = mayGoHome
+                ? async (context, ct) => await FakeInternet.ConnectAsync(new IPEndPoint(IPAddress.Loopback, context.DnsEndPoint.Port), ct)
+                : HomeNetwork.StayOut(internet.ResolveAsync, FakeInternet.ConnectAsync);
+            return handler;
+        }
     }
 
     internal static X509Certificate2 CreateCertificate()

@@ -29,7 +29,7 @@ public sealed class PackageEndpointsTests : IDisposable
             ["Modules:AllowUpload"] = "true", ["Modules:AllowUnprotected"] = "true",
             ["Modules:Packages"] = Path.Combine(_zips, "image"),
         },
-        ReplaceServices = services => services.AddSingleton(new HttpsDownload(new NoNetwork(), TimeProvider.System)),
+        ReplaceServices = services => services.AddSingleton(new HttpsDownload(new NoNetwork(), new NoNetwork(), TimeProvider.System)),
     };
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
