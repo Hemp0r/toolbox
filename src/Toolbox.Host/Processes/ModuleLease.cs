@@ -100,6 +100,9 @@ internal sealed class RunningModule(IModuleProcess process, InstalledModule modu
     /// <summary>Erledigt, sobald niemand mehr damit arbeitet. Gesetzt, wenn jemand darauf wartet.</summary>
     public TaskCompletionSource? Unused { get; set; }
 
+    /// <summary>Erledigt, sobald der Prozess und seine Zwischendateien weg sind. Vorher darf kein neuer beginnen. Scheitert nie.</summary>
+    public Task CleanedUp { get; set; } = Task.CompletedTask;
+
     private readonly CancellationTokenSource _ending = new();
 
     public CancellationToken Ending => _ending.Token;

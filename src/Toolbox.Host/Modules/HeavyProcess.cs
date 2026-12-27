@@ -14,6 +14,9 @@ namespace Toolbox.Host.Modules;
 /// </summary>
 internal static class HeavyProcess
 {
+    /// <summary>So beginnen die Ordner für Zwischendateien. Stirbt das Modul, löscht sie der Kern.</summary>
+    public const string FolderPrefix = "toolbox-aufgabe-";
+
     private static readonly TimeSpan NextPieceWithin = TimeSpan.FromSeconds(90);
 
     /// <param name="untilResult">So lange darf es dauern, bis das Ergebnis anfängt.</param>
@@ -24,7 +27,7 @@ internal static class HeavyProcess
         CheckLength(http, job);
         using var limit = new CancellationTokenSource(untilResult > TimeSpan.Zero ? untilResult : TimeSpan.Zero, time);
         // Für Zwischendateien. Bricht der Prozess ab, räumt er sie nicht selbst weg.
-        var folder = Directory.CreateTempSubdirectory("toolbox-aufgabe-");
+        var folder = Directory.CreateTempSubdirectory(FolderPrefix);
         try
         {
             using var process = Start(job, http.Request.ContentLength ?? 0, folder.FullName);
@@ -225,15 +228,12 @@ internal sealed class HeavyRecipient(Stream response, TimeProvider time)
     /// <summary>Ob gerade ein Stück unterwegs ist. Bleibt nach einem Abbruch dabei gesetzt.</summary>
     public bool Waiting { get; private set; }
 
-    /// <exception cref="OperationCanceledException">Auch, wenn der Webserver den Abbruch selbst verschweigt.</exception>
     public async Task SendAsync(ReadOnlyMemory<byte> piece, CancellationToken ct)
     {
         var start = time.GetTimestamp();
         Waiting = true;
         await response.WriteAsync(piece, ct);
         await response.FlushAsync(ct);
-        // Kestrel beendet dann nur die Verbindung und kehrt zurück, als wäre alles angekommen.
-        ct.ThrowIfCancellationRequested();
         Waiting = false;
         _spent += time.GetElapsedTime(start);
     }

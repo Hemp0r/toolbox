@@ -32,6 +32,8 @@ public sealed class ModuleProcesses(
     private static readonly TimeSpan CallerWaits = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan KillAfter = TimeSpan.FromSeconds(10);
+    // Danach ist ein Prozess, der sich nicht beenden lässt, nicht mehr das Problem dessen, der rechnen will.
+    private static readonly TimeSpan AsleepWithin = KillAfter + TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MigrateWithin = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan FinishWithin = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RetryBroken = TimeSpan.FromMinutes(1);
@@ -279,12 +281,12 @@ public sealed class ModuleProcesses(
 
     /// <summary>
     /// Beendet alle Module, die gerade nichts tun, und wartet, bis ihr Speicher frei ist. Eine Anfrage, die dabei eintrifft,
-    /// startet ihr Modul neu.
+    /// startet ihr Modul neu. Wartet höchstens 15 Sekunden: Wer hier wartet, hält alle anderen auf.
     /// </summary>
     /// <param name="except">Dieses Modul bleibt wach.</param>
-    public Task SleepIdleAsync(string? except, CancellationToken ct)
+    public async Task SleepIdleAsync(string? except, CancellationToken ct)
     {
-        var stops = new List<Task>();
+        var stops = new Dictionary<string, Task>();
         foreach (var slot in _slots.Values.Where(slot => slot.ModuleId != except))
             lock (slot)
             {
@@ -292,9 +294,18 @@ public sealed class ModuleProcesses(
                 if (slot.Alive is { Users: 0 } run && slot.Hold is null)
                     BeginStop(slot, run);
                 // Auch ein Ende, das schon vorher begann.
-                stops.Add(slot.Stop);
+                stops[slot.ModuleId] = slot.Stop;
             }
-        return Task.WhenAll(stops).WaitAsync(ct);
+        try
+        {
+            await Task.WhenAll(stops.Values).WaitAsync(AsleepWithin, time, ct);
+        }
+        catch (TimeoutException)
+        {
+            logger.LogWarning(
+                "Modules {ModuleIds} do not end, a heavy task starts anyway and may run out of memory",
+                string.Join(", ", stops.Where(stop => !stop.Value.IsCompleted).Select(stop => stop.Key)));
+        }
     }
 
     public ModuleState StateOf(string moduleId)
@@ -375,9 +386,30 @@ public sealed class ModuleProcesses(
             }
             finally
             {
+                await run.CleanedUp;
                 run.Dispose();
             }
         });
+    }
+
+    /// <summary>Räumt nach dem Ende weg, was eine schwere Aufgabe liegen ließ. Wirft nie.</summary>
+    private async Task CleanUpAsync(RunningModule run)
+    {
+        try
+        {
+            // Mit dem Modul enden auch seine Kindprozesse, es schreibt also niemand mehr.
+            await run.Process.Exited;
+            var temp = run.Module.TempFolder;
+            if (!Directory.Exists(temp))
+                return;
+            // Folgt keinen Verknüpfungen, sondern entfernt sie nur.
+            foreach (var folder in Directory.GetDirectories(temp, HeavyProcess.FolderPrefix + '*'))
+                Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Temporary files of module {ModuleId} could not be deleted", run.Module.Id);
+        }
     }
 
     private async Task EndAsync(IModuleProcess process)
@@ -423,6 +455,7 @@ public sealed class ModuleProcesses(
             if (crashed is not null)
             {
                 logger.LogWarning("Module {ModuleId} had ended, code {ExitCode}", module.Id, await crashed.Process.Exited);
+                await crashed.CleanedUp;
                 crashed.Dispose();
             }
             cancel.Token.ThrowIfCancellationRequested();
@@ -430,6 +463,7 @@ public sealed class ModuleProcesses(
             Prepare(module);
             await EnsureSavedDataAsync(slot, module, cancel.Token);
             (run, _) = await LaunchAsync(slot, module, cancel.Token);
+            run.CleanedUp = CleanUpAsync(run);
         }
         catch (Exception) when (cancel.IsCancellationRequested)
         {
