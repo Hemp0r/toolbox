@@ -37,8 +37,9 @@ public static partial class Languages
     /// </summary>
     public static void UseEnglish() => CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = English;
 
-    /// <summary>"en" oder "de".</summary>
-    public static string Code(this CultureInfo culture) => culture.TwoLetterISOLanguageName == "de" ? "de" : "en";
+    /// <summary>"en" oder "de". Aus dem Namen: Ohne Kulturdaten kennt .NET den Rest nicht.</summary>
+    public static string Code(this CultureInfo culture)
+        => culture.Name == "de" || culture.Name.StartsWith("de-", StringComparison.Ordinal) ? "de" : "en";
 
     [GeneratedRegex("^(?<language>en|de)(-[a-z]{4})?(-(?<region>[a-z]{2}))?(-.*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Known();

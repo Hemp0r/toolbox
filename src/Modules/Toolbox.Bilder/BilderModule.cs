@@ -52,11 +52,11 @@ public sealed class BilderModule : IModule
     public void MapTools(ModuleTools tools)
         => tools.Read(
             "bilder_formats",
-            "Nennt die Formate und Grenzen, mit denen die Toolbox Bilder umwandelt und verkleinert: auf Breite und Höhe in "
-            + "Pixel, eingepasst (inside) oder aus der Mitte zugeschnitten (cover), nie vergrößert. Aus denselben Formaten "
-            + "liest sie auch die Metadaten: Aufnahmedatum, Kamera, GPS-Ort und alles Übrige, und macht darin Stellen "
-            + "unkenntlich, geschwärzt (black) oder verpixelt (pixelate). Das kann der Nutzer selbst "
-            + "auf der Webseite der Toolbox unter „Bilder“, ein Werkzeug dafür gibt es nicht.",
+            "Names the formats and limits Toolbox uses to convert and shrink pictures: to a width and height in "
+            + "pixels, fitted (inside) or cropped from the center (cover), never enlarged. From the same formats it also"
+            + " reads the metadata: date taken, camera, GPS location and everything else, and it hides parts of a "
+            + "picture, blacked out (black) or pixelated (pixelate). The user can do this on the Toolbox website under "
+            + "“Pictures”; there is no tool for it.",
             () => new FormatInfo(
                 ImageFormats.InputNames, ImageFormats.OutputNames, ImageConverter.MaxBytes, ImageConverter.MaxPixels,
                 ImageConverter.FitNames, ImageSize.MaxSide, ImageConverter.ModeNames));

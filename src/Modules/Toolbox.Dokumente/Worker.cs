@@ -40,14 +40,14 @@ internal static class Worker
                 RemoveMetadata(data, type, result);
                 break;
             default:
-                throw new ArgumentException("Diese Aufgabe gibt es nicht.");
+                throw new ArgumentException("This task does not exist.");
         }
     });
 
     private static void Merge(ArraySegment<byte> data, int[] sizes, Stream result)
     {
         if (sizes.Sum(size => (long)size) != data.Count)
-            throw new WorkerException("Die Größen in „sizes“ passen nicht zum Inhalt der Anfrage.");
+            throw new WorkerException(T($"The sizes in “sizes” do not match the content of the request."));
 
         // Vom ersten bleiben so auch Titel und Lesezeichen. Die der übrigen übernimmt qpdf nicht.
         var arguments = new List<string> { FileName(1), "--pages" };
@@ -73,7 +73,7 @@ internal static class Worker
         var count = Save(data);
         if (count > PdfLimits.MaxSplitPages)
             throw new WorkerException(
-                $"Mehr als {PdfLimits.MaxSplitPages} Seiten lassen sich nicht einzeln trennen.");
+                T($"More than {PdfLimits.MaxSplitPages} pages cannot be split into single pages."));
 
         Flatten(null);
         // Ohne "using": Nach einem Fehler schriebe es noch das Ende des ZIPs. Scheitert schon die erste Seite, bekäme
@@ -91,7 +91,7 @@ internal static class Worker
             {
                 // Unkomprimiert könnten manche Programme das ZIP nicht lesen, weil die Größe erst hinter der Seite steht.
                 var page = zip.CreateEntry(
-                    string.Create(CultureInfo.InvariantCulture, $"seite-{number:000}.pdf"), CompressionLevel.Fastest).Open();
+                    T($"page-{number:000}.pdf").ToString(), CompressionLevel.Fastest).Open();
                 // Jede Seite einzeln und gleich weiter: Für alle zusammen reicht der Platz in /tmp nicht.
                 Qpdf.Write(page, Only(part, Range(number - first + 1, number - first + 1)));
                 page.Dispose();
@@ -145,7 +145,7 @@ internal static class Worker
         JsonSerializer.Serialize(result, metadata, JsonSerializerOptions.Web);
     }
 
-    private static WorkerException NeitherNor() => new("Die Datei ist weder ein PDF noch ein DOCX.", 415);
+    private static WorkerException NeitherNor() => new(T($"The file is neither a PDF nor a DOCX."), 415);
 
     private static void RemoveMetadata(ArraySegment<byte> data, string type, Stream result)
     {
@@ -155,7 +155,7 @@ internal static class Worker
             return;
         }
         if (data.Count > 0 && !IsPdf(data))
-            throw new WorkerException("Die Datei ist kein PDF.", 415);
+            throw new WorkerException(T($"The file is not a PDF."), 415);
         var pages = Save(data);
         if (!PdfMetadata.Remove(FileName(1), pages))
             throw Incomplete();
@@ -163,11 +163,11 @@ internal static class Worker
         clean.CopyTo(result);
     }
 
-    private static WorkerException Incomplete() => new("Die Metadaten ließen sich nicht vollständig entfernen.", 500);
+    private static WorkerException Incomplete() => new(T($"The metadata could not be removed completely."), 500);
 
     private static ArraySegment<byte> Docx(ArraySegment<byte> data)
-        => data.Count == 0 ? throw new WorkerException("Die Datei ist leer.")
-            : DocxMetadata.IsProtected(data) ? throw new WorkerException("Das Dokument ist geschützt.")
+        => data.Count == 0 ? throw new WorkerException(T($"The file is empty."))
+            : DocxMetadata.IsProtected(data) ? throw new WorkerException(T($"The document is protected."))
             : IsZip(data) ? data
             : throw new WorkerException(DocxMetadata.NoDocx, 415);
 
@@ -188,14 +188,13 @@ internal static class Worker
     private static void Flatten(PageRange? pages)
     {
         if (!FormFields.Flatten(FileName(1), pages))
-            throw new WorkerException("Das Formular lässt sich nicht trennen, ohne dass Eingaben verloren gehen."
-                + " Speichere es vorher über „Drucken“ als neues PDF.");
+            throw new WorkerException(T($"The form cannot be split without losing input. Save it as a new PDF with “Print” first."));
     }
 
     private static void Check(PageRange pages, int count)
     {
         if (pages.Last > count)
-            throw new WorkerException($"Das PDF hat nur {count} {(count == 1 ? "Seite" : "Seiten")}.");
+            throw new WorkerException(count == 1 ? T($"The PDF has only 1 page.") : T($"The PDF has only {count} pages."));
     }
 
     /// <summary>
@@ -206,11 +205,11 @@ internal static class Worker
     /// <returns>Die Zahl der Seiten.</returns>
     private static int Save(ArraySegment<byte> data, int number = 1, bool single = true, Action? beforeRepair = null)
     {
-        var (theFile, thePdf) = single ? ("Die Datei", "Das PDF") : ($"Die {number}. Datei", $"Das {number}. PDF");
+        var isProtected = single ? T($"The PDF is protected.") : T($"PDF {number} is protected.");
         if (data.Count == 0)
-            throw new WorkerException($"{theFile} ist leer.");
+            throw new WorkerException(single ? T($"The file is empty.") : T($"File {number} is empty."));
         if (!IsPdf(data))
-            throw new WorkerException($"{theFile} ist kein PDF.", 415);
+            throw new WorkerException(single ? T($"The file is not a PDF.") : T($"File {number} is not a PDF."), 415);
 
         var file = FileName(number);
         using (var target = File.Create(file))
@@ -219,14 +218,14 @@ internal static class Worker
         // Auch ohne nötiges Passwort: qpdf nähme die Sperre für das Bearbeiten sonst stillschweigend weg.
         var (code, _, _) = Qpdf.Ask("--is-encrypted", file);
         if (code == 0)
-            throw new WorkerException($"{thePdf} ist geschützt.");
+            throw new WorkerException(isProtected);
         if (code != Qpdf.Failed)
             throw Qpdf.Unexpected(code);
 
         var (state, _, errors) = Qpdf.Ask("--show-npages", file);
         // Manche Arten von Schutz kennt qpdf nicht und meldet sie nur als Fehler.
         if (state == Qpdf.Failed && errors.Contains("encrypt", StringComparison.OrdinalIgnoreCase))
-            throw new WorkerException($"{thePdf} ist geschützt.");
+            throw new WorkerException(isProtected);
         if (state is not (0 or Qpdf.Repaired or Qpdf.Failed))
             throw Qpdf.Unexpected(state);
 
@@ -234,7 +233,7 @@ internal static class Worker
         if (pages > 0 && state == Qpdf.Repaired)
             beforeRepair?.Invoke();
         if (pages == 0 || (state == Qpdf.Repaired && !(HasEnd(data) && Repair(file))))
-            throw new WorkerException($"{thePdf} ist beschädigt.");
+            throw new WorkerException(single ? T($"The PDF is damaged.") : T($"PDF {number} is damaged."));
         return pages;
     }
 

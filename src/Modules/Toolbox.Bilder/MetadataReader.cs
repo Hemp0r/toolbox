@@ -77,6 +77,8 @@ internal sealed partial class MetadataReader
         NumberDecimalSeparator = ",", NumberGroupSeparator = ".", NumberGroupSizes = [3],
     };
 
+    private static NumberFormatInfo Numbers => CultureInfo.CurrentUICulture.Code() == "de" ? German : NumberFormatInfo.InvariantInfo;
+
     /// <summary>Alles Gefundene in der Reihenfolge der Datei. Was in ein Feld kommt, fällt heraus.</summary>
     private readonly OrderedDictionary<string, string> _values = [];
     private readonly HashSet<string> _used = [];
@@ -111,12 +113,12 @@ internal sealed partial class MetadataReader
             Add(name, Bytes(length));
         // Eine Animation sieht man. Weitere Seiten zeigt dagegen kaum ein Programm.
         if (format is MagickFormat.Tiff or MagickFormat.Heic or MagickFormat.Avif && morePictures > 0)
-            Add("Weitere Bilder", morePictures.ToString("#,##0", German));
+            Add(T($"More pictures").ToString(), morePictures.ToString("#,##0", Numbers));
         if (format is MagickFormat.Heic or MagickFormat.Avif)
             foreach (var (name, count) in HeifFile.ReadDirectory(data).Extras)
                 // Durchsicht ist auch ein Zusatzkanal, gehört aber zum Bild.
                 if (count - (name == "auxl" && image.HasAlpha ? 1 : 0) is > 0 and var extra)
-                    Add($"{format.ToString().ToUpperInvariant()}:{name}", extra.ToString("#,##0", German));
+                    Add($"{format.ToString().ToUpperInvariant()}:{name}", extra.ToString("#,##0", Numbers));
     }
 
     /// <summary>
@@ -213,14 +215,14 @@ internal sealed partial class MetadataReader
         static string? Time(double? seconds) => seconds switch
         {
             null => null,
-            < 0.3 => $"1/{Math.Round(1 / seconds.Value).ToString("0", German)} s",
-            _ => $"{seconds.Value.ToString("0.#", German)} s",
+            < 0.3 => $"1/{Math.Round(1 / seconds.Value).ToString("0", Numbers)} s",
+            _ => $"{seconds.Value.ToString("0.#", Numbers)} s",
         };
         static string? Aperture(double? number) => number is null
             ? null
-            : $"f/{number.Value.ToString(number < 1 ? "0.##" : "0.#", German)}";
-        static string? Iso(double? speed) => speed > 0 ? $"ISO {speed.Value.ToString("0", German)}" : null;
-        static string? Focal(double? length) => length is null ? null : $"{length.Value.ToString("0.#", German)} mm";
+            : $"f/{number.Value.ToString(number < 1 ? "0.##" : "0.#", Numbers)}";
+        static string? Iso(double? speed) => speed > 0 ? $"ISO {speed.Value.ToString("0", Numbers)}" : null;
+        static string? Focal(double? length) => length is null ? null : $"{length.Value.ToString("0.#", Numbers)} mm";
     }
 
     private (double Latitude, double Longitude)? PickLocation()
@@ -253,7 +255,7 @@ internal sealed partial class MetadataReader
         foreach (var value in values)
             Add(value.Tag.ToString()!, ExifText(value));
         foreach (var tag in unreadable)
-            Add(tag.ToString()!, "nicht lesbar");
+            Add(tag.ToString()!, T($"not readable").ToString());
         // Zeigt oft noch das Bild vor dem Bearbeiten.
         if (_exif.ThumbnailLength > 0)
             Add("Thumbnail", Bytes(_exif.ThumbnailLength));
@@ -280,14 +282,14 @@ internal sealed partial class MetadataReader
     {
         Rational number => Fraction(number.Numerator, number.Denominator),
         SignedRational number => Fraction(number.Numerator, number.Denominator),
-        double number => number.ToString("0.####", German),
-        float number => number.ToString("0.####", German),
+        double number => number.ToString("0.####", Numbers),
+        float number => number.ToString("0.####", Numbers),
         _ => Convert.ToString(item, CultureInfo.InvariantCulture) ?? "",
     };
 
     private static string Fraction(double numerator, double denominator) => denominator == 0
         ? string.Create(CultureInfo.InvariantCulture, $"{numerator}/{denominator}")
-        : (numerator / denominator).ToString("0.######", German);
+        : (numerator / denominator).ToString("0.######", Numbers);
 
     /// <summary>Die ersten acht Byte nennen die Zeichen, in denen der Text dahinter steht.</summary>
     private static string EncodedText(byte[] bytes)
@@ -441,7 +443,8 @@ internal sealed partial class MetadataReader
         return text[..end] + "…";
     }
 
-    private static string Bytes(long count) => count.ToString("#,##0", German) + " Byte";
+    private static string Bytes(long count)
+        => (count == 1 ? T($"1 byte") : T($"{count.ToString("#,##0", Numbers)} bytes")).ToString();
 
     private string? Camera(string makeName, string modelName)
     {

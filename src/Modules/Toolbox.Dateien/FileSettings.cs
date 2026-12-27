@@ -29,6 +29,6 @@ internal sealed record FileSettings(string Directory, long MaxFileBytes, long Ma
             && value >= 1 && value <= max
                 ? value
                 : throw new InvalidOperationException(
-                    $"Dateien:{name} muss eine ganze Zahl von 1 bis {max} sein, nicht \"{text}\".");
+                    $"Dateien:{name} must be a whole number from 1 to {max}, not \"{text}\".");
     }
 }

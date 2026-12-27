@@ -140,6 +140,7 @@ public partial class TranslationTests
     [GeneratedRegex(@"@\*.*?\*@|<!--.*?-->|/\*.*?\*/", RegexOptions.Singleline)]
     private static partial Regex Comment();
 
-    [GeneratedRegex(@"[äöüÄÖÜß„]|\b(der|die|das|den|dem|ist|sind|nicht|kein|keine|und|oder|ein|eine|einen|mit|von|zum|zur|auf|aus|beim|nur|noch|schon|gibt|sich|wird|wurde|werden|ohne|nach|Datei|Dateien|Modul|Seite|Seiten|Fehler|fehlt|bitte|Bitte|wie|dass|wenn|dein|deine|abgebrochen|fertig|unbekannt|niemand|alle|heute|gestern)\b")]
+    // "Dateien:" ist der Name einer Einstellung, und „… steht in der Zeichentabelle für PDF.
+    [GeneratedRegex(@"[äöüÄÖÜß]|„(?!…)|\b(der|die|das|den|dem|ist|sind|nicht|kein|keine|und|oder|ein|eine|einen|mit|von|zum|zur|auf|aus|beim|nur|noch|schon|gibt|sich|wird|wurde|werden|ohne|nach|Datei|Dateien(?!:)|Modul|Seite|Seiten|Fehler|fehlt|bitte|Bitte|wie|dass|wenn|dein|deine|abgebrochen|fertig|unbekannt|niemand|alle|heute|gestern)\b")]
     private static partial Regex German();
 }

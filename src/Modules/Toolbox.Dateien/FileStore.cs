@@ -25,7 +25,7 @@ internal sealed class FileStore
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             throw new InvalidOperationException(
-                $"Der Ordner \"{directory}\" ist nicht beschreibbar. Bitte Besitzer und Rechte prüfen.", ex);
+                $"The folder \"{directory}\" is not writable. Please check its owner and permissions.", ex);
         }
     }
 
@@ -56,7 +56,7 @@ internal sealed class FileStore
             // ENOSPC unter Linux und macOS, ERROR_DISK_FULL unter Windows.
             catch (IOException ex) when ((ex.HResult & 0xFFFF) is 28 or 112)
             {
-                throw new RejectedException("Auf dem Server ist kein Platz mehr.", 507);
+                throw new RejectedException(T($"There is no space left on the server."), 507);
             }
             written += read;
         }

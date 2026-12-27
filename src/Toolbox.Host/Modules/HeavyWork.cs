@@ -198,6 +198,9 @@ internal sealed class HeavyWork(TimeProvider time, ILogger<HeavyWork> logger) : 
         start.Environment["MALLOC_ARENA_MAX"] = "2";
         // Sonst entstehen Dateien für Diagnosewerkzeuge in /tmp.
         start.Environment["DOTNET_EnableDiagnostics"] = "0";
+        start.Environment[WorkerProgram.Language] = CultureInfo.CurrentUICulture.Code();
+        // Viele dieser Programme laufen ohne Kulturdaten und kennten sonst keine Sprache.
+        start.Environment["DOTNET_SYSTEM_GLOBALIZATION_PREDEFINED_CULTURES_ONLY"] = "false";
         return Process.Start(start)!;
     }
 

@@ -12,7 +12,7 @@ namespace Toolbox.Dokumente;
 internal sealed class DocxMetadata : IDisposable
 {
     public const string MediaType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    public const string NoDocx = "Die Datei ist kein DOCX.";
+    public static Text NoDocx => T($"The file is not a DOCX.");
 
     private const string ContentTypes = "[Content_Types].xml", Relations = "_rels/.rels";
     private const int MaxEntries = 10_000;
@@ -120,9 +120,9 @@ internal sealed class DocxMetadata : IDisposable
 
     public void Dispose() => _zip.Dispose();
 
-    private static WorkerException Damaged() => new("Das Dokument ist beschädigt.");
+    private static WorkerException Damaged() => new(T($"The document is damaged."));
 
-    private static WorkerException TooLarge() => new("Das Dokument ist entpackt zu groß.");
+    private static WorkerException TooLarge() => new(T($"The document is too large when unpacked."));
 
     private static string Normalize(string name) => name.Replace('\\', '/').TrimStart('/');
 

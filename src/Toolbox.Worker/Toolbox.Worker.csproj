@@ -3,4 +3,7 @@
     <!-- Für LibraryImport in WorkerProgram. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Toolbox.Texts\Toolbox.Texts.csproj" />
+  </ItemGroup>
 </Project>

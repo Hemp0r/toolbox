@@ -28,7 +28,7 @@ public static class Translations
     /// <returns>null: Es bleibt bei Englisch.</returns>
     internal static string? Find(string english, CultureInfo culture)
     {
-        if (culture.TwoLetterISOLanguageName != "de")
+        if (culture.Code() != "de")
             return null;
         // Erst beim ersten deutschen Leser: Die Webseite soll auf Englisch nichts davon lesen müssen.
         if (_waiting)

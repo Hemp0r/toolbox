@@ -27,7 +27,7 @@ internal static class Qpdf
     /// <exception cref="InvalidOperationException">Es ist nicht installiert.</exception>
     public static string Program
         => Array.Find(Places, File.Exists)
-            ?? throw new InvalidOperationException("qpdf fehlt. Am Mac: brew install qpdf. Unter Ubuntu und Debian: apt install qpdf");
+            ?? throw new InvalidOperationException("qpdf is missing. On a Mac: brew install qpdf. On Ubuntu and Debian: apt install qpdf");
 
     /// <summary>Stellt eine Frage zu einem PDF. Bei den Fehlern stehen auch Warnungen.</summary>
     public static (int Code, string Answer, string Errors) Ask(string question, string file)
@@ -158,7 +158,7 @@ internal static class Qpdf
             throw Unexpected(code);
     }
 
-    public static InvalidOperationException Unexpected(int code) => new($"qpdf endete mit Code {code}.");
+    public static InvalidOperationException Unexpected(int code) => new($"qpdf ended with code {code}.");
 
     private static (int Code, string Errors) Run(Action<Stream> read, string[] arguments)
     {

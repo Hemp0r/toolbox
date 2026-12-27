@@ -32,9 +32,9 @@ internal sealed class FileService(
     {
         var name = CleanName(request.Name);
         if (request.Size < 0)
-            throw new RejectedException("Die Größe darf nicht negativ sein.", field: "size");
+            throw new RejectedException(T($"The size must not be negative."), field: "size");
         if (request.Size > settings.MaxFileBytes)
-            throw new RejectedException($"Eine Datei darf höchstens {Text(settings.MaxFileBytes)} groß sein.", 413);
+            throw new RejectedException(T($"One file may be at most {Size(settings.MaxFileBytes)}."), 413);
 
         var now = Now;
         var file = new StoredFile
@@ -52,13 +52,12 @@ internal sealed class FileService(
         if (await Own().CountAsync(ct) >= MaxPerUser
             || await Own().SumAsync(f => f.Size, ct) + file.Size > settings.MaxUserBytes)
             throw new RejectedException(
-                $"Je Nutzer sind höchstens {MaxPerUser} Dateien und zusammen {Text(settings.MaxUserBytes)} möglich. "
-                    + "Bitte zuerst alte löschen. Abgebrochene Uploads zählen bis zu 24 Stunden mit.",
+                T($"Each user can have at most {MaxPerUser} files and {Size(settings.MaxUserBytes)} in total. Please delete old ones first. Canceled uploads count for up to 24 hours."),
                 409);
         // Was andere schon angekündigt haben, ist auch vergeben.
         var promised = await db.Files.Where(f => f.ExpiresAt > now).SumAsync(f => f.Size - f.Received, ct);
         if (freeBytes(settings.Directory) - promised - file.Size < KeepFree)
-            throw new RejectedException("Auf dem Server ist nicht genug Platz für diese Datei.", 507);
+            throw new RejectedException(T($"There is not enough space for this file on the server."), 507);
 
         store.Create(file.Id);
         db.Files.Add(file);
@@ -71,10 +70,10 @@ internal sealed class FileService(
     public async Task<FileDto> AppendAsync(Guid id, long offset, long? length, Stream part, CancellationToken ct)
     {
         using var writing = store.TryLock(id)
-            ?? throw new RejectedException("In diese Datei wird gerade schon geschrieben.", 409);
+            ?? throw new RejectedException(T($"This file is being written to right now."), 409);
         var file = await FindAsync(id, ct);
         if (offset != file.Received || file.Received == file.Size)
-            throw new RejectedException($"Von dieser Datei sind schon {file.Received} Bytes da.", 409);
+            throw new RejectedException(T($"{file.Received} bytes of this file are already here."), 409);
 
         if (length > MaxPartBytes)
             throw TooLarge();
@@ -82,9 +81,9 @@ internal sealed class FileService(
         var written = await store.WriteAsync(id, offset, Math.Min(missing, MaxPartBytes), part, ct)
             ?? throw (missing > MaxPartBytes
                 ? TooLarge()
-                : new RejectedException("Es kamen mehr Bytes als angekündigt."));
+                : new RejectedException(T($"More bytes arrived than announced.")));
         if (written == 0)
-            throw new RejectedException("Der Teil ist leer.");
+            throw new RejectedException(T($"The part is empty."));
 
         file.Received += written;
         if (file.Received == file.Size)
@@ -145,12 +144,12 @@ internal sealed class FileService(
         name = (name ?? "").Split('/', '\\')[^1].Trim();
         if (name.Length is 0 or > MaxNameLength || name.Any(char.IsControl))
             throw new RejectedException(
-                $"Der Dateiname braucht 1 bis {MaxNameLength} Zeichen ohne Steuerzeichen.", field: "name");
+                T($"The file name needs 1 to {MaxNameLength} characters without control characters."), field: "name");
         return name;
     }
 
-    private static RejectedException TooLarge() => new("Ein Teil darf höchstens 25 MB groß sein.", 413);
+    private static RejectedException TooLarge() => new(T($"A part may be at most 25 MB."), 413);
 
-    private static string Text(long bytes)
+    private static string Size(long bytes)
         => bytes % (1L << 30) == 0 ? $"{bytes >> 30} GB" : $"{bytes >> 20} MB";
 }

@@ -147,6 +147,9 @@ internal sealed class FakeBrowser : IBrowser
         => Http.GetAsync($"http://127.0.0.1:{Value("port")}{path}");
 
     /// <summary>Ob die App noch lauscht.</summary>
+    /// <summary>Unter Last gibt das System den Port erst kurz nach dem Schließen frei.</summary>
+    public bool StopsListening() => SpinWait.SpinUntil(() => !CanConnect(), TimeSpan.FromSeconds(5));
+
     public bool CanConnect()
     {
         using var client = new TcpClient();

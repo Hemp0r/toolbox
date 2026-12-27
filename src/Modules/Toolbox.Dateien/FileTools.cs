@@ -11,16 +11,15 @@ internal static class FileTools
     public static void MapFileTools(this ModuleTools tools)
     {
         tools.Read("dateien_list",
-            "Listet die abgelegten Dateien des Nutzers mit Name, Größe in Bytes und Ablauf, neueste zuerst. Hoch- und "
-                + "herunterladen kann der Nutzer selbst auf der Webseite der Toolbox unter „Dateien“, ein Werkzeug "
-                + "dafür gibt es nicht.",
+            "Lists the user's stored files with name, size in bytes and expiry, newest first. The user can upload and "
+            + "download files on the Toolbox website under “Files”; there is no tool for it.",
             (FileService files, CancellationToken ct) => files.ListAsync(ct));
 
-        tools.Write("dateien_delete", "Löscht eine abgelegte Datei endgültig.",
-            async ([Description("ID aus dateien_list")] Guid id, FileService files, CancellationToken ct) =>
+        tools.Write("dateien_delete", "Deletes a stored file for good.",
+            async ([Description("ID from dateien_list")] Guid id, FileService files, CancellationToken ct) =>
             {
                 await files.DeleteAsync(id, ct);
-                return "Gelöscht.";
+                return T($"Deleted.").ToString();
             },
             destructive: true);
     }
