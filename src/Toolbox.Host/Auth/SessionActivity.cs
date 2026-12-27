@@ -20,7 +20,9 @@ internal sealed class SessionActivity(IDataProtectionProvider protection, TimePr
     // Beim An- und Abmelden wird nur aufgeräumt und nichts erneuert.
     private static readonly object Ended = new();
 
-    /// <summary>Fehlt das Cookie oder ist es fremd, zählt die Anmeldung als letzte Nutzung.</summary>
+    /// <summary>
+    /// Fehlt das Cookie oder ist es fremd, zählt die Anmeldung als letzte Nutzung. Es wegzulassen verlängert also nie etwas.
+    /// </summary>
     /// <param name="session">Eine Sitzung, die <see cref="UserSessions.IsValidAsync"/> schon geprüft hat.</param>
     public bool IsIdle(HttpContext context, ClaimsPrincipal session)
     {
@@ -37,7 +39,7 @@ internal sealed class SessionActivity(IDataProtectionProvider protection, TimePr
     public void Renew(HttpContext context, ClaimsPrincipal session, CookieBuilder cookie)
     {
         var id = session.FindFirstValue(ToolboxClaims.SessionId)!;
-        var value = Protector(id).Protect(time.GetUtcNow().UtcTicks.ToString(CultureInfo.InvariantCulture));
+        var value = Protector(id).Protect(time.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
         // Erst mit den Kopfzeilen, denn eine Fehlerseite leert sie vorher.
         context.Response.OnStarting(() =>
         {
@@ -65,8 +67,7 @@ internal sealed class SessionActivity(IDataProtectionProvider protection, TimePr
             return null;
         try
         {
-            return new DateTimeOffset(
-                long.Parse(Protector(id).Unprotect(value), CultureInfo.InvariantCulture), TimeSpan.Zero);
+            return DateTimeOffset.FromUnixTimeSeconds(long.Parse(Protector(id).Unprotect(value), CultureInfo.InvariantCulture));
         }
         catch (CryptographicException)
         {

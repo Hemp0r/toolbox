@@ -195,14 +195,182 @@ public sealed class SessionSwitchTests : IDisposable
             await browser.Name();
             // Die Sitzung, ihre letzte Nutzung und höchstens die der vorigen.
             Assert.InRange(browser.Cookies().Count, 2, 3);
+            // Der Proxy davor nimmt höchstens 8 KiB je Kopfzeile, und die Anmeldung braucht darin auch Platz.
+            Assert.InRange(browser.Cookies().Sum(c => c.Name.Length + c.Value.Length + 3), 1, 1536);
         }
 
         await browser.LogOut();
         Assert.Empty(browser.Cookies());
     }
 
+    /// <summary>Jede Art von Antwort an eine Sitzung, auch die auf eine Ausnahme: Dabei werden die Kopfzeilen geleert.</summary>
+    [Theory]
+    [InlineData("GET", "/api/me", HttpStatusCode.OK)]
+    [InlineData("GET", "/", HttpStatusCode.OK)]
+    [InlineData("GET", "/docs", HttpStatusCode.Redirect)]
+    [InlineData("GET", "/login", HttpStatusCode.Redirect)]
+    [InlineData("GET", "/api/good/ping", HttpStatusCode.OK)]
+    [InlineData("POST", "/api/me", HttpStatusCode.MethodNotAllowed)]
+    [InlineData("GET", "/api/gibtesnicht", HttpStatusCode.NotFound)]
+    [InlineData("GET", "/api/good/reject", HttpStatusCode.Conflict)]
+    public async Task Answers_never_write_the_session_cookie(string method, string path, HttpStatusCode expected)
+    {
+        var client = await _factory.CreateSessionClient("anna");
+        // Nach mehr als der halben Zeit erneuerte ASP.NET Core es sonst von selbst.
+        _factory.Clock.Advance(TimeSpan.FromHours(7));
+
+        var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path), Ct);
+
+        Assert.Equal(expected, response.StatusCode);
+        var set = response.Headers.GetValues("Set-Cookie").ToList();
+        Assert.DoesNotContain(set, c => c.StartsWith("__Host-toolbox=", StringComparison.Ordinal));
+        var activity = Assert.Single(set, c => c.StartsWith(ActivityPrefix, StringComparison.Ordinal));
+        // Wie bei der Anmeldung, und es endet mit dem Browser.
+        Assert.Equal(["httponly", "path=/", "samesite=lax", "secure"], activity.ToLowerInvariant().Split("; ").Skip(1).Order());
+        Assert.True(response.Headers.CacheControl!.NoStore);
+    }
+
+    [Fact]
+    public async Task Last_use_survives_a_restart()
+    {
+        var data = Directory.CreateTempSubdirectory("toolbox-restart-").FullName;
+        try
+        {
+            string cookies;
+            DateTimeOffset now;
+            using (var before = new ToolboxFactory(dataDirectory: data))
+            {
+                var browser = new Browser(before);
+                await browser.SignIn("anna");
+                before.Clock.Advance(TimeSpan.FromHours(7));
+                Assert.Equal("anna", await browser.Name());
+                cookies = Header(browser.Cookies());
+                now = before.Clock.GetUtcNow();
+            }
+
+            using var after = new ToolboxFactory(dataDirectory: data);
+            after.Clock.SetUtcNow(now + TimeSpan.FromHours(7));
+            Assert.Equal(HttpStatusCode.OK, (await Send(after, cookies)).StatusCode);
+            after.Clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
+            Assert.Equal(HttpStatusCode.Unauthorized, (await Send(after, cookies)).StatusCode);
+        }
+        finally
+        {
+            Directory.Delete(data, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Das Cookie der Anmeldung selbst gilt 7 Tage. Wer nur dieses kopiert, etwa mit einem erfundenen Nutzungs-Cookie dazu, kommt
+    /// trotzdem nur bis 8 Stunden nach der Anmeldung hinein, auch wenn der Bestohlene weiterarbeitet.
+    /// </summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("99999999999")]
+    [InlineData("%00%ff;")]
+    [InlineData("anmeldung")]
+    public async Task Stolen_session_cookie_ends_8_hours_after_signing_in(string? activity)
+    {
+        var browser = new Browser(_factory);
+        await browser.SignIn("anna");
+        var session = browser.Cookies().Single();
+        await browser.Name();
+        var stolen = Header([session]);
+        if (activity is not null)
+            stolen += $"; {browser.Cookies().Single(IsActivity).Name}={(activity == "anmeldung" ? session.Value : activity)}";
+        _factory.Clock.Advance(TimeSpan.FromHours(8) - TimeSpan.FromSeconds(1));
+        Assert.Equal("anna", await browser.Name());
+        Assert.Equal(HttpStatusCode.OK, (await Send(_factory, stolen)).StatusCode);
+
+        _factory.Clock.Advance(TimeSpan.FromSeconds(2));
+
+        Assert.Equal("anna", await browser.Name());
+        var refused = await Send(_factory, stolen);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.False(refused.Headers.Contains("Set-Cookie"));
+    }
+
+    /// <summary>Beide Cookies zusammen gelten so lange wie früher das eine: 8 Stunden ab der Nutzung, die darin steht.</summary>
+    [Fact]
+    public async Task Copied_cookies_end_8_hours_after_their_last_use()
+    {
+        var browser = new Browser(_factory);
+        await browser.SignIn("anna");
+        _factory.Clock.Advance(TimeSpan.FromHours(5));
+        await browser.Name();
+        var copied = Header(browser.Cookies());
+        _factory.Clock.Advance(TimeSpan.FromHours(5));
+        Assert.Equal("anna", await browser.Name());
+
+        _factory.Clock.Advance(TimeSpan.FromHours(3) - TimeSpan.FromSeconds(1));
+        Assert.Equal(HttpStatusCode.OK, (await Send(_factory, copied)).StatusCode);
+        _factory.Clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(_factory, copied)).StatusCode);
+        Assert.Equal("anna", await browser.Name());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fresh_use_does_not_help_a_user_who_is_gone(bool deleted)
+    {
+        var browser = new Browser(_factory);
+        await browser.SignIn("anna");
+        Assert.Equal("anna", await browser.Name());
+
+        await _factory.WithDatabase(db => deleted
+            ? db.Users.ExecuteDeleteAsync(Ct)
+            : db.Users.ExecuteUpdateAsync(u => u.SetProperty(x => x.Disabled, true), Ct));
+
+        var response = await Send(_factory, Header(browser.Cookies()));
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.False(response.Headers.Contains("Set-Cookie"));
+    }
+
+    /// <summary>Wer ein Token schickt, benutzt die Sitzung nicht, auch wenn deren Cookies mitkommen.</summary>
+    [Fact]
+    public async Task Tokens_and_agents_do_not_prolong_a_session()
+    {
+        var browser = new Browser(_factory);
+        await browser.SignIn("anna");
+        await browser.Name();
+        var cookies = Header(browser.Cookies());
+        var token = await _factory.CreateTokenClient("berta", "good");
+        var agent = await _factory.CreateAgentClient("berta", "good", write: false);
+        var stranger = _factory.CreateMcpPortClient();
+
+        foreach (var (client, path, expected) in new[]
+        {
+            (token, "/api/me", HttpStatusCode.OK),
+            (agent, "/mcp", HttpStatusCode.OK),
+            (stranger, "/mcp", HttpStatusCode.Unauthorized),
+        })
+        {
+            var request = new HttpRequestMessage(path == "/mcp" ? HttpMethod.Post : HttpMethod.Get, path);
+            if (path == "/mcp")
+                request.Content = JsonContent.Create(new { jsonrpc = "2.0", id = 1, method = "tools/list" });
+            request.Headers.Accept.ParseAdd("application/json, text/event-stream");
+            request.Headers.Add("Cookie", cookies);
+            var response = await client.SendAsync(request, Ct);
+            Assert.Equal(expected, response.StatusCode);
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+        }
+    }
+
+    private const string ActivityPrefix = "__Host-toolbox-activity.";
+
+    private static string Header(IEnumerable<Cookie> cookies) => string.Join("; ", cookies.Select(c => $"{c.Name}={c.Value}"));
+
+    private static Task<HttpResponseMessage> Send(ToolboxFactory factory, string cookies)
+    {
+        var client = factory.CreateDefaultClient(Address);
+        client.DefaultRequestHeaders.Add("Cookie", cookies);
+        return client.GetAsync("/api/me", Ct);
+    }
+
     private static bool IsActivity(Cookie cookie)
-        => cookie.Name.StartsWith("__Host-toolbox-activity.", StringComparison.Ordinal);
+        => cookie.Name.StartsWith(ActivityPrefix, StringComparison.Ordinal);
 
     /// <summary>Ein Browser mit mehreren Tabs: Alle teilen sich die Cookies.</summary>
     private sealed class Browser
