@@ -61,6 +61,8 @@ builder.Services.AddToolboxShare(share);
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck<ModuleHealth>("modules");
+builder.Services.AddSingleton(HostMemory.Read());
+builder.Services.AddSingleton<HeavyTurn>();
 builder.Services.AddSingleton<IHeavyWork, HeavyWork>();
 builder.Services.AddSingleton<PageTickets>();
 builder.Services.AddModuleProcesses(new ProcessStarter(File.Exists(starter) ? starter : null, protection));

@@ -32,12 +32,17 @@ public sealed class ModuleProcesses(
     private static readonly TimeSpan CallerWaits = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan KillAfter = TimeSpan.FromSeconds(10);
+    // Ab dem Beginn des Beendens. Danach ist ein Prozess, der nicht endet, nicht mehr das Problem dessen, der rechnen will.
+    private static readonly TimeSpan AsleepWithin = KillAfter + TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MigrateWithin = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan FinishWithin = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RetryBroken = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<string, Slot> _slots = new();
     private readonly CancellationTokenSource _shutdown = new();
+
+    /// <summary>Löscht einen Ordner einer beendeten Aufgabe. Tests halten es hier auf.</summary>
+    public Action<string> DeleteFolder { get; set; } = folder => Directory.Delete(folder, recursive: true);
 
     // Fehlt nur in Tests, dann gelten die Vorgaben.
     private readonly OperatorSettings _settings = settings ?? new OperatorSettings(new ConfigurationBuilder().Build());
@@ -277,6 +282,43 @@ public sealed class ModuleProcesses(
         await stop;
     }
 
+    /// <summary>
+    /// Beendet alle Module, die gerade nichts tun, und wartet, bis ihr Speicher frei ist. Eine Anfrage, die dabei eintrifft,
+    /// startet ihr Modul neu. Jedes hat dafür 15 Sekunden, seit es enden soll: Wer hier wartet, hält alle anderen auf.
+    /// </summary>
+    /// <param name="except">Dieses Modul bleibt wach.</param>
+    public async Task SleepIdleAsync(string? except, CancellationToken ct)
+    {
+        var stops = new List<Task<string?>>();
+        foreach (var slot in _slots.Values.Where(slot => slot.ModuleId != except))
+            lock (slot)
+            {
+                // Wer angehalten ist, um den kümmert sich schon jemand.
+                if (slot.Alive is { Users: 0 } run && slot.Hold is null)
+                    BeginStop(slot, run);
+                // Auch ein Ende, das schon vorher begann.
+                stops.Add(EndsInTimeAsync(slot.ModuleId, slot.Stop, AsleepWithin - time.GetElapsedTime(slot.StopBegan)));
+            }
+        var hanging = (await Task.WhenAll(stops)).OfType<string>().ToArray();
+        if (hanging.Length > 0)
+            logger.LogWarning(
+                "Modules {ModuleIds} do not end, a heavy task starts anyway and may run out of memory", string.Join(", ", hanging));
+
+        // Die ID, wenn es nicht rechtzeitig endet.
+        async Task<string?> EndsInTimeAsync(string moduleId, Task stop, TimeSpan left)
+        {
+            try
+            {
+                await stop.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, time, ct);
+                return null;
+            }
+            catch (TimeoutException)
+            {
+                return moduleId;
+            }
+        }
+    }
+
     public ModuleState StateOf(string moduleId)
     {
         if (!_slots.TryGetValue(moduleId, out var slot))
@@ -340,6 +382,7 @@ public sealed class ModuleProcesses(
     private Task BeginStop(Slot slot, RunningModule run)
     {
         slot.Run = null;
+        slot.StopBegan = time.GetTimestamp();
         return slot.Stop = Task.Run(async () =>
         {
             // Ein Fehler darf hier nicht hinaus: Auf dieses Ende wartet jeder weitere Start.
@@ -355,9 +398,30 @@ public sealed class ModuleProcesses(
             }
             finally
             {
+                await run.CleanedUp;
                 run.Dispose();
             }
         });
+    }
+
+    /// <summary>Räumt nach dem Ende weg, was eine schwere Aufgabe liegen ließ. Wirft nie.</summary>
+    private async Task CleanUpAsync(RunningModule run)
+    {
+        try
+        {
+            // Mit dem Modul enden auch seine Kindprozesse, es schreibt also niemand mehr.
+            await run.Process.Exited;
+            var temp = run.Module.TempFolder;
+            if (!Directory.Exists(temp))
+                return;
+            // Folgt keinen Verknüpfungen, sondern entfernt sie nur.
+            foreach (var folder in Directory.GetDirectories(temp, HeavyProcess.FolderPrefix + '*'))
+                DeleteFolder(folder);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Temporary files of module {ModuleId} could not be deleted", run.Module.Id);
+        }
     }
 
     private async Task EndAsync(IModuleProcess process)
@@ -403,6 +467,7 @@ public sealed class ModuleProcesses(
             if (crashed is not null)
             {
                 logger.LogWarning("Module {ModuleId} had ended, code {ExitCode}", module.Id, await crashed.Process.Exited);
+                await crashed.CleanedUp;
                 crashed.Dispose();
             }
             cancel.Token.ThrowIfCancellationRequested();
@@ -410,6 +475,7 @@ public sealed class ModuleProcesses(
             Prepare(module);
             await EnsureSavedDataAsync(slot, module, cancel.Token);
             (run, _) = await LaunchAsync(slot, module, cancel.Token);
+            run.CleanedUp = CleanUpAsync(run);
         }
         catch (Exception) when (cancel.IsCancellationRequested)
         {
@@ -646,6 +712,9 @@ public sealed class ModuleProcesses(
 
         /// <summary>Das letzte Ende, vielleicht noch nicht fertig.</summary>
         public Task Stop { get; set; } = Task.CompletedTask;
+
+        /// <summary>Wann es begann.</summary>
+        public long StopBegan { get; set; }
 
         public int Failures { get; set; }
         public DateTimeOffset NextAttempt { get; set; }

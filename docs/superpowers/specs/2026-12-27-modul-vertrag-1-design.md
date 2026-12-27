@@ -123,7 +123,7 @@ Der Build in `src/Packages` packt weiterhin nur Bibliotheken für Linux. Bis der
 
 ### Schwere Aufgaben
 
-Der Container hat 768 MB. Eine Bildumwandlung darf allein 450 MB belegen, also rechnet **über alle Module nur eine zugleich**.
+Eine Bildumwandlung braucht im größten Fall über 800 MB, also rechnet **über alle Module nur eine zugleich**.
 
 - Passt eine Anfrage auf einen Eintrag in `heavy`, holt sich der Kern den Platz, **bevor** er das Modul weckt oder etwas an es schickt. Verglichen wird der
   aufgelöste Pfad ohne Schrägstrich am Ende, Groß und Klein zählt nicht. Sonst ließe sich die Sperre mit `/Convert/` umgehen, denn
@@ -132,6 +132,9 @@ Der Container hat 768 MB. Eine Bildumwandlung darf allein 450 MB belegen, also r
 - Vom Eintreffen der Anfrage bis zum Anfang der Antwort vergehen höchstens 90 Sekunden, **Warten und Hochladen eingeschlossen**. Danach darf jedes weitere Stück
   der Antwort 90 Sekunden auf sich warten lassen. Beides ist wie bisher in `HeavyWork.cs`; die großzügigere Regel für normale Anfragen gilt hier
   nicht, sonst blockiert ein langsamer Upload alle.
+- Auch wer das Ergebnis abholt, hat eine Frist: 30 Sekunden je Stück (höchstens 80 KB) und 3 Minuten für das ganze Verschicken. Zeit, in der noch gerechnet wird, zählt dabei nicht. Danach bricht der Kern die Verbindung ab. Das ist
+  neu gegenüber `HeavyWork.cs`, dort lief beim Verschicken keine Frist: Verließ ein Handy mitten im Download das WLAN, bekamen alle anderen 503, solange seine Verbindung offen blieb. 3 Minuten, weil 25 MB über
+  2 Mbit/s etwa 100 Sekunden dauern; so geht es auch bei schwankender oder nur gut halb so schneller Verbindung noch durch.
 - Frei wird der Platz mit dem Ende der Antwort. Das Modul beendet sie erst, wenn sein Rechenprozess weg ist. Bricht der Nutzer ab, gibt ihn der Kern 2
   Sekunden später frei, denn vom Ende des Rechenprozesses erfährt er dann nichts.
 - Der Kern schickt `Toolbox-Heavy: <Sekunden>` mit: so lange wartet er noch auf den Anfang der Antwort.
@@ -146,14 +149,30 @@ Frist ist der Wert aus `Toolbox-Heavy` minus 2 Sekunden. Dann bekommt der Nutzer
 
 Ergänzt am 27.12.2026 auf Wunsch des Nutzers: Arbeiten mehrere Nutzer zugleich, darf kein Modul sterben, weil ein anderes rechnet.
 
-- **Der Speicher des Containers ist einstellbar:** `mem_limit: ${TOOLBOX_MEMORY:-1536m}` in `compose.example.yml` und `startpaket/compose.yml`. Die Vorgabe 1536m ist geschätzt und gilt erst, wenn die
-  Messungen in Paket B sie stützen. Eine Obergrenze bleibt, damit ein Fehler nicht den ganzen Host trifft.
+- **Der Speicher des Containers ist einstellbar:** `mem_limit: ${TOOLBOX_MEMORY:-1536m}` in `compose.example.yml` und `startpaket/compose.yml`. Die Messungen unten
+  stützen die Vorgabe. Eine Obergrenze bleibt, damit ein Fehler nicht den ganzen Host trifft.
 - **Der Kern richtet sich nach dem vorhandenen Speicher:** Er liest beim Start die Grenze des Containers, ohne Grenze den Speicher des Hosts. Ist er knapp, beendet er vor einer schweren Aufgabe die Module, die gerade
-  nichts tun. Reicht er, bleiben alle wach. Die Schwelle kommt aus den Messungen und steht mit Begründung im Code. Lässt sich der Speicher nicht ermitteln, gilt er als knapp.
+  nichts tun. Reicht er, bleiben alle wach. Die Schwelle ist 1536 MiB: Ab da ist das Schlafenlegen nach den Messungen unnötig. Lässt sich der Speicher nicht ermitteln, gilt er als knapp.
 - **Ein Modul mit laufender Anfrage beendet der Kern dafür nie.** Trifft eine Anfrage genau beim Schlafenlegen ein, kommt sie trotzdem durch.
+- **Auf das Ende der anderen wartet der Kern höchstens 15 Sekunden,** gezählt ab dem Beginn des Beendens: Eines, das nie endet, hält also nur die erste Aufgabe auf. Nach 10 Sekunden beendet er sie hart. Lebt dann noch eines, steht eine Warnung im Log, und die Aufgabe beginnt trotzdem.
+- **Zwischendateien einer Aufgabe** (`toolbox-aufgabe-*` in `TOOLBOX_TEMP`) löscht der Kern, sobald der Prozess des Moduls weg ist, nicht erst bei seinem nächsten Start. Sie zählen als Arbeitsspeicher.
 - **Eine gemeinsame Warteschlange im Kern,** keine je Modul: Sonst rechneten zwei Module zugleich. Es bleibt bei einer schweren Aufgabe über alle Module, auch mit viel Speicher.
 - **Die Seiten warten sichtbar:** Bei 503 mit `Retry-After` zeigen „Bilder“ und „Dokumente“, dass gerade eine andere Aufgabe läuft, und versuchen es von selbst weiter, bis sie dran sind oder der Nutzer abbricht. Jede Seite
   schickt nur eine Aufgabe zugleich.
+- **Gemessen** in Paket B, Spitze in MB, ohne Auslagern auf die Platte. Das größte Bild hat 50 Megapixel, ist durchsichtig und wird WebP. „Andere“ sind JPEG mit 30 MB und CMYK nach WebP und HEIC nach PNG:
+
+  | Grenze | Lage | größtes Bild | andere |
+  |---|---|---|---|
+  | 1536m | fünf Module arbeiten, eine Datei lädt hoch | geht, 1425 | gehen, 987 |
+  | 1024m | ebenso | scheitert | gehen, 979 |
+  | 1024m | die anderen schlafen, nichts lädt hoch | scheitert | gehen, 698 |
+  | 768m | fünf Module arbeiten, eine Datei lädt hoch | scheitert | scheitern |
+  | 768m | die anderen schlafen, nichts lädt hoch | scheitert | gehen, 690 |
+  | 768m, `origin/main` | Snippets arbeitet, eine Datei lädt hoch | scheitert | gehen, 769 |
+
+  Bilder und Dokumente liefen als Wegwerfpakete aus dem bisherigen Code, für „Dateien“ stand das Testpaket.
+- **Wer stirbt, wenn der Speicher doch ausgeht:** Der Rechenprozess eines Pakets erbt `oom_score_adj` 500 vom Modul und kann ihn nicht auf 1000 setzen, denn Landlock sperrt das Schreiben in `/proc`. Er ist also nicht mehr bevorzugt an der Reihe, und es
+  trifft manchmal auch ein unbeteiligtes Modul, aber vor dem Kern (0). Bei schweren Aufgaben im Kern gilt weiter 1000.
 - **Nicht dabei:** gespeicherte Aufträge, deren Ergebnis man später abholt, und mehrere schwere Aufgaben zugleich. Beides lässt sich ergänzen, ohne 1.0 zu brechen.
 
 ### Einstellungen des Betreibers
@@ -273,8 +292,8 @@ der Entwurf geändert und nicht umgangen.
 
 | Annahme | Falls nicht |
 |---|---|
-| Core, fünf wache Module und eine schwere Aufgabe passen in 768 MB. Vermutung: knapp oder zu viel, denn jeder .NET-Prozess braucht Speicher für sich | Vor jeder schweren Aufgabe legt der Kern die Module schlafen, die gerade nichts tun, außer dem gefragten |
-| `Toolbox.Worker` mit Magick.NET und mit `qpdf` läuft unter Landlock, als Kind eines Moduls und mit `TOOLBOX_TEMP` als Zwischenordner | Starter oder Umgebung des Kindprozesses anpassen, nie die Abschottung lockern |
+| Core, fünf wache Module und eine schwere Aufgabe passen in 768 MB. Vermutung: knapp oder zu viel, denn jeder .NET-Prozess braucht Speicher für sich. **Gefallen,** siehe [Speicher und Warten](#speicher-und-warten) | Vor jeder schweren Aufgabe legt der Kern die Module schlafen, die gerade nichts tun, außer dem gefragten |
+| `Toolbox.Worker` mit Magick.NET und mit `qpdf` läuft unter Landlock, als Kind eines Moduls und mit `TOOLBOX_TEMP` als Zwischenordner. **Hält,** nur `oom_score_adj` lässt sich dort nicht setzen | Starter oder Umgebung des Kindprozesses anpassen, nie die Abschottung lockern |
 | Ein Download aus dem Rahmen klappt in Chromium und WebKit trotz der Kopfzeile `Content-Security-Policy: sandbox`, die der Kern Antworten von Modulen gibt | bei Antworten mit `Content-Disposition: attachment` zusätzlich `allow-downloads` |
 | Ein versteckter iframe lädt in Chromium und WebKit weiter hoch und runter | aus dem Bild schieben statt `display: none` |
 | Paket `bilder` für beide Architekturen bleibt unter 200 MB | `arch` je Paket, dann muss `katalog.py` zwei Pakete bauen |
@@ -288,6 +307,7 @@ der Entwurf geändert und nicht umgangen.
 5. Im Container mit der Vorgabe aus `compose.example.yml` läuft das größte erlaubte Bild durch, während alle fünf Module arbeiten und eine Datei hochlädt. Kein Prozess stirbt am Speicher. 1536 MB sind das
    empfohlene Minimum. Mit 768 MB gehen große Bilder noch, solange die übrigen Module nichts tun und nichts hochlädt, das größte Bild mit Transparenz nach WebP aber nicht
    (entschieden vom Nutzer nach den Messungen, 27.12.2026).
+   *Gemessen in Paket B: mit 1536 MB erfüllt. Mit 768 MB scheitert das größte Bild auch allein, wie auf `origin/main`.*
 6. Eine Datei mit 1 GB lädt hoch, während der Nutzer zu einer anderen Seite und zurück wechselt, und danach wieder herunter, ohne dass der Speicher des Tabs mitwächst.
 7. Ein Testmodul mit öffentlichen Routen: An Port 8082 antwortet nur, was im Manifest steht; am normalen Port nichts davon.
 8. `docs/modul-vertrag.md` beschreibt genau Vertrag 1.0, jedes Beispiel darin läuft. Die ganze Suite ist grün.

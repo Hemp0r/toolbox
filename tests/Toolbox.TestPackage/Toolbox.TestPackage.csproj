@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <ProjectReference Include="..\..\src\Toolbox.Module\Toolbox.Module.csproj" />
+    <ProjectReference Include="..\..\src\Toolbox.Worker\Toolbox.Worker.csproj" />
     <!-- Liegt im Projekt unter "programme", weil .gitignore jeden Ordner "bin" auslässt. -->
     <None Include="programme/hallo" Link="bin/hallo" CopyToOutputDirectory="PreserveNewest" />
     <!-- Der Baukasten kommt als eigene Kopie mit ins Paket. -->

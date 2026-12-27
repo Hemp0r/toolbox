@@ -125,7 +125,7 @@ public sealed class PublicForwarder(
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
                 http.Response.StatusCode = StatusCodes.Status404NotFound;
             else
-                await forwarder.AnswerAsync(http, lease.Module, lease, response, limit, either.Token);
+                await forwarder.AnswerAsync(http, lease.Module, lease, response, heavy: false, limit, either.Token);
     }
 
     private static async Task<HttpResponseMessage> SendAsync(ModuleLease lease, HttpRequestMessage request, CancellationToken ct)
