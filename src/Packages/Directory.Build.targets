@@ -1,4 +1,5 @@
 <Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))" />
   <ItemGroup>
     <ProjectReference Include="$(MSBuildThisFileDirectory)../Toolbox.Module/Toolbox.Module.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" Condition="'$(EfTools)' == 'true'" />

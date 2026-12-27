@@ -1,0 +1,39 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace Toolbox.Texts;
+
+/// <summary>Welche Sprache jemand bekommt. Dieselbe Regel steht für den Browser in src/Toolbox.Web/wwwroot/start.js.</summary>
+public static partial class Languages
+{
+    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en");
+
+    /// <param name="preferred">Was der Client möchte, das Liebste zuerst.</param>
+    /// <returns>Die erste davon, die es gibt, mit ihrer Region. Sonst Englisch.</returns>
+    public static CultureInfo Choose(IEnumerable<string> preferred)
+    {
+        foreach (var tag in preferred)
+            if (Known().Match(tag) is { Success: true } match)
+            {
+                // Nur Sprache und Region: .NET merkt sich jede Kultur für immer, und den Rest wählt der Client frei.
+                var language = match.Groups["language"].Value.ToLowerInvariant();
+                try
+                {
+                    return CultureInfo.GetCultureInfo(
+                        match.Groups["region"] is { Success: true } region ? $"{language}-{region.Value.ToUpperInvariant()}" : language,
+                        predefinedOnly: true);
+                }
+                catch (CultureNotFoundException)
+                {
+                    return CultureInfo.GetCultureInfo(language);
+                }
+            }
+        return English;
+    }
+
+    /// <summary>"en" oder "de".</summary>
+    public static string Code(this CultureInfo culture) => culture.TwoLetterISOLanguageName == "de" ? "de" : "en";
+
+    [GeneratedRegex("^(?<language>en|de)(-[a-z]{4})?(-(?<region>[a-z]{2}))?(-.*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Known();
+}

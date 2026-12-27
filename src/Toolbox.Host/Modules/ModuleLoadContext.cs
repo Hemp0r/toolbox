@@ -24,7 +24,7 @@ internal sealed class ModuleLoadContext(string mainAssemblyPath)
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         // Der Vertrag kommt nie aus dem Modulordner, sonst passen die Typen nicht zum Kern.
-        if (assemblyName.Name == "Toolbox.Abstractions")
+        if (assemblyName.Name is "Toolbox.Abstractions" or "Toolbox.Texts")
             return null;
 
         if (IsShared(assemblyName.Name!) && LoadFromKernel(assemblyName) is { } shared)
