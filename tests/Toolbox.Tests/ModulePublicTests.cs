@@ -58,6 +58,8 @@ public sealed class ModulePublicTests : IDisposable
         })
             await AssertUnknown(await Send(method, path), $"{method} {path}");
         Assert.Equal(HttpStatusCode.NotFound, (await Send("HEAD", "/s/abc")).StatusCode);
+        // Auch ein zu großer Body verrät nicht, dass es den Weg mit anderer Methode gibt.
+        await AssertUnknown(await Send("PUT", "/s/abc", new string('x', 20_000)));
         Assert.Equal(before, _factory.Counts.Public);
     }
 

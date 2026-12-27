@@ -37,6 +37,9 @@ public sealed class InstallDialogTests : WebTest
 
     private static string Flat(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    private static IEnumerable<string> RightsIn(IRenderedComponent<InstallDialog> dialog)
+        => dialog.Find("dd").Children.Select(line => line.TextContent);
+
     private static void Speak(string language)
         => CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
 
@@ -63,6 +66,32 @@ public sealed class InstallDialogTests : WebTest
         Assert.Equal(
             ["""POST /api/modules/dokumente/install {"content":"inhalt","rules":{"enabled":true,"everyone":true,"users":[],"groups":[]}}"""],
             Writes);
+    }
+
+    [Fact]
+    public void Public_ways_are_listed_before_installing()
+    {
+        var package = Package with { Rights = ["network", "public"], NewRights = ["network", "public"], Public = ["GET /s/{key}", "POST /hook/{key}"], NewPublic = ["GET /s/{key}", "POST /hook/{key}"] };
+        var dialog = Open(package);
+
+        Assert.Equal(["Verbindungen ins Netz", "Ohne Anmeldung erreichbar", "GET /s/{key}", "POST /hook/{key}"], RightsIn(dialog));
+        Assert.Equal(["GET /s/{key}", "POST /hook/{key}"], dialog.FindAll("dl bdi").Select(b => b.TextContent).Where(t => t.Contains('/')));
+        Speak("en");
+        Assert.Contains("Can be reached without signing in", Open(package).Markup);
+    }
+
+    /// <summary>Beim Update zählt nur, was dazukommt.</summary>
+    [Fact]
+    public void A_new_public_way_needs_an_admin()
+    {
+        var dialog = Open(Package with
+        {
+            Installed = "1.3.0", Rights = ["network", "public"], NewRights = ["public"], Public = ["GET /s/{key}", "GET /neu"], NewPublic = ["GET /neu"],
+        });
+
+        Assert.Equal("Neue Rechte", dialog.Find("dt").TextContent);
+        Assert.Equal(["Ohne Anmeldung erreichbar", "GET /neu"], RightsIn(dialog));
+        Assert.DoesNotContain("/s/{key}", dialog.Markup);
     }
 
     [Fact]
