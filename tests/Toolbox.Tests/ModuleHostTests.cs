@@ -5,7 +5,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -96,6 +98,43 @@ public sealed class ModuleHostTests : IAsyncLifetime
         request.Headers.TryAddWithoutValidation("Toolbox-Roles", roles);
         var me = await (await _http.SendAsync(request, Ct)).Content.ReadFromJsonAsync<WhoAmI>(Ct);
         Assert.Equal((User, "Jürgen ß", editor), (me!.Id, me.Name, me.Editor));
+    }
+
+    [Theory]
+    [InlineData("serve")]
+    [InlineData("migrate")]
+    public async Task Config_contains_exactly_the_settings(string mode)
+    {
+        IConfiguration? config = null;
+        var settings = Settings with
+        {
+            Mode = mode, Socket = Path.Combine(_folder, "s2"),
+            Settings = new Dictionary<string, long> { ["days"] = -7, ["maxFileMegabytes"] = 9007199254740991 },
+        };
+        await using (ModuleHost.Build(new ConfigModule(read => config = read), settings))
+            Assert.Equal(
+                new Dictionary<string, string?> { ["days"] = "-7", ["maxFileMegabytes"] = "9007199254740991" },
+                config!.AsEnumerable().ToDictionary());
+        // So steht es in der Anleitung.
+        Assert.Equal(-7, config!.GetValue<long>("days"));
+
+        await using (ModuleHost.Build(new ConfigModule(read => config = read), Settings with { Mode = mode, Socket = settings.Socket }))
+            Assert.Empty(config!.AsEnumerable());
+    }
+
+    private sealed class ConfigModule(Action<IConfiguration> read) : IModule
+    {
+        public string Id => "probe";
+
+        public void ConfigureServices(IServiceCollection services, IConfiguration config) => read(config);
+
+        public void MapEndpoints(RouteGroupBuilder group)
+        {
+        }
+
+        public void MapTools(ModuleTools tools)
+        {
+        }
     }
 
     [Fact]

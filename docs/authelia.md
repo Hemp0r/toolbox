@@ -244,12 +244,35 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Modules__AllowUpload` | `true` lässt Admins eigene [Module hochladen](#module-installieren); Vorgabe `false` |
 | `Modules__AllowUnprotected` | `true` lässt hochgeladene Module und solche aus fremden Repositories auch laufen, wenn der Server sie nicht [abschotten](modul-vertrag.md#schutz) kann. Sie können dann alles lesen und ändern, was die Toolbox kann; Vorgabe `false` |
 | `Mcp__AllowedNetworks__0`, `__1`, … | Rechner, von denen KI-Agenten zugreifen dürfen; ohne Eintrag aus, siehe [mcp.md](mcp.md) |
-| `Dateien__MaxFileMegabytes` | größte Datei unter „Dateien“, Vorgabe 1024 |
-| `Dateien__MaxUserMegabytes` | alle Dateien eines Nutzers zusammen, Vorgabe 10240 |
-| `Dateien__Days` | so viele Tage bleibt eine Datei liegen, Vorgabe 7 |
+| `Modules__Settings__<id>__<einstellung>` | Einstellung eines Moduls, siehe [Einstellungen der Module](#einstellungen-der-module) |
 | `Mcp__Port` | Port für KI-Agenten, Vorgabe 8081; **nie** in den Reverse Proxy eintragen |
 | `Share__Url` | eigene Adresse für [öffentliche Links](#öffentliche-links), mit https und ohne Pfad; ohne Eintrag ist nichts öffentlich |
 | `Share__Port` | Port für öffentliche Links, Vorgabe 8082 |
+
+### Einstellungen der Module
+
+Manche Module haben Zahlen, die du ändern kannst. Welche es sind, steht unter `settings` in ihrer `module.json`. Bei „Dateien“:
+
+| Einstellung | Bedeutung | Erlaubt | Vorgabe |
+|---|---|---|---|
+| `Modules__Settings__dateien__maxFileMegabytes` | größte Datei | 1 bis 1048576 | 1024 |
+| `Modules__Settings__dateien__maxUserMegabytes` | alle Dateien eines Nutzers zusammen | 1 bis 1073741824 | 10240 |
+| `Modules__Settings__dateien__days` | so viele Tage bleibt eine Datei liegen | 1 bis 3650 | 7 |
+
+In `compose.yml`:
+
+```yaml
+    environment:
+      Modules__Settings__dateien__maxFileMegabytes: "2048"
+      Modules__Settings__dateien__days: "14"
+```
+
+Danach `docker compose up -d`. Es zählen nur Ziffern, also `2048` und nicht `2.048` oder `2 GB`. Passt ein Wert nicht, läuft nur dieses
+Modul nicht, und der Grund steht auf der Seite „Module“ und im Log. Installiert bleibt es: Wert berichtigen, neu starten, fertig. Einen
+falsch geschriebenen Namen nennt das Log beim Start als Warnung, dann gilt die Vorgabe.
+
+Die früheren Namen `Dateien__MaxFileMegabytes`, `Dateien__MaxUserMegabytes` und `Dateien__Days` wirken nicht mehr, `Dateien__Directory`
+entfällt ganz. Sind sie noch gesetzt, nennt das Log den neuen Namen.
 
 **Platz für Dateien:** Abgelegte Dateien liegen in `/data/dateien`, je Nutzer bis zu 10 GB. Sollen sie auf eine andere
 Platte, dort einen Ordner mit denselben Rechten wie in Schritt 3 anlegen und in `compose.yml` zusätzlich nach

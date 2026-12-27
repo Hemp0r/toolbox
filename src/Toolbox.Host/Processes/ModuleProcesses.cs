@@ -21,7 +21,8 @@ public enum ModuleState
 
 /// <summary>Startet Module, wenn jemand sie braucht, und beendet sie, wenn lange niemand kommt.</summary>
 public sealed class ModuleProcesses(
-    ModuleCatalog catalog, IModuleLauncher launcher, ModuleBackups backups, TimeProvider time, ILogger<ModuleProcesses> logger)
+    ModuleCatalog catalog, IModuleLauncher launcher, ModuleBackups backups, TimeProvider time, ILogger<ModuleProcesses> logger,
+    OperatorSettings? settings = null)
     : IHostedService
 {
     private const int MaxFailures = 3;
@@ -36,6 +37,9 @@ public sealed class ModuleProcesses(
 
     private readonly ConcurrentDictionary<string, Slot> _slots = new();
     private readonly CancellationTokenSource _shutdown = new();
+
+    // Fehlt nur in Tests, dann gelten die Vorgaben.
+    private readonly OperatorSettings _settings = settings ?? new OperatorSettings(new ConfigurationBuilder().Build());
 
     /// <summary>
     /// Startet das Modul, wenn nötig. Gleichzeitige Aufrufer teilen sich einen Start. Solange jemand das Ergebnis hält,
@@ -530,9 +534,13 @@ public sealed class ModuleProcesses(
 
     private IModuleProcess Launch(Slot slot, InstalledModule module, string mode, string secret)
     {
+        // Beim Start der Toolbox und vor jedem Auftrag schon geprüft. Eine appsettings.json kann sich aber auch danach noch ändern.
+        var (values, error) = _settings.For(module.Manifest!);
+        if (error is not null)
+            throw new ModuleStartException(error);
         try
         {
-            return launcher.Start(new ModuleLaunch(module, mode, secret), slot.Output);
+            return launcher.Start(new ModuleLaunch(module, mode, secret) { Settings = values }, slot.Output);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {
