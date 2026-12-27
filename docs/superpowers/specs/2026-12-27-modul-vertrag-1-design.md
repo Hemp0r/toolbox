@@ -160,7 +160,7 @@ Ergänzt am 27.12.2026 auf Wunsch des Nutzers: Arbeiten mehrere Nutzer zugleich,
   |---|---|---|---|
   | 1536m | fünf Module arbeiten, eine Datei lädt hoch | geht, 1425 | gehen, 987 |
   | 1024m | ebenso | scheitert | gehen, 979 |
-  | 1024m | die anderen schlafen, nichts lädt hoch | scheitert | nicht zu Ende gemessen |
+  | 1024m | die anderen schlafen, nichts lädt hoch | scheitert | gehen, 698 |
   | 768m | fünf Module arbeiten, eine Datei lädt hoch | scheitert | scheitern |
   | 768m | die anderen schlafen, nichts lädt hoch | scheitert | gehen, 690 |
   | 768m, `origin/main` | Snippets arbeitet, eine Datei lädt hoch | scheitert | gehen, 769 |
