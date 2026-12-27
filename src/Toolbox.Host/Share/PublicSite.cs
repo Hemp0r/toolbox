@@ -215,19 +215,19 @@ public static class PublicSite
         // Ein Link kommt ohne Body. So geht er auch dann auf, wenn für Bodys gerade kein Platz ist.
         if (context.Features.Get<IHttpRequestBodyDetectionFeature>() is { CanHaveBody: false })
         {
-            context.Request.Body = Stream.Null;
             await next(context);
             return;
         }
 
         // Gleich ganz gelesen gilt die Grenze immer, auch ohne Längenangabe und egal, was eine Route selbst einstellt.
-        var max = endpoint.Metadata.GetMetadata<PublicModuleRoute>()?.Way.MaxBytes ?? PublicRoute.DefaultMaxBytes;
+        var way = endpoint.Metadata.GetMetadata<PublicModuleRoute>()?.Way;
+        var max = way?.MaxBytes ?? PublicRoute.DefaultMaxBytes;
         if (context.Request.ContentLength > max)
         {
             context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
             return;
         }
-        using var body = context.RequestServices.GetRequiredService<PublicBodies>().Create(max);
+        using var body = context.RequestServices.GetRequiredService<PublicBodies>().Create(context.Connection.RemoteIpAddress, max);
         if (await TryReadAsync(context, body) is { } status)
         {
             context.Response.StatusCode = status;
@@ -235,7 +235,10 @@ public static class PublicSite
             context.Response.Headers.Connection = "close";
             return;
         }
-        context.Request.Body = body.Open();
+        if (way is null)
+            context.Request.Body = body.Open();
+        else
+            context.Features.Set(body);
         await next(context);
     }
 

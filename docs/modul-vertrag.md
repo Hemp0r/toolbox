@@ -206,8 +206,8 @@ bringt ein Update einen neuen oder ein höheres `maxBytes` mit, fragt die Toolbo
   Gehört ein Eintrag jemandem aus `Toolbox-Blocked-Users`, gibt es ihn nicht. Das SDK für C# erledigt das erste selbst, das zweite
   beantwortet `IsActiveAsync`.
 - **Body:** nur bei `POST`, höchstens `maxBytes`. Der Kern liest ihn ganz, bevor er das Modul fragt. Ist er nach 30
-  Sekunden nicht da, antwortet er mit 408. Alle Bodys, die er gerade hält, belegen zusammen höchstens 16 MB. Ist kein Platz mehr,
-  bekommt der Besucher sofort 503 mit `Retry-After`. Wer an so einen Weg meldet, sollte es also später noch einmal versuchen.
+  Sekunden nicht da, antwortet er mit 408. Alle Bodys, die er gerade hält, belegen zusammen höchstens 16 MB, die eines Absenders 4 MB.
+  Hat das Modul einen ganz bekommen, zählt er nicht mehr. Ist kein Platz mehr, bekommt der Besucher sofort 503 mit `Retry-After`. Wer an so einen Weg meldet, sollte es also später noch einmal versuchen.
 - **Antwort:** Das Modul hat 30 Sekunden bis zum Anfang. Es gelten dieselben Kopfzeilen wie bei [Anfragen](#anfragen). `no-store`,
   `noindex` und die Content Security Policy setzt der Kern: Eine Seite darf nur Skripte, Stile und Daten von derselben Adresse
   laden, keine Bilder und Formulare.

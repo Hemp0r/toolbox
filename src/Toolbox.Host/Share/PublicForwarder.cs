@@ -62,6 +62,8 @@ public sealed class PublicForwarder(
 
     private async Task ForwardAsync(HttpContext http, string moduleId, PublicRoute way)
     {
+        // Ohne Body fehlt er, siehe PublicSite.
+        var body = http.Features.Get<PublicBody>();
         ModuleLease lease;
         try
         {
@@ -76,24 +78,24 @@ public sealed class PublicForwarder(
         {
             // Wer auf ein Update gewartet hat, kam über einen Weg der alten Version. Die neue hat ihn vielleicht nicht mehr.
             if (lease.Module.Manifest!.Public.Any(known => known.Method == way.Method && known.Shape == way.Shape
-                && http.Request.Body.Length <= known.MaxBytes))
-                await ForwardAsync(http, lease);
+                && (body?.Length ?? 0) <= known.MaxBytes))
+                await ForwardAsync(http, lease, body);
             else
                 http.Response.StatusCode = StatusCodes.Status404NotFound;
         }
     }
 
-    private async Task ForwardAsync(HttpContext http, ModuleLease lease)
+    private async Task ForwardAsync(HttpContext http, ModuleLease lease, PublicBody? body)
     {
         using var limit = new CancellationTokenSource(AnswerWithin, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, lease.Ending, http.RequestAborted);
         // Erst jetzt, denn das Warten auf das Modul kann dauern, und eine Sperre gilt sofort.
-        using var request = CreateRequest(http, await BlockedAsync(http));
+        using var request = CreateRequest(http, body, await BlockedAsync(http));
 
         HttpResponseMessage response;
         try
         {
-            response = await lease.Http.SendAsync(request, either.Token);
+            response = await SendAsync(lease, request, either.Token);
         }
         catch (Exception) when (http.RequestAborted.IsCancellationRequested)
         {
@@ -126,7 +128,21 @@ public sealed class PublicForwarder(
                 await forwarder.AnswerAsync(http, lease.Module, lease, response, limit, either.Token);
     }
 
-    private static HttpRequestMessage CreateRequest(HttpContext http, string blocked)
+    private static async Task<HttpResponseMessage> SendAsync(ModuleLease lease, HttpRequestMessage request, CancellationToken ct)
+    {
+        try
+        {
+            return await lease.Http.SendAsync(request, ct);
+        }
+        catch
+        {
+            // Hier wird nichts mehr daraus, und bis der Besucher seine Antwort hat, kann es dauern.
+            request.Content?.Dispose();
+            throw;
+        }
+    }
+
+    private static HttpRequestMessage CreateRequest(HttpContext http, PublicBody? body, string blocked)
     {
         var request = new HttpRequestMessage(
             new HttpMethod(http.Request.Method),
@@ -144,9 +160,13 @@ public sealed class PublicForwarder(
         request.Headers.Add(ModuleProtocol.BlockedUsers, blocked);
         if (HttpMethods.IsPost(http.Request.Method))
         {
-            request.Content = new StreamContent(http.Request.Body);
+            request.Content = body?.HandOver() ?? new ByteArrayContent([]);
             if (http.Request.ContentType is { } type)
                 request.Content.Headers.TryAddWithoutValidation("Content-Type", type);
+        }
+        else
+        {
+            body?.Dispose();
         }
         return request;
     }

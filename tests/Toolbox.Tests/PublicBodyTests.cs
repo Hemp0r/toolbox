@@ -69,6 +69,45 @@ public sealed class PublicBodyTests : IDisposable
         Assert.Equal(0, Bodies.Held);
     }
 
+    /// <summary>Sonst genügte ein einziger, damit niemand sonst etwas schicken kann.</summary>
+    [Fact]
+    public async Task One_sender_cannot_take_all_the_space()
+    {
+        const string greedy = "2001:db8::1";
+        List<(SlowBody Body, Task<HttpResponseMessage> Sending)> held = [];
+        for (var i = 1; i <= 3; i++)
+        {
+            var body = new SlowBody(999_000, 1000);
+            held.Add((body, Send(body, sender: greedy)));
+            await Until(() => Bodies.Held == i * (long)Max);
+        }
+
+        // Dasselbe Netz ist derselbe Absender, wie bei den 60 Anfragen je Minute.
+        var refused = await Send(new SlowBody(999_000, 1000), sender: "2001:db8::2").WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, refused.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(30), refused.Headers.RetryAfter?.Delta);
+        Assert.Equal(1, Bodies.Senders);
+        Assert.Equal(HttpStatusCode.OK, (await Send(new ByteArrayContent(new byte[Max]))).StatusCode);
+
+        foreach (var (body, _) in held)
+            body.Finish();
+        foreach (var (_, sending) in held)
+            Assert.Equal(HttpStatusCode.OK, (await sending).StatusCode);
+        Assert.Equal((0, 0), (Bodies.Held, Bodies.Senders));
+    }
+
+    /// <summary>Wie lange das Modul danach rechnet oder der Besucher liest, zählt nicht.</summary>
+    [Fact]
+    public async Task The_space_is_free_once_the_module_has_the_body()
+    {
+        var sending = Send(new ByteArrayContent(new byte[5000]), "wartet");
+        await Until(() => _factory.Counts.Waiting == 1);
+        await Until(() => Bodies.Held == 0);
+        Assert.False(sending.IsCompleted);
+        _factory.Clock.Advance(TimeSpan.FromSeconds(30));
+        await sending;
+    }
+
     /// <summary>Belegt ist, was ankam. Sonst sperrte schon eine Längenangabe alle anderen aus.</summary>
     [Fact]
     public async Task Announced_bytes_do_not_count()
@@ -109,10 +148,10 @@ public sealed class PublicBodyTests : IDisposable
         await Until(() => Bodies.Held == 0);
     }
 
-    private async Task<HttpResponseMessage> Send(HttpContent? body, string key = "abc", CancellationToken? visitor = null)
+    private async Task<HttpResponseMessage> Send(HttpContent? body, string key = "abc", CancellationToken? visitor = null, string? sender = null)
     {
         using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, $"/s/{key}") { Content = body };
-        request.Headers.Add(ToolboxFactory.RemoteAddressHeader, $"203.0.113.{++_sender}");
+        request.Headers.Add(ToolboxFactory.RemoteAddressHeader, sender ?? $"203.0.113.{++_sender}");
         return await _factory.CreatePublicClient().SendAsync(request, visitor ?? Ct);
     }
 
