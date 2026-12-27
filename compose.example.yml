@@ -27,9 +27,11 @@ services:
     read_only: true
     tmpfs:
       - "/tmp:size=64m"
-    # Damit ein Fehler oder Angriff nicht den ganzen Server lahmlegt. Gemessen: 512m reichen im Alltag,
-    # aber nicht für zehn große JSON-Uploads zugleich.
-    mem_limit: 768m
+    # Grenzen, damit ein Fehler oder Angriff nicht den ganzen Server lahmlegt.
+    # Für die Toolbox und alle Module zusammen. In .env lässt sich etwas anderes eintragen: TOOLBOX_MEMORY=2g
+    # Gemessen: Das größte Bild braucht bis zu 1425 MB, während fünf Module arbeiten. Mit 768m oder 1024m schlägt es fehl,
+    # und dabei kann auch ein Modul abstürzen, das nichts damit zu tun hat. Es startet beim nächsten Aufruf neu.
+    mem_limit: ${TOOLBOX_MEMORY:-1536m}
     pids_limit: 256
     logging:
       driver: json-file

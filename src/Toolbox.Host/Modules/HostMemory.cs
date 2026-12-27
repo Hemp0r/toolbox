@@ -6,7 +6,8 @@ namespace Toolbox.Host.Modules;
 /// <param name="Bytes">null, wenn er sich nicht ermitteln lässt.</param>
 public sealed record HostMemory(long? Bytes)
 {
-    // Vorläufig, bis die Messungen da sind.
+    // Gemessen ohne Auslagern: Das größte erlaubte Bild (50 Megapixel, durchsichtig, nach WebP) braucht mit fünf arbeitenden
+    // Modulen und einem Upload bis zu 1425 MB, 1024 MiB sind also zu wenig. Mit 1536 MiB hilft das Schlafenlegen nicht mehr.
     internal const long Plenty = 1536L * 1024 * 1024;
 
     /// <summary>Ob er für eine schwere Aufgabe nur reicht, wenn die übrigen Module schlafen. Unbekannt gilt als knapp.</summary>
