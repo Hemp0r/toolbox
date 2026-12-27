@@ -118,8 +118,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     }
 
     /// <summary>
-    /// Die Sitzung läuft auf dem Server ab. Nur das Cookie zu löschen genügt nicht: Eine Antwort, die noch unterwegs ist, setzt es
-    /// wieder.
+    /// Die Sitzung läuft auf dem Server ab, wie nach mehr als 8 Stunden ohne Nutzung. Das Cookie bleibt dabei im Browser liegen.
     /// </summary>
     protected void EndSession() => Toolbox.Clock.Advance(TimeSpan.FromHours(9));
 

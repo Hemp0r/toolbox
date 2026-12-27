@@ -52,8 +52,6 @@ public static class AuthSetup
     // Wählt je Anfrage zwischen Token und Sitzungs-Cookie, nie beides. Am MCP-Port gilt das Cookie nie.
     private const string SelectorScheme = "toolbox";
 
-    private static readonly TimeSpan IdleTimeout = TimeSpan.FromHours(8);
-
     private const string CallbackPath = "/signin-oidc";
 
     // Antwortet Authelia nicht, soll /login das bald sagen.
@@ -69,6 +67,7 @@ public static class AuthSetup
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, CurrentUser>();
         services.AddScoped<UserSessions>();
+        services.AddSingleton<SessionActivity>();
         services.AddSingleton(groups);
         services.AddScoped<Admins>();
 
@@ -140,23 +139,35 @@ public static class AuthSetup
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.LoginPath = "/login";
-        options.ExpireTimeSpan = IdleTimeout;
-        options.SlidingExpiration = true;
-        // Sonst erneuert ASP.NET Core erst nach der halben Zeit, und die Sitzung endet schon nach 4 Stunden Ruhe.
-        // Dateien der Webseite erneuern nie: mit einem Cookie darin dürfte sie auch der Browser nicht behalten.
-        options.Events.OnCheckSlidingExpiration = context =>
+        options.ExpireTimeSpan = UserSessions.MaxAge;
+        // Nur An- und Abmelden schreiben dieses Cookie, sonst keine Antwort. Warum, steht bei SessionActivity.
+        options.SlidingExpiration = false;
+        options.Events.OnSigningIn = context =>
         {
-            context.ShouldRenew = !Website.IsFile(context.HttpContext) && !PageEndpoints.IsFile(context.HttpContext);
+            SessionActivity.Clear(context.HttpContext, options.Cookie);
+            return Task.CompletedTask;
+        };
+        options.Events.OnSigningOut = context =>
+        {
+            SessionActivity.Clear(context.HttpContext, options.Cookie);
             return Task.CompletedTask;
         };
         options.Events.OnValidatePrincipal = async context =>
         {
-            var sessions = context.HttpContext.RequestServices.GetRequiredService<UserSessions>();
-            if (await sessions.IsValidAsync(context.Principal!, context.HttpContext.RequestAborted))
+            var http = context.HttpContext;
+            var sessions = http.RequestServices.GetRequiredService<UserSessions>();
+            var activity = http.RequestServices.GetRequiredService<SessionActivity>();
+            if (!await sessions.IsValidAsync(context.Principal!, http.RequestAborted)
+                || activity.IsIdle(http, context.Principal!))
+            {
+                // Das Cookie bleibt liegen: Bis die Antwort ankommt, gehört es im Browser vielleicht schon dem Nächsten.
+                context.RejectPrincipal();
                 return;
+            }
 
-            context.RejectPrincipal();
-            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            // Dateien der Webseite erneuern nie: mit einem Cookie darin dürfte sie auch der Browser nicht behalten.
+            if (!Website.IsFile(http) && !PageEndpoints.IsFile(http))
+                activity.Renew(http, context.Principal!, options.Cookie);
         };
         // Zum Login geschickt wird nur, wer eine Seite öffnet. Alles andere bekommt 401: die API, schreibende
         // Anfragen wie /logout und die Dateien der Webseite. Skripte können der Weiterleitung nicht folgen,
