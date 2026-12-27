@@ -119,8 +119,11 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Überschreibt Einstellungen; muss vor dem ersten Client gesetzt werden.</summary>
     public Dictionary<string, string> Settings { get; } = [];
 
-    /// <summary>Ersetzt Dienste, auch die von Modulen; muss vor dem ersten Client gesetzt werden.</summary>
+    /// <summary>Ersetzt Dienste des Kerns und seiner eigenen Module; muss vor dem ersten Client gesetzt werden.</summary>
     public Action<IServiceCollection>? ReplaceServices { get; set; }
+
+    /// <summary>Ersetzt Dienste der Module im eigenen Prozess; muss vor dem ersten Client gesetzt werden.</summary>
+    public Action<IServiceCollection>? ReplaceModuleServices { set => _launcher.ReplaceServices = value; }
 
     public HttpClient CreateAnonymousClient() => CreateClient();
 

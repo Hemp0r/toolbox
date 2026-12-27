@@ -1,7 +1,6 @@
 # Vertrag für Module im eigenen Prozess
 
-**Vorläufig.** Das ist Vertrag 1.0, so weit er steht. Bis das erste Modul der Toolbox selbst so umgezogen ist, kann sich hier
-noch etwas ändern.
+Das ist Vertrag 1.0. Als Erstes läuft Snippets danach, sein Quelltext liegt in `src/Packages/Toolbox.Snippets`.
 
 Ein Modul im eigenen Prozess ist ein Paket: ein Programm für .NET 11 und eine Datei `module.json`. Der Kern startet es, wenn
 jemand es braucht, spricht mit ihm HTTP über einen Unix-Socket und schottet es ab. Mit `Toolbox.Module` und
@@ -31,6 +30,8 @@ Ein Paket ist eine ZIP-Datei, `module.json` liegt darin ganz oben, nicht in eine
 dotnet publish Mein.Wetter -c Release -o paket
 (cd paket && zip -r ../wetter-1.4.0.zip .)
 ```
+
+Module im Ordner der Toolbox packt schon der [Build](modul-schreiben.md#4-ausliefern).
 
 Admins laden sie auf der Seite „Module“ hoch, wenn der Betreiber das
 [erlaubt hat](authelia.md#module-installieren). Vor dem Installieren sehen sie Name, Beschreibung, Rechte, Downloads und

@@ -26,6 +26,9 @@ internal sealed class InProcessLauncher(Func<InstalledModule, IModule> create, T
     /// <summary>Stellt einen Start anders nach; null heißt: wie sonst.</summary>
     public Func<ModuleLaunch, ModuleOutput, IModuleProcess?>? Replace { get; set; }
 
+    /// <summary>Ersetzt Dienste der Module, nach deren eigenen.</summary>
+    public Action<IServiceCollection>? ReplaceServices { get; set; }
+
     private int _running;
 
     public IModuleProcess Start(ModuleLaunch launch, ModuleOutput output)
@@ -36,7 +39,11 @@ internal sealed class InProcessLauncher(Func<InstalledModule, IModule> create, T
         var settings = new ModuleSettings(
             module.Id, module.Manifest!.Version.ToString(), module.Manifest.DataVersion, launch.Mode, module.Socket,
             launch.Secret, module.DataFolder, module.TempFolder);
-        var app = ModuleHost.Build(create(module), settings, services => services.AddSingleton(time));
+        var app = ModuleHost.Build(create(module), settings, services =>
+        {
+            services.AddSingleton(time);
+            ReplaceServices?.Invoke(services);
+        });
         if (launch.Mode == ModuleProtocol.ModeServe)
             Interlocked.Increment(ref Starts);
         else

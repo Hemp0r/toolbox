@@ -1,13 +1,11 @@
 # Ein Modul schreiben
 
-Ein Modul ist eine Bibliothek in einem eigenen Ordner. Die Toolbox lädt sie beim Start und
-hängt ihre Routen unter `/api/<id>` ein, immer mit Anmeldepflicht. Das Beispiel heißt `hallo`.
+Ein Modul ist ein eigenes Programm mit einer Webseite, verpackt in eine ZIP-Datei. Die Toolbox startet es, wenn jemand es
+braucht, schottet es ab und reicht ihm alles unter `/api/<id>` weiter, erst nach der Anmeldung. Diese Seite zeigt den Weg mit
+C# und dem SDK aus `src/Toolbox.Module`. Was dahinter passiert, steht im [Vertrag für Module](modul-vertrag.md). Das Beispiel
+heißt `hallo`.
 
-**Module haben die vollen Rechte der Toolbox.** Sie können alle Daten lesen, auch die
-anderer Module. Nur Code einbinden, dem du vertraust. Module können auch im eigenen Prozess laufen, abgeschottet vom Kern;
-das ist noch im Aufbau und steht in [modul-vertrag.md](modul-vertrag.md).
-
-**Schneller mit Skript:** Es legt Projekt und Tests an und trägt das Modul in `Toolbox.slnx` ein. Mit Claude Code
+**Schneller mit Skript:** Es legt Projekt, Webseite und Tests an und trägt das Modul in `Toolbox.slnx` ein. Mit Claude Code
 übernimmt das der Skill `/neues-modul`.
 
 ```bash
@@ -15,62 +13,60 @@ dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link
 ```
 
 Von Hand gehört außer den Schritten unten nur das Projekt in `Toolbox.slnx` dazu. Tests und Image nehmen jedes Projekt
-unter `src/Modules`; die ID ist dabei der Projektname ohne `Toolbox.` in Kleinbuchstaben.
+unter `src/Packages`.
 
 ## Regeln
 
-- Die ID besteht aus `a-z` und `0-9` und beginnt mit einem Buchstaben.
-- Die ID ist gleich dem **Ordnernamen**.
+- Die ID besteht aus `a-z` und `0-9`, beginnt mit einem Buchstaben und hat höchstens 32 Zeichen. Sie steht in `module.json`
+  und in der Modulklasse und ist der Projektname ohne `Toolbox.` in Kleinbuchstaben.
 - Reserviert sind `me`, `modules`, `tokens`, `connect`, `share` und `core`.
 - Je Modul genau eine **öffentliche** Klasse mit `IModule` und **parameterlosem Konstruktor**.
-- Kein `AllowAnonymous`, sonst wird das Modul nicht eingehängt. Was ohne Anmeldung gehen soll, gehört in
-  [öffentliche Routen](#öffentliche-routen).
-- MCP-Werkzeuge sind freiwillig, siehe [MCP-Werkzeuge](#mcp-werkzeuge). `MapTools` gehört aber immer dazu, ohne
-  Werkzeuge bleibt es leer. **Ältere eigene Module** ohne `MapTools` brauchen einen neuen Build, sonst werden sie
-  übersprungen.
-- Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein, am besten mit der
-  Modul-ID beginnen: `hallo-gruss`. Bei einem doppelten Namen oder einem unbekannten
-  Routen-Constraint wird das Modul nicht eingehängt.
-- Kein `IHostedService` und kein `AddHostedService`, auch nicht über eine Bibliothek, sonst
-  wird das Modul abgelehnt. Für Hintergrundarbeit gibt es nur `ICleanupTask`.
-- Liegt dieselbe ID in zwei Modulpfaden, startet die Toolbox nicht. Das gilt nur für
-  aktivierte Module (`Modules__Enabled`).
-- Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund, aber nur mit Browser-Sitzung.
+- `MapTools` gehört immer dazu, ohne [Werkzeuge](#mcp-werkzeuge) bleibt es leer.
+- **Das Modul kann jederzeit enden**, spätestens nach 10 Minuten ohne Anfrage. Was bleiben soll, gehört sofort in die
+  Datenbank. Ein `IHostedService` läuft nur, solange das Modul wach ist; für regelmäßige Arbeit gibt es
+  [`ICleanupTask`](#regelmäßig-aufräumen).
+- **Verbindungen nach außen** gehen nur mit `"rights": ["network"]` in `module.json`.
+- **Einstellungen des Betreibers** gibt es für Module nicht, `config` ist immer leer. Grenzen sind Konstanten, und was
+  Nutzer einstellen, speichert das Modul.
+- Wer im Modul was darf, regeln [Rollen](modul-vertrag.md#rollen).
 - Module rufen sich nicht gegenseitig auf.
 
 ## 1. Projekt anlegen
 
-Im Ordner der Toolbox, damit die gemeinsamen Build-Einstellungen gelten.
-
-`src/Modules/Toolbox.Hallo/Toolbox.Hallo.csproj`:
+`src/Packages/Toolbox.Hallo/Toolbox.Hallo.csproj`:
 
 ```xml
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <EnableDynamicLoading>true</EnableDynamicLoading>
-  </PropertyGroup>
-  <!-- Vertrag, EF Core und SQLite kommen aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
-  <ItemGroup Condition="'$(EfTools)' != 'true'">
-    <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
-  </ItemGroup>
-
-  <!-- Nur für "dotnet ef", siehe unten. -->
-  <PropertyGroup Condition="'$(EfTools)' == 'true'">
-    <OutputPath>bin\ef\</OutputPath>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(EfTools)' == 'true'">
-    <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
-  </ItemGroup>
-</Project>
+<Project Sdk="Microsoft.NET.Sdk" />
 ```
 
-`Private="false"` und `ExcludeAssets` sorgen dafür, dass der Vertrag nicht in den
-Modulordner kopiert wird.
+Das SDK, der Baukasten für die Webseite und das Packen kommen aus `src/Packages/Directory.Build.props` und `.targets`.
+
+`src/Packages/Toolbox.Hallo/module.json`, alle Felder erklärt der [Vertrag](modul-vertrag.md#modulejson):
+
+```json
+{
+  "contract": "1.0",
+  "id": "hallo",
+  "name": "Hallo",
+  "description": "Begrüßt dich.",
+  "version": "1.0.0",
+  "run": "Toolbox.Hallo.dll",
+  "page": "web/index.html"
+}
+```
+
+`src/Packages/Toolbox.Hallo/Program.cs`:
+
+```csharp
+using Toolbox.Hallo;
+using Toolbox.Module;
+
+return await ModuleProgram.RunAsync(new HalloModule());
+```
 
 ## 2. Modul schreiben
 
-`src/Modules/Toolbox.Hallo/HalloModule.cs`:
+`src/Packages/Toolbox.Hallo/HalloModule.cs`:
 
 ```csharp
 using Microsoft.AspNetCore.Builder;
@@ -97,31 +93,82 @@ public sealed class HalloModule : IModule
 }
 ```
 
-`ICurrentUser` liefert ID und Name des angemeldeten Nutzers. Ein API-Token muss das Modul
-nennen (`"modules": ["hallo"]`), sonst antwortet die Route mit 403.
+`ICurrentUser` liefert ID, Name und Rollen des angemeldeten Nutzers. Ein API-Token muss das Modul nennen
+(`"modules": ["hallo"]`), sonst antwortet der Kern mit 403.
 
-Wer das Modul benutzen darf und ob es an ist, legt ein Admin auf der Seite „Module“ fest. Der Kern prüft das vor jeder
-Anfrage, das Modul merkt davon nichts: ohne Zugriff 403, abgeschaltet 404, und Agenten sehen die Werkzeuge nicht. Solange es
-abgeschaltet ist, läuft auch sein `ICleanupTask` nicht.
+Wer das Modul benutzen darf und ob es an ist, legt ein Admin auf der Seite „Module“ fest. Das Modul merkt davon nichts: Es
+bekommt nur Anfragen, die der Kern schon erlaubt hat. Seine Routen erscheinen von selbst unter `/docs`.
 
-## 3. Ablegen und starten
+## 3. Webseite
 
-```bash
-dotnet publish src/Modules/Toolbox.Hallo -c Release -o <modulordner>/hallo
+Drei Dateien reichen, ein Build für JavaScript ist nicht nötig. `src/Packages/Toolbox.Hallo/web/index.html`:
+
+```html
+<!doctype html>
+<html lang="de">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hallo</title>
+    <link rel="stylesheet" href="kit/kit.css">
+    <script type="module" src="seite.js"></script>
+</head>
+<body>
+    <h1>Hallo</h1>
+    <div id="gruss"></div>
+</body>
+</html>
 ```
 
-`<modulordner>` ist der Ordner, der im Container unter `/modules` eingebunden ist
-(nur lesend reicht). Er darf je Unterordner nur eine `*.deps.json` enthalten. Danach:
+`src/Packages/Toolbox.Hallo/web/seite.js`:
 
-```bash
-docker restart toolbox
-curl -H "Authorization: Bearer $TBX_TOKEN" https://toolbox.example.com/api/hallo/
+```js
+import { api } from './_toolbox/v1/sdk.js';
+import { el, message } from './kit/kit.js';
+
+const greeting = document.getElementById('gruss');
+
+try {
+    greeting.replaceChildren(el('p', null, await (await api.get('')).text()));
+} catch (error) {
+    greeting.replaceChildren(message(error.detail, { error: true }));
+}
 ```
 
-Das ist der Weg für eigene Module. Wer das Image selbst baut, braucht ihn nicht: Alles unter `src/Modules` ist darin
-schon enthalten. Ein eigenes Modul, das nicht ins Image soll, gehört deshalb in einen anderen Ordner der Toolbox, etwa
-`eigene/Toolbox.Hallo`; der Pfad zu `Toolbox.Abstractions` in der Projektdatei heißt dann
-`..\..\src\Toolbox.Abstractions\…`. Liegt dieselbe ID im Image und unter `/modules`, startet die Toolbox nicht.
+Die Seite läuft abgeschottet: kein `fetch`, keine Skripte und Schriften von anderen Adressen. Was stattdessen geht, steht
+unter [Webseite](modul-vertrag.md#webseite) im Vertrag, mit allen Funktionen des SDK und dem Baukasten. Der Ordner `web`
+ist für jeden lesbar, der das Modul benutzen darf. Eine größere Seite als Vorbild: `src/Packages/Toolbox.Snippets/web`.
+
+## 4. Ausliefern
+
+**Mit dem Image:** Wer es selbst baut, muss nichts weiter tun. Die Toolbox installiert jedes Modul aus `src/Packages` beim
+Start selbst und gibt es für alle frei. Nur wenn in `module.json` `rights` oder `downloads` stehen, wartet sie auf einen Admin,
+der es auf der Seite „Module“ installiert. Ein neueres Image bringt ein Modul nur auf den neuen Stand, wenn `version` in
+`module.json` gestiegen ist.
+
+**Als Paket:** Der Befehl legt `pakete/hallo-1.0.0.zip` an. Ein Admin lädt es auf der Seite „Module“ hoch, wenn der Betreiber
+das [erlaubt hat](authelia.md#module-installieren).
+
+```bash
+dotnet publish src/Packages/Toolbox.Hallo -c Release -p:ModulePackageDir="$PWD/pakete"
+```
+
+Soll ein Modul nur als Paket entstehen und nicht ins Image, gehört es in einen anderen Ordner der Toolbox, etwa
+`eigene/Toolbox.Hallo`. Dorthin kommen zwei Dateien mit den Einstellungen für den Build. `eigene/Directory.Build.props`:
+
+```xml
+<Project>
+  <Import Project="../src/Packages/Directory.Build.props" />
+</Project>
+```
+
+`eigene/Directory.Build.targets`:
+
+```xml
+<Project>
+  <Import Project="../src/Packages/Directory.Build.targets" />
+</Project>
+```
 
 ## MCP-Werkzeuge
 
@@ -139,61 +186,18 @@ tools.Write("hallo_delete", "Löscht einen Gruß endgültig.",
 
 - Namen: `a-z`, `0-9` und `_`, höchstens 64 Zeichen, beginnend mit `<id>_`.
 - `Read` ändert nichts. Alles andere ist `Write`; Agenten mit Leserecht sehen es nicht.
-- Dienste und `CancellationToken` kommen vom Kern, alle übrigen Parameter vom Agenten. Was ein Parameter
+- Dienste und `CancellationToken` kommen vom Modul, alle übrigen Parameter vom Agenten. Was ein Parameter
   bedeutet, sagt `[Description]`.
 - Mit einer `RejectedException` ablehnen: Der Agent bekommt den Text, eine Route Problem Details mit dem
   passenden Status. Bei jeder anderen Ausnahme erfährt er nur, dass etwas schiefging.
 - Regeln in einen Dienst legen, den Routen und Werkzeuge benutzen, wie `SnippetService`.
 
-## Öffentliche Routen
-
-Nur für Einträge, die der Nutzer ausdrücklich ohne Anmeldung erreichbar macht. Dafür implementiert das Modul zusätzlich
-`IPublicModule`. Diese Routen gibt es nur am öffentlichen Port, unter einer eigenen Adresse, und nur, wenn der Betreiber
-sie mit `Share__Url` [eingerichtet](authelia.md#öffentliche-links) hat. Am normalen Port gibt es sie nicht.
-
-```csharp
-public sealed class HalloModule : IModule, IPublicModule
-{
-    // … wie oben, dazu (Gruss hat hier noch ein Feld "Public"):
-
-    public void MapPublicEndpoints(RouteGroupBuilder group)
-        => group.MapGet("/hallo/{id:guid}", async (Guid id, HalloDbContext db, IPublicAccess access, CancellationToken ct) =>
-        {
-            var gruss = await db.Gruesse.SingleOrDefaultAsync(g => g.Id == id && g.Public, ct);
-            // Ist der Besitzer gesperrt, gibt es seine Einträge hier nicht.
-            return gruss is not null && await access.IsActiveAsync(gruss.UserId, ct)
-                ? Results.Text(gruss.Text)
-                : Results.NotFound();
-        });
-}
-```
-
-Öffentlich machen darf nur eine Browser-Sitzung, kein API-Token und kein KI-Agent. Das prüft `RequireAllowed`, im
-Dienst und **bevor** etwas gespeichert wird:
-
-```csharp
-if (request.Public)
-    access.RequireAllowed();
-```
-
-- **Voreingestellt ist nicht öffentlich.**
-- Die Adresse beginnt bei `/`, ohne die Modul-ID. Meldet ein anderes Modul denselben Weg schon an, wird dieses nicht
-  eingehängt. Die Namen von Parametern, ihre Regeln und die Methode zählen dabei nicht: `/{id}` und `/{name}` sind
-  derselbe Weg.
-- Weder `AllowAnonymous` noch `RequireAuthorization` verwenden, und nicht selbst nach Port, Sitzung oder Token sehen.
-  `ICurrentUser` gibt es hier nicht, Cookie und Token entfernt der Kern vorher.
-- Gesperrt, abgelaufen, nicht öffentlich und unbekannt gleich beantworten, mit `Results.NotFound()` oder
-  `RejectedException.NotFound()`. Der Kern macht aus jedem 404 dieselbe Seite. Wer die Antwort stattdessen selbst in
-  `HttpResponse` schreibt, umgeht das.
-- Der Kern begrenzt auf 60 Anfragen je Absender und Minute und auf 4 KB Inhalt. `no-store`, `noindex` und die Content
-  Security Policy setzt er bei jeder Antwort; eigene Angaben dazu ersetzt er.
-
 ## Datenbank
 
-Alle Module teilen sich eine SQLite-Datei. Jedes hat seinen eigenen `DbContext` und eigene
-Migrationen; der Kern führt sie beim Start aus. Die Tabellen bekommen das Präfix `<id>_`.
+Jedes Modul hat seine eigene SQLite-Datei. Der Kern sichert sie täglich und vor jedem Update, das sie ändert. Für den Aufbau
+sorgen Migrationen von EF Core.
 
-`src/Modules/Toolbox.Hallo/HalloDbContext.cs`:
+`src/Packages/Toolbox.Hallo/HalloDbContext.cs`:
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -236,34 +240,30 @@ In `ConfigureServices` eintragen:
 services.AddModuleDbContext<HalloDbContext>(Id);
 ```
 
-Migration erzeugen. `EfTools=true` legt für `dotnet ef` alle Bibliotheken neben das Modul;
-das letzte `restore` stellt den normalen Zustand wieder her.
+In `module.json` kommt der Stand der Daten dazu, `"dataVersion": 1`. Dann die Migration erzeugen:
 
 ```bash
-dotnet tool restore
-EfTools=true dotnet restore src/Modules/Toolbox.Hallo
-EfTools=true dotnet ef migrations add Initial -p src/Modules/Toolbox.Hallo
-dotnet restore src/Modules/Toolbox.Hallo
+dotnet run .claude/skills/neues-modul/scripts/modul.cs -- migration Hallo Initial
 ```
+
+**Jede weitere Migration braucht eine höhere `dataVersion` und `version`,** sobald das Modul irgendwo lief. Sonst führt der Kern
+sie dort nicht aus. Wie das Modul beim Update mit älteren Daten umgehen muss, steht unter
+[Start und Ende](modul-vertrag.md#start-und-ende).
 
 Dabei beachten:
 
-- Nutzer-ID aus `ICurrentUser` speichern, ohne Fremdschlüssel auf Tabellen des Kerns.
-  Jede Abfrage nach ihr filtern.
-- Nur auf eigene Tabellen zugreifen.
+- Nutzer-ID aus `ICurrentUser` speichern und jede Abfrage nach ihr filtern.
 - IDs mit `Guid.CreateVersion7()`, Zeiten als `DateTime` in UTC aus `TimeProvider`,
   kein `DateTimeOffset` (SQLite kann danach nicht sortieren).
 - Fehler als Problem Details. Keine Inhalte und Tokens loggen.
 
 ## Regelmäßig aufräumen
 
-Eine Klasse mit `ICleanupTask` führt der Kern beim Start und dann stündlich aus. Das ist der
-einzige Weg für Hintergrundarbeit.
+Klassen mit `ICleanupTask` führt das Modul aus, wenn der Kern es dazu auffordert: beim Start der Toolbox und dann alle
+`cleanupHours` Stunden. Ohne `"cleanupHours": 24` in `module.json` geschieht das nie. Alle zusammen haben
+**10 Minuten**, danach wird `ct` abgebrochen. Ist das Modul abgeschaltet, räumt es nicht auf.
 
-Jede Aufgabe hat **10 Minuten**. Danach wird `ct` abgebrochen, ein Fehler geloggt, und die
-übrigen Aufgaben laufen weiter. Solange sie nicht fertig ist, wird sie nicht erneut gestartet.
-
-`src/Modules/Toolbox.Hallo/HalloCleanup.cs`:
+`src/Packages/Toolbox.Hallo/HalloCleanup.cs`:
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -287,20 +287,86 @@ In `ConfigureServices` eintragen:
 services.AddScoped<ICleanupTask, HalloCleanup>();
 ```
 
-Bei `AddSingleton` erzeugt der Kern dafür eine **eigene Instanz**, getrennt von der im
-Container. Gemeinsamen Zustand deshalb in einen eigenen Dienst legen.
+## Eigene Pakete und schwere Aufgaben
 
-## Eigene Pakete
+Eigene NuGet-Pakete kommen in die Projektdatei, ihre Version in `Directory.Packages.props`. ASP.NET Core, EF Core und SQLite
+bringt das SDK schon mit.
 
-Ein Modul darf eigene NuGet-Pakete mitbringen; die Version steht in
-`Directory.Packages.props`. ASP.NET Core, `Microsoft.Extensions.*`, `Microsoft.OpenApi`,
-EF Core und SQLite kommen immer aus dem
-Kern, also keine neuere Version als er verlangen.
+Ein Absturz trifft nur das eigene Modul. Der Speicher gehört aber allen: Der Container hat 768 MB, davon bekommt ein Modul
+höchstens 256 MB für den Heap von .NET. Wer viel davon braucht, rechnet am besten nur eine Sache auf einmal, mit einem
+`SemaphoreSlim`. Nach 90 Sekunden ohne Antwort gibt der Kern eine Anfrage auf.
 
-Bringt ein Paket Bibliotheken in C mit, landen im Image nur die des Zielsystems. Stürzt so eine Bibliothek ab oder braucht viel Speicher, reißt sie die ganze
-Toolbox mit; dann gehört sie in einen eigenen Prozess.
+## Testen
 
-**Schwere Aufgaben** nimmt der Kern dafür entgegen. Schwer ist eine, wenn sie mehr als etwa 100 MB braucht, länger als
+`tests/Toolbox.Tests` startet mit `new ToolboxFactory(["hallo"])` den ganzen Kern samt Modul, im selben Prozess und mit
+gestellter Uhr. Das Skript legt passende Tests an, `SnippetTests` ist das große Vorbild, für Seiten
+`SnippetsPageTests` in `tests/Toolbox.Browser.Tests`.
+
+## Module im Kern
+
+Bilder, Dateien und Dokumente liegen noch unter `src/Modules` und laufen im Prozess des Kerns. Sie ziehen nach und nach um,
+neue entstehen dort nicht mehr. **Einzige Ausnahme:** Ein Modul braucht [öffentliche Routen](#öffentliche-routen), denn die
+kennt Vertrag 1.0 noch nicht. Vorbild für Projektdatei und Aufbau ist `src/Modules/Toolbox.Dateien`.
+
+**Diese Module haben die vollen Rechte der Toolbox** und können alle Daten lesen. Die Modulklasse sieht gleich aus, sonst gilt:
+
+- Die ID ist gleich dem **Ordnernamen** neben dem Kern. Fertige Module lassen sich auch unter `/modules` einbinden, je eins in
+  einem Unterordner mit genau einer `*.deps.json`. Liegt dieselbe ID in zwei Ordnern, startet die Toolbox nicht.
+- Alle teilen sich die Datenbank des Kerns. Tabellen bekommen das Präfix `<id>_`, Migrationen laufen bei jedem Start, eine
+  `dataVersion` gibt es nicht.
+- Kein `IHostedService` und kein `AllowAnonymous`, sonst wird das Modul abgelehnt. Aufgeräumt wird stündlich.
+- Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein: `hallo-gruss`.
+- Pakete dürfen keine neueren Versionen von ASP.NET Core, `Microsoft.Extensions.*`, `Microsoft.OpenApi`, EF Core und SQLite
+  verlangen als der Kern.
+- `Modules__Enabled` wählt aus, welche geladen werden, und Einstellungen kommen über `config`.
+- Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund, aber nur mit Browser-Sitzung.
+
+### Öffentliche Routen
+
+Nur für Einträge, die der Nutzer ausdrücklich ohne Anmeldung erreichbar macht. Dafür implementiert das Modul zusätzlich
+`IPublicModule`. Diese Routen gibt es nur am öffentlichen Port, unter einer eigenen Adresse, und nur, wenn der Betreiber
+sie mit `Share__Url` [eingerichtet](authelia.md#öffentliche-links) hat. Am normalen Port gibt es sie nicht.
+
+```csharp
+public sealed class HalloModule : IModule, IPublicModule
+{
+    // … wie oben, dazu (Gruss hat hier noch ein Feld "Public"):
+
+    public void MapPublicEndpoints(RouteGroupBuilder group)
+        => group.MapGet("/hallo/{id:guid}", async (Guid id, HalloDbContext db, IPublicAccess access, CancellationToken ct) =>
+        {
+            var gruss = await db.Gruesse.SingleOrDefaultAsync(g => g.Id == id && g.Public, ct);
+            // Ist der Besitzer gesperrt, gibt es seine Einträge hier nicht.
+            return gruss is not null && await access.IsActiveAsync(gruss.UserId, ct)
+                ? Results.Text(gruss.Text)
+                : Results.NotFound();
+        });
+}
+```
+
+Öffentlich machen darf nur eine Browser-Sitzung, kein API-Token und kein KI-Agent. Das prüft `RequireAllowed`, im
+Dienst und **bevor** etwas gespeichert wird:
+
+```csharp
+if (request.Public)
+    access.RequireAllowed();
+```
+
+- **Voreingestellt ist nicht öffentlich.**
+- Die Adresse beginnt bei `/`, ohne die Modul-ID. Meldet ein anderes Modul denselben Weg schon an, wird dieses nicht
+  eingehängt. Die Namen von Parametern, ihre Regeln und die Methode zählen dabei nicht: `/{id}` und `/{name}` sind
+  derselbe Weg.
+- Weder `AllowAnonymous` noch `RequireAuthorization` verwenden, und nicht selbst nach Port, Sitzung oder Token sehen.
+  `ICurrentUser` gibt es hier nicht, Cookie und Token entfernt der Kern vorher.
+- Gesperrt, abgelaufen, nicht öffentlich und unbekannt gleich beantworten, mit `Results.NotFound()` oder
+  `RejectedException.NotFound()`. Der Kern macht aus jedem 404 dieselbe Seite. Wer die Antwort stattdessen selbst in
+  `HttpResponse` schreibt, umgeht das.
+- Der Kern begrenzt auf 60 Anfragen je Absender und Minute und auf 4 KB Inhalt. `no-store`, `noindex` und die Content
+  Security Policy setzt er bei jeder Antwort; eigene Angaben dazu ersetzt er.
+
+### Schwere Aufgaben
+
+`IHeavyWork` nimmt sie entgegen, damit kein Absturz die ganze Toolbox mitreißt. Schwer ist eine, wenn sie mehr als etwa 100 MB braucht, länger als
 ein paar Sekunden rechnet oder fremde Dateien an eine Bibliothek in C gibt. Über alle Module läuft nur eine zugleich,
 denn der Container hat 768 MB. Das Modul ist dabei auch das Programm, das die Arbeit macht. In der Projektdatei:
 
@@ -359,10 +425,9 @@ internal static class Verkleinern
 
 Vollständiges Beispiel: `ImageConverter.cs` und `Worker.cs` in `src/Modules/Toolbox.Bilder`.
 
-## Seite auf der Webseite
+### Seite
 
-Nur nötig, wenn das Modul im Browser bedienbar sein soll, und nur für Module im Ordner der Toolbox: Die Seite wird in
-`src/Toolbox.Web` übersetzt. Leiste, Reiter und Adressen entstehen aus der Seite selbst, einzutragen ist nichts.
+Sie wird in `src/Toolbox.Web` übersetzt. Leiste, Reiter und Adressen entstehen aus der Seite selbst, einzutragen ist nichts.
 
 `src/Toolbox.Web/Pages/Groesse.razor`:
 

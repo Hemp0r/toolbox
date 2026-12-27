@@ -46,8 +46,8 @@ services:
       # Auth__AdminGroup: "toolbox-admins"
       # Nur das Netz des Reverse Proxys; den Absender hinter Cloudflare ermittelt nginx (docs/authelia.md, Schritt 6).
       Proxy__KnownNetworks__0: "<subnetz-dieses-netzes>"
-      # Nur diese Module laden; ohne Eintrag alle.
-      # Modules__Enabled__0: "snippets"
+      # Nur diese der Module im Kern laden; ohne Eintrag alle. Snippets schaltet ein Admin auf der Seite „Module“ ab.
+      # Modules__Enabled__0: "bilder"
       # Admins dürfen eigene Module hochladen. Damit führt der Server Programme aus, die ein Admin hochlädt
       # (docs/authelia.md).
       # Modules__AllowUpload: "true"
@@ -60,11 +60,12 @@ services:
       # Eintrag ist er zu, und nichts ist ohne Anmeldung erreichbar.
       # Share__Url: "https://<adresse-für-links>"
     volumes:
+      # Nicht mit "noexec" einbinden: Darin liegen auch die Programme der Module.
       - "<datenordner-auf-lokaler-platte>:/data"
       - "<datei-mit-client-secret>:/run/secrets/toolbox_client_secret:ro"
       # Abgelegte Dateien (bis 10 GB je Nutzer) auf eine andere Platte legen.
       # - "<ordner-auf-großer-platte>:/data/dateien"
-      # Eigene Module, je ein Unterordner.
+      # Eigene Module, die im Kern laufen, je ein Unterordner (docs/modul-schreiben.md).
       # - "<modulordner>:/modules:ro"
 
 networks:

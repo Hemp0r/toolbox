@@ -7,13 +7,14 @@ const string help = """
     dotnet run .claude/skills/neues-modul/scripts/modul.cs -- <Befehl>
 
       neu <Modul> [<Eintrag>]
-          Legt src/Modules/Toolbox.<Modul> samt Tests an und trägt es in Toolbox.slnx ein.
+          Legt src/Packages/Toolbox.<Modul> samt Seite und Tests an und trägt es in Toolbox.slnx ein.
           Tests und Image finden es von selbst.
           <Eintrag>  Einzahl der gespeicherten Sache; ohne sie bekommt das Modul keine Datenbank.
           Beispiel: neu Links Link
 
       migration <Modul> <Name>
-          Erzeugt eine EF-Migration und stellt danach den normalen Zustand wieder her.
+          Erzeugt eine EF-Migration und stellt danach den normalen Zustand wieder her. Geht auch mit
+          Modulen im Kern und in einem eigenen Ordner neben src.
           Beispiel: migration Links Initial
     """;
 
@@ -65,19 +66,28 @@ void Create(string root, string module, string? entity)
     if (reserved.Contains(id))
         throw new UserError($"Die ID \"{id}\" ist für den Kern reserviert.");
 
-    var project = $"src/Modules/Toolbox.{module}";
+    if (id.Length > 32)
+        throw new UserError($"\"{module}\" ist zu lang: höchstens 32 Zeichen.");
+
+    var project = $"src/Packages/Toolbox.{module}";
     var tests = $"tests/Toolbox.Tests/{module}Tests.cs";
-    // Ohne Groß-/Kleinschreibung: daraus würde dieselbe ID.
-    if (Directory.GetDirectories(Path.Combine(root, "src/Modules"))
-        .Any(d => Path.GetFileName(d).Equals($"Toolbox.{module}", StringComparison.OrdinalIgnoreCase)))
-        throw new UserError($"{project} gibt es schon.");
+    // Ohne Groß-/Kleinschreibung: daraus würde dieselbe ID. In "src" liegen die Teile des Kerns, deren Namensräume
+    // schon vergeben sind.
+    foreach (var folder in new[] { "src", "src/Modules", "src/Packages" })
+        if (Directory.GetDirectories(Path.Combine(root, folder)).Select(Path.GetFileName)
+            .FirstOrDefault(name => $"Toolbox.{module}".Equals(name, StringComparison.OrdinalIgnoreCase)) is { } taken)
+            throw new UserError($"{folder}/{taken} gibt es schon.");
     if (File.Exists(Path.Combine(root, tests)))
         throw new UserError($"{tests} gibt es schon.");
 
     // Erst alles im Speicher: fehlt die Stelle zum Eintragen, bleibt das Repository unverändert.
     var files = new Dictionary<string, string>
     {
-        [$"{project}/Toolbox.{module}.csproj"] = Fill(entity is null ? Templates.Project : Templates.DbProject),
+        [$"{project}/Toolbox.{module}.csproj"] = Fill(Templates.Project),
+        [$"{project}/module.json"] = Fill(entity is null ? Templates.Manifest : Templates.DbManifest),
+        [$"{project}/Program.cs"] = Fill(Templates.Program),
+        [$"{project}/web/index.html"] = Fill(entity is null ? Templates.Page : Templates.DbPage),
+        [$"{project}/web/seite.js"] = Fill(entity is null ? Templates.Script : Templates.DbScript),
         [$"{project}/{module}Module.cs"] = Fill(entity is null ? Templates.Module : Templates.DbModule),
         [tests] = Fill(entity is null ? Templates.Tests : Templates.DbTests),
         ["Toolbox.slnx"] = AddToSolution(),
@@ -108,7 +118,7 @@ void Create(string root, string module, string? entity)
     // Nach dem Alphabet statt am Ende: so treffen sich zwei neue Module seltener in derselben Zeile.
     string AddToSolution()
     {
-        const string marker = "<Project Path=\"src/Modules/";
+        const string marker = "<Project Path=\"src/Packages/";
         var text = File.ReadAllText(Path.Combine(root, "Toolbox.slnx"));
         var newLine = text.Contains("\r\n") ? "\r\n" : "\n";
         var lines = text.Split(newLine).ToList();
@@ -125,22 +135,30 @@ void Create(string root, string module, string? entity)
 
 static int Migrate(string root, string module, string name)
 {
-    var project = $"src/Modules/Toolbox.{module}";
-    if (!File.Exists(Path.Combine(root, project, $"{module}DbContext.cs")))
-        throw new UserError($"{project}/{module}DbContext.cs gibt es nicht.");
+    // Unter src/Packages, src/Modules oder in einem eigenen Ordner neben "src".
+    var project = new[] { Path.Combine(root, "src"), root }.SelectMany(Directory.GetDirectories)
+        .Select(folder => Path.GetRelativePath(root, Path.Combine(folder, $"Toolbox.{module}")))
+        .FirstOrDefault(folder => File.Exists(Path.Combine(root, folder, $"{module}DbContext.cs")))
+        ?? throw new UserError($"Toolbox.{module}/{module}DbContext.cs gibt es in keinem Modulordner.");
+    var further = Directory.Exists(Path.Combine(root, project, "Migrations"));
 
+    int code;
     try
     {
-        return Run("tool", "restore") is not 0 and var failed ? failed
+        code = Run("tool", "restore") is not 0 and var failed ? failed
             : RunEf("restore", project) is not 0 and var restore ? restore
             : RunEf("ef", "migrations", "add", name, "-p", project);
     }
     finally
     {
-        // Sonst baut das Modul weiter mit allen Bibliotheken des Kerns im Ordner.
+        // Sonst baut das Modul weiter mit den Bibliotheken für "dotnet ef".
         if (Run("restore", project) != 0)
             Console.Error.WriteLine($"Bitte von Hand nachholen: dotnet restore {project}");
     }
+    if (code == 0 && further && File.Exists(Path.Combine(root, project, "module.json")))
+        Console.WriteLine($"\nLief das Modul schon irgendwo? Dann in {project}/module.json \"dataVersion\" und \"version\" "
+            + "erhöhen, sonst läuft die Migration dort nie.");
+    return code;
 
     int Run(params string[] arguments) => Start(arguments, ef: false);
     int RunEf(params string[] arguments) => Start(arguments, ef: true);
@@ -162,37 +180,149 @@ sealed class UserError(string message) : Exception(message);
 
 static class Templates
 {
+    // Alles Weitere steht in src/Packages/Directory.Build.props und .targets.
     public const string Project = """
-        <Project Sdk="Microsoft.NET.Sdk">
-          <PropertyGroup>
-            <EnableDynamicLoading>true</EnableDynamicLoading>
-          </PropertyGroup>
-          <!-- Der Vertrag kommt aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
-          <ItemGroup>
-            <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
-          </ItemGroup>
-        </Project>
+        <Project Sdk="Microsoft.NET.Sdk" />
         """;
 
-    public const string DbProject = """
-        <Project Sdk="Microsoft.NET.Sdk">
-          <PropertyGroup>
-            <EnableDynamicLoading>true</EnableDynamicLoading>
-          </PropertyGroup>
-          <!-- Vertrag, EF Core und SQLite kommen aus dem Kern; "native" hält die SQLite-Bibliotheken draußen. -->
-          <ItemGroup Condition="'$(EfTools)' != 'true'">
-            <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" Private="false" ExcludeAssets="runtime;native" />
-          </ItemGroup>
+    public const string Manifest = """
+        {
+          "contract": "1.0",
+          "id": "__id__",
+          "name": "__Module__",
+          "description": "Begrüßt dich.",
+          "version": "1.0.0",
+          "run": "Toolbox.__Module__.dll",
+          "page": "web/index.html"
+        }
+        """;
 
-          <!-- Nur für "dotnet ef": das braucht alle Bibliotheken neben dem Modul, mit eigener Ausgabe. -->
-          <PropertyGroup Condition="'$(EfTools)' == 'true'">
-            <OutputPath>bin\ef\</OutputPath>
-          </PropertyGroup>
-          <ItemGroup Condition="'$(EfTools)' == 'true'">
-            <ProjectReference Include="..\..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" />
-            <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
-          </ItemGroup>
-        </Project>
+    public const string DbManifest = """
+        {
+          "contract": "1.0",
+          "id": "__id__",
+          "name": "__Module__",
+          "description": "Merkt sich Einträge mit einem Titel.",
+          "version": "1.0.0",
+          "run": "Toolbox.__Module__.dll",
+          "page": "web/index.html",
+          "dataVersion": 1
+        }
+        """;
+
+    public const string Program = """
+        using Toolbox.Module;
+        using Toolbox.__Module__;
+
+        return await ModuleProgram.RunAsync(new __Module__Module());
+        """;
+
+    public const string Page = """
+        <!doctype html>
+        <html lang="de">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>__Module__</title>
+            <link rel="stylesheet" href="kit/kit.css">
+            <script type="module" src="seite.js"></script>
+        </head>
+        <body>
+            <h1>__Module__</h1>
+            <div id="gruss"></div>
+        </body>
+        </html>
+        """;
+
+    public const string Script = """
+        import { api } from './_toolbox/v1/sdk.js';
+        import { el, message } from './kit/kit.js';
+
+        const greeting = document.getElementById('gruss');
+
+        try {
+            greeting.replaceChildren(el('p', null, await (await api.get('')).text()));
+        } catch (error) {
+            greeting.replaceChildren(message(error.detail, { error: true }));
+        }
+        """;
+
+    public const string DbPage = """
+        <!doctype html>
+        <html lang="de">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>__Module__</title>
+            <link rel="stylesheet" href="kit/kit.css">
+            <script type="module" src="seite.js"></script>
+        </head>
+        <body>
+            <h1>__Module__</h1>
+            <form class="kit-form" id="neu">
+                <label class="kit-field">Titel<input name="title" autocomplete="off" required maxlength="200"></label>
+                <button class="kit-button primary">Anlegen</button>
+            </form>
+            <div id="meldung"></div>
+            <ul class="kit-list" id="liste"></ul>
+            <p id="leer" hidden>Noch keine Einträge.</p>
+        </body>
+        </html>
+        """;
+
+    public const string DbScript = """
+        import { api } from './_toolbox/v1/sdk.js';
+        import { confirmButton, el, message } from './kit/kit.js';
+
+        const form = document.getElementById('neu');
+        const field = form.elements.title;
+        const button = form.querySelector('button');
+        const status = document.getElementById('meldung');
+        const list = document.getElementById('liste');
+        const empty = document.getElementById('leer');
+
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            button.disabled = true;
+            try {
+                await api.post('', { title: field.value });
+                field.value = '';
+                await load();
+                show('Angelegt.');
+            } catch (error) {
+                show(error.detail, true);
+            } finally {
+                button.disabled = false;
+                field.focus();
+            }
+        });
+
+        await load().catch(error => show(error.detail, true));
+
+        async function load() {
+            const entries = await (await api.get('')).json();
+            list.replaceChildren(...entries.map(row));
+            empty.hidden = entries.length > 0;
+        }
+
+        function row({ id, title, createdAt }) {
+            // Alle Knöpfe heißen "Löschen". Welcher Eintrag gemeint ist, sagt Vorlesern "describedBy".
+            const name = `titel-${id}`;
+            return el('li', null,
+                el('span', { class: 'kit-text', id: name }, title),
+                el('span', null, new Date(createdAt).toLocaleDateString('de')),
+                confirmButton('Löschen', 'Diesen Eintrag löschen?', async () => {
+                    await api.delete(id);
+                    await load();
+                    show('Gelöscht.');
+                    // Der Knopf mit dem Fokus ist weg.
+                    field.focus();
+                }, { describedBy: name }));
+        }
+
+        function show(text, error = false) {
+            status.replaceChildren(message(text, { error }));
+        }
         """;
 
     public const string Module = """

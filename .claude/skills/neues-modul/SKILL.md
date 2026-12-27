@@ -1,13 +1,15 @@
 ---
 name: neues-modul
-description: Verwenden, wenn in der Toolbox (Toolbox.slnx, src/Modules) ein neues Modul, ein neuer Dienst oder ein neues Werkzeug unter /api/<id> entstehen soll, wenn ein Modul neue Routen, Funktionen oder MCP-Werkzeuge für KI-Agenten bekommt, z. B. Dateiablage, Secrets, Konverter, Ping oder DNS, oder wenn ein Modul eine EF-Migration braucht, nicht geladen wird oder in Tests mit 404 antwortet.
+description: Verwenden, wenn in der Toolbox (Toolbox.slnx, src/Packages, src/Modules) ein neues Modul, ein neuer Dienst oder ein neues Werkzeug unter /api/<id> entstehen soll, wenn ein Modul neue Routen, Funktionen, eine andere Webseite oder MCP-Werkzeuge für KI-Agenten bekommt, z. B. Dateiablage, Secrets, Konverter, Ping oder DNS, oder wenn ein Modul eine EF-Migration braucht, nicht startet oder in Tests mit 404 antwortet.
 ---
 
 # Neues Modul
 
-Ein Skript legt Projekt und Tests an und trägt das Modul in `Toolbox.slnx` ein; Tests und Image finden es von selbst. Danach bleibt nur das Fachliche. `Toolbox.Snippets`,
-den Kern und das Skript musst du dafür nicht lesen: das Gerüst folgt schon ihrem Muster.
-Den vollständigen Vertrag beschreibt `docs/modul-schreiben.md`; lies dort nur den Abschnitt, den du brauchst.
+Ein Modul ist ein eigenes Programm unter `src/Packages`, mit eigener Webseite und eigener Datenbank. Ein Skript legt Projekt,
+Seite und Tests an und trägt das Modul in `Toolbox.slnx` ein; Tests und Image finden es von selbst. Danach bleibt nur das
+Fachliche. `Toolbox.Snippets`, den Kern und das Skript musst du dafür nicht lesen: das Gerüst folgt schon ihrem Muster.
+Ausführlich steht alles in `docs/modul-schreiben.md`, die Funktionen für die Seite in `docs/modul-vertrag.md` unter „Webseite“;
+lies dort nur den Abschnitt, den du brauchst.
 
 ## Vorher klären
 
@@ -18,8 +20,13 @@ Antwort das Modul grundlegend ändert.
 - **Speichert es etwas?** Dann hat es einen Eintrag (Einzahl, `Link`), sonst keine Datenbank.
 - **Läuft etwas ab?** Dann Aufräumaufgabe, siehe unten.
 - **Was sollen KI-Agenten damit tun?** Gehört bei jedem Modul und jeder neuen Funktion dazu, siehe unten.
-- **Gehört es zur Toolbox?** Alles unter `src/Modules` kommt ins Image. Ein eigenes Modul, das dort nicht hin soll,
-  liegt außerhalb davon und kommt über den eingebundenen Ordner `/modules` dazu.
+- **Braucht es das Netz?** Dann `"rights": ["network"]` in `module.json`, sonst scheitert jede Verbindung.
+- **Dürfen Nutzer darin Verschiedenes?** Dann [Rollen](../../../docs/modul-vertrag.md#rollen) in `module.json`, geprüft mit
+  `user.HasRole("bearbeiten")`.
+- **Soll etwas ohne Anmeldung erreichbar sein?** Das können Pakete noch nicht. Dann ist es ein Modul im Kern, siehe
+  „Module im Kern“ in `docs/modul-schreiben.md`; das Skript legt so eines nicht an.
+- **Gehört es zur Toolbox?** Alles unter `src/Packages` kommt ins Image. Für ein eigenes Modul, das nur als Paket
+  hochgeladen wird, siehe „Ausliefern“ in `docs/modul-schreiben.md`.
 
 ## MCP immer mitdenken
 
@@ -47,8 +54,10 @@ Für jede Funktion, auch wenn sie später zu einem bestehenden Modul dazukommt, 
 
 ## Ablauf
 
-**Bestehendes Modul erweitern:** Schritt 1 entfällt, das Skript legt nur neue an. Dienst, Route, Werkzeug und Test
-ergänzen, bei neuen Feldern eine weitere Migration, dann prüfen (Schritt 4).
+**Bestehendes Modul erweitern:** Schritt 1 entfällt, das Skript legt nur neue an. Dienst, Route, Werkzeug, Seite und Test
+ergänzen, bei neuen Feldern eine weitere Migration, dann prüfen (Schritt 5). In `module.json` steigt `version`, sonst
+bekommt es niemand, der das Modul schon hat. Liegt es unter `src/Modules`, gilt „Module im Kern“ in
+`docs/modul-schreiben.md`.
 
 Alle Befehle im Hauptordner des Repositorys.
 
@@ -57,29 +66,32 @@ dotnet run .claude/skills/neues-modul/scripts/modul.cs -- neu Links Link
 ```
 
 1. **Gerüst** anlegen wie oben; ohne `Link` entsteht ein Modul ohne Datenbank. Von den bestehenden Dateien ändert sich
-   nur `Toolbox.slnx`. Testprojekt und Dockerfile nehmen jedes Projekt unter `src/Modules`.
-2. **Fachliches** ausfüllen. `Title` ist nur ein Beispielfeld: in `Link.cs`, `LinkService.cs`,
-   `LinkTools.cs` und `LinksTests.cs` durch die echten Felder ersetzen. Für jede eigene Regel ein Test.
+   nur `Toolbox.slnx`.
+2. **Fachliches** ausfüllen, zuerst `name` und `description` in `module.json`. `Title` ist nur ein Beispielfeld: in `Link.cs`, `LinkService.cs`,
+   `LinkTools.cs`, `LinksTests.cs` und unter `web` durch die echten Felder ersetzen. Für jede eigene Regel ein Test.
    Ablehnen mit `RejectedException`. Kommt eine Route dazu, gleich über ihr Werkzeug entscheiden.
-3. **Migration**, erst wenn die Felder stehen. Vorher lädt der Kern das Modul nicht.
+3. **Migration**, erst wenn die Felder stehen. Vorher startet das Modul nicht.
    Ohne Datenbank entfällt sie.
    ```bash
    dotnet run .claude/skills/neues-modul/scripts/modul.cs -- migration Links Initial
    ```
    Ändern sich die Felder noch, bevor das Modul irgendwo lief: `Migrations/` löschen und neu erzeugen.
-   Danach nur noch weitere Migrationen anhängen.
-4. **Prüfen:** erst das Modul, dann alles.
+   Danach nur noch weitere Migrationen anhängen, jede mit höherer `dataVersion` und `version` in `module.json`.
+4. **Seite** in `web/` fertig machen. Sie ist reines HTML und JavaScript, läuft abgeschottet und spricht nur über `sdk.js` mit
+   ihrem Modul. Aussehen und Rückfragen kommen aus `kit/kit.js` und `kit/kit.css`. Im Browser ansehen, breit und schmal, und
+   einmal nur mit der Tastatur bedienen.
+5. **Prüfen:** erst das Modul, dann alles.
    ```bash
    dotnet build && dotnet test --no-build --project tests/Toolbox.Tests --filter-class "*LinksTests"
    dotnet test --no-build --solution Toolbox.slnx
-   dotnet publish src/Modules/Toolbox.Links -c Release -o "$(mktemp -d)/links"
    ```
    Die Testausgabe enthält viele Logzeilen; `| grep -v '^{'` blendet sie aus.
-   Im Ausgabeordner liegen nur `Toolbox.Links.*` und eigene Pakete, kein EF Core, SQLite oder `Toolbox.Abstractions`.
+   Tests für die Seite sind freiwillig, bei mehr als Anlegen und Löschen aber sinnvoll. Vorbild: `SnippetsPageTests` in
+   `tests/Toolbox.Browser.Tests`.
 
 ## Muster
 
-**Aufräumen** (einziger Weg für Hintergrundarbeit; ein `IHostedService` führt zur Ablehnung des Moduls):
+**Aufräumen** (einziger Weg für regelmäßige Arbeit: Das Modul schläft nach 10 Minuten ohne Anfrage ein, der Kern weckt es dafür):
 
 ```csharp
 using Microsoft.EntityFrameworkCore;
@@ -97,11 +109,11 @@ internal sealed class ReadLinksCleanup(LinksDbContext db, TimeProvider time) : I
 }
 ```
 
-In `ConfigureServices`: `services.AddScoped<ICleanupTask, ReadLinksCleanup>();`. Der Kern räumt nur stündlich auf.
-Abgelaufenes deshalb auch in `Own(...)` ausfiltern, dann ist es sofort unsichtbar. Dafür bekommt `Own` die
+In `ConfigureServices`: `services.AddScoped<ICleanupTask, ReadLinksCleanup>();`, und in `module.json`: `"cleanupHours": 24`, sonst läuft es
+nie. Abgelaufenes deshalb auch in `Own(...)` ausfiltern, dann ist es sofort unsichtbar. Dafür bekommt `Own` die
 aktuelle Zeit aus dem `TimeProvider` des Dienstes.
 
-**Aufräumen testen:** `_factory.Clock.Advance` ab einer Stunde startet das Aufräumen auch im Hintergrund.
+**Aufräumen testen:**
 
 - Aufräumen selbst: Uhr vorstellen, `_factory.RunCleanup("links")` aufrufen, Zeilen zählen.
 - Unsichtbar schon vor dem Aufräumen: den Zeitpunkt in der Datenbank zurückdatieren statt die Uhr vorzustellen.
@@ -111,7 +123,7 @@ aktuelle Zeit aus dem `TimeProvider` des Dienstes.
 private async Task<object?> Sql(string sql, params (string Name, object Value)[] parameters)
 {
     await using var connection = new SqliteConnection(
-        $"Data Source={Path.Combine(_factory.DataDirectory, "toolbox.db")}");
+        $"Data Source={Path.Combine(_factory.ModulesDirectory, "links", "data", "module.db")}");
     await connection.OpenAsync(Ct);
     await using var command = connection.CreateCommand();
     command.CommandText = sql;
@@ -127,12 +139,10 @@ await Sql("UPDATE links_links SET ReadAt = $at", ("$at", _factory.Clock.GetUtcNo
 
 **Teilweise ändern** (`PATCH`): alle Felder im Record nullable; ein fehlendes Feld bleibt unverändert.
 
-**Einstellungen:** in `ConfigureServices` lesen und prüfen. Bei einem ungültigen Wert eine Ausnahme mit klarer
-Meldung werfen: nur dieses Modul fällt aus, der Grund steht unter `/api/modules`. Im Container heißt
-`Dns:TimeoutSeconds` dann `Dns__TimeoutSeconds`, im Test `_factory.Settings["Dns:TimeoutSeconds"] = "2"`.
+**Einstellungen** des Betreibers gibt es für Module nicht, `config` ist immer leer. Grenzen sind Konstanten.
 
 **Netz, Programme und andere Dienste ersetzbar machen:** Tests laufen ohne Internet, können aber keine Typen des
-Moduls verwenden, weil es erst zur Laufzeit geladen wird. Deshalb unter der Modul-ID eine Funktion eintragen,
+Moduls verwenden, weil sie es erst zur Laufzeit laden. Deshalb unter der Modul-ID eine Funktion eintragen,
 in deren Signatur nur Typen aus .NET stehen:
 
 ```csharp
@@ -144,43 +154,42 @@ services.AddKeyedSingleton<Func<string, CancellationToken, Task<IPAddress[]>>>(
 [FromKeyedServices("dns")] Func<string, CancellationToken, Task<IPAddress[]>> resolve
 
 // Test, vor dem ersten Client
-_factory.ReplaceServices = services => services.AddKeyedSingleton<Func<string, CancellationToken, Task<IPAddress[]>>>(
+_factory.ReplaceModuleServices = services => services.AddKeyedSingleton<Func<string, CancellationToken, Task<IPAddress[]>>>(
     "dns", (_, _) => (_, _) => Task.FromResult(new[] { IPAddress.Parse("192.0.2.1") }));
 ```
 
 Ein Zeitlimit für solche Aufrufe mit `WaitAsync(limit, time, ct)` und dem `TimeProvider` setzen, dann gilt im Test
 die Testuhr.
 
-**Schwere Aufgaben:** Braucht eine Funktion mehr als etwa 100 MB, rechnet länger als ein paar Sekunden oder gibt fremde
-Dateien an eine Bibliothek in C (Bilder, PDF, Video), läuft sie über `IHeavyWork` in einem eigenen Prozess. Nie im
-Prozess der Toolbox und nie mit eigener Sperre: Über alle Module darf nur eine zugleich laufen. Aufbau, Projektdatei und
-Regeln stehen in `docs/modul-schreiben.md` unter „Eigene Pakete“, das Beispiel ist `Toolbox.Bilder`. Jede Testklasse,
-die eine schwere Aufgabe startet, trägt `[Collection("Schwere Aufgaben")]`: `BilderTests` prüft, dass nirgends ein Ordner
-`toolbox-aufgabe-*` übrig bleibt, und fiele sonst durch.
+**Schwere Aufgaben:** Ein Absturz trifft nur das eigene Modul, der Speicher gehört aber allen. Mehr als 256 MB für den Heap
+von .NET bekommt ein Modul nicht. Was viel braucht, nur einmal zugleich rechnen (`SemaphoreSlim` als Singleton) und Eingaben
+begrenzen. Nach 90 Sekunden ohne Antwort gibt der Kern auf. `IHeavyWork` gibt es nur für Module im Kern.
 
 ## Stolperstellen
 
 | Symptom | Ursache |
 |---|---|
-| Route antwortet 404 | Modul nicht aktiv. Grund steht im Log und unter `/api/modules` (Browser-Sitzung, im Test `CreateSessionClient`). Bei „konnte nicht migriert werden“ fehlt die Migration oder passt nicht mehr zu den Feldern. |
-| Test bekommt `pong` oder 404 trotz aktivem Modul | Die ID in `ToolboxFactory` passt zu keinem Projekt `src/Modules/Toolbox.<Modul>`, es läuft das Testmodul. |
+| Route antwortet 404 | ID in Klasse, `module.json` und Projektname (ohne `Toolbox.`, klein) nicht gleich, oder das Modul ist abgeschaltet. |
+| Route antwortet 503 | Das Modul startet nicht. Der Grund steht im Log, im Test in `_factory.LogMessages`. „No migrations were found“ oder „pending changes“: Es fehlt eine Migration. |
+| Route antwortet 500, im Log „no such column“ | Neue Migration, aber `dataVersion` ist nicht gestiegen. |
+| Test bekommt unter `/ping` ein `pong` | Die ID in `ToolboxFactory` passt zu keinem Projekt unter `src/Packages` oder `src/Modules`, es läuft das Testmodul. |
+| Verbindung nach außen scheitert nur im Image | `"rights": ["network"]` fehlt. Unter macOS und Windows gibt es keine Abschottung, dort fällt es nicht auf. |
+| Seite bleibt leer, in der Konsole steht „Content Security Policy“ | Skript in der Seite, `onclick="…"`, `fetch` oder etwas von einer fremden Adresse. |
 | 403 mit Token | Token nennt das Modul nicht. |
-| Modul inaktiv: „Werkzeugname … ungültig“ | Ein Name beginnt nicht mit `<id>_`. |
+| Modul startet nicht: „Werkzeugname … ungültig“ | Ein Name beginnt nicht mit `<id>_`. |
 | `CreateTokenClient("anna")` scheitert mit 400 | Ein Token braucht ein aktives Modul; für „falsches Modul“ gibt es `good`. |
 | `Dns.…` oder ein anderer .NET-Typ wird nicht gefunden | Das Modul heißt genauso, gemeint ist sein Namensraum. Voll ausschreiben: `System.Net.Dns`. |
-| Antwort bricht mittendrin ab, im Log „endete mittendrin mit Code“ | Das Programm einer schweren Aufgabe scheiterte, nachdem schon Ergebnis geschrieben war. Vorher prüfen und ablehnen. |
-| Immer der Text aus `Failed` | Das Programm stürzt ab (Meldung im Log des Containers) oder schreibt mit `Console.Write` in das Ergebnis. |
-| Endpunktname schon vergeben | `WithName` gilt über alle Module: `links-liste`. |
 | Sortieren nach Zeit schlägt fehl | `DateTime` in UTC aus `TimeProvider`, nie `DateTimeOffset`. |
-| Nach `dotnet ef` von Hand liegen fremde DLLs im Modul | `dotnet restore src/Modules/Toolbox.Links`; das Skript macht das selbst. |
+| Nach `dotnet ef` von Hand liegen fremde DLLs im Modul | `dotnet restore src/Packages/Toolbox.Links`; das Skript macht das selbst. |
 
 ## Gehört nicht automatisch dazu
 
-Webseite, `Toolbox.Client` und Desktop-App kennen nur Snippets; nur auf Wunsch erweitern. Zum Schluss sagen:
+`Toolbox.Client` und Desktop-App kennen nur Snippets; nur auf Wunsch erweitern. Zum Schluss sagen:
 
 - Welche Werkzeuge KI-Agenten bekommen und welche Funktionen bewusst keines haben.
 - Die Adresse für Agenten bleibt dieselbe (`docs/mcp.md`). **Neues Modul:** Der Agent braucht ein neues Token, das
   `links` nennt. **Neues Werkzeug in einem bestehenden Modul:** Vorhandene Tokens bekommen es nach dem Update sofort,
   ein schreibendes, wenn sie schreiben dürfen.
-- Ist `Modules__Enabled` gesetzt, muss die neue ID dort dazu.
+- Nach dem Update installiert die Toolbox das Modul selbst und gibt es für alle frei. Einschränken kann es ein Admin auf der
+  Seite „Module“. Mit `rights` oder `downloads` muss er es dort erst installieren.
 - Welche Grenzen und Regeln du selbst festgelegt hast.
