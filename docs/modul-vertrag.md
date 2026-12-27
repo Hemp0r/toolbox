@@ -1,6 +1,6 @@
 # Vertrag für Module im eigenen Prozess
 
-Das ist Vertrag 1.1. Als Erstes läuft Snippets danach, sein Quelltext liegt in `src/Packages/Toolbox.Snippets`.
+Das ist Vertrag 1.0. Als Erstes läuft Snippets danach, sein Quelltext liegt in `src/Packages/Toolbox.Snippets`.
 
 Ein Modul im eigenen Prozess ist ein Paket: ein Programm für .NET 11 und eine Datei `module.json`. Der Kern startet es, wenn
 jemand es braucht, spricht mit ihm HTTP über einen Unix-Socket und schottet es ab. Mit `Toolbox.Module` und
@@ -41,7 +41,7 @@ Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte oder Downlo
 
 ```json
 {
-  "contract": "1.1",
+  "contract": "1.0",
   "id": "wetter",
   "name": "Wetter",
   "description": "Shows the forecast.",
@@ -71,7 +71,7 @@ Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte oder Downlo
 | `rights` | | nur `network`: Verbindungen nach außen |
 | `roles` | | höchstens 20, je `id`, `name` und `description`, siehe [Rollen](#rollen) |
 | `downloads` | | Programme zum Nachladen, je `name`, `arch`, `url` (https), `sha256` und `size` (höchstens 200 MB) |
-| `translations` | | `name`, `description` und `roles` in anderen Sprachen, siehe [Sprachen](#sprachen). Braucht Vertrag 1.1 |
+| `translations` | | `name`, `description` und `roles` in anderen Sprachen, siehe [Sprachen](#sprachen). |
 
 Die Datei ist höchstens 256 KB groß. Der Kern liest sie streng: Ein unbekanntes Feld ist ein Fehler.
 
@@ -181,7 +181,7 @@ Mit `page` bekommt ein Modul einen Eintrag in der Leiste und die Adresse `/m/<id
 
 ```json
 {
-  "contract": "1.1",
+  "contract": "1.0",
   "id": "zaehler",
   "name": "Counter",
   "description": "Counts how often you pressed.",
@@ -404,7 +404,7 @@ Damit bietet ein Repository Module an. Die Datei liegt oben im Repository. Träg
       "versions": [
         {
           "version": "1.0.0",
-          "contract": "1.1",
+          "contract": "1.0",
           "url": "https://github.com/berta/toolbox-wetter/releases/download/v1.0.0/wetter-1.0.0.zip",
           "sha256": "<64 Zeichen, zum Beispiel aus sha256sum>",
           "size": 4282866
@@ -426,7 +426,7 @@ Damit bietet ein Repository Module an. Die Datei liegt oben im Repository. Träg
 
 - Der Kern lädt ein Modul, wenn die Hauptversion von `contract` seiner eigenen gleicht und die Nebenversion nicht höher ist.
 - Eine neue Nebenversion ergänzt nur. Module ignorieren deshalb Kopfzeilen und Variablen, die sie nicht kennen.
-- **1.1** ergänzt `translations` in `module.json`, `language` im SDK für Seiten und die Zusage zu `Accept-Language`.
+- Vorübergehend hieß dieser Vertrag 1.1. Installierte Pakete mit dieser Angabe laufen weiter, neue nimmt der Kern damit nicht an.
 - Alles auf dieser Seite Zugesagte ändert sich nur mit einer neuen Hauptversion.
 - `version` nennt den Stand des Moduls, `dataVersion` den seiner Daten. Ändert sich der Aufbau von `module.db`, steigt
   `dataVersion`.

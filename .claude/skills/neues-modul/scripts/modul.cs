@@ -189,7 +189,7 @@ static class Templates
 
     public const string Manifest = """
         {
-          "contract": "1.1",
+          "contract": "1.0",
           "id": "__id__",
           "name": "__Module__",
           "description": "Greets you.",
@@ -204,7 +204,7 @@ static class Templates
 
     public const string DbManifest = """
         {
-          "contract": "1.1",
+          "contract": "1.0",
           "id": "__id__",
           "name": "__Module__",
           "description": "Remembers entries with a title.",

@@ -45,7 +45,7 @@ Das SDK, der Baukasten für die Webseite und das Packen kommen aus `src/Packages
 
 ```json
 {
-  "contract": "1.1",
+  "contract": "1.0",
   "id": "hallo",
   "name": "Hello",
   "description": "Greets you.",

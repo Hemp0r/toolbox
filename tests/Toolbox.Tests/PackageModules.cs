@@ -25,9 +25,11 @@ internal static class PackageModules
     /// Mit den Programmdateien, für einen eigenen Prozess. Sonst nur die Webseite, und ohne "cleanupHours": Das Aufräumen
     /// weckte das Modul nebenbei.
     /// </param>
-    public static void Install(string root, string id, bool complete = false)
+    /// <param name="change">Ändert module.json.</param>
+    public static void Install(string root, string id, bool complete = false, Action<JsonObject>? change = null)
     {
         var manifest = Manifest(id);
+        change?.Invoke(manifest);
         if (!complete)
             manifest.Remove("cleanupHours");
         var version = manifest["version"]!.GetValue<string>();

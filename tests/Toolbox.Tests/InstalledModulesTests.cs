@@ -53,6 +53,15 @@ public sealed class InstalledModulesTests : IDisposable
     }
 
     [Fact]
+    public void An_installed_package_with_contract_1_1_still_runs()
+    {
+        TestPackages.Install(Modules, "probe", manifest: json => json["contract"] = "1.1");
+        var module = Assert.Single(Load());
+        Assert.Null(module.Error);
+        Assert.Equal(new ContractVersion(1, 0), module.Manifest!.Contract);
+    }
+
+    [Fact]
     public void Package_for_another_architecture_does_not_run()
     {
         var (mine, other) = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? ("arm64", "amd64") : ("amd64", "arm64");

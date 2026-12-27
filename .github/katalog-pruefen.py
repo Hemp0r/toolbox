@@ -164,7 +164,7 @@ def main():
 
         # Höhere Version und ein zweites Modul in einem Lauf, der beim zweiten stirbt.
         test.module("snippets", "1.10.0", name="Schnipsel")
-        test.module("ping", "0.1.0", contract="1.1", translations={
+        test.module("ping", "0.1.0", translations={
             "de": {"description": "Auf Deutsch", "roles": {}}, "fr": {"roles": {}}})
         test.run(stop="release")
         test.run()

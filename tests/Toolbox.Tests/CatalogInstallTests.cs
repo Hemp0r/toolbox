@@ -74,18 +74,18 @@ public sealed class CatalogInstallTests : IAsyncLifetime
     public async Task Update_keeps_the_data_and_goes_back()
     {
         PackageModules.Zip(Image, "snippets");
-        _server.Offer("snippets", "1.2.0", PackageModules.Zip(_zips, "snippets", "1.2.0"));
+        _server.Offer("snippets", "1.3.0", PackageModules.Zip(_zips, "snippets", "1.3.0"));
         var (factory, admin) = await Start();
         var berta = await factory.CreateSessionClient("berta");
         (await berta.PostAsync("/api/snippets", new StringContent("bleibt"), Ct)).EnsureSuccessStatusCode();
 
-        Assert.Equal("1.1.0", Assert.Single((await Catalog(admin)).Offers).Installed);
+        Assert.Equal("1.2.0", Assert.Single((await Catalog(admin)).Offers).Installed);
         Assert.Equal(1, (await admin.GetMeAsync(Ct)).Updates);
-        var package = await Load(admin, "snippets", "1.2.0");
-        Assert.Equal(("1.1.0", null), (package.Installed, package.Error));
+        var package = await Load(admin, "snippets", "1.3.0");
+        Assert.Equal(("1.2.0", null), (package.Installed, package.Error));
         await admin.UpdateModuleAsync(package, Ct);
         await Finished(admin);
-        Assert.Equal(("1.2.0", "1.1.0"), (State(factory, "snippets").Current!.Version, State(factory, "snippets").Previous!.Version));
+        Assert.Equal(("1.3.0", "1.2.0"), (State(factory, "snippets").Current!.Version, State(factory, "snippets").Previous!.Version));
         Assert.Contains("bleibt", await berta.GetStringAsync("/api/snippets", Ct));
         Assert.Equal(0, (await admin.GetMeAsync(Ct)).Updates);
 
@@ -94,11 +94,11 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         Assert.Contains("bleibt", await berta.GetStringAsync("/api/snippets", Ct));
         Assert.Equal(Host.Packages.PackageSource.Image, State(factory, "snippets").Current!.Source);
         // Wählbar bleibt sie, aber daran erinnert niemand: Der Admin wollte sie gerade nicht.
-        Assert.Equal(("1.2.0", "1.1.0"), Assert.Single((await Catalog(admin)).Offers) is var offer ? (offer.Version, offer.Installed) : default);
+        Assert.Equal(("1.3.0", "1.2.0"), Assert.Single((await Catalog(admin)).Offers) is var offer ? (offer.Version, offer.Installed) : default);
         Assert.Equal(0, (await admin.GetMeAsync(Ct)).Updates);
-        await admin.UpdateModuleAsync(await Load(admin, "snippets", "1.2.0"), Ct);
+        await admin.UpdateModuleAsync(await Load(admin, "snippets", "1.3.0"), Ct);
         await Finished(admin);
-        Assert.Equal("1.2.0", State(factory, "snippets").Current!.Version);
+        Assert.Equal("1.3.0", State(factory, "snippets").Current!.Version);
     }
 
     [Fact]

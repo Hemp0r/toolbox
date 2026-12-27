@@ -57,7 +57,7 @@ public sealed class ModuleDocsTests
             ["/api/snippets", "/api/snippets/latest/raw", "/api/snippets/{id}", "/api/snippets/{id}/raw"],
             document.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         var info = document.RootElement.GetProperty("info");
-        Assert.Equal(("Snippets", "1.1.0"), (info.GetProperty("title").GetString(), info.GetProperty("version").GetString()));
+        Assert.Equal(("Snippets", "1.2.0"), (info.GetProperty("title").GetString(), info.GetProperty("version").GetString()));
     }
 
     [Fact]

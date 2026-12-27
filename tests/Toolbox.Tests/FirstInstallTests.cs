@@ -43,7 +43,7 @@ public sealed class FirstInstallTests : IDisposable
         Assert.Equal("hallo", await client.GetStringAsync("/api/snippets/latest/raw", Ct));
         Assert.Contains("/api/snippets/{id}", await client.GetStringAsync("/openapi/modules/snippets.json", Ct));
         var state = PackageState.Read(Folder)!;
-        Assert.Equal(("1.1.0", PackageSource.Image), (state.Current!.Version, state.Current.Source));
+        Assert.Equal(("1.2.0", PackageSource.Image), (state.Current!.Version, state.Current.Source));
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(Modules, ".neu")));
         // In Tests gibt es keinen Starter, also auch keinen Schutz. Das steht gleich beim ersten Start im Log.
         Assert.Contains(factory.LogMessages, line => line.Contains("only isolates modules in part") && line.Contains("snippets"));

@@ -81,6 +81,27 @@ public sealed class ModuleManifestTests
         Assert.Empty(manifest.Rights);
     }
 
+    [Fact]
+    public void Contract_1_1_is_refused()
+    {
+        var error = Assert.Throws<PackageException>(() => Parse(With("""{"contract": "1.1"}""")));
+
+        Assert.Equal("The module needs contract 1.1, this Toolbox has 1.0.", error.Explanation.In(English));
+    }
+
+    /// <summary>VORLÄUFER 1.1: Nur genau diese Version und nur bei Paketen, die schon installiert sind.</summary>
+    [Fact]
+    public void Installed_package_may_still_say_1_1()
+    {
+        Assert.Equal(new ContractVersion(1, 0), ParseInstalled("1.1").Contract);
+        Assert.Equal(new ContractVersion(1, 0), ParseInstalled("1.0").Contract);
+        foreach (var other in (string[])["1.2", "2.0", "0.9"])
+            Assert.Contains($"Vertrag {other}", Assert.Throws<PackageException>(() => ParseInstalled(other)).Message);
+
+        static ModuleManifest ParseInstalled(string contract)
+            => ModuleManifest.Parse(Encoding.UTF8.GetBytes(With($$"""{"contract": "{{contract}}"}""")), installed: true);
+    }
+
     [Theory]
     [InlineData("1.2")]
     [InlineData("2.0")]
@@ -90,7 +111,7 @@ public sealed class ModuleManifestTests
         var error = Assert.Throws<PackageException>(
             () => Parse(With($$$"""{"contract": "{{{contract}}}", "future": {"a": 1}}""")));
 
-        Assert.Equal($"Das Modul braucht Vertrag {contract}, dieser Kern hat 1.1.", error.Message);
+        Assert.Equal($"Das Modul braucht Vertrag {contract}, dieser Kern hat 1.0.", error.Message);
     }
 
     [Theory]
@@ -251,11 +272,11 @@ public sealed class ModuleManifestTests
     private static ModuleManifest Parse(string json) => ModuleManifest.Parse(Encoding.UTF8.GetBytes(json));
 
     [Fact]
-    public void Partly_translated_module_falls_back_per_field()
+    public void Translations_work_with_contract_1_0()
     {
         var manifest = Parse("""
             {
-              "contract": "1.1", "id": "qr", "name": "QR codes", "description": "Creates QR codes", "version": "0.1.0", "page": "web/index.html",
+              "contract": "1.0", "id": "qr", "name": "QR codes", "description": "Creates QR codes", "version": "0.1.0", "page": "web/index.html",
               "roles": [{"id": "admin", "name": "Admin", "description": "May change everything"}, {"id": "guest", "name": "Guest", "description": "May look"}],
               "translations": {
                 "de": {"description": "Erstellt QR-Codes", "roles": {"admin": {"description": "Darf alles ändern"}}},
@@ -273,17 +294,16 @@ public sealed class ModuleManifestTests
     }
 
     [Theory]
-    [InlineData("1.0", """{"de": {"name": "QR"}}""", "\"contract\": \"1.1\"")]
-    [InlineData("1.1", """{"de": {"name": ""}}""", "1 bis 40")]
-    [InlineData("1.1", """{"de": null}""", "1 bis 40")]
-    [InlineData("1.1", """{"de": {"title": "QR"}}""", "Feld \"title\"")]
-    [InlineData("1.1", """{"de": {"roles": {"admin": {"name": "Admin"}}}}""", "keine Rolle \"admin\"")]
-    [InlineData("1.1", "null", "null")]
-    [InlineData("1.1", "[]", "translations")]
-    public void Wrong_translations_are_refused(string contract, string translations, string error)
+    [InlineData("""{"de": {"name": ""}}""", "1 bis 40")]
+    [InlineData("""{"de": null}""", "1 bis 40")]
+    [InlineData("""{"de": {"title": "QR"}}""", "Feld \"title\"")]
+    [InlineData("""{"de": {"roles": {"admin": {"name": "Admin"}}}}""", "keine Rolle \"admin\"")]
+    [InlineData("null", "null")]
+    [InlineData("[]", "translations")]
+    public void Wrong_translations_are_refused(string translations, string error)
     {
         var refused = Assert.Throws<PackageException>(() => Parse($$"""
-            {"contract":"{{contract}}","id":"qr","name":"QR","description":"QR-Codes","version":"0.1.0","page":"web/index.html","translations":{{translations}}}
+            {"contract":"1.0","id":"qr","name":"QR","description":"QR-Codes","version":"0.1.0","page":"web/index.html","translations":{{translations}}}
             """));
 
         Assert.Contains(error, refused.Message);

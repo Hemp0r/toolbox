@@ -116,6 +116,34 @@ public sealed class ImageUpdatesTests : IDisposable
         Assert.Equal("1.2.0", await VersionAfterUpdates());
     }
 
+    /// <summary>VORLÄUFER 1.1: So kommt eine Toolbox mit Snippets 1.1.0 ohne einen Admin zu Vertrag 1.0.</summary>
+    [Fact]
+    public async Task Snippets_with_contract_1_1_are_updated_from_the_image()
+    {
+        PackageModules.Install(_factory.ModulesDirectory, "snippets", change: json =>
+        {
+            json["version"] = "1.1.0";
+            json["contract"] = "1.1";
+        });
+        var snippets = Path.Combine(_factory.ModulesDirectory, "snippets");
+        using (var before = new ToolboxFactory(dataDirectory: _factory.DataDirectory) { ModulesDirectory = _factory.ModulesDirectory })
+        {
+            var berta = await before.CreateSessionClient("berta");
+            (await berta.PostAsync("/api/snippets", new StringContent("bleibt"), Ct)).EnsureSuccessStatusCode();
+            Assert.Equal("1.1.0", PackageState.Read(snippets)!.Current!.Version);
+        }
+
+        PackageModules.Zip(_image, "snippets");
+        var client = await _factory.CreateSessionClient("berta");
+        await Updates(_factory);
+
+        Assert.Null(_factory.Services.GetRequiredService<ModuleInstaller>().Job?.Error);
+        var installed = _factory.Services.GetRequiredService<ModuleCatalog>().Find("snippets")!.Installed!;
+        Assert.Equal(("1.2.0", "1.1.0"), (installed.State!.Current!.Version, installed.State.Previous!.Version));
+        Assert.Equal((null, 1), (installed.Error, installed.Manifest!.DataVersion));
+        Assert.Contains("bleibt", await client.GetStringAsync("/api/snippets", Ct));
+    }
+
     [Fact]
     public async Task Broken_package_does_not_stop_the_others()
     {
