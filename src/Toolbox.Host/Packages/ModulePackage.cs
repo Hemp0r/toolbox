@@ -1,3 +1,5 @@
+using System.IO.Compression;
+
 namespace Toolbox.Host.Packages;
 
 /// <param name="UnpackedBytes">Alle Dateien zusammen.</param>
@@ -27,6 +29,20 @@ public static class ModulePackage
             Directory.Delete(target, recursive: true);
             throw;
         }
+    }
+
+    /// <summary>Liest nur module.json, ohne zu entpacken und ohne den Rest zu prüfen.</summary>
+    /// <exception cref="PackageException">Sie fehlt oder ist nicht in Ordnung.</exception>
+    /// <exception cref="InvalidDataException">Es ist keine ZIP-Datei.</exception>
+    public static ModuleManifest ReadManifest(string zipFile)
+    {
+        using var zip = ZipFile.OpenRead(zipFile);
+        var entry = zip.GetEntry(ModuleManifest.FileName)
+            ?? throw new PackageException($"Im Paket fehlt {ModuleManifest.FileName}.");
+        using var content = new MemoryStream();
+        using (var stream = entry.Open())
+            stream.CopyTo(content);
+        return ModuleManifest.Parse(content.ToArray());
     }
 
     private static bool IsProgram(string name) => name.StartsWith(ModuleManifest.ProgramFolder + "/", StringComparison.Ordinal);

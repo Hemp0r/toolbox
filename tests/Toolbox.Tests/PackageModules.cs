@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -46,6 +47,22 @@ internal static class PackageModules
         File.WriteAllText(Path.Combine(package, "module.json"), manifest.ToJsonString());
         File.WriteAllText(Path.Combine(root, id, "state.json"), JsonSerializer.Serialize(
             new { current = new { version, source = "image", content = TestPackages.Content } }));
+    }
+
+    /// <summary>Das Paket, wie es im Image liegt, ohne lauffähige Programmdateien.</summary>
+    public static string Zip(string folder, string id)
+    {
+        Directory.CreateDirectory(folder);
+        var manifest = Manifest(id);
+        manifest.Remove("cleanupHours");
+        var file = Path.Combine(folder, $"{id}.zip");
+        using var zip = ZipFile.Open(file, ZipArchiveMode.Create);
+        foreach (var page in Directory.GetFiles(Path.Combine(Source(id), "web"), "*", SearchOption.AllDirectories))
+            zip.CreateEntryFromFile(page, Path.GetRelativePath(Source(id), page).Replace(Path.DirectorySeparatorChar, '/'));
+        zip.CreateEntry(manifest["run"]!.GetValue<string>());
+        using var writer = new StreamWriter(zip.CreateEntry("module.json").Open());
+        writer.Write(manifest.ToJsonString());
+        return file;
     }
 
     private static JsonObject Manifest(string id)

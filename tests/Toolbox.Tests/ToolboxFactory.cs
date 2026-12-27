@@ -110,6 +110,9 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Ob der erste Client wartet, bis der Kern alle Module einmal eingerichtet oder es versucht hat.</summary>
     public bool WaitForModules { get; init; } = true;
 
+    /// <summary>Ob installierte Module ohne Regel für alle da sind. Im Betrieb trägt das die Installation ein.</summary>
+    public bool AllowInstalledModules { get; init; } = true;
+
     public bool ModuleIsRunning(string id)
         => Services.GetRequiredService<ModuleProcesses>().StateOf(id) == ModuleState.Running;
 
@@ -287,8 +290,9 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         var host = base.CreateHost(builder);
         var catalog = host.Services.GetRequiredService<ModuleCatalog>();
         // Wie es die Installation täte. Ohne Eintrag dürfte ein Paket niemand benutzen.
-        using (var scope = host.Services.CreateScope())
+        if (AllowInstalledModules)
         {
+            using var scope = host.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
             var known = db.Modules.Select(m => m.ModuleId).ToList();
             db.Modules.AddRange(catalog.Entries.Where(e => e.Installed is not null && !known.Contains(e.Id))

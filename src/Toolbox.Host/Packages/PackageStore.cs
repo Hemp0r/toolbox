@@ -23,6 +23,24 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
     /// <summary>Je Modul die höchste Version. Leer, bis <see cref="LoadImageAsync"/> fertig ist.</summary>
     public IReadOnlyList<ImagePackage> Image => _image;
 
+    /// <summary>
+    /// Je Modul das Paket im Image mit der höchsten Version. Entpackt nichts, damit es keinen Start aufhält. Was sich nicht
+    /// lesen lässt, fehlt; ins Log schreibt es <see cref="LoadImageAsync"/>.
+    /// </summary>
+    public IReadOnlyList<(string File, ModuleManifest Manifest)> ReadManifests()
+    {
+        var found = new List<(string File, ModuleManifest Manifest)>();
+        foreach (var file in ImageFiles())
+            try
+            {
+                found.Add((file, ModulePackage.ReadManifest(file)));
+            }
+            catch (Exception ex) when (ex is PackageException or InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+            }
+        return [.. found.GroupBy(package => package.Manifest.Id).Select(own => own.MaxBy(package => package.Manifest.Version)!)];
+    }
+
     /// <exception cref="PackageException">Das Paket ist nicht in Ordnung.</exception>
     public async Task<PreparedPackage> PrepareAsync(string zipFile, PackageSource source, CancellationToken ct)
     {
@@ -56,10 +74,8 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
     /// </summary>
     public async Task LoadImageAsync(CancellationToken ct)
     {
-        if (!Directory.Exists(imageDirectory))
-            return;
         var found = new List<ImagePackage>();
-        foreach (var file in Directory.GetFiles(imageDirectory, "*.zip").Order(StringComparer.Ordinal))
+        foreach (var file in ImageFiles())
             try
             {
                 var package = await PrepareAsync(file, PackageSource.Image, ct);
@@ -72,4 +88,7 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
             }
         _image = [.. found.GroupBy(package => package.Manifest.Id).Select(own => own.MaxBy(package => package.Manifest.Version)!)];
     }
+
+    private string[] ImageFiles() => Directory.Exists(imageDirectory)
+        ? [.. Directory.GetFiles(imageDirectory, "*.zip").Order(StringComparer.Ordinal)] : [];
 }

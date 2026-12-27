@@ -188,7 +188,7 @@ public sealed class ModuleInstallerTests : IDisposable
         Assert.NotNull(PackageState.Read(Folder)!.Pending);
         // Wer die Daten nicht mehr will, kommt trotzdem weiter.
         await Done(Installer.Remove("neu", deleteData: true, Anna));
-        Assert.False(Directory.Exists(Folder));
+        Assert.Equal(["state.json"], Directory.GetFileSystemEntries(Folder).Select(Path.GetFileName));
 
         void SetBackupMode(UnixFileMode mode)
         {
@@ -333,7 +333,10 @@ public sealed class ModuleInstallerTests : IDisposable
         if (!atOnce)
             await Done(Installer.DeleteData("neu", Anna));
 
-        Assert.False(Directory.Exists(Folder));
+        // Der Vermerk bleibt, sonst käme ein Modul aus dem Image beim nächsten Start wieder.
+        Assert.Equal(["state.json"], Directory.GetFileSystemEntries(Folder).Select(Path.GetFileName));
+        Assert.True(PackageState.Read(Folder)!.Removed);
+        Assert.False(Installer.HasLeftovers("neu"));
         Assert.False(Directory.Exists(Backups));
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(_factory.ModulesDirectory, ".neu")));
         await _factory.WithDatabase(async db =>

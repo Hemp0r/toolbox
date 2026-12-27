@@ -126,5 +126,8 @@ app.MapWebsite();
 // Zuletzt, damit die Prüfung der Modulrouten alle Routen des Kerns kennt.
 app.MapModules(catalog);
 
+// Danach, denn erst jetzt lassen sich Module dazunehmen, und vor der ersten Anfrage: So gibt es sie von Anfang an.
+await app.Services.GetRequiredService<FirstInstall>().RunAsync(app.Lifetime.ApplicationStopping);
+
 app.Run();
 return 0;
