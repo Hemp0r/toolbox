@@ -402,6 +402,9 @@ public sealed class ModuleManifestTests
     [InlineData("""{"method": "PUT", "path": "/a"}""", false)]
     [InlineData("""{"method": "GET", "path": "/a", "maxBytes": 10}""", false)]
     [InlineData("""{"method": "POST", "path": "/a", "maxBytes": 0}""", false)]
+    // Sonst gälte es wie weggelassen, also 4096.
+    [InlineData("""{"method": "POST", "path": "/a", "maxBytes": null}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a", "maxBytes": null}""", false)]
     [InlineData("""{"method": "POST", "path": "/a", "maxBytes": 1000001}""", false)]
     [InlineData("""{"method": "GET", "path": "/s/{key}"}, {"method": "GET", "path": "/s/{id}"}""", false)]
     [InlineData("null", false)]
@@ -458,6 +461,23 @@ public sealed class ModuleManifestTests
     [InlineData("public", """[{"method": "GET", "path": "/a"}],"rights":["public"]""")]
     public void New_fields_of_the_process_need_a_process(string field, string value)
         => Assert.Contains($"\"{field}\"", Assert.Throws<PackageException>(() => ParsePage($",\"{field}\":{value}")).Message);
+
+    [Theory]
+    [InlineData("settings", """{"id": "a", "type": "number", "min": 1, "max": 9, "default": 5}""")]
+    [InlineData("downloads", """{"name": "a", "arch": "amd64", "os": "linux", "url": "https://example.com/a", "sha256": "HASH", "size": 1}""")]
+    public void Null_is_refused_in_every_field_of_an_entry(string field, string json)
+    {
+        var entry = JsonNode.Parse(json.Replace("HASH", Hash))!.AsObject();
+        Parse(Changed(entry));
+        foreach (var name in entry.Select(p => p.Key).ToList())
+        {
+            var changed = entry.DeepClone().AsObject();
+            changed[name] = null;
+            Assert.Contains($"\"{field}\"", Assert.Throws<PackageException>(() => Parse(Changed(changed))).Message);
+        }
+
+        string Changed(JsonObject value) => With($$"""{"{{field}}": [{{value.ToJsonString()}}]}""");
+    }
 
     [Fact]
     public void Only_downloads_for_linux_count_here()
