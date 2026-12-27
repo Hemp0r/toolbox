@@ -5,10 +5,10 @@ import * as sdk from '../_toolbox/v1/sdk.js';
 const texts = sdk.language === 'de' ? {
     failed: 'Das hat nicht geklappt.', copy: 'Kopieren', copied: 'Kopiert', copyAgain: 'Noch einmal kopieren',
     textToCopy: 'Text zum Kopieren', cancel: 'Abbrechen',
-    byte: 'Byte', bytes: 'Byte',
+    byte: 'Byte', bytes: 'Byte', percent: value => `${value} %`,
 } : {
     failed: 'That did not work.', copy: 'Copy', copied: 'Copied', copyAgain: 'Copy again', textToCopy: 'Text to copy', cancel: 'Cancel',
-    byte: 'byte', bytes: 'bytes',
+    byte: 'byte', bytes: 'bytes', percent: value => `${value}%`,
 };
 
 /** Baut ein Element. Text bleibt immer Text, "on…" ist eine Funktion, null und false fallen weg. */
@@ -179,4 +179,49 @@ export function tabs(entries, { label }) {
         before = active;
     });
     return el('nav', { class: 'kit-tabs', 'aria-label': label }, buttons);
+}
+
+/**
+ * Ein Fortschrittsbalken mit Text. set(done, total) geht auch rückwärts, total null heißt: unbekannt. finish(text) ersetzt den Balken durch
+ * den Text, auch nach einem Fehler oder Abbruch. Danach ändert nichts mehr etwas, ein neuer Versuch bekommt einen neuen Balken.
+ */
+export function progress(label) {
+    const number = el('span', null);
+    const fill = el('span', null);
+    const track = el('div', { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill);
+    const element = el('div', { class: 'kit-progress' }, el('div', null, el('bdi', null, label), number), track);
+    let finished = false;
+    let announced = 0;
+    return { element, set, finish };
+
+    function set(done, total) {
+        if (finished)
+            return;
+        if (total === null || total === undefined) {
+            number.textContent = '';
+            fill.style.width = '';
+            track.removeAttribute('aria-valuenow');
+            return;
+        }
+        // Abgerundet, damit 100 erst dasteht, wenn wirklich alles da ist.
+        const percent = total > 0 ? Math.floor(100 * Math.min(1, Math.max(0, done / total))) : 100;
+        const text = texts.percent(percent);
+        number.textContent = ` ${text}`;
+        fill.style.width = `${percent}%`;
+        track.setAttribute('aria-valuenow', percent);
+        // In Schritten, sonst redet der Vorleser ununterbrochen. Das Ende meldet "finish". Die Zahl zuerst: Lange Namen schneidet die Toolbox ab.
+        const step = Math.floor(percent / 25);
+        if (step > announced && percent < 100) {
+            announced = step;
+            sdk.announce(`${text}, ${label}`);
+        }
+    }
+
+    function finish(text) {
+        if (finished)
+            return;
+        finished = true;
+        element.replaceChildren(String(text));
+        sdk.announce(text);
+    }
 }

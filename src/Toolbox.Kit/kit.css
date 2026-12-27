@@ -58,3 +58,15 @@ a { color: var(--kit-accent); }
     font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
 }
 .kit-tabs > [aria-current] { border-bottom-color: var(--kit-accent); color: var(--kit-accent); font-weight: 600; }
+
+.kit-progress { color: var(--kit-muted); font-size: 14px; overflow-wrap: anywhere; }
+.kit-progress > [role=progressbar] { height: 10px; margin-top: 6px; overflow: hidden; border: 1px solid var(--kit-line); border-radius: 5px; background: var(--kit-background); }
+.kit-progress > [role=progressbar] > span { display: block; width: 30%; height: 100%; background: var(--kit-accent); }
+/* Unbekannt, wie viel es wird: ein Stück wandert. Wer keine Bewegung möchte, sieht einen gestreiften Balken. */
+.kit-progress > [role=progressbar]:not([aria-valuenow]) > span { animation: kit-progress 1.6s ease-in-out infinite alternate; }
+@keyframes kit-progress { to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) {
+    .kit-progress > [role=progressbar]:not([aria-valuenow]) > span { width: 100%; animation: none; background: repeating-linear-gradient(135deg, var(--kit-accent) 0 6px, var(--kit-surface) 6px 12px); }
+}
+/* Im Kontrastmodus von Windows fallen eigene Hintergründe weg. */
+@media (forced-colors: active) { .kit-progress > [role=progressbar] > span { background: Highlight; } }

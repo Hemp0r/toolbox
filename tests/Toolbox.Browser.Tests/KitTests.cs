@@ -280,4 +280,102 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         await FitsAsync(frame, ".kit-tabs");
         Assert.True(await frame.EvaluateAsync<bool>("() => [...document.querySelectorAll('.kit-tabs button')].every(b => b.offsetHeight >= 44)"));
     }
+
+    [Theory, InBoth]
+    public async Task Progress_shows_how_far_it_is(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await frame.EvaluateAsync("evil => { window.bar = kit.progress(evil); document.body.append(bar.element); }", Evil);
+        var bar = frame.GetByRole(AriaRole.Progressbar, new() { Name = Evil, Exact = true });
+        await bar.WaitForAsync();
+
+        // Der Text, die Zahl für Vorleser und die Länge des Balkens in Prozent. Null: unbekannt.
+        const string State = """
+            set => {
+                if (set)
+                    bar.set(...set);
+                const track = bar.element.querySelector('[role=progressbar]');
+                return [bar.element.innerText.replace(/\s+/g, ' ').trim().replace(/^.*<\/script>/, ''), track.getAttribute('aria-valuenow'),
+                    track.hasAttribute('aria-valuenow') ? Math.round(100 * track.firstChild.getBoundingClientRect().width / track.clientWidth) : null].join('|');
+            }
+            """;
+        Assert.Equal("||", await frame.EvaluateAsync<string>(State, null));
+        Assert.Equal(" 0 %|0|0", await frame.EvaluateAsync<string>(State, new[] { 0, 200 }));
+        Assert.Equal(" 42 %|42|42", await frame.EvaluateAsync<string>(State, new[] { 85, 200 }));
+        // Fertig ist es erst am Ende, nicht schon gerundet.
+        Assert.Equal(" 99 %|99|99", await frame.EvaluateAsync<string>(State, new[] { 1999, 2000 }));
+        Assert.Equal("||", await frame.EvaluateAsync<string>(State, new int?[] { 5, null }));
+        // Der Server hat weniger bekommen als gedacht.
+        Assert.Equal(" 10 %|10|10", await frame.EvaluateAsync<string>(State, new[] { 20, 200 }));
+        Assert.Equal(" 100 %|100|100", await frame.EvaluateAsync<string>(State, new[] { 300, 200 }));
+        // Eine leere Datei ist sofort ganz da.
+        Assert.Equal(" 100 %|100|100", await frame.EvaluateAsync<string>(State, new[] { 0, 0 }));
+        Assert.Null(await frame.EvaluateAsync<bool?>("window.boese ?? null"));
+    }
+
+    [Theory, InBoth]
+    public async Task Progress_ends_with_a_text(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ListenAsync(frame);
+        // Verspätete Meldungen und ein zweites Ende ändern nichts mehr, etwa wenn nach dem Abbrechen noch der Fehler ankommt.
+        await frame.EvaluateAsync("""
+            () => {
+                const bar = kit.progress('urlaub.zip');
+                document.body.append(bar.element);
+                bar.set(1, 10);
+                bar.finish('Abgebrochen');
+                bar.set(9, 10);
+                bar.finish('Fehler');
+            }
+            """);
+
+        await frame.GetByText("Abgebrochen", new() { Exact = true }).WaitForAsync();
+        Assert.Equal(0, await frame.GetByRole(AriaRole.Progressbar).CountAsync());
+        Assert.Equal(0, await frame.GetByText("%").CountAsync());
+        Assert.Equal(["Abgebrochen"], await frame.EvaluateAsync<string[]>("said"));
+    }
+
+    [Theory, InBoth]
+    public async Task Progress_is_announced_in_steps(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ListenAsync(frame);
+        await frame.EvaluateAsync("""
+            () => {
+                const bar = kit.progress('urlaub.zip');
+                for (let done = 0; done <= 600; done++)
+                    bar.set(done, 1000);
+                // Nach einer Störung noch einmal dasselbe Stück.
+                for (let done = 400; done <= 1000; done++)
+                    bar.set(done, 1000);
+                bar.finish('urlaub.zip ist oben');
+                // Schnelle überspringen Schritte, sie werden nicht nachgeholt.
+                const fast = kit.progress('klein.txt');
+                fast.set(80, 100);
+                fast.set(100, 100);
+            }
+            """);
+
+        // Den Schluss sagt "finish", nicht auch noch der Balken.
+        Assert.Equal(["25 %, urlaub.zip", "50 %, urlaub.zip", "75 %, urlaub.zip", "urlaub.zip ist oben", "80 %, klein.txt"],
+            await frame.EvaluateAsync<string[]>("said"));
+    }
+
+    [Theory, InBoth]
+    public async Task Progress_fits_on_a_phone(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await frame.EvaluateAsync("""
+            () => {
+                for (const total of [100, null]) {
+                    const bar = kit.progress(`${'ein-sehr-langer-name-'.repeat(8)}.zip`);
+                    document.body.prepend(bar.element);
+                    bar.set(40, total);
+                }
+            }
+            """);
+        await FitsAsync(frame, ".kit-progress");
+        Assert.True(await frame.EvaluateAsync<bool>("() => [...document.querySelectorAll('[role=progressbar]')].every(b => b.offsetHeight >= 8 && b.offsetWidth > 200)"));
+    }
 }
