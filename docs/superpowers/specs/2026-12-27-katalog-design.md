@@ -1,6 +1,6 @@
 # Modul-Plattform, Teil 2: Katalog und Community-Module
 
-Stand: 27.12.2026 · Status: Entwurf, noch nicht freigegeben · Grundlage: [Teil 1](2026-12-25-modul-plattform-design.md)
+Stand: 27.12.2026 · Status: freigegeben am 27.12.2026 · Grundlage: [Teil 1](2026-12-25-modul-plattform-design.md)
 
 ## Ziel
 
@@ -100,7 +100,7 @@ Danach gilt der Ablauf aus Teil 1 unverändert, auch Sicherung, Rückweg und Abb
 - **Ein Community-Modul bekommt Updates nur von seiner Adresse.** Bietet eine andere Quelle dieselbe ID an, steht dort „Schon aus einer anderen Quelle installiert“. Zum Wechseln entfernt man das Modul zuerst.
 - **Liegen noch Daten eines entfernten Moduls** aus anderer Herkunft da, sagt die Rückfrage: „Übernimmt die Daten von Wetter aus github.com/berta/toolbox-wetter“. Der Admin bestätigt das oder löscht sie vorher.
 - **IDs aus dem Katalog sind geschützt.** Ein Community-Modul mit der ID `snippets` lässt sich nicht installieren, auch wenn Snippets hier nie installiert war. Es zählen die letzte bekannte Liste und die Pakete im Image, der Schutz gilt also auch ohne Internet.
-- Kommt eine ID erst später in Katalog oder Image, bleibt das installierte Community-Modul bei seiner Quelle. Auch ein neues Image ersetzt es nicht von selbst. Heute täte es das, PR 1 ändert die Regel.
+- Kommt eine ID erst später in Katalog oder Image, bleibt das installierte Community-Modul bei seiner Quelle. Auch ein neues Image ersetzt es nicht von selbst. Heute täte es das, PR 2 ändert die Regel.
 - **Upload** ersetzt wie heute jedes Modul. Danach bietet nur die Toolbox Updates an, sofern die ID ihr gehört.
 - Gleiche Version, anderer Inhalt: Der Kern lehnt es ab wie heute.
 
