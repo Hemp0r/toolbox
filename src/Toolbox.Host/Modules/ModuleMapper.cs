@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Routing.Patterns;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Mcp;
@@ -23,8 +22,6 @@ public static class ModuleMapper
         var names = sources.SelectMany(source => source.Endpoints).Select(NameOf).OfType<string>().ToHashSet();
         var mcp = app.Services.GetRequiredService<McpTools>();
         var publicRoutes = app.Services.GetRequiredService<PublicRoutes>();
-        // Je öffentlichem Weg das Modul, das ihn angemeldet hat.
-        var publicPaths = new Dictionary<string, string>();
         var policies = app.Services.GetRequiredService<ParameterPolicyFactory>();
 
         foreach (var entry in catalog.Entries.Where(e => e is { IsActive: true, Installed: null }))
@@ -36,7 +33,8 @@ public static class ModuleMapper
                 var tools = new ModuleTools();
                 entry.Module!.MapTools(tools);
                 var error = FindError(endpoints, publicEndpoints, names, policies)
-                    ?? FindPublicError(publicEndpoints, publicPaths)
+                    ?? FindPublicError(publicEndpoints)
+                    ?? publicRoutes.FindError(entry.Id, publicEndpoints.Select(endpoint => endpoint.RoutePattern))
                     ?? McpTools.FindError(entry.Id, tools.All.Select(tool => tool.Name));
                 if (error is not null)
                 {
@@ -48,9 +46,7 @@ public static class ModuleMapper
                 mcp.Add(entry.Id, tools);
                 // Genau die geprüften Endpunkte: die Quellen des Moduls würden sie sonst neu erzeugen.
                 sources.Add(new DefaultEndpointDataSource(endpoints));
-                publicRoutes.Add(publicEndpoints);
-                foreach (var endpoint in publicEndpoints)
-                    publicPaths.TryAdd(PathOf(endpoint.RoutePattern), entry.Id);
+                publicRoutes.Set(entry.Id, publicEndpoints);
                 names.UnionWith(endpoints.Concat(publicEndpoints).Select(NameOf).OfType<string>());
             }
             catch (Exception ex)
@@ -102,32 +98,11 @@ public static class ModuleMapper
         return null;
     }
 
-    private static Text? FindPublicError(List<RouteEndpoint> endpoints, Dictionary<string, string> taken)
-    {
-        foreach (var endpoint in endpoints)
-        {
-            // Beides wäre ein Irrtum: Am öffentlichen Port wird niemand angemeldet, und nur dort gibt es die Route.
-            if (endpoint.Metadata.Any(data => data is IAllowAnonymous or IAuthorizeData or AuthorizationPolicy
-                or IAuthorizationRequirementData))
-                return T($"Public routes must use neither AllowAnonymous nor RequireAuthorization.");
-            if (taken.TryGetValue(PathOf(endpoint.RoutePattern), out var other))
-                return T($"The public path \"{endpoint.RoutePattern.RawText}\" is already registered by the module \"{other}\".");
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// Der Weg ohne Schreibweise, Namen und Regeln der Parameter. Zwei Module mit demselben Weg kämen sich in die
-    /// Quere, auch wenn sich nur die Regeln oder die Methoden unterscheiden.
-    /// </summary>
-    private static string PathOf(RoutePattern pattern)
-        => string.Join('/', pattern.PathSegments.Select(segment => string.Concat(segment.Parts.Select(part => part switch
-        {
-            RoutePatternLiteralPart literal => literal.Content.ToLowerInvariant(),
-            RoutePatternSeparatorPart separator => separator.Content,
-            RoutePatternParameterPart { IsCatchAll: true } => "{*}",
-            _ => "{}",
-        }))));
+    private static Text? FindPublicError(List<RouteEndpoint> endpoints)
+        // Beides wäre ein Irrtum: Am öffentlichen Port wird niemand angemeldet, und nur dort gibt es die Route.
+        => endpoints.Any(endpoint => endpoint.Metadata.Any(data => data is IAllowAnonymous or IAuthorizeData or AuthorizationPolicy
+            or IAuthorizationRequirementData))
+                ? T($"Public routes must use neither AllowAnonymous nor RequireAuthorization.") : null;
 
     private static string? NameOf(Endpoint endpoint)
         => endpoint.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName;

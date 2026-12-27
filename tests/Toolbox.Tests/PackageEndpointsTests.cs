@@ -141,6 +141,26 @@ public sealed class PackageEndpointsTests : IDisposable
         Assert.False(Directory.Exists(factory.ModulesDirectory));
     }
 
+    /// <summary>Am neuen Recht erkennt die Webseite, dass sie vor dem Update fragen muss.</summary>
+    [Fact]
+    public async Task A_new_public_way_counts_as_a_new_right()
+    {
+        var admin = await _factory.CreateAdminClient("anna");
+        var first = await Upload(admin, "1.0.0", json => PublicPackage.Set(json, "GET /s/{key}"));
+        Assert.Equal(["public"], first.NewRights);
+        Assert.Equal([new("GET", "/s/{key}", 4096)], first.Public);
+        Assert.Equal([new("GET", "/s/{key}", 4096)], first.NewPublic);
+        await Accepted(admin, "install", new { first.Content, rules = new { enabled = true, everyone = true, users = Array.Empty<Guid>(), groups = Array.Empty<string>() } });
+
+        var more = await Upload(admin, "1.1.0", json => PublicPackage.Set(json, "GET /s/{id}", "POST /s/{id}"));
+        Assert.Equal(["public"], more.NewRights);
+        Assert.Equal([new("GET", "/s/{id}", 4096), new("POST", "/s/{id}", 4096)], more.Public);
+        Assert.Equal([new("POST", "/s/{id}", 4096)], more.NewPublic);
+
+        var same = await Upload(admin, "1.2.0", json => PublicPackage.Set(json, "GET /s/{id}"));
+        Assert.Equal((0, 0), (same.NewRights.Count, same.NewPublic.Count));
+    }
+
     [Fact]
     public async Task Upload_in_parts_then_install_update_and_remove()
     {
