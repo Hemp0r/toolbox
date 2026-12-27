@@ -23,6 +23,17 @@ public static class TestApp
         .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }
 
+/// <summary>Der UI-Thread der Tests. Was in der App nur dort laufen darf, muss es auch hier.</summary>
+internal static class UiThread
+{
+    public static Task RunAsync(Func<Task> test)
+        => HeadlessUnitTestSession.GetOrStartForAssembly(typeof(UiThread).Assembly).Dispatch(async () =>
+        {
+            await test();
+            return true;
+        }, TestContext.Current.CancellationToken);
+}
+
 /// <summary>Die Fenster ohne Bildschirm, mit nachgestellter Toolbox, Zwischenablage und Betriebssystem.</summary>
 public abstract class UiTest : IDisposable
 {
@@ -58,8 +69,8 @@ public abstract class UiTest : IDisposable
     protected string[] SystemLanguages { get; set; } = ["de-DE"];
 
     /// <summary>Startet die App und führt den Test auf dem UI-Thread aus.</summary>
-    protected async Task RunAsync(Func<Shell, Task> test, AppCommand command = AppCommand.Show)
-        => await HeadlessUnitTestSession.GetOrStartForAssembly(typeof(UiTest).Assembly).Dispatch(async () =>
+    protected Task RunAsync(Func<Shell, Task> test, AppCommand command = AppCommand.Show)
+        => UiThread.RunAsync(async () =>
         {
             CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = Texts.Languages.Choose(SystemLanguages);
             using var shell = new Shell(
@@ -70,8 +81,7 @@ public abstract class UiTest : IDisposable
             await UntilAsync(() => Listening);
             await test(shell);
             await started;
-            return true;
-        }, TestContext.Current.CancellationToken);
+        });
 
     /// <summary>Ab da nimmt die App Aufträge weiterer Starts an.</summary>
     protected bool Listening { get; private set; }

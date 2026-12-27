@@ -187,7 +187,7 @@ public sealed class ActionsTests
     }
 
     [Fact]
-    public async Task Twice_in_a_row_sends_once_at_a_time()
+    public Task Twice_in_a_row_sends_once_at_a_time() => UiThread.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
@@ -199,10 +199,10 @@ public sealed class ActionsTests
 
         await _actions.SendAsync(Ct);
         Assert.Equal(2, _api.Snippets.Count);
-    }
+    });
 
     [Fact]
-    public async Task Fetching_waits_for_a_running_send()
+    public Task Fetching_waits_for_a_running_send() => UiThread.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
@@ -214,10 +214,10 @@ public sealed class ActionsTests
         answer.SetResult();
         await send;
         Assert.Equal("gerade gesendet", (await fetch).Detail);
-    }
+    });
 
     [Fact]
-    public async Task Text_copied_while_another_one_is_sent_is_sent_too()
+    public Task Text_copied_while_another_one_is_sent_is_sent_too() => UiThread.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
@@ -229,10 +229,10 @@ public sealed class ActionsTests
         answer.SetResult();
         Assert.All(await Task.WhenAll(first, second, third), notice => Assert.False(notice.IsError));
         Assert.Equal(["zwei", "eins"], _api.Snippets.Select(s => s.Content));
-    }
+    });
 
     [Fact]
-    public async Task Sending_during_a_fetch_sends_what_was_copied_then()
+    public Task Sending_during_a_fetch_sends_what_was_copied_then() => UiThread.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
@@ -244,14 +244,14 @@ public sealed class ActionsTests
         await fetch;
         Assert.False((await send).IsError);
         Assert.Equal("meins", _api.Snippets[0].Content);
-    }
+    });
 
     [Theory]
     [InlineData("gerade kopiert", false)]
     [InlineData(null, false)]
     [InlineData("gerade kopiert", true)]
     [InlineData(null, true)]
-    public async Task Fetching_never_overwrites_what_was_copied_meanwhile(string? copied, bool counts)
+    public Task Fetching_never_overwrites_what_was_copied_meanwhile(string? copied, bool counts) => UiThread.RunAsync(async () =>
     {
         _clipboard.Counts = counts;
         var answer = new TaskCompletionSource();
@@ -268,10 +268,10 @@ public sealed class ActionsTests
             Assert.Equal(new Notice("Nichts geholt", detail, true), await running);
             Assert.Equal(copied, _clipboard.Text);
         }
-    }
+    });
 
     [Fact]
-    public async Task Counting_system_notices_an_image_replaced_by_a_file_without_reading()
+    public Task Counting_system_notices_an_image_replaced_by_a_file_without_reading() => UiThread.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
@@ -285,12 +285,12 @@ public sealed class ActionsTests
         Assert.False((await _actions.FetchLatestAsync(Ct)).IsError);
         Assert.Equal("von der Toolbox", _clipboard.Text);
         Assert.Equal(0, _clipboard.Reads);
-    }
+    });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Fetching_the_same_again_and_again_asks_once(bool counts)
+    public Task Fetching_the_same_again_and_again_asks_once(bool counts) => UiThread.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
@@ -303,12 +303,12 @@ public sealed class ActionsTests
 
         await _actions.FetchLatestAsync(Ct);
         Assert.Equal(2, _api.Requests.Count);
-    }
+    });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Fetching_again_after_copying_something_else_replaces_that(bool counts)
+    public Task Fetching_again_after_copying_something_else_replaces_that(bool counts) => UiThread.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
@@ -321,10 +321,10 @@ public sealed class ActionsTests
         Assert.True((await first).IsError);
         Assert.False((await second).IsError);
         Assert.Equal("neu", _clipboard.Text);
-    }
+    });
 
     [Fact]
-    public async Task Fetching_after_sending_does_not_join_a_fetch_from_before()
+    public Task Fetching_after_sending_does_not_join_a_fetch_from_before() => UiThread.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
@@ -334,12 +334,12 @@ public sealed class ActionsTests
         answer.SetResult();
         Assert.All(await Task.WhenAll(running), notice => Assert.False(notice.IsError));
         Assert.Equal("meins", _clipboard.Text);
-    }
+    });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Fetching_right_after_sending_waits_even_while_the_clipboard_is_read(bool fetchRunning)
+    public Task Fetching_right_after_sending_waits_even_while_the_clipboard_is_read(bool fetchRunning) => UiThread.RunAsync(async () =>
     {
         var (answer, read) = (new TaskCompletionSource(), new TaskCompletionSource());
         (_clipboard.Counts, _clipboard.Text) = (true, "meins");
@@ -356,10 +356,10 @@ public sealed class ActionsTests
         Assert.False((await send).IsError);
         Assert.Equal("meins", (await fetch).Detail);
         Assert.Equal("meins", _clipboard.Text);
-    }
+    });
 
     [Fact]
-    public async Task Sending_right_after_fetching_keeps_the_order_while_the_clipboard_is_read()
+    public Task Sending_right_after_fetching_keeps_the_order_while_the_clipboard_is_read() => UiThread.RunAsync(async () =>
     {
         var read = new TaskCompletionSource();
         (_clipboard.Text, _clipboard.ReadDelay) = ("meins", read.Task);
@@ -371,10 +371,10 @@ public sealed class ActionsTests
         Assert.Equal("von der Toolbox", (await fetch).Detail);
         await send;
         Assert.Equal("meins", _api.Snippets[0].Content);
-    }
+    });
 
     [Fact]
-    public async Task Fetching_after_sending_does_not_join_a_fetch_that_was_still_reading()
+    public Task Fetching_after_sending_does_not_join_a_fetch_that_was_still_reading() => UiThread.RunAsync(async () =>
     {
         var read = new TaskCompletionSource();
         (_clipboard.Text, _clipboard.ReadDelay) = ("meins", read.Task);
@@ -387,7 +387,7 @@ public sealed class ActionsTests
         Assert.Equal("älter", (await before).Detail);
         await send;
         Assert.Equal("meins", (await after).Detail);
-    }
+    });
 
     [Fact]
     public async Task Action_that_does_nothing_gives_its_turn_back()
@@ -403,7 +403,7 @@ public sealed class ActionsTests
     }
 
     [Fact]
-    public async Task Fetching_the_latest_after_another_snippet_leaves_the_latest()
+    public Task Fetching_the_latest_after_another_snippet_leaves_the_latest() => UiThread.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource();
         _api.Delay = answer.Task;
@@ -416,12 +416,12 @@ public sealed class ActionsTests
         answer.SetResult();
         await Task.WhenAll(running);
         Assert.Equal("neu", _clipboard.Text);
-    }
+    });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Two_fetches_in_a_row_do_not_block_each_other(bool counts)
+    public Task Two_fetches_in_a_row_do_not_block_each_other(bool counts) => UiThread.RunAsync(async () =>
     {
         _clipboard.Counts = counts;
         var answer = new TaskCompletionSource();
@@ -431,15 +431,15 @@ public sealed class ActionsTests
         answer.SetResult();
         Assert.All(await Task.WhenAll(running), notice => Assert.False(notice.IsError));
         Assert.Equal("zwei", _clipboard.Text);
-    }
+    });
 
     [Fact]
-    public async Task Cancelling_is_not_an_error()
+    public Task Cancelling_is_not_an_error() => UiThread.RunAsync(async () =>
     {
         _api.Delay = new TaskCompletionSource().Task;
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var send = _actions.SendAsync(cancel.Token);
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => send);
-    }
+    });
 }
