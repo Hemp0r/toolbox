@@ -370,6 +370,17 @@ public sealed class ModuleManifestTests
     public void Settings(string value, bool valid) => Check("settings", value, valid);
 
     [Theory]
+    [InlineData("-9007199254740992", "9")]
+    [InlineData("1", "9007199254740992")]
+    public void Settings_name_both_limits(string min, string max)
+    {
+        var error = Assert.Throws<PackageException>(() => Parse(With(
+            $$"""{"settings": [{"id": "a", "type": "number", "min": {{min}}, "max": {{max}}, "default": 5}]}""")));
+        Assert.Contains("zwischen -9007199254740991 und 9007199254740991", error.Message);
+        Assert.Contains("from -9007199254740991 to 9007199254740991", error.Explanation.In(English));
+    }
+
+    [Theory]
     [InlineData("""{"method": "GET", "path": "/{name}"}""", true)]
     [InlineData("""{"method": "GET", "path": "/robots.txt"}""", true)]
     [InlineData("""{"method": "GET", "path": "/a/b-1/{c}/d/{e}"}""", true)]
@@ -402,6 +413,9 @@ public sealed class ModuleManifestTests
     [InlineData("""{"method": "PUT", "path": "/a"}""", false)]
     [InlineData("""{"method": "GET", "path": "/a", "maxBytes": 10}""", false)]
     [InlineData("""{"method": "POST", "path": "/a", "maxBytes": 0}""", false)]
+    // Sonst gälte es wie weggelassen, also 4096.
+    [InlineData("""{"method": "POST", "path": "/a", "maxBytes": null}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a", "maxBytes": null}""", false)]
     [InlineData("""{"method": "POST", "path": "/a", "maxBytes": 1000001}""", false)]
     [InlineData("""{"method": "GET", "path": "/s/{key}"}, {"method": "GET", "path": "/s/{id}"}""", false)]
     [InlineData("null", false)]
@@ -458,6 +472,23 @@ public sealed class ModuleManifestTests
     [InlineData("public", """[{"method": "GET", "path": "/a"}],"rights":["public"]""")]
     public void New_fields_of_the_process_need_a_process(string field, string value)
         => Assert.Contains($"\"{field}\"", Assert.Throws<PackageException>(() => ParsePage($",\"{field}\":{value}")).Message);
+
+    [Theory]
+    [InlineData("settings", """{"id": "a", "type": "number", "min": 1, "max": 9, "default": 5}""")]
+    [InlineData("downloads", """{"name": "a", "arch": "amd64", "os": "linux", "url": "https://example.com/a", "sha256": "HASH", "size": 1}""")]
+    public void Null_is_refused_in_every_field_of_an_entry(string field, string json)
+    {
+        var entry = JsonNode.Parse(json.Replace("HASH", Hash))!.AsObject();
+        Parse(Changed(entry));
+        foreach (var name in entry.Select(p => p.Key).ToList())
+        {
+            var changed = entry.DeepClone().AsObject();
+            changed[name] = null;
+            Assert.Contains($"\"{field}\"", Assert.Throws<PackageException>(() => Parse(Changed(changed))).Message);
+        }
+
+        string Changed(JsonObject value) => With($$"""{"{{field}}": [{{value.ToJsonString()}}]}""");
+    }
 
     [Fact]
     public void Only_downloads_for_linux_count_here()
