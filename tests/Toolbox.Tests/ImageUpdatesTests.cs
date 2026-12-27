@@ -60,6 +60,10 @@ public sealed class ImageUpdatesTests : IDisposable
     [Theory]
     [InlineData("rights")]
     [InlineData("downloads")]
+    [InlineData("public")]
+    [InlineData("new way")]
+    [InlineData("new method")]
+    [InlineData("new limit")]
     [InlineData("skipped")]
     [InlineData("older")]
     [InlineData("uploaded")]
@@ -69,7 +73,12 @@ public sealed class ImageUpdatesTests : IDisposable
     public async Task Otherwise_it_waits_for_the_admin(string why)
     {
         TestPackages.Install(_factory.ModulesDirectory, "probe", why == "uploaded" ? "upload" : "image",
-            json => json.Remove("cleanupHours"));
+            json =>
+            {
+                json.Remove("cleanupHours");
+                if (why.StartsWith("new "))
+                    PublicPackage.Set(json, "GET /s/{key}", "POST /hook 5000");
+            });
         var state = PackageState.Read(Folder)!;
         if (why == "skipped")
             state = state with { SkippedVersion = "1.1.0" };
@@ -89,6 +98,8 @@ public sealed class ImageUpdatesTests : IDisposable
             {
                 if (why == "rights")
                     json["rights"] = new JsonArray("network");
+                if (why is "public" or "new way" or "new method" or "new limit")
+                    PublicPackage.Set(json, "GET /s/{key}", why switch { "new method" => "POST /s/{key}", "new limit" => "POST /hook 5001", _ => "GET /neu" });
                 if (why == "downloads")
                     json["downloads"] = new JsonArray(new JsonObject
                     {
@@ -105,6 +116,18 @@ public sealed class ImageUpdatesTests : IDisposable
                 _factory.Services.GetRequiredService<ModuleCatalog>().Find("probe")!.Installed!).Available);
         // Der Admin sieht es trotzdem.
         Assert.Single(_factory.Services.GetRequiredService<PackageStore>().Image);
+    }
+
+    [Fact]
+    public async Task Fewer_or_renamed_public_ways_come_by_themselves()
+    {
+        TestPackages.Install(_factory.ModulesDirectory, "probe", manifest: json =>
+        {
+            json.Remove("cleanupHours");
+            PublicPackage.Set(json, "GET /s/{key}", "GET /weg", "POST /hook 5000", "POST /gleich 5000");
+        });
+        Add("1.1.0", manifest: json => PublicPackage.Set(json, "GET /s/{id}", "POST /hook 4999", "POST /gleich 5000"));
+        Assert.Equal("1.1.0", await VersionAfterUpdates());
     }
 
     [Fact]

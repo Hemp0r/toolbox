@@ -182,9 +182,10 @@ Platzhalter: `/s` und `/{name}` dürfen verschiedenen Modulen gehören.
 
 - Im Pfad erlaubt sind nur `A-Z a-z 0-9 . _ ~ - /`, keine leeren Teile und weder `.` noch `..` als Teil. Alles andere ist 404, geprüft an der
   **rohen** Adresse. Die Abfrage geht unverändert mit.
-- Kopfzeilen: `Toolbox-Secret`, `Toolbox-Caller: public` und `Toolbox-Blocked-Users`, die IDs aller gesperrten Nutzer mit Komma. Kein `Toolbox-User`, keine Rollen.
+- Kopfzeilen: `Toolbox-Secret`, `Toolbox-Caller: public` und `Toolbox-Blocked-Users`, die IDs aller gesperrten Nutzer mit Komma. Das Modul nimmt Kopfzeilen bis 256 KB an, genug für 5.000 Gesperrte. Kein `Toolbox-User`, keine Rollen.
 - Das Modul nimmt unter `/public/` nur `Toolbox-Caller: public` an und `public` nur dort, sonst 403.
-- Der Kern liest den Body vor dem Weiterleiten ganz und prüft dabei `maxBytes`.
+- Der Kern liest den Body vor dem Weiterleiten ganz und prüft dabei `maxBytes`. Er muss in 30 Sekunden da sein, sonst 408, und die Verbindung wird geschlossen. Alle Bodys zusammen belegen höchstens 16 MB (16 der größten),
+  ein Absender allein höchstens ein Viertel davon (3 der größten), darüber sofort 503 mit `Retry-After`. Absender ist dasselbe wie bei den 60 Anfragen je Minute. Gezählt wird, was ankam, bis das Modul alles hat. Sonst legten Fremde den Port mit gehaltenen Bodys lahm. Anfragen ohne Body betrifft das nicht.
 - Das Modul hat 30 Sekunden bis zum Anfang der Antwort.
 
 **Antwort:** Es gilt dieselbe Liste erlaubter Kopfzeilen wie bei der API. `no-store`, `noindex` und CSP setzt weiterhin der Kern. 404 und 405 ergeben immer dieselbe Seite. Startet
@@ -195,7 +196,7 @@ abgeschaltet oder entfernt, ist es 404.
 `Share__Url` fehlt sie. Im SDK bleiben `IPublicModule` und `IPublicAccess` wie im Kern, mit denselben Status: `RequireAllowed()` ergibt 403 ohne Sitzung und 409 ohne Adresse,
 `IsActiveAsync(userId)` ist `false` für Gesperrte. Neu ist `string? Address` an `IPublicAccess`, um fertige Links zu zeigen. Das SDK prüft beides im
 Modul. Ein bösartiges Modul mit dem Recht `public` könnte es weglassen, deshalb bestätigt ein Admin das Recht beim Installieren und
-sieht dort die Wege.
+sieht dort die Wege, bei `POST` mit der Grenze. Ein höheres `maxBytes` zählt bei einem Update wie ein neuer Weg.
 
 ### SDK für Seiten
 

@@ -7,6 +7,10 @@ namespace Toolbox.Host.Packages;
 /// <param name="Host">Von wo. Die ganze Adresse sagt einem Menschen nicht mehr.</param>
 public sealed record DownloadView(string Name, string Host, long Size);
 
+/// <summary>Ein Weg, der ohne Anmeldung erreichbar ist.</summary>
+/// <param name="MaxBytes">So viel darf jeder dorthin schicken.</param>
+public sealed record PublicWayView(string Method, string Path, int MaxBytes);
+
 /// <summary>Was ein Paket will, bevor es jemand bestätigt.</summary>
 /// <param name="Content">Damit bestätigt der Admin genau dieses Paket.</param>
 /// <param name="Installed">Die Version, die es ersetzt; null, wenn das Modul noch nicht installiert ist.</param>
@@ -14,11 +18,13 @@ public sealed record DownloadView(string Name, string Host, long Size);
 /// <param name="Error">Warum es sich nicht einspielen lässt.</param>
 /// <param name="Address">Bei Community, von wo.</param>
 /// <param name="TakesOver">Daten von jemand anderem, die es bekäme. Das bestätigt der Admin eigens.</param>
+/// <param name="Public">Wege ohne Anmeldung.</param>
+/// <param name="NewPublic">Davon neu oder mit höherer Grenze gegenüber dem installierten. Dann steht auch "public" in <paramref name="NewRights"/>.</param>
 public sealed record PackagePreview(
     string Id, Text Name, Text Description, string Version, PackageSource Source, string Content, string? Installed,
     IReadOnlyList<string> Rights, IReadOnlyList<DownloadView> Downloads, IReadOnlyList<ModuleRole> Roles,
     IReadOnlyList<string> NewRights, IReadOnlyList<DownloadView> NewDownloads, Text? Error,
-    string? Address = null, TakenData? TakesOver = null);
+    string? Address, TakenData? TakesOver, IReadOnlyList<PublicWayView> Public, IReadOnlyList<PublicWayView> NewPublic);
 
 /// <param name="Version">null, wenn state.json nicht lesbar ist.</param>
 /// <param name="Previous">Dahin geht es zurück.</param>
@@ -87,8 +93,12 @@ public sealed class PackageViews(
             manifest.Rights, Views(manifest.OwnDownloads), manifest.Roles,
             [.. manifest.NewRights(installed?.Manifest)], Views(manifest.NewDownloads(installed?.Manifest)),
             installer.FindRefusal(manifest, origin, content), origin.Address,
-            installed is null ? installer.FindTaken(manifest.Id, origin) : null);
+            installed is null ? installer.FindTaken(manifest.Id, origin) : null,
+            Views(manifest.Public), Views(manifest.NewPublic(installed?.Manifest)));
     }
+
+    private static List<PublicWayView> Views(IEnumerable<PublicRoute> routes)
+        => [.. routes.Select(route => new PublicWayView(route.Method, route.Path, route.MaxBytes))];
 
     private static List<DownloadView> Views(IEnumerable<ModuleDownload> downloads)
         => [.. downloads.Select(download => new DownloadView(download.Name, download.Url.Host, download.Size))];
