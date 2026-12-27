@@ -78,7 +78,7 @@ Der Admin trägt ein, was er im Browser sieht: `https://github.com/berta/toolbox
 
 ## Installieren
 
-1. „Ansehen“ lädt das Paket auf den Server: höchstens 200 MB und 10 Minuten, Größe und SHA-256 müssen stimmen.
+1. „Ansehen“ lädt das Paket im Hintergrund auf den Server, mit Fortschritt: höchstens 200 MB und 10 Minuten, Größe und SHA-256 müssen stimmen.
 2. Der Kern entpackt und prüft es wie einen Upload. ID, Version, Vertrag und `arch` müssen zum Eintrag passen.
 3. Der Admin sieht die Rückfrage von heute, mit Rechten, Downloads und Rollen, dazu die Herkunft.
 4. Installiert wird genau das Paket, das er gesehen hat. Bestätigt er nicht, verfällt es nach einer Stunde.
@@ -110,7 +110,7 @@ Entfernt ein Admin eine Adresse, laufen ihre Module weiter, ohne Updates. Trägt
 
 | | Katalog | Community |
 |---|---|---|
-| Voreingestellt | an, `Modules__Catalog=false` schaltet ihn aus | aus, `Modules__AllowCommunity=true` erlaubt das Eintragen |
+| Voreingestellt | an. `Modules__Catalog=false` schaltet ihn aus, eine andere Adresse ersetzt ihn, etwa für einen Fork | aus, `Modules__AllowCommunity=true` erlaubt das Eintragen |
 | Server kann Dateien nicht abschotten | läuft mit Warnung, wie aus dem Image | läuft nur mit `Modules__AllowUnprotected=true`, wie ein Upload |
 | Rückfrage | wie heute | zusätzlich Adresse und „Diesen Code hat niemand von der Toolbox geprüft“ |
 
@@ -150,7 +150,7 @@ Quellen
 ## Veröffentlichen
 
 **Katalog:** Steht auf `main` eine neue `version` in einem `module.json` unter `src/Packages`, baut und prüft das CI dieses Paket, legt ein Release `modul-<id>-<version>` an und trägt es in `toolbox.json` auf dem Branch `katalog` ein.
-Erst kommt das Paket, dann der Eintrag. Eine schon eingetragene Version ändert es nie. Das Release gilt nicht als „Latest“, das bleibt der Toolbox vorbehalten.
+Erst kommt das Paket, dann der Eintrag. Eine schon eingetragene Version ändert es nie. Aus den Paketen fällt alles heraus, was nur auf anderen Systemen als Linux läuft; so passt eines für beide Architekturen. Das Release gilt nicht als „Latest“, das bleibt der Toolbox vorbehalten.
 
 **Sicherheitsupdates:** .NET selbst kommt mit dem Image. EF Core und SQLite liegen im Paket, dort hilft das wöchentliche Neubauen des Images nur Modulen aus dem Image. Meldet Dependabot eine Lücke, muss jemand die `version` der betroffenen Module erhöhen.
 

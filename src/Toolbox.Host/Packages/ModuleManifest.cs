@@ -192,22 +192,22 @@ public sealed partial record ModuleManifest
                 throw Invalid("downloads", "\"arch\" ist \"amd64\" oder \"arm64\"");
             if (!Uri.TryCreate(download.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
                 throw Invalid("downloads", "\"url\" muss mit https beginnen");
-            if (download.Sha256 is null || !ValidHash().IsMatch(download.Sha256))
+            if (!IsHash(download.Sha256))
                 throw Invalid("downloads", "\"sha256\" hat 64 Zeichen aus 0-9 und a-f");
             if (download.Size is null or < 1 or > MaxDownloadBytes)
                 throw Invalid("downloads", "\"size\" liegt zwischen 1 Byte und 200 MB");
             if (result.Any(d => d.Name == download.Name && d.Arch == download.Arch))
                 throw Invalid("downloads", $"\"{download.Name}\" ist für {download.Arch} doppelt");
             result.Add(new ModuleDownload(
-                download.Name, download.Arch, url, download.Sha256.ToLowerInvariant(), download.Size.Value));
+                download.Name, download.Arch, url, download.Sha256!.ToLowerInvariant(), download.Size.Value));
         }
         return result;
     }
 
-    private static bool IsText(string? text, int max)
+    internal static bool IsText(string? text, int max)
         => !string.IsNullOrWhiteSpace(text) && text.Length <= max && !text.Any(char.IsControl);
 
-    private static bool IsArch(string arch) => arch is "amd64" or "arm64";
+    internal static bool IsArch(string arch) => arch is "amd64" or "arm64";
 
     // Neben "page" liefert der Kern alles aus. Lägen dort auch die Programme, kämen sie mit.
     private static bool IsPage(string page)
@@ -235,6 +235,8 @@ public sealed partial record ModuleManifest
     private static partial Regex ValidVersion();
 
     internal static bool IsVersion(string? text) => text is not null && ValidVersion().IsMatch(text);
+
+    internal static bool IsHash(string? text) => text is not null && ValidHash().IsMatch(text);
 
     // Beginnt mit einem Buchstaben oder einer Ziffer, sonst läse "dotnet" den Namen als Option.
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.dll\z")]
