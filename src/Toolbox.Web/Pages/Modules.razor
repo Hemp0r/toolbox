@@ -8,7 +8,7 @@
 
 <PageTitle>@T($"Modules") – Toolbox</PageTitle>
 <section class="neu">
-    <h1>@T($"Modules")</h1>
+    <h1 tabindex="-1" @ref="_heading">@T($"Modules")</h1>
     @if (_me is { Admin: false })
     {
         <div class="hinweis">
@@ -65,14 +65,14 @@
     @if (_overview.More() is { Count: > 0 } more)
     {
         <section class="kasten" aria-labelledby="weitere">
-            <h2 id="weitere">@T($"More modules")</h2>
+            <h2 id="weitere" tabindex="-1" @ref="_moreHeading">@T($"More modules")</h2>
             <ul>
                 @foreach (var (image, offer) in more)
                 {
                     if (offer is not null)
                     {
                         <li class="zeile" @key="offer.Id">
-                            <CatalogRow Offer="offer" Overview="_overview" Blocked="Blocked" OnStarted="StartedAsync" Reload="ReloadAsync" />
+                            <CatalogRow Offer="offer" Overview="_overview" Blocked="Blocked" OnStarted="StartedAsync" Reload="ReloadAsync" FocusElsewhere="FocusMoreAsync" />
                         </li>
                         continue;
                     }
@@ -153,6 +153,8 @@ else if (_loadError is null && _me is not { Admin: false })
     private bool _started;
     private bool _moveFocus;
     private ElementReference _status;
+    private ElementReference _heading;
+    private ElementReference _moreHeading;
     private bool _polling;
     private int _load;
 
@@ -180,6 +182,10 @@ else if (_loadError is null && _me is not { Admin: false })
         _moveFocus = false;
         await _status.FocusAsync();
     }
+
+    /// <summary>Fällt mit dem letzten Angebot der ganze Abschnitt weg, bleibt die Überschrift der Seite.</summary>
+    private Task FocusMoreAsync()
+        => (_overview?.More().Count > 0 ? _moreHeading : _heading).FocusAsync().AsTask();
 
     private async Task<bool> ReloadAsync()
     {

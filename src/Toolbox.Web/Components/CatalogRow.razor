@@ -1,4 +1,5 @@
 @* Ein Modul oder Update aus dem Katalog. Das Paket lädt der Server; die Seite fragt nach, wie es steht. *@
+@implements IDisposable
 @inject Session Session
 @inject ToolboxClient Toolbox
 
@@ -34,7 +35,7 @@ else
                 <p class="fehler" role="alert"><bdi>@error</bdi></p>
             }
         </div>
-        @if (Offer.Version is not null || Load is not null)
+        @if (HasButton)
         {
             @* Ein einziger Knopf, damit der Fokus bleibt, wo er ist. *@
             <button type="button" class="knopf-rand" disabled="@(Blocked && !Loading)" aria-describedby="@(DescribedBy ?? NameId)" @ref="_button" @onclick="ClickAsync">
@@ -73,6 +74,12 @@ else
     [Parameter, EditorRequired]
     public required Func<Task<bool>> Reload { get; set; }
 
+    /// <summary>Setzt den Fokus auf die Überschrift, wenn der Knopf dafür weg ist.</summary>
+    [Parameter, EditorRequired]
+    public required Func<Task> FocusElsewhere { get; set; }
+
+    private bool HasButton => Offer.Version is not null || Load is not null;
+
     private string NameId => $"katalog-{Offer.Id}";
 
     /// <summary>Vielleicht hat es ein anderer Admin geladen, oder diese Seite vor dem Neuladen.</summary>
@@ -82,10 +89,21 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_moveFocus || Load?.Package is not null)
+        // Erst wenn die neue Übersicht da ist, steht fest, ob es den Knopf noch gibt.
+        if (!_moveFocus || _busy || Load?.Package is not null)
             return;
         _moveFocus = false;
-        await _button.FocusAsync();
+        if (HasButton)
+            await _button.FocusAsync();
+        else
+            await FocusElsewhere();
+    }
+
+    public void Dispose()
+    {
+        // Das Angebot ist mit der Rückfrage verschwunden.
+        if (_moveFocus)
+            _ = FocusElsewhere();
     }
 
     private Task ClickAsync() => Loading ? DropAsync() : SendAsync(async () =>
@@ -95,12 +113,12 @@ else
         Session.Announce(T($"Loading"));
     });
 
-    private Task DropAsync() => SendAsync(async () =>
+    private Task DropAsync() => Load?.Version is not { } version ? Task.CompletedTask : SendAsync(async () =>
     {
         // Mit der Rückfrage verschwindet auch der Knopf, auf dem der Fokus lag.
         _moveFocus = Load?.Package is not null;
         _asked = false;
-        await Toolbox.DropCatalogPackageAsync(CancellationToken.None);
+        await Toolbox.DropCatalogPackageAsync(Offer.Id, version, CancellationToken.None);
     });
 
     private async Task SendAsync(Func<Task> action)

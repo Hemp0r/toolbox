@@ -4,7 +4,7 @@
 @inject ToolboxClient Toolbox
 
 <div class="zeile-info">
-    <strong id="@NameId"><bdi>@Module.Title()</bdi></strong>
+    <strong id="@NameId" tabindex="-1" @ref="_name"><bdi>@Module.Title()</bdi></strong>
     <span>@(Module.Package is null ? T($"in the core") : Module.Package.Version)</span>
     <span>· @Module.State()</span>
     <span>@Rich($"· Access: {Bdi(Module.Rules.Everyone ? T($"Everyone") : Overview.Summary(Module.Rules.Users, Module.Rules.Groups))}")</span>
@@ -28,7 +28,7 @@
 @if (Overview.OfferFor(Module.Id) is { } offer)
 {
     <div class="angebot">
-        <CatalogRow Offer="offer" Overview="Overview" Blocked="Blocked" DescribedBy="@NameId" OnStarted="StartedAsync" Reload="Reload" />
+        <CatalogRow Offer="offer" Overview="Overview" Blocked="Blocked" DescribedBy="@NameId" OnStarted="StartedAsync" Reload="Reload" FocusElsewhere="() => _name.FocusAsync().AsTask()" />
     </div>
 }
 <div class="knoepfe speichern">
@@ -111,6 +111,7 @@
 
 @code {
     private Panel _open;
+    private ElementReference _name;
     private ModuleRules? _draft;
     private IReadOnlyList<string>? _output;
     private bool _deleteData;

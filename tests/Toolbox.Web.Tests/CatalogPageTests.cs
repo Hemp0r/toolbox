@@ -83,7 +83,7 @@ public sealed class CatalogPageTests : WebTest
         Button(page, "Abbrechen").Click();
 
         page.WaitForAssertion(() => Assert.True(HasButton(page, "Ansehen")));
-        Assert.Equal("DELETE /api/modules/catalog/load", Writes.Last().Trim());
+        Assert.Equal("DELETE /api/modules/catalog/load?id=wetter&version=1.4.0", Writes.Last().Trim());
         Assert.Empty(page.FindAll("[role=alert]"));
     }
 
@@ -268,6 +268,40 @@ public sealed class CatalogPageTests : WebTest
         Button(page, "Nach Updates suchen").Click();
         page.WaitForAssertion(() => Assert.Contains("Keine Verbindung.", page.Find(".fuss").TextContent));
         Assert.NotNull(Row(page, "Wetter"));
+    }
+
+    [Fact]
+    public void Failed_request_is_announced()
+    {
+        Api.WriteError = (HttpStatusCode.Conflict, "Kaputt.");
+        var page = OpenPage();
+        Button(page, "Nach Updates suchen").Click();
+        page.WaitForAssertion(() => Assert.Equal("Kaputt.", page.Find(".fuss [role=alert]").TextContent));
+    }
+
+    /// <summary>Beim Abbrechen kann das Angebot schon anders aussehen oder ganz weg sein.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Focus_has_a_place_when_the_button_is_gone(bool rowStays)
+    {
+        Show(Weather, Weather with { Id = "ping", Name = "Ping" });
+        Load(package: Package("wetter", "Wetter", "1.4.0", PackageSource.Catalog));
+        var page = OpenPage();
+        Api.OnDrop = catalog => catalog with
+        {
+            Load = null,
+            Offers = [.. catalog.Offers.Where(offer => offer.Id == "ping" || rowStays).Select(offer =>
+                offer.Id == "ping" ? offer : offer with { Version = null, Note = "2.0.0 braucht Vertrag 2.0" })],
+        };
+
+        Button(page, "Abbrechen").Click();
+
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".paket")));
+        page.WaitForAssertion(() => Assert.Equal(
+            // Nach dem zweiten Zeichnen kennt bUnit die Kennung am Element nicht mehr.
+            typeof(Modules).GetField("_moreHeading", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(page.Instance),
+            JSInterop.VerifyFocusAsyncInvoke().Arguments[0]));
     }
 
     [Fact]

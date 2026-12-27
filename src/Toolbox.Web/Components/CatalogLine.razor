@@ -10,7 +10,11 @@
         <span class="nebentext">@(catalog.FetchedAt is { } fetched ? T($"Toolbox catalog: last checked {RelativeTime.Ago(fetched, Time.GetLocalNow())}") : T($"Toolbox catalog: not checked yet"))</span>
         <button type="button" class="knopf-rand" aria-busy="@(_busy ? "true" : "false")" @onclick="RefreshAsync">@(_busy ? T($"Searching …") : T($"Check for updates"))</button>
     </div>
-    @if ((_error ?? catalog.Error) is { } error)
+    @if (_error is not null)
+    {
+        <p class="fehler" role="alert"><bdi>@_error</bdi></p>
+    }
+    else if (catalog.Error is { } error)
     {
         <p class="fehler"><bdi>@error</bdi></p>
     }

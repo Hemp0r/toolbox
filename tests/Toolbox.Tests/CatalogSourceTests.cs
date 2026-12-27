@@ -293,6 +293,21 @@ public sealed class CatalogSourceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Error_after_asking_by_hand_is_retried_within_the_hour()
+    {
+        var source = Create();
+        using var refresh = new CatalogRefresh(source, _clock);
+        await refresh.StartAsync(Ct);
+        await Asked(1);
+        await Quiet(TimeSpan.FromMinutes(30), 1);
+        _server.Answer = http => Bad(http, "500");
+        await source.RefreshAsync(Ct);
+        await Quiet(TimeSpan.FromMinutes(31), 2);
+        await Quiet(TimeSpan.FromMinutes(30), 3);
+        await refresh.StopAsync(Ct);
+    }
+
+    [Fact]
     public async Task Clock_that_was_wrong_does_not_stop_the_questions()
     {
         await Create().RefreshAsync(Ct);

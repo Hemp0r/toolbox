@@ -56,9 +56,9 @@ public static class PackageEndpoints
                 T($"The catalog no longer offers this version. Reload the page."), StatusCodes.Status409Conflict));
             return Results.Accepted();
         });
-        admin.MapDelete("/catalog/load", (CatalogPackages packages) =>
+        admin.MapDelete("/catalog/load", (string id, Version version, CatalogPackages packages) =>
         {
-            packages.Drop();
+            packages.Drop(id, version);
             return Results.NoContent();
         });
 

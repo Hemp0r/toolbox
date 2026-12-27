@@ -60,6 +60,9 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     /// <summary>Was sich ändert, wenn die Seite ein Paket ansehen will.</summary>
     public Func<CatalogView, CatalogView> OnLoad { get; set; } = catalog => catalog;
 
+    /// <summary>Was der Server beim Abbrechen tut.</summary>
+    public Func<CatalogView, CatalogView> OnDrop { get; set; } = catalog => catalog with { Load = null };
+
     /// <summary>So viele Bytes des Pakets sind da.</summary>
     public long PackageReceived { get; set; }
 
@@ -134,7 +137,7 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("POST", ["api", "modules", "setup"]) => CompleteSetup(),
             ("POST", ["api", "modules", "catalog", "refresh"]) => ChangeCatalog(OnRefresh),
             ("POST", ["api", "modules", "catalog", "load"]) => ChangeCatalog(OnLoad, HttpStatusCode.Accepted),
-            ("DELETE", ["api", "modules", "catalog", "load"]) => ChangeCatalog(catalog => catalog with { Load = null }),
+            ("DELETE", ["api", "modules", "catalog", "load"]) => ChangeCatalog(OnDrop),
             ("PUT", ["api", "modules", var module, "access"]) => SetRules(module, body),
             ("POST", ["api", "modules", "uploads"]) => Json(new CreatedPackageUpload(PackageId), HttpStatusCode.Created),
             ("PUT", ["api", "modules", "uploads", _]) => ReceivePackage(request, body),

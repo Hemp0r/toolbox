@@ -57,8 +57,8 @@ def fetch():
 
 
 def publish(project, folder):
-    pathlib.Path(folder).mkdir(parents=True, exist_ok=True)
     """Ohne Architektur: Das Paket läuft auf allen, die es im Image gibt."""
+    pathlib.Path(folder).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
         run("dotnet", "publish", str(project), "-c", "Release", "-o", temporary, f"-p:ModulePackageDir={folder}")
 

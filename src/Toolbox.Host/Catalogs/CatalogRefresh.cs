@@ -6,6 +6,9 @@ public sealed class CatalogRefresh(CatalogSource source, TimeProvider time) : Ba
     private static readonly TimeSpan Interval = TimeSpan.FromDays(1);
     private static readonly TimeSpan AfterError = TimeSpan.FromHours(1);
 
+    // Scheitert inzwischen eine Abfrage von Hand, ist früher wieder eine fällig.
+    private static readonly TimeSpan AtMost = AfterError;
+
     // So lange hat der Start Vorrang, wenn es schon eine Liste gibt.
     private static readonly TimeSpan AfterStart = TimeSpan.FromMinutes(2);
 
@@ -21,7 +24,7 @@ public sealed class CatalogRefresh(CatalogSource source, TimeProvider time) : Ba
                 // Nach jedem Warten neu, denn dazwischen kann ein Admin gefragt haben.
                 var now = time.GetUtcNow();
                 if (DueAt(now, earliest) is var due && due > now)
-                    await Task.Delay(due - now, time, stoppingToken);
+                    await Task.Delay(due - now < AtMost ? due - now : AtMost, time, stoppingToken);
                 else
                     await source.RefreshAsync(stoppingToken);
             }

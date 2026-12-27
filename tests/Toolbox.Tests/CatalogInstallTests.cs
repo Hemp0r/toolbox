@@ -4,8 +4,11 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Client;
+using Toolbox.Host.Catalogs;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
+using CatalogLoad = Toolbox.Client.CatalogLoad;
+using CatalogView = Toolbox.Client.CatalogView;
 using PackagePreview = Toolbox.Client.PackagePreview;
 using PackageSource = Toolbox.Client.PackageSource;
 
@@ -165,7 +168,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         AssertNothingLeft(factory);
 
         // Der Grund bleibt stehen, bis es der Admin wegräumt oder noch einmal versucht.
-        await admin.DropCatalogPackageAsync(Ct);
+        await admin.DropCatalogPackageAsync("wetter", "1.0.0", Ct);
         Assert.Null((await Catalog(admin)).Load);
     }
 
@@ -211,15 +214,69 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         await admin.LoadCatalogPackageAsync("wetter", "1.0.0", Ct);
         Assert.Equal(1, _server.Requests.Count(request => request.Path.StartsWith("/pakete/")));
 
-        await admin.DropCatalogPackageAsync(Ct);
+        await admin.DropCatalogPackageAsync("wetter", "1.0.0", Ct);
         await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Assert.Null((await Catalog(admin)).Load);
         AssertNothingLeft(factory);
         // Noch einmal: Es gibt nichts mehr zu verwerfen, und das ist kein Fehler.
-        await admin.DropCatalogPackageAsync(Ct);
+        await admin.DropCatalogPackageAsync("wetter", "1.0.0", Ct);
 
         _server.AnswerPackage = null;
         await Load(admin, "wetter", "1.0.0");
+    }
+
+    [Fact]
+    public async Task Cancelling_leaves_the_package_of_someone_else()
+    {
+        _server.Offer("wetter", "1.0.0", Zip("wetter", "1.0.0"));
+        _server.Offer("ping", "1.0.0", Zip("ping", "1.0.0"));
+        var (factory, admin) = await Start();
+        await Load(admin, "wetter", "1.0.0");
+        var other = await Load(admin, "ping", "1.0.0");
+
+        await admin.DropCatalogPackageAsync("wetter", "1.0.0", Ct);
+        await admin.DropCatalogPackageAsync("ping", "0.9.0", Ct);
+        Assert.Equal(other.Content, (await Catalog(admin)).Load!.Package!.Content);
+        await admin.DropCatalogPackageAsync("ping", "1.0.0", Ct);
+        Assert.Null((await Catalog(admin)).Load);
+        AssertNothingLeft(factory);
+
+        var client = await factory.CreateSessionClient("anna");
+        foreach (var query in (string[])["", "?id=ping", "?version=1.0.0", "?id=ping&version=x"])
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.DeleteAsync("/api/modules/catalog/load" + query, Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task List_that_changes_while_choosing_is_read_once()
+    {
+        var full = true;
+        _server.Offer("wetter", "1.0.0", Zip("wetter", "1.0.0"));
+        var (factory, _) = await Start();
+        var list = $$"""{"format":1,"modules":[{"id":"wetter","name":"W","description":"W","versions":[{"version":"1.0.0","contract":"1.0","url":"{{_server.Address}}","sha256":"{{new string('a', 64)}}","size":1}]}]}""";
+        _server.Answer = http => http.Response.WriteAsync((full = !full) ? list : """{"format":1,"modules":[]}""", Ct);
+        var views = factory.Services.GetRequiredService<CatalogViews>();
+        var source = factory.Services.GetRequiredService<CatalogSource>();
+        var changing = Task.Run(async () =>
+        {
+            for (var i = 0; i < 200; i++)
+                await source.RefreshAsync(Ct);
+        }, Ct);
+        var found = new HashSet<bool>();
+        while (!changing.IsCompleted)
+            found.Add(views.Find("wetter", "1.0.0") is not null);
+        await changing;
+        Assert.Equal(2, found.Count);
+    }
+
+    [Fact]
+    public async Task Damaged_catalog_module_is_offered_again_despite_the_image()
+    {
+        TestPackages.Zip(Image, "probe", "1.0.0", content: "aus dem Image");
+        _server.Offer("probe", "1.0.0", Zip("probe", "1.0.0"));
+        var (factory, admin) = await Start(packages: ["probe"], source: "catalog", prepare: folder =>
+            File.Delete(Directory.GetFiles(folder, "module.json", SearchOption.AllDirectories).Single()));
+        await Updated(factory);
+        Assert.Equal("1.0.0", Assert.Single((await Catalog(admin)).Offers).Version);
     }
 
     [Fact]
@@ -346,7 +403,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync("/api/modules/catalog/refresh", null, Ct)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(
                 "/api/modules/catalog/load", new { id = "probe", version = "1.1.0" }, Ct)).StatusCode);
-            Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync("/api/modules/catalog/load", Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.DeleteAsync("/api/modules/catalog/load?id=probe&version=1.1.0", Ct)).StatusCode);
             Assert.Equal(0, (await new ToolboxClient(client).GetMeAsync(Ct)).Updates);
         }
         Assert.Equal(asked, _server.ListRequests);
@@ -362,7 +419,8 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         await admin.RefreshCatalogAsync(Ct);
     }
 
-    private async Task<(ToolboxFactory Factory, ToolboxClient Admin)> Start(string[]? packages = null, string source = "image")
+    private async Task<(ToolboxFactory Factory, ToolboxClient Admin)> Start(
+        string[]? packages = null, string source = "image", Action<string>? prepare = null)
     {
         var factory = new ToolboxFactory
         {
@@ -371,6 +429,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         _factories.Add(factory);
         foreach (var id in packages ?? [])
             TestPackages.Install(factory.ModulesDirectory, id, source, json => json.Remove("cleanupHours"));
+        prepare?.Invoke(factory.ModulesDirectory);
         factory.ReplaceServices = services => services.AddSingleton(FakeCatalog.CreateDownload(TimeProvider.System));
         _server.Use(factory);
         var admin = new ToolboxClient(await factory.CreateAdminClient("anna"));

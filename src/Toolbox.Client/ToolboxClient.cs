@@ -91,8 +91,8 @@ public sealed class ToolboxClient(HttpClient http)
             JsonBody(new LoadCatalogPackageRequest(id, version), Default.LoadCatalogPackageRequest), ct);
 
     /// <summary>Bricht das Laden ab oder verwirft das geladene Paket.</summary>
-    public Task DropCatalogPackageAsync(CancellationToken ct)
-        => ExecuteAsync(HttpMethod.Delete, $"{Modules}/catalog/load", ct);
+    public Task DropCatalogPackageAsync(string id, string version, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Delete, $"{Modules}/catalog/load?id={Uri.EscapeDataString(id)}&version={Uri.EscapeDataString(version)}", ct);
 
     /// <summary>Beginnt das Installieren. Wie es steht, sagt <see cref="ModuleOverview.Job"/>.</summary>
     /// <param name="content">Aus der Vorschau, die der Admin bestätigt hat.</param>

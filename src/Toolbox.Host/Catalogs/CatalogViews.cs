@@ -30,7 +30,7 @@ public sealed class CatalogViews(
         var state = source.State;
         return new CatalogView(
             state.FetchedAt, state.Error, state.Index?.Problems ?? [],
-            [.. Offers().OrderBy(offer => offer.Name.ToString(), StringComparer.CurrentCultureIgnoreCase).ThenBy(offer => offer.Id, StringComparer.Ordinal)],
+            [.. Offers(state.Index).OrderBy(offer => offer.Name.ToString(), StringComparer.CurrentCultureIgnoreCase).ThenBy(offer => offer.Id, StringComparer.Ordinal)],
             packages.Current is { } load
                 ? new CatalogLoad(load.Id, load.Entry.Version.ToString(), load.Received, load.Entry.Size, load.Error,
                     load.Package is { } package ? views.Preview(package) : null)
@@ -39,8 +39,12 @@ public sealed class CatalogViews(
 
     /// <returns>Der Eintrag, den der Katalog gerade anbietet; null, wenn es ihn so nicht oder nicht mehr gibt.</returns>
     public CatalogVersion? Find(string id, string version)
-        => Offers().Any(offer => offer.Id == id && offer.Version == version)
-            ? BestOf(source.State.Index!.Modules.First(module => module.Id == id)) : null;
+    {
+        // Einmal lesen: Eine Abfrage kann die Liste jederzeit austauschen.
+        var index = source.State.Index;
+        return Offers(index).Any(offer => offer.Id == id && offer.Version == version)
+            ? BestOf(index!.Modules.First(module => module.Id == id)) : null;
+    }
 
     /// <summary>
     /// Für wie viele Module es ein Update gibt, aus dem Image oder dem Katalog. Eine Version, von der ein Admin zurückging,
@@ -48,7 +52,7 @@ public sealed class CatalogViews(
     /// </summary>
     public int CountUpdates()
     {
-        var offers = source.Enabled ? Offers().Where(offer => offer is { Installed: not null, Version: not null })
+        var offers = source.Enabled ? Offers(source.State.Index).Where(offer => offer is { Installed: not null, Version: not null })
             .ToDictionary(offer => offer.Id, offer => Version.Parse(offer.Version!)) : [];
         return modules.Entries.Count(entry => entry.Installed is { } installed
             && (views.FindNews(installed)?.Manifest.Version, offers.GetValueOrDefault(entry.Id)) is var (image, listed)
@@ -56,9 +60,9 @@ public sealed class CatalogViews(
             && !(installed.State?.SkippedVersion is { } skipped && newest <= Version.Parse(skipped)));
     }
 
-    private IEnumerable<CatalogOffer> Offers()
+    private IEnumerable<CatalogOffer> Offers(CatalogIndex? index)
     {
-        foreach (var module in source.State.Index?.Modules ?? [])
+        foreach (var module in index?.Modules ?? [])
         {
             var entry = modules.Find(module.Id);
             var installed = entry?.Installed;
@@ -81,9 +85,9 @@ public sealed class CatalogViews(
                     module.Id, module.Name, module.Description, best?.Version.ToString(), best?.Size ?? 0, current?.ToString(), note);
 
             bool IsNews(Version version)
-                => (image is null || version > image)
-                    // Ist das installierte beschädigt, repariert es dasselbe Paket.
-                    && (current is null || version > current || version == current && installed!.Manifest is null);
+                // Ist das installierte beschädigt, repariert es dasselbe Paket, und das im Image ist ein anderes.
+                => version == current && installed!.Manifest is null && (image is null || version > image || installed.Source == PackageSource.Catalog)
+                    || (image is null || version > image) && (current is null || version > current);
         }
     }
 

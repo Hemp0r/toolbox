@@ -45,11 +45,12 @@ public sealed class CatalogPackages(
         _ = Task.Run(() => LoadAsync(slot), CancellationToken.None);
     }
 
-    /// <summary>Bricht das Laden ab oder verwirft das Paket. Ist keines da, tut es nichts.</summary>
-    public void Drop()
+    /// <summary>Bricht das Laden ab oder verwirft das Paket. Ist inzwischen ein anderes da, tut es nichts.</summary>
+    public void Drop(string id, Version version)
     {
         lock (_lock)
-            DropCurrent();
+            if (_current is { } slot && slot.Id == id && slot.Entry.Version == version)
+                DropCurrent();
     }
 
     /// <returns>Das geprüfte Paket mit genau diesem Inhalt; null, wenn es ein anderes ist oder keines da ist.</returns>
@@ -74,7 +75,11 @@ public sealed class CatalogPackages(
         }
     }
 
-    public void Dispose() => Drop();
+    public void Dispose()
+    {
+        lock (_lock)
+            DropCurrent();
+    }
 
     private async Task LoadAsync(Slot slot)
     {
