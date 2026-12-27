@@ -384,7 +384,7 @@ public sealed class ModuleInstallerTests : IDisposable
     public async Task Page_without_a_process_is_installed()
     {
         _factory.CreateAnonymousClient().Dispose();
-        await Done(Installer.Install(await Prepare("1.0.0", null, manifest: json => json.Remove("run")), Everyone, Anna));
+        await Done(Installer.Install(await Prepare("1.0.0", null, manifest: json => { json.Remove("run"); json.Remove("heavy"); }), Everyone, Anna));
         Assert.True(_factory.Services.GetRequiredService<ModuleCatalog>().Find("neu")!.IsActive);
         Assert.Equal(0, _factory.ModuleStarts);
     }

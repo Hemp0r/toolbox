@@ -266,7 +266,7 @@ public sealed class ModulePageTests : IDisposable
     {
         using var factory = new ToolboxFactory
         {
-            Packages = ["neu"], Manifest = json => { json.Remove("run"); json.Remove("dataVersion"); },
+            Packages = ["neu"], Manifest = json => { json.Remove("run"); json.Remove("dataVersion"); json.Remove("heavy"); },
         };
         var session = await factory.CreateSessionClient("anna");
         Assert.Equal(HttpStatusCode.OK, (await factory.CreateAnonymousClient().GetAsync((await Page(session)).Url, Ct)).StatusCode);

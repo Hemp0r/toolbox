@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Primitives;
@@ -13,7 +14,7 @@ namespace Toolbox.Host.Processes;
 /// dass weder der Nutzer das Modul noch das Modul den Browser des Nutzers über den Kern täuschen kann.
 /// </summary>
 public sealed class ModuleForwarder(
-    ModuleProcesses processes, ModuleRoles roles, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<ModuleForwarder> logger)
+    ModuleProcesses processes, ModuleRoles roles, HeavyTurn turn, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<ModuleForwarder> logger)
 {
     // Cloudflare wartet nur 100 Sekunden auf den Anfang der Antwort.
     private static readonly TimeSpan AnswerWithin = TimeSpan.FromSeconds(90);
@@ -23,6 +24,9 @@ public sealed class ModuleForwarder(
 
     // Sonst hielte ein offener Stream das Ende der Toolbox 30 Sekunden auf. Kurze Antworten ohne Länge kommen noch durch.
     private static readonly TimeSpan StreamEndsWithin = TimeSpan.FromSeconds(5);
+
+    // Bricht eine schwere Aufgabe ab, erfährt der Kern nicht, wann ihr Rechenprozess weg ist und sein Speicher frei.
+    private static readonly TimeSpan ComputingEndsWithin = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Setzt der Rahmen bei Anfragen, die er für die Webseite eines Moduls stellt. Darin steht der Nutzer, für den sie offen ist.
@@ -77,27 +81,76 @@ public sealed class ModuleForwarder(
             return;
         }
 
-        ModuleLease lease;
+        // Zählt ab hier, also auch das Warten auf den Platz und das Wecken.
+        var arrived = time.GetTimestamp();
+        var heavy = IsHeavy(http, module);
+        IDisposable? place = null;
+        ModuleLease? lease = null;
+        // Ohne ganze Antwort rechnet das Modul vielleicht noch.
+        var finished = true;
         try
         {
-            lease = await processes.AcquireAsync(module.Id, http.RequestAborted);
+            while (lease is null)
+            {
+                // Vor dem Wecken: Wer wartet, soll keinen Speicher belegen.
+                if (heavy)
+                    place ??= await turn.EnterAsync(module.Id, http.RequestAborted);
+                lease = await processes.AcquireAsync(module.Id, http.RequestAborted);
+                // Kam inzwischen ein Update, zählt, was in der neuen Version steht.
+                if (heavy || !IsHeavy(http, lease.Module))
+                    continue;
+                heavy = true;
+                lease.Dispose();
+                lease = null;
+            }
+            finished = false;
+            finished = await ForwardAsync(http, module, lease, target, heavy ? arrived : null);
         }
         catch (RejectedException ex)
         {
             await RefuseAsync(http, ex);
-            return;
         }
-        using (lease)
-            await ForwardAsync(http, module, lease, target);
+        finally
+        {
+            lease?.Dispose();
+            if (finished)
+                place?.Dispose();
+            else if (place is not null)
+                _ = GiveBackLaterAsync(place);
+        }
     }
 
-    private async Task ForwardAsync(HttpContext http, InstalledModule module, ModuleLease lease, string target)
+    private async Task GiveBackLaterAsync(IDisposable place)
     {
+        await Task.Delay(ComputingEndsWithin, time);
+        place.Dispose();
+    }
+
+    /// <summary>
+    /// Ob die Anfrage auf einen Eintrag unter "heavy" passt, so großzügig verglichen, wie ein Modul Routen erkennt. Sonst ließe sich
+    /// die Sperre mit einer anderen Schreibweise umgehen.
+    /// </summary>
+    private static bool IsHeavy(HttpContext http, InstalledModule module)
+    {
+        // Der Kern hat die Adresse schon so aufgelöst wie gleich das Modul. Die ersten beiden Teile sind "api" und die ID.
+        var path = '/' + string.Join('/', http.Request.Path.Value!.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(2));
+        // Auf HEAD antworten manche Module wie auf GET.
+        var method = HttpMethods.IsHead(http.Request.Method) ? HttpMethods.Get : http.Request.Method;
+        return module.Manifest!.Heavy.Any(route => route.Path.Equals(path, StringComparison.OrdinalIgnoreCase)
+            && route.Method.Equals(method, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <param name="arrived">Nur bei einer schweren Aufgabe: wann die Anfrage kam. Ab da zählt die Frist, auch beim Hochladen.</param>
+    /// <returns>false, wenn das Modul womöglich noch an der Anfrage arbeitet.</returns>
+    private async Task<bool> ForwardAsync(
+        HttpContext http, InstalledModule module, ModuleLease lease, string target, long? arrived)
+    {
+        var heavy = arrived is not null;
         using var limit = new CancellationTokenSource(Timeout.InfiniteTimeSpan, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, lease.Ending, http.RequestAborted);
         using var request = CreateRequest(
             http, target, await roles.HeaderAsync(http.User, lease.Module, http.RequestAborted));
-        var body = HasBody(http) ? new Body(http, limit) : null;
+        var body = HasBody(http) ? new Body(http, heavy ? null : limit) : null;
         if (body is not null)
         {
             request.Content = body;
@@ -113,6 +166,13 @@ public sealed class ModuleForwarder(
             }
             limit.CancelAfter(AnswerWithin);
         }
+        if (arrived is { } start)
+        {
+            var left = HeavyTurn.MaxDuration - time.GetElapsedTime(start);
+            left = left > TimeSpan.Zero ? left : TimeSpan.Zero;
+            limit.CancelAfter(left);
+            request.Headers.Add(ModuleProtocol.Heavy, ((int)left.TotalSeconds).ToString(CultureInfo.InvariantCulture));
+        }
 
         HttpResponseMessage response;
         try
@@ -121,12 +181,12 @@ public sealed class ModuleForwarder(
         }
         catch (Exception) when (http.RequestAborted.IsCancellationRequested)
         {
-            return;
+            return false;
         }
         catch (Exception) when (lease.Refusal is not null)
         {
             await RefuseAsync(http, lease.Refusal!);
-            return;
+            return false;
         }
         catch (Exception) when (body?.Failure is { } failure)
         {
@@ -136,24 +196,30 @@ public sealed class ModuleForwarder(
                 await TooLargeAsync(http);
             else
                 http.Abort();
-            return;
+            return false;
+        }
+        catch (OperationCanceledException) when (heavy && body is { Finished: false })
+        {
+            // Nicht das Modul war zu langsam, sondern das Hochladen.
+            await ProblemAsync(http, StatusCodes.Status408RequestTimeout, T($"The request did not arrive completely."));
+            return false;
         }
         catch (OperationCanceledException)
         {
             logger.LogWarning("Module {ModuleId} did not answer in time", module.Id);
             await ProblemAsync(http, ModuleErrors.TooSlow(module));
-            return;
+            return false;
         }
         catch (HttpRequestException ex)
         {
             logger.LogWarning(ex, "Module {ModuleId} aborted the request", module.Id);
             await lease.WaitForEndAsync(http.RequestAborted);
             await ProblemAsync(http, ModuleErrors.Crashed(module));
-            return;
+            return false;
         }
 
         using (response)
-            await AnswerAsync(http, module, lease, response, limit, either.Token);
+            return await AnswerAsync(http, module, lease, response, heavy, limit, either.Token);
     }
 
     private static Task RefuseAsync(HttpContext http, RejectedException reason)
@@ -196,8 +262,9 @@ public sealed class ModuleForwarder(
         }
     }
 
-    internal async Task AnswerAsync(
-        HttpContext http, InstalledModule module, ModuleLease lease, HttpResponseMessage response,
+    /// <returns>false, wenn die Antwort nicht bis zum Ende kam.</returns>
+    internal async Task<bool> AnswerAsync(
+        HttpContext http, InstalledModule module, ModuleLease lease, HttpResponseMessage response, bool heavy,
         CancellationTokenSource limit, CancellationToken ct)
     {
         // Der Browser folgte beim Hochladen von selbst, bei 307 mit Methode, Body und Cookie. Das Modul löste so als der Nutzer
@@ -206,7 +273,7 @@ public sealed class ModuleForwarder(
             && (http.Request.Headers.ContainsKey(PageHeader) || http.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)))
         {
             await ProblemAsync(http, StatusCodes.Status502BadGateway, T($"The module tried to redirect. That does not work in the browser."));
-            return;
+            return false;
         }
 
         http.Response.StatusCode = (int)response.StatusCode;
@@ -217,9 +284,10 @@ public sealed class ModuleForwarder(
 
         // Mit Länge ist es eine Datei und hat ein Ende. Ohne sie läse eine abgelaufene Sitzung sonst ewig mit.
         var endless = response.Content.Headers.ContentLength is null;
-        limit.CancelAfter(endless ? MaxStream : Timeout.InfiniteTimeSpan);
+        limit.CancelAfter(endless && !heavy ? MaxStream : Timeout.InfiniteTimeSpan);
         using var stopping = endless
             ? lifetime.ApplicationStopping.Register(() => limit.CancelAfter(StreamEndsWithin)) : default;
+        var recipient = new HeavyRecipient(http.Response.Body, time);
         try
         {
             // Sofort, denn bis zum ersten Stück kann es dauern.
@@ -227,11 +295,13 @@ public sealed class ModuleForwarder(
             await using var source = await response.Content.ReadAsStreamAsync(ct);
             var chunk = new byte[81920];
             int read;
-            while ((read = await source.ReadAsync(chunk, ct)) > 0)
+            while ((read = await ReadPieceAsync(source, chunk)) > 0)
             {
-                await http.Response.Body.WriteAsync(chunk.AsMemory(0, read), ct);
-                await http.Response.Body.FlushAsync(ct);
+                if (heavy)
+                    LimitTo(recipient.Left);
+                await recipient.SendAsync(chunk.AsMemory(0, read), ct);
             }
+            return true;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
         {
@@ -240,8 +310,28 @@ public sealed class ModuleForwarder(
                 logger.LogWarning(ex, "The answer of module {ModuleId} broke off halfway through", module.Id);
                 await lease.WaitForEndAsync(http.RequestAborted);
             }
+            else if (heavy && recipient.Waiting && limit.IsCancellationRequested)
+            {
+                logger.LogInformation("The answer of module {ModuleId} was not accepted in time and was cut off", module.Id);
+            }
             // Eine halbe Antwort darf nicht als fertig ankommen.
             http.Abort();
+            return false;
+        }
+
+        // Wer rechnet, belegt den Platz für alle, deshalb zählt dort jedes Stück einzeln, für das Modul und für den Empfänger.
+        ValueTask<int> ReadPieceAsync(Stream source, byte[] chunk)
+        {
+            if (heavy)
+                LimitTo(HeavyTurn.MaxDuration);
+            return source.ReadAsync(chunk, ct);
+        }
+
+        // Endet die Toolbox, gilt schon eine kürzere Frist.
+        void LimitTo(TimeSpan within)
+        {
+            if (!lifetime.ApplicationStopping.IsCancellationRequested)
+                limit.CancelAfter(within);
         }
     }
 
@@ -266,8 +356,12 @@ public sealed class ModuleForwarder(
     /// Der Body auf dem Weg zum Modul. Die Frist läuft nur, solange das Modul am Zug ist: beim Annehmen jedes Stücks und nach
     /// dem letzten. Wie schnell der Nutzer hochlädt, zählt nicht.
     /// </summary>
-    private sealed class Body(HttpContext http, CancellationTokenSource limit) : HttpContent
+    /// <param name="limit">null bei schweren Aufgaben: Dort läuft eine Frist für alles, auch für das Hochladen.</param>
+    private sealed class Body(HttpContext http, CancellationTokenSource? limit) : HttpContent
     {
+        /// <summary>Ob der Nutzer alles geschickt hat.</summary>
+        public bool Finished { get; private set; }
+
         /// <summary>Warum sich der Body nicht lesen ließ; null, wenn es am Modul lag.</summary>
         public Exception? Failure { get; private set; }
 
@@ -284,12 +378,13 @@ public sealed class ModuleForwarder(
                 total += read;
                 if (total > ModuleProtocol.MaxBodyBytes)
                     throw Failure = new RejectedException("Too large.", StatusCodes.Status413PayloadTooLarge);
-                limit.CancelAfter(AnswerWithin);
+                limit?.CancelAfter(AnswerWithin);
                 await stream.WriteAsync(chunk.AsMemory(0, read), ct);
                 await stream.FlushAsync(ct);
-                limit.CancelAfter(Timeout.InfiniteTimeSpan);
+                limit?.CancelAfter(Timeout.InfiniteTimeSpan);
             }
-            limit.CancelAfter(AnswerWithin);
+            Finished = true;
+            limit?.CancelAfter(AnswerWithin);
         }
 
         protected override bool TryComputeLength(out long length)

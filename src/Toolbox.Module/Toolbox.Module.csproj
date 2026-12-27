@@ -4,5 +4,8 @@
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
     <ProjectReference Include="..\Toolbox.Abstractions\Toolbox.Abstractions.csproj" />
+    <ProjectReference Include="..\Toolbox.Worker\Toolbox.Worker.csproj" />
+    <!-- Schwere Aufgaben laufen im Modul genauso ab wie im Kern. -->
+    <Compile Include="..\Toolbox.Host\Modules\HeavyProcess.cs;..\Toolbox.Host\Modules\DotnetHost.cs" LinkBase="Shared" />
   </ItemGroup>
 </Project>
