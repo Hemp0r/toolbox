@@ -35,7 +35,8 @@ Module im Ordner der Toolbox packt schon der [Build](modul-schreiben.md#4-auslie
 
 Admins laden sie auf der Seite „Module“ hoch, wenn der Betreiber das
 [erlaubt hat](authelia.md#module-installieren). Vor dem Installieren sehen sie Name, Beschreibung, Rechte, Downloads und
-Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte oder Downloads mit, fragt die Toolbox erneut.
+Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte, öffentliche Wege oder Downloads mit, fragt die Toolbox
+erneut.
 
 ### module.json
 
@@ -92,6 +93,7 @@ Der Kern startet `dotnet <run>`. Im Arbeitsordner und in der Umgebung ist nichts
 | `TOOLBOX_DATA` | Ordner für Daten, bleibt erhalten |
 | `TOOLBOX_TEMP` | Ordner für Zwischendateien, bei jedem Start leer, klein und im Arbeitsspeicher |
 | `TOOLBOX_SETTINGS` | die [Einstellungen](#einstellungen) als JSON; fehlt, wenn das Modul keine hat |
+| `TOOLBOX_PUBLIC_URL` | Adresse für [öffentliche Routen](#öffentliche-routen), etwa `https://link.example.com`, ohne `/` am Ende. Fehlt ohne das Recht `public` und ohne `Share__Url` |
 
 Dazu `PATH`, `HOME`, `TMPDIR`, `SQLITE_TMPDIR`, gegebenenfalls `TZ` und Einstellungen für .NET. Der Heap ist auf 256 MB
 begrenzt.
@@ -128,7 +130,7 @@ Socket auch.
 | `Toolbox-Secret` | wie `TOOLBOX_SECRET`; in gleichbleibender Zeit vergleichen |
 | `Toolbox-User` | ID des Nutzers (GUID). Danach trennst du die Daten der Nutzer |
 | `Toolbox-User-Name` | sein Name in Prozentschreibweise, nur zum Anzeigen |
-| `Toolbox-Caller` | `session` (Browser), `token` (API) oder `agent` (KI-Agent) |
+| `Toolbox-Caller` | `session` (Browser), `token` (API) oder `agent` (KI-Agent), bei [öffentlichen Routen](#öffentliche-routen) `public` |
 | `Toolbox-Roles` | IDs seiner [Rollen](#rollen), mit Komma getrennt; leer, wenn er keine hat |
 | `Accept-Language` | wie vom Client, bei Werkzeugen von KI-Agenten schon `en` oder `de`, siehe [Sprachen](#sprachen) |
 
@@ -237,7 +239,48 @@ Der Betreiber setzt sie als [Umgebungsvariable der Toolbox](authelia.md#einstell
 
 ## Öffentliche Routen
 
-<!-- Füllt Paket D. -->
+Damit macht ein Modul einzelne Einträge ohne Anmeldung erreichbar, etwa einen Kurzlink. Es nennt dafür das Recht `public` und
+jeden Weg:
+
+```json
+"rights": ["public"],
+"public": [
+  { "method": "GET", "path": "/s/{key}" },
+  { "method": "POST", "path": "/hook/{key}", "maxBytes": 262144 }
+]
+```
+
+Diese Wege gibt es nur unter der Adresse aus [`Share__Url`](authelia.md#öffentliche-links), ohne die ID des Moduls, also
+`https://link.example.com/s/abc`. Unter der normalen Adresse der Toolbox gibt es sie nicht. Vor dem Installieren sieht der Admin jeden Weg, und
+bringt ein Update einen neuen oder ein höheres `maxBytes` mit, fragt die Toolbox erneut.
+
+- **Jeder Weg gehört einem Modul.** Namen von Platzhaltern und die Methode zählen dabei nicht: `/s/{key}` und `/s/{id}` sind
+  derselbe. Hat ihn schon ein anderes Modul, lässt sich dieses nicht installieren. Feste Teile gehen vor Platzhalter, `/s` und
+  `/{name}` dürfen also verschiedenen Modulen gehören.
+- **Adresse:** Aus `/s/abc?x=1` wird beim Modul `/public/s/abc?x=1`. Im Pfad kommen nur `A-Z`, `a-z`, `0-9`, `.`, `_`, `~`, `-` und
+  `/` an, ohne leere Teile, ohne `.` und `..` als Teil und ohne `/` am Ende. Alles andere ist 404. Die Abfrage geht unverändert mit.
+- **Kopfzeilen:** vom Kern `Toolbox-Secret`, `Toolbox-Caller: public` und `Toolbox-Blocked-Users`, die IDs aller gesperrten Nutzer
+  mit Komma getrennt, leer ohne gesperrte. Vom Besucher nur `Accept`, `Accept-Language`, `Content-Type`, `If-None-Match`,
+  `If-Modified-Since`, `Range` und `User-Agent`. Einen Nutzer gibt es nicht.
+- **Lange Kopfzeile:** `Toolbox-Blocked-Users` braucht 37 Zeichen je gesperrtem Nutzer. Ein Modul muss 5.000 aushalten, also
+  Kopfzeilen von zusammen mindestens 200 KB. Viele Webserver nehmen von sich aus nur 8 bis 32 KB an. Das SDK für C# ist auf 256 KB eingestellt.
+- **Prüfen:** Unter `/public/` nimmt das Modul nur `Toolbox-Caller: public` an und `public` nur dort, sonst antwortet es mit 403.
+  Gehört ein Eintrag jemandem aus `Toolbox-Blocked-Users`, gibt es ihn nicht. Das SDK für C# erledigt das erste selbst, das zweite
+  beantwortet `IsActiveAsync`.
+- **Body:** nur bei `POST`, höchstens `maxBytes`. Der Kern liest ihn ganz, bevor er das Modul fragt. Ist er nach 30
+  Sekunden nicht da, antwortet er mit 408. Alle Bodys, die er gerade hält, belegen zusammen höchstens 16 MB, die eines Absenders 4 MB.
+  Hat das Modul einen ganz bekommen, zählt er nicht mehr. Ist kein Platz mehr, bekommt der Besucher sofort 503 mit `Retry-After`. Wer an so einen Weg meldet, sollte es also später noch einmal versuchen.
+- **Antwort:** Das Modul hat 30 Sekunden bis zum Anfang. Es gelten dieselben Kopfzeilen wie bei [Anfragen](#anfragen). `no-store`,
+  `noindex` und die Content Security Policy setzt der Kern: Eine Seite darf nur Skripte, Stile und Daten von derselben Adresse
+  laden, keine Bilder und Formulare.
+- **Fehler:** Aus 404 und 405 macht der Kern immer dieselbe Seite. Sie sieht genauso aus, wenn das Modul abgeschaltet oder entfernt
+  ist. Startet es nicht, stürzt es ab oder antwortet es zu spät, sieht der Besucher eine schlichte Seite mit 503. Andere Antworten
+  gehen durch, auch Weiterleitungen: Schreib dort nichts hinein, was Fremde nicht lesen sollen.
+- **Grenze:** 60 Anfragen je Absender und Minute, über alle Module zusammen.
+
+**Öffentlich machen** darf nur, wer mit einer Sitzung im Browser da ist, nie ein Token oder ein KI-Agent. Das prüft das Modul selbst, bevor
+es etwas speichert: `Toolbox-Caller` ist `session`, und `TOOLBOX_PUBLIC_URL` ist gesetzt. Mit dem SDK ist das `RequireAllowed()`, siehe
+[Ein Modul schreiben](modul-schreiben.md#öffentliche-routen).
 
 ## Sprachen
 

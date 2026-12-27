@@ -13,7 +13,23 @@
     {
         <dl>
             <dt>@(IsUpdate ? T($"New permissions") : T($"Permissions"))</dt>
-            <dd>@(Rights.Count == 0 ? T($"none") : string.Join(", ", Rights.Select(ModuleTexts.Right)))</dd>
+            <dd>
+                @if (Rights.Count == 0)
+                {
+                    @T($"none")
+                }
+                @foreach (var right in Rights)
+                {
+                    <div>@ModuleTexts.Right(right)</div>
+                    @if (right == "public")
+                    {
+                        @foreach (var way in Ways)
+                        {
+                            <div><bdi>@way.Method @way.Path</bdi>@(way.Method == "POST" ? T($", up to {FileSize.Text(way.MaxBytes)}") : "")</div>
+                        }
+                    }
+                }
+            </dd>
             <dt>@(IsUpdate ? T($"Newly downloads") : T($"Downloads"))</dt>
             <dd>
                 @if (Downloads.Count == 0)
@@ -110,6 +126,8 @@
     private bool IsUpdate => Package.Installed is not null;
 
     private IReadOnlyList<string> Rights => IsUpdate ? Package.NewRights : Package.Rights;
+
+    private IReadOnlyList<PublicWay> Ways => (IsUpdate ? Package.NewPublic : Package.Public) ?? [];
 
     private IReadOnlyList<PackageDownload> Downloads => IsUpdate ? Package.NewDownloads : Package.Downloads;
 

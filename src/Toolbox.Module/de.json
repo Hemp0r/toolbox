@@ -1,4 +1,6 @@
 {
   "Invalid arguments. The schema of the tool is expected.": "Ungültige Argumente. Erwartet wird das Schema des Werkzeugs.",
+  "Making something available without login only works on the website.": "Ohne Login erreichbar machen geht nur auf der Webseite.",
+  "The setting Share__Url is missing for this.": "Dafür fehlt die Einstellung Share__Url.",
   "This tool does not exist.": "Dieses Werkzeug gibt es nicht."
 }

@@ -3,6 +3,7 @@ using Toolbox.Host.Data;
 using Toolbox.Host.Maintenance;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
+using Toolbox.Host.Share;
 
 namespace Toolbox.Host.Processes;
 
@@ -24,6 +25,7 @@ public static class ProcessSetup
         services.AddSingleton<ModuleForwarder>();
         services.AddSingleton<ModuleCalls>();
         services.AddSingleton<ModuleEndpointSource>();
+        services.AddSingleton<PublicRoutes>();
         services.AddSingleton<ModuleIntroducer>();
         services.AddHostedService(provider => provider.GetRequiredService<ModuleIntroducer>());
         return services;

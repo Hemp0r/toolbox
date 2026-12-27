@@ -11,7 +11,6 @@ using Toolbox.Host.Data;
 using Toolbox.Host.Mcp;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Processes;
-using Toolbox.Host.Share;
 
 namespace Toolbox.Tests;
 
@@ -157,7 +156,6 @@ public sealed class ModuleRoutingTests : IDisposable
             builder.Services.AddSingleton(new DataDirectory(temp));
             builder.Services.AddSingleton(new GroupSettings(false, null));
             builder.Services.AddModuleProcesses(ProcessStarter.None);
-            builder.Services.AddSingleton<PublicRoutes>();
             builder.Services.AddSingleton(catalog);
             using var app = builder.Build();
             app.MapGet("/core", () => "core").WithName("Ping");

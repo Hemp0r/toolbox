@@ -263,7 +263,7 @@ public sealed class ModuleForwarder(
     }
 
     /// <returns>false, wenn die Antwort nicht bis zum Ende kam.</returns>
-    private async Task<bool> AnswerAsync(
+    internal async Task<bool> AnswerAsync(
         HttpContext http, InstalledModule module, ModuleLease lease, HttpResponseMessage response, bool heavy,
         CancellationTokenSource limit, CancellationToken ct)
     {
