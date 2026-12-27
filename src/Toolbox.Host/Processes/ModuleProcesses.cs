@@ -5,6 +5,7 @@ using System.Text.Json;
 using Toolbox.Abstractions;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
+using Toolbox.Host.Share;
 
 namespace Toolbox.Host.Processes;
 
@@ -21,7 +22,8 @@ public enum ModuleState
 
 /// <summary>Startet Module, wenn jemand sie braucht, und beendet sie, wenn lange niemand kommt.</summary>
 public sealed class ModuleProcesses(
-    ModuleCatalog catalog, IModuleLauncher launcher, ModuleBackups backups, TimeProvider time, ILogger<ModuleProcesses> logger)
+    ModuleCatalog catalog, IModuleLauncher launcher, ModuleBackups backups, TimeProvider time, ILogger<ModuleProcesses> logger,
+    ShareSettings? share = null)
     : IHostedService
 {
     private const int MaxFailures = 3;
@@ -532,7 +534,10 @@ public sealed class ModuleProcesses(
     {
         try
         {
-            return launcher.Start(new ModuleLaunch(module, mode, secret), slot.Output);
+            return launcher.Start(new ModuleLaunch(module, mode, secret)
+            {
+                PublicUrl = module.Manifest!.IsPublic ? share?.Address : null,
+            }, slot.Output);
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
         {

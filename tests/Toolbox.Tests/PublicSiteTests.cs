@@ -20,9 +20,14 @@ public sealed class PublicSiteTests : IDisposable
     private const string Proxy = "10.0.0.1";
 
     private readonly ToolboxFactory _factory = new(["good", "offen", "snippets", "dateien"]) { Share = true };
+    private readonly string _modules = Directory.CreateTempSubdirectory("toolbox-tests-").FullName;
     private int _sender;
 
-    public void Dispose() => _factory.Dispose();
+    public void Dispose()
+    {
+        _factory.Dispose();
+        Directory.Delete(_modules, recursive: true);
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -378,6 +383,7 @@ public sealed class PublicSiteTests : IDisposable
         await using var host = await RunningHost.StartAsync(normal, setting,
         [
             $"--Share:Port={open}", $"--Mcp:Port={mcp}", "--Mcp:AllowedNetworks:0=192.168.1.20",
+            $"--Modules:Paths:0={ModuleFolders.CreateRoot(_modules, "offen")}",
             .. enabled ? [$"--Share:Url={ToolboxFactory.ShareUrl}"] : Array.Empty<string>(),
         ]);
         using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { DefaultRequestHeaders = { { "Accept-Language", "de" } } };
@@ -403,32 +409,38 @@ public sealed class PublicSiteTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(forged, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await http.GetAsync($"http://127.0.0.1:{mcp}/health", Ct)).StatusCode);
 
-        using var large = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{open}/x")
+        // Ohne Route liest niemand den Body, und seine Grenze verrät nichts.
+        foreach (var (path, status) in new[] { ("offen", HttpStatusCode.RequestEntityTooLarge), ("x", HttpStatusCode.NotFound) })
         {
-            Content = new ByteArrayContent(new byte[5000]),
-        };
-        large.Headers.TransferEncodingChunked = true;
-        var tooLarge = await http.SendAsync(large, Ct);
-        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, tooLarge.StatusCode);
-        AssertHeaders(tooLarge);
+            using var large = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{open}/{path}")
+            {
+                Content = new ByteArrayContent(new byte[5000]),
+            };
+            large.Headers.TransferEncodingChunked = true;
+            var refused = await http.SendAsync(large, Ct);
+            Assert.Equal(status, refused.StatusCode);
+            AssertHeaders(refused);
+        }
     }
 
     /// <summary>Sonst könnte jeder das Log mit Fehlern füllen, die keine der Toolbox sind.</summary>
-    [Fact]
-    public async Task Broken_body_is_refused_without_an_error_in_the_log()
+    [Theory]
+    [InlineData("/offen", 400)]
+    [InlineData("/x", 404)]
+    public async Task Broken_body_is_refused_without_an_error_in_the_log(string path, int status)
     {
         var (normal, open) = (RunningHost.FreePort(), RunningHost.FreePort());
         await using var host = await RunningHost.StartAsync(normal, "http_ports",
-            $"--Share:Port={open}", $"--Share:Url={ToolboxFactory.ShareUrl}");
+            $"--Share:Port={open}", $"--Share:Url={ToolboxFactory.ShareUrl}", $"--Modules:Paths:0={ModuleFolders.CreateRoot(_modules, "offen")}");
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(IPAddress.Loopback, open, Ct);
         var stream = tcp.GetStream();
 
         await stream.WriteAsync(
-            "POST /x HTTP/1.1\r\nHost: x\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\nkaputt\r\n"u8.ToArray(), Ct);
+            Encoding.ASCII.GetBytes($"POST {path} HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nkaputt\r\n"), Ct);
         var response = await new StreamReader(stream).ReadToEndAsync(Ct);
 
-        Assert.StartsWith("HTTP/1.1 400 ", response);
+        Assert.StartsWith($"HTTP/1.1 {status} ", response);
         Assert.Contains("Cache-Control: no-store", response);
         // Das Log kommt mit Verzögerung an, nach dem Beenden ist es vollständig.
         await host.StopAsync();

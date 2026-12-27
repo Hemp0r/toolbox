@@ -2,6 +2,7 @@ using Toolbox.Abstractions;
 using Toolbox.Host.Mcp;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
+using Toolbox.Host.Share;
 
 namespace Toolbox.Host.Modules;
 
@@ -10,7 +11,7 @@ namespace Toolbox.Host.Modules;
 /// Im Hintergrund, damit der Kern darauf nicht wartet, und eines nach dem anderen, damit nie alle zugleich Speicher brauchen.
 /// </summary>
 public sealed class ModuleIntroducer(
-    ModuleCatalog catalog, ModuleCalls calls, ModuleProcesses processes, McpTools mcp, ModuleEndpointSource endpoints,
+    ModuleCatalog catalog, ModuleCalls calls, ModuleProcesses processes, McpTools mcp, ModuleEndpointSource endpoints, PublicRoutes ways,
     IServiceProvider services, TimeProvider time, ILogger<ModuleIntroducer> logger) : BackgroundService
 {
     private static readonly TimeSpan FirstRetry = TimeSpan.FromMinutes(1);
@@ -44,6 +45,7 @@ public sealed class ModuleIntroducer(
                 endpoints.Add(module.Id);
             else
                 endpoints.Remove(module.Id);
+            ShowWays(entry);
         }
     }
 
@@ -55,12 +57,23 @@ public sealed class ModuleIntroducer(
             catalog.Remove(moduleId);
             endpoints.Remove(moduleId);
             mcp.Remove(moduleId);
+            ways.Remove(moduleId);
         }
     }
 
-    /// <returns>Warum das Modul mit diesen Werkzeugen nicht laufen darf; null, wenn alles stimmt.</returns>
+    /// <summary>Genau die Wege dieser Version, ohne Anmeldung. Läuft das Modul nicht, hat es keine, und sie sind frei für andere.</summary>
+    private void ShowWays(ModuleEntry entry)
+    {
+        if (entry is { IsActive: true, Installed.Manifest: { Public.Count: > 0 } manifest } && ways.FindError(entry.Id, manifest.Public) is null)
+            ways.Set(entry.Id, PublicForwarder.Build(services, entry.Id, manifest.Public));
+        else
+            ways.Remove(entry.Id);
+    }
+
+    /// <returns>Warum das Modul mit diesen Werkzeugen und öffentlichen Wegen nicht laufen darf; null, wenn alles stimmt.</returns>
     public Text? FindError(InstalledModule module, ModuleInfo info)
-        => info.Tools is null ? T($"The answer to {ModuleProtocol.InfoPath} is invalid.") : mcp.FindError(module, info.Tools);
+        => info.Tools is null ? T($"The answer to {ModuleProtocol.InfoPath} is invalid.")
+            : mcp.FindError(module, info.Tools) ?? ways.FindError(module.Id, module.Manifest!.Public);
 
     /// <summary>Übernimmt die Werkzeuge eines Moduls. Stimmt daran etwas nicht, läuft das ganze Modul nicht.</summary>
     private void Accept(ModuleEntry entry, ModuleInfo info)
@@ -129,6 +142,7 @@ public sealed class ModuleIntroducer(
                     if (catalog.Find(entry.Id) != entry)
                         continue;
                     Accept(entry, info);
+                    ShowWays(entry);
                 }
                 if (!entry.IsActive)
                     await processes.StopAsync(entry.Id, ct);

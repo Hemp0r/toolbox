@@ -196,7 +196,7 @@ public sealed class ModuleForwarder(
         }
     }
 
-    private async Task AnswerAsync(
+    internal async Task AnswerAsync(
         HttpContext http, InstalledModule module, ModuleLease lease, HttpResponseMessage response,
         CancellationTokenSource limit, CancellationToken ct)
     {
