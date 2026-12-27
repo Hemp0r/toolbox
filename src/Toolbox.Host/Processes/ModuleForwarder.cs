@@ -201,11 +201,11 @@ public sealed class ModuleForwarder(
         CancellationTokenSource limit, CancellationToken ct)
     {
         // Der Browser folgte beim Hochladen von selbst, bei 307 mit Methode, Body und Cookie. Das Modul löste so als der Nutzer
-        // Anfragen an den Kern aus.
+        // Anfragen an den Kern aus. Beim Herunterladen verließe er die Toolbox, und die Kopfzeile des Rahmens fehlt dort.
         if ((int)response.StatusCode is >= 300 and < 400 && response.StatusCode != HttpStatusCode.NotModified
-            && http.Request.Headers.ContainsKey(PageHeader))
+            && (http.Request.Headers.ContainsKey(PageHeader) || http.User.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session)))
         {
-            await ProblemAsync(http, StatusCodes.Status502BadGateway, T($"The module tried to redirect. That does not work on its page."));
+            await ProblemAsync(http, StatusCodes.Status502BadGateway, T($"The module tried to redirect. That does not work in the browser."));
             return;
         }
 

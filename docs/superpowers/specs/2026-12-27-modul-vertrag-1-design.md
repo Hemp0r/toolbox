@@ -282,7 +282,9 @@ der Entwurf geändert und nicht umgangen.
 - **Download: hält.** Die CSP `sandbox` an der Antwort stört nicht, `allow-downloads` ist nicht nötig. 1 GB mit `Content-Length` kommt ganz an, in Chromium in 11 s, in
   WebKit in 36 s, der Download beginnt nach höchstens 0,2 s. Nennt die Antwort mit `attachment` einen Namen, geht er dem aus dem Aufruf vor.
 - **Neu gefunden:** Leitet das Modul einen Download zu einer fremden Adresse um, verlässt der ganze Tab die Toolbox, in beiden Browsern. Deshalb steckt der Link in einem eigenen,
-  versteckten iframe der Toolbox. Dort sperrt die vorhandene CSP `frame-src 'self'` das Ziel, bevor es angefragt wird.
+  versteckten iframe der Toolbox. Dort sperrt die vorhandene CSP `frame-src 'self'` das Ziel, bevor es angefragt wird. Das allein genügt nicht: WebKit beendet dabei manchmal
+  seinen Netzwerkprozess und reißt Uploads in anderen Tabs mit. Deshalb reicht der Kern Umleitungen eines Moduls bei einer Browser-Sitzung gar nicht erst weiter (502), der iframe
+  bleibt als zweite Sicherung.
 - **Antwortet das Modul mit einem Fehler,** meldet Chromium einen gescheiterten Download. WebKit speichert die Fehlermeldung als Datei.
 - **Versteckter iframe: hält.** Fünf Minuten mit `display: none`, Teile zu 1 MB nacheinander: Chromium 6595 Teile, längste Lücke 0,5 s, WebKit 7058 Teile, längste Lücke 0,8 s, kein
   Fehler. Uhren laufen weiter wie sichtbar (10 je Sekunde), nur `requestAnimationFrame` steht in Chromium still.

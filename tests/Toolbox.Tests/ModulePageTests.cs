@@ -27,6 +27,28 @@ public sealed class ModulePageTests : IDisposable
         Directory.Delete(_zips, recursive: true);
     }
 
+    /// <summary>
+    /// Lädt der Browser selbst eine Datei herunter, fehlt die Kopfzeile des Rahmens. Führte das Modul ihn dabei zu einer fremden
+    /// Adresse, beendete WebKit manchmal seinen Netzwerkprozess, und Uploads in anderen Tabs brächen ab.
+    /// </summary>
+    [Fact]
+    public async Task Browser_never_gets_a_redirect_but_a_token_does()
+    {
+        const string path = "/api/neu/redirect?status=302&to=https%3A%2F%2Fexample.com%2F";
+        var session = await _factory.CreateSessionClient("anna");
+        var token = await _factory.CreateTokenClient("anna", "neu");
+
+        var refused = await session.GetAsync(path, Ct);
+        var passed = await token.GetAsync(path, Ct);
+
+        Assert.Equal(HttpStatusCode.BadGateway, refused.StatusCode);
+        Assert.Null(refused.Headers.Location);
+        Assert.Contains("Das Modul wollte weiterleiten. Im Browser geht das nicht.", await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Equal((HttpStatusCode.Found, "https://example.com/"), (passed.StatusCode, passed.Headers.Location?.AbsoluteUri));
+        // Das ist keine Umleitung.
+        Assert.Equal(HttpStatusCode.NotModified, (await session.GetAsync("/api/neu/redirect?status=304&to=x", Ct)).StatusCode);
+    }
+
     private static async Task<ModulePage> Page(HttpClient session, string id = "neu")
         => (await session.GetFromJsonAsync<ModulePage>($"/api/modules/{id}/page", Ct))!;
 

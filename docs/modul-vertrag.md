@@ -144,6 +144,7 @@ Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `A
   `Last-Modified`, `Location`, `Retry-After`, `Vary` und `X-Accel-Buffering`, und nur mit ASCII-Zeichen. Eigene Angaben
   gehören in den Inhalt. **Gesetzt** werden `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` und eine CSP, mit der
   eine HTML-Antwort nichts ausführen kann.
+- **Weiterleitungen** (Status 300 bis 399 außer 304) kommen nur bei Anfragen mit Token an. Ein Browser bekommt stattdessen 502.
 - WebSockets gibt es nicht.
 - **Fehler** sind [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) mit einem `detail`, das der Nutzer versteht.
 
@@ -316,7 +317,7 @@ try {
   fragst du deshalb besser vorher.
 - Mit `Content-Length` zeigt der Browser, wie weit er ist, und es gibt keine Grenze. Ohne endet die Antwort nach 10 Minuten.
 - Ist die Sitzung zu Ende, führt die Toolbox zur Anmeldung. Ist inzwischen jemand anderes angemeldet, kommt 409. Geladen wird dann nichts.
-- Leite nicht um. Zu einer fremden Adresse folgt der Browser nicht, der Download bleibt dann einfach aus.
+- Leite nicht um, auch nicht zur eigenen API. Daraus wird ein Fehler 502.
 
 Was die Seite selbst erzeugt hat, speichert `save()`.
 
