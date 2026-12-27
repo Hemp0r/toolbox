@@ -155,8 +155,16 @@ public sealed class ModuleProcesses(
                     Prepare(module);
                     var (run, info) = await LaunchAsync(slot, module, either);
                     using (run)
-                        await EndAsync(run.Process);
-                    return info;
+                    {
+                        try
+                        {
+                            return new ModuleTrial(info, await ApiDescription.FetchAsync(run.Http, module, time, logger, either));
+                        }
+                        finally
+                        {
+                            await EndAsync(run.Process);
+                        }
+                    }
                 }),
                 () => EndHold(slot, hold));
         }

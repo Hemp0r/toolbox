@@ -92,7 +92,7 @@
         <ul>
             @foreach (var token in _tokens)
             {
-                <li class="zeile" id="@SnippetRow.RowId(token.Id)" @key="token.Id">
+                <li class="zeile" id="@RowId(token.Id)" @key="token.Id">
                     <div class="zeile-kopf">
                         <div class="zeile-text"><strong id="@($"name-{token.Id}")"><bdi>@token.Name</bdi></strong><div class="nebentext">@Info(token)</div></div>
                         <ConfirmButton Label="Widerrufen" Question="Wirklich widerrufen?" DescribedBy="@($"name-{token.Id}")" OnConfirm="() => RevokeAsync(token.Id)" />
@@ -126,6 +126,8 @@
     private string? _createError;
     private (Guid Id, string Message)? _revokeError;
     private ElementReference _list;
+
+    private static string RowId(Guid id) => $"zeile-{id}";
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -219,7 +221,7 @@
             if (_created?.Id == id)
                 _created = null;
             Session.Announce("Token widerrufen");
-            if (focused == SnippetRow.RowId(id))
+            if (focused == RowId(id))
                 await _list.FocusAsync(preventScroll: true);
         });
         _revokeError = error is null ? null : (id, error);

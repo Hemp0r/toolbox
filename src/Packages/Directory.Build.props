@@ -1,0 +1,16 @@
+<!-- Gilt für jedes Modul in diesem Ordner. Seine Projektdatei nennt nur noch eigene Pakete. -->
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Der Kern startet das Modul mit "dotnet <run>". -->
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <!--
+    Nur für "dotnet ef", mit eigener Ausgabe: Die Bibliotheken dafür sollen nicht ins Paket. Das alles erledigt der
+    Befehl "migration" in .claude/skills/neues-modul/scripts/modul.cs.
+  -->
+  <PropertyGroup Condition="'$(EfTools)' == 'true'">
+    <OutputPath>bin\ef\</OutputPath>
+  </PropertyGroup>
+</Project>

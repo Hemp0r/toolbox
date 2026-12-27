@@ -53,6 +53,7 @@ public sealed class InstallRecoveryTests : IDisposable
 
             var state = PackageState.Read(Folder)!;
             Assert.Equal((updated ? "1.0.0" : "0.9.0", null), (state.Previous!.Version, state.Pending));
+            Assert.Contains("/api/neu/ping", await client.GetStringAsync("/openapi/modules/neu.json", Ct));
             AssertTidy(state.Current!.FolderName, state.Previous.FolderName);
         }
     }
@@ -179,7 +180,7 @@ public sealed class InstallRecoveryTests : IDisposable
     {
         Assert.Equal(versions.Order(), Directory.GetDirectories(Path.Combine(Folder, "packages")).Select(Path.GetFileName).Order());
         Assert.All(Directory.GetFiles(Path.Combine(Folder, "packages")),
-            file => Assert.Contains(Path.GetFileNameWithoutExtension(file), versions));
+            file => Assert.Contains(Path.GetFileNameWithoutExtension(file).Replace(".api", ""), versions));
         Assert.Empty(Directory.GetFiles(Folder, "*.tmp"));
         Assert.False(Directory.Exists(Path.Combine(Copy, "pakete", ".neu")));
     }

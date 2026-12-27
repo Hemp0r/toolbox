@@ -7,11 +7,12 @@ name="toolbox-test-$$"
 trap 'docker rm -f "$name" "$name-offen" >/dev/null 2>&1 || true' EXIT
 
 # Authelia muss dafür nicht erreichbar sein, erst eine Anmeldung fragt dort nach.
+# "exec", weil Module mit eigenen Bibliotheken in C aus /data laufen. Ein tmpfs verbietet das sonst, ein Ordner nicht.
 # Aufruf: starten <name> <image> [weitere Angaben für docker run]
 starten() {
   docker run -d --name "$1" \
     --user 99:100 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
-    --tmpfs /tmp:size=64m --tmpfs /data:uid=99,gid=100 --memory 768m --pids-limit 256 \
+    --tmpfs /tmp:size=64m --tmpfs /data:uid=99,gid=100,exec --memory 768m --pids-limit 256 \
     -p 127.0.0.1::8080 -p 127.0.0.1::8081 -p 127.0.0.1::8082 \
     -e Auth__Authority=https://auth.example.com -e Auth__ClientId=toolbox -e Auth__ClientSecret=test \
     "${@:3}" "$2" >/dev/null
@@ -41,6 +42,19 @@ found=$(docker exec "$name" ls /app/modules | LC_ALL=C sort | xargs)
 if [ "$expected" != "$found" ]; then
   echo "Module unter src/Modules: $expected" >&2
   echo "Module im Image:          $found" >&2
+  exit 1
+fi
+# Dasselbe für die Pakete. Ob sie sich installieren und laufen, prüft module-testen.py.
+packages=$(for project in "$(dirname "$0")"/../src/Packages/*/*.csproj; do
+  basename "$project" .csproj | sed 's/^Toolbox\.//' | tr '[:upper:]' '[:lower:]'
+done | LC_ALL=C sort | xargs)
+packed=$(docker exec "$name" ls /app/packages | sed 's/-[0-9.]*\.zip$//' | LC_ALL=C sort | xargs)
+installed=$(docker exec "$name" ls /data/modules | LC_ALL=C sort | xargs)
+if [ "$packages" != "$packed" ] || [ "$packages" != "$installed" ]; then
+  echo "Module unter src/Packages: $packages" >&2
+  echo "Pakete im Image:           $packed" >&2
+  echo "Beim Start installiert:    $installed" >&2
+  docker logs "$name" >&2
   exit 1
 fi
 for request in "GET /api/snippets" "POST /api/bilder/convert" "GET /api/dateien" "POST /api/dokumente/pdf/merge"; do
@@ -77,4 +91,4 @@ for path in /login /health /api/me /; do
     exit 1
   fi
 done
-echo "Läuft: Kern und Module ($found) sind bereit, ohne Anmeldung kommt 401, am öffentlichen Port 404."
+echo "Läuft: Kern und Module ($found $packages) sind bereit, ohne Anmeldung kommt 401, am öffentlichen Port 404."

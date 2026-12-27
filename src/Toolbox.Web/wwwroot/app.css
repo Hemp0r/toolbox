@@ -58,9 +58,6 @@ a { color: var(--akzent); }
 .kopieren { min-width: 104px; padding: 0; border-color: var(--akzent); color: var(--akzent); font-weight: 600; }
 .kopieren.kopiert { background: var(--akzent); color: #FFFFFF; }
 
-.mehr { display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; }
-.mehr svg { fill: var(--text); }
-
 .nebentext { color: var(--nebentext); font-size: 14px; }
 
 /* Unsichtbar, aber anders als mit "display: none" für Vorleser da. */
@@ -99,7 +96,7 @@ textarea, input, select {
 textarea { padding: 14px; font: 15px/1.5 ui-monospace, monospace; resize: vertical; }
 ::placeholder { color: #66756F; opacity: 1; }
 
-.felder, .bearbeiten { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.felder { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
 .feld { display: flex; flex: 1 1 200px; flex-direction: column; gap: 4px; color: var(--nebentext); font-size: 14px; }
 .feld.schmal { flex: 0 1 160px; }
 .felder > .nebentext { flex-basis: 100%; margin: 0; }
@@ -176,11 +173,7 @@ code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 .zeile-info { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; color: var(--nebentext); font-size: 14px; }
 .zeile-info strong { min-width: 0; color: var(--text); font-size: 16px; }
 .zeile-knoepfe { display: flex; gap: 8px; }
-.nadel { fill: none; stroke: #8A4B00; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.vorschau { overflow: hidden; font: 14px/1.45 ui-monospace, monospace; text-overflow: ellipsis; white-space: nowrap; }
 
-.bearbeiten { margin-top: 14px; padding-top: 14px; border-top: 1px dashed #B9C6C2; }
-.bearbeiten .fehler { flex-basis: 100%; }
 .rueckfrage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 @media (max-width: 600px) {
     /* Sonst rutscht nur "Abbrechen" in die nächste Zeile. */
@@ -188,7 +181,6 @@ code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 }
 
 .leer { margin: 0; padding: 28px 16px; color: var(--nebentext); }
-.weitere { display: flex; justify-content: center; padding: 14px 16px; border-top: 1px solid #DCE4E1; }
 
 .hinweis {
     display: flex;

@@ -187,7 +187,8 @@ public sealed class PackageEndpointsTests : IDisposable
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync("/api/modules/neu/data", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.DeleteAsync("/api/modules/neu/data", Ct)).StatusCode);
         Assert.Empty((await View(admin)).Leftovers);
-        Assert.All(Directory.GetDirectories(_factory.ModulesDirectory), folder => Assert.Equal(Staging, folder));
+        Assert.Equal(["state.json"],
+            Directory.GetFileSystemEntries(Path.Combine(_factory.ModulesDirectory, "neu")).Select(Path.GetFileName));
     }
 
     /// <summary>Die Webseite versteht jede Antwort, und der Server jede ihrer Anfragen.</summary>

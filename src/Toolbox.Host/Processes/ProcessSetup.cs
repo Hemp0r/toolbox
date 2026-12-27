@@ -40,6 +40,7 @@ public static class ProcessSetup
         services.AddSingleton(provider => new PackageUploads(
             storage, provider.GetRequiredService<PackageStore>(), allowUpload, provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<PackageViews>();
+        services.AddSingleton<FirstInstall>();
         // Nach den Prozessen: Beendet wird rückwärts, und ein abgebrochener Auftrag braucht sie noch.
         services.AddSingleton<ModuleInstaller>();
         services.AddHostedService(provider => provider.GetRequiredService<ModuleInstaller>());

@@ -14,7 +14,7 @@ Dieser Teil baut das Fundament und zieht **Snippets** als erstes echtes Modul um
 öffentliche Routen für Module, KI-Agenten am Eingang mit Login.
 
 **Misslungen wäre es,**
-- wenn jemand nach dem Update des Images etwas von Hand tun muss, um seine Snippets wiederzusehen, oder eines davon fehlt,
+- wenn jemand nach dem ersten Start etwas von Hand tun muss, um Snippets zu benutzen,
 - wenn ein Modul die Sitzung eines Nutzers oder die Datenbank des Kerns lesen kann, obwohl die Verwaltung es als geschützt anzeigt,
 - wenn ein misslungenes Update eines Moduls dessen Daten beschädigt oder andere Module mitreißt.
 
@@ -152,7 +152,8 @@ Dazu kommt, was .NET selbst braucht. Für jedes Modul gilt eine Obergrenze von 2
 
 Liste der Werkzeuge und API-Beschreibung holt der Kern einmal bei der Installation und hebt sie auf, damit sie kein schlafendes Modul weckt. Werkzeuge sind ab jetzt
 freiwillig. Für ihre Namen gelten die Regeln von heute. `/docs` zeigt die Module als eigene Beschreibungen, nur die, die der Nutzer benutzen darf. Das kommt
-mit PR 5: Dort laufen Skripte mit der Sitzung des Nutzers, die Texte eines Moduls brauchen also eine eigene Prüfung.
+mit PR 5: Dort laufen Skripte mit der Sitzung des Nutzers. Der Kern übernimmt deshalb nur geprüfte Teile der Beschreibung, und die CSP von `/docs` erlaubt Skripte nur mit Nonce statt mit
+`'unsafe-inline'`.
 
 ### SDK für das Backend
 
@@ -171,7 +172,7 @@ Repository, ein NuGet-Paket kommt mit dem Katalog.
 **Modul:**
 - Es geht nur aufwärts. Dieselbe Version mit anderem Inhalt lehnt der Kern beim Upload ab.
 - **Ausnahme sind Pakete aus dem Image:** Das Image wird wöchentlich neu gebaut, um Sicherheitsupdates von .NET, EF Core und SQLite mitzunehmen. Ist ein Modul aus dem Image installiert und dort bei gleicher Version der Inhalt ein
-  anderer, tauscht der Kern das Paket gleich nach dem Start im Hintergrund aus. Bis dahin antwortet das alte. Niemand muss dafür eine Nummer erhöhen. `dataVersion`, Rechte und Downloads müssen gleich sein, das prüft der Build.
+  anderer, tauscht der Kern das Paket gleich nach dem Start im Hintergrund aus. Bis dahin antwortet das alte. Niemand muss dafür eine Nummer erhöhen. Zusätzliche Rechte und Downloads hält er auf wie bei jedem Update, eine höhere `dataVersion` spielt er mit Sicherung ein.
 - `dataVersion` steigt mit jeder Änderung an den Daten und sinkt nie. Ist sie im Paket kleiner als der Stand in `module.db`, wird es abgelehnt.
 - Die vorige Version bleibt liegen. „Zurück auf 1.3.2“ geht, solange beide dieselbe `dataVersion` haben. Sonst bleibt die Sicherung, zurückgespielt nach Anleitung. Nach „Zurück“ kommt die
   übersprungene Version nicht von selbst wieder, auch nicht aus dem Image. Erst eine höhere spielt der Kern wieder von allein ein.
@@ -262,7 +263,7 @@ Dokumente 1.4.0 installieren?
 - **Pakete im Image:** Bringt ein neues Image eine neuere Version mit, spielt der Kern sie gleich nach dem Start im Hintergrund ein, außer sie will zusätzliche Rechte oder neue Downloads. Dann wartet sie auf den Admin.
 - **Aktualisieren** fragt nur nach, wenn Rechte oder Downloads dazukommen.
 - **Abschalten:** API und Werkzeuge geben 404, die Seite verschwindet, der Prozess endet, Aufräumen ruht. Daten, Rechte und Tokens bleiben.
-- **Entfernen** löscht die Pakete. Daten, Sicherungen und Rechte bleiben, außer man setzt den Haken „Auch alle Daten löschen“. Auch `state.json` bleibt dann, mit dem Vermerk „entfernt“. Reste entfernter Module zeigt die Seite mit Größe und „Daten löschen“. Ein entferntes Modul
+- **Entfernen** löscht die Pakete. Daten, Sicherungen und Rechte bleiben, außer man setzt den Haken „Auch alle Daten löschen“. `state.json` bleibt in beiden Fällen, mit dem Vermerk „entfernt“. Reste entfernter Module zeigt die Seite mit Größe und „Daten löschen“. Ein entferntes Modul
   aus dem Image kommt nicht von selbst wieder, sondern steht als „installierbar“ in der Liste.
 - Jede Aktion steht mit Nutzer, Modul und Version im Log. Je Modul zeigt die Seite die letzten 50 Zeilen seiner Ausgabe, nur im Arbeitsspeicher gehalten.
 
@@ -370,33 +371,14 @@ kein Node. Anders als das SDK liegt er jedem Paket als eigene Kopie bei, damit e
 Das Backend bleibt bis auf `Main`. Die Adressen unter `/api/snippets`, die Werkzeuge und das Verhalten bleiben gleich, damit Desktop-App, Tokens, Skripte und Agenten ohne Änderung weiterlaufen. Die Seite
 entsteht mit dem Baukasten neu und kann danach alles, was sie heute kann.
 
-**Beim ersten Start des neuen Images**, noch bevor der Kern Anfragen annimmt, installiert er Snippets aus dem Image, auch bei neuen Installationen, solange es keinen Katalog gibt. Gibt es Tabellen `snippets_…` in
-`toolbox.db`, zieht er sie vorher um:
+**Beim ersten Start**, noch bevor der Kern Anfragen annimmt, installiert er Snippets aus dem Image, solange es keinen Katalog gibt, mit Zugriff für alle. Hat ein Admin es entfernt, bleibt es weg.
+Das gilt für jedes Paket im Image, das weder Rechte noch Downloads will. Alle anderen stehen als „installierbar“ in der Verwaltung.
 
-1. `toolbox.db` sichern. Danach eine zufällige Umzugsnummer in `toolbox.db` schreiben.
-2. Die Tabellen samt Verlauf der Migrationen in eine neue Datei kopieren, Zeilen zählen, in `module.db` umbenennen.
-3. `migrate` ausführen, dann `state.json` mit der Umzugsnummer schreiben. Ab hier ist Snippets installiert.
-4. Die alten Tabellen löschen.
-
-| Beim Start gefunden | Bedeutet | Der Kern |
-|---|---|---|
-| alte Tabellen, kein `state.json` | neu oder abgebrochen | beginnt mit dem Umzug von vorn; eine schon vorhandene `module.db` legt er zu den Sicherungen |
-| alte Tabellen, `state.json` mit derselben Nummer | vor Schritt 4 abgebrochen | löscht nur die alten Tabellen |
-| alte Tabellen, `state.json` mit anderer oder ohne Nummer | eine alte `toolbox.db` wurde zurückgespielt oder das alte Image lief zwischendurch | **entscheidet nicht selbst** |
-
-Im letzten Fall können beide Stände Snippets enthalten, die dem anderen fehlen. Snippets bleibt aus, und die Verwaltung zeigt beide mit Anzahl und Datum des neuesten Eintrags. Der Admin wählt einen, den anderen legt der Kern zu den
-Sicherungen.
-
-- Scheitert der Umzug dauerhaft, bleiben die alten Tabellen unberührt, der Kern startet trotzdem, und Snippets steht als „gestört“ mit Grund in der Verwaltung.
-- War Snippets durch `Modules__Enabled` ausgeschlossen, wird es abgeschaltet eingetragen, mit übernommenen Daten. Danach gilt die Einstellung nur noch für bisherige Module.
-- **Zurück zum alten Image** geht nur mit der Sicherung aus Schritt 1, und dabei verschiebt man den Ordner `/data/modules/snippets`. Das steht in den Hinweisen zur Version.
-
-Das Kopieren nach Präfix wird allgemein gebaut, die übrigen Module brauchen es auch.
+**Alte Daten übernimmt er nicht** (vom Nutzer am 26.12.2026 entschieden): Die Toolbox war nirgends im Einsatz. Tabellen `snippets_…` in einer vorhandenen `toolbox.db` lässt der Kern unberührt liegen.
 
 ## Fertig, wenn
 
-1. Eine Installation von heute mit Snippets, Tokens und Desktop-App läuft nach dem Austausch des Images ohne Änderung an `compose.yml` weiter. Zahl und Inhalt der Snippets sind gleich, auch wenn der Umzug an jeder Stelle einmal hart
-   abgebrochen wurde. Eine zurückgespielte ältere `toolbox.db` überschreibt keine Snippets.
+1. Eine neue Installation hat Snippets ohne Zutun, für alle Nutzer, auch wenn der erste Start an jeder Stelle einmal hart abgebrochen wurde. Tokens, Desktop-App und Agenten benutzen es wie bisher.
 2. Ein Testmodul probiert im Image auf Linux alles aus der Tabelle „Trennung mit Landlock“ und wird überall abgewiesen, wo der Kernel es kann. Ohne Landlock erscheint die Warnung, und ein hochgeladenes Paket wird abgelehnt.
 3. Eine Testseite im iframe versucht Cookie, Rahmen, direkte API, fremde API über das SDK und mit gefälschten Nachrichten daran vorbei, Wegnavigieren und Laden von außen: alles gesperrt. Öffnet man ihre Adresse direkt in einem Tab, kommt sie ebenso wenig an Sitzung und API. Eine HTML-Antwort unter `/api/<id>/` führt kein Skript aus.
    Das Testmodul benutzt jede Funktion des SDK einmal, in Chrome und Safari: auch Fortschritt, fortlaufende Antwort, Unterseite mit Neuladen und Zurück, externer Link, Speicher, Aktion, Worker und WebAssembly.
@@ -419,7 +401,7 @@ Fünf PRs nacheinander, jeder für sich lauffähig:
 | 2 | Paket, Manifest, Protokoll, SDK für das Backend, Prozesse, Schutzstarter | noch nichts, geprüft mit Testmodul |
 | 3 | Installieren, Aktualisieren, Zurück, Entfernen, Nachladen, Sicherung, Rollen | Verwaltung von Paketen |
 | 4 | Rahmen, JavaScript-SDK, Baukasten | Seite des Testmoduls |
-| 5 | Umzug von Snippets, Daten, Doku, Skill | Snippets als Modul |
+| 5 | Umzug von Snippets, Doku, Skill | Snippets als Modul |
 
 **Bezug zu Paket D:** D0 (öffentlicher Port) bleibt richtig und kann vorher gemergt werden. D2 (Secret Drop) und D1 (Kurzlinks) sollten warten und gleich als Module entstehen. Dafür kommt mit Vertrag 1.1 das Recht `public` dazu, das der Admin
 bestätigt. Es ist der erste Schritt nach diesem Teil.

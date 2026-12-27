@@ -24,18 +24,14 @@
         @if (!_signedOut)
         {
             <nav id="bereiche" aria-label="Bereiche" class="@(_open ? "offen" : null)">
-                @foreach (var area in Navigation.Areas.Where(area => !IsBelow(area) && Rights.Shows(area)))
+                @foreach (var entry in Rights.Entries(Navigation))
                 {
-                    @LinkTo(area)
-                }
-                @foreach (var module in Rights.Pages)
-                {
-                    <NavLink @key="module.Id" href="@ModuleFrames.AddressOf(module.Id)" @onclick="CloseMenuAsync"><bdi>@module.Title()</bdi></NavLink>
+                    @LinkTo(entry)
                 }
                 <div class="unten">
-                    @foreach (var area in Navigation.Areas.Where(area => IsBelow(area) && Rights.Shows(area)))
+                    @foreach (var area in Navigation.Areas.Where(area => area.Below && Rights.Shows(area)))
                     {
-                        @LinkTo(area)
+                        @LinkTo(new(area.Path, area.Title))
                     }
                     <button type="button" class="abmelden" disabled="@_busy" @onclick="LogoutAsync">Abmelden</button>
                 </div>
@@ -69,9 +65,6 @@
 </div>
 
 @code {
-    // Steht nicht bei den Werkzeugen, sondern unten beim Abmelden.
-    private static bool IsBelow(Area area) => area.Path is "tokens" or "module";
-
     private bool IsOpen(ModuleInfo module) => ModuleFrames.PathIn(module.Id, Path) is not null;
 
     private ElementReference _menu;
@@ -93,11 +86,7 @@
     protected override Task OnInitializedAsync() => Rights.LoadAsync();
 
     // Der Router setzt bei jedem Seitenwechsel neue Parameter, auch bei "Zurück" im Browser.
-    protected override Task OnParametersSetAsync()
-    {
-        _open = false;
-        return LeaveStartPageAsync();
-    }
+    protected override void OnParametersSet() => _open = false;
 
     public void Dispose()
     {
@@ -105,28 +94,7 @@
         Rights.Changed -= OnRightsChanged;
     }
 
-    private void OnRightsChanged() => _ = InvokeAsync(async () =>
-    {
-        StateHasChanged();
-        await LeaveStartPageAsync();
-    });
-
-    /// <summary>
-    /// Führt von der Startseite zur Einrichtung, solange sie aussteht. Sonst zum ersten Bereich, der geht: Die
-    /// Startseite ist ein Modul wie jedes andere, und niemand soll mit einem Hinweis anfangen.
-    /// </summary>
-    private async Task LeaveStartPageAsync()
-    {
-        if (_signedOut || Navigation.AreaAt(Path) is not { Path: "" } start)
-            return;
-
-        var target = Rights.Me is { Setup: true } && !await Session.IsSetupPostponedAsync()
-            ? "setup"
-            : Rights.Shows(start) ? null : Navigation.Areas.FirstOrDefault(Rights.Shows)?.Path;
-        // Wer inzwischen schon weitergeklickt hat, bleibt dort.
-        if (target is not null && !_signedOut && Navigation.AreaAt(Path) == start)
-            Manager.NavigateTo(target, replace: true);
-    }
+    private void OnRightsChanged() => _ = InvokeAsync(StateHasChanged);
 
     private void Announce(string message)
     {
@@ -136,8 +104,8 @@
     }
 
     // Der eigene Klick zählt, nicht der Seitenwechsel: beim offenen Bereich gibt es keinen.
-    private RenderFragment LinkTo(Area area)
-        => @<NavLink href="@area.Path" Match="@(area.Path.Length == 0 ? NavLinkMatch.All : NavLinkMatch.Prefix)" @onclick="CloseMenuAsync">@area.Title</NavLink>;
+    private RenderFragment LinkTo(Rights.Entry entry)
+        => @<NavLink @key="entry.Address" href="@entry.Address" @onclick="CloseMenuAsync"><bdi>@entry.Title</bdi></NavLink>;
 
     private Task OnKeyAsync(KeyboardEventArgs key) => key.Key == "Escape" ? CloseMenuAsync() : Task.CompletedTask;
 
@@ -180,12 +148,11 @@
         }
     }
 
-    // Der Nächste an diesem Browser soll weder Entwurf noch Bilder oder Uploads sehen.
+    // Der Nächste an diesem Browser soll weder Entwürfe noch Bilder oder Uploads sehen.
     private async Task SignedOutAsync()
     {
         _signedOut = true;
         Rights.Clear();
-        await Session.ClearDraftAsync();
         await Session.ForgetPostponedSetupAsync();
         // Zugleich, damit keiner auf einen anderen wartet.
         await Task.WhenAll(States.Select(ClearAsync));

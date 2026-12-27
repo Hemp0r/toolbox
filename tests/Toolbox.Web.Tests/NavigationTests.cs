@@ -4,8 +4,8 @@ namespace Toolbox.Web.Tests;
 
 public sealed class NavigationTests
 {
-    [Route("/"), ToolPage("", "Start")]
-    private sealed class Start;
+    [Route("/dateien"), ToolPage("dateien", "Dateien")]
+    private sealed class Files;
 
     [Route("/bilder"), ToolPage("bilder", "Konvertieren")]
     private sealed class Convert;
@@ -36,28 +36,25 @@ public sealed class NavigationTests
     [Route("/bilder/a/b"), ToolPage("bilder", "Tief", 1)]
     private sealed class TooDeep;
 
-    [Route("/neues"), ToolPage("", "Neues", 1)]
-    private sealed class BelowTheStartPage;
-
     [ToolPage("bilder", "Ohne", 1)]
     private sealed class WithoutAddress;
 
     [Fact]
     public void Only_areas_with_a_page_appear_in_fixed_order()
         => Assert.Equal(
-            ["Snippets", "Bilder", "Teilen"],
-            new Navigation([typeof(Share), typeof(WithoutArea), typeof(Convert), typeof(Start)]).Areas.Select(a => a.Title));
+            ["Dateien", "Bilder", "Teilen"],
+            new Navigation([typeof(Share), typeof(WithoutArea), typeof(Convert), typeof(Files)]).Areas.Select(a => a.Title));
 
     [Fact]
     public void Tabs_are_sorted_by_order()
         => Assert.Equal(
             [new("bilder", "Konvertieren"), new("bilder/groesse", "Größe"), new("bilder/ausschnitt", "Ausschnitt")],
-            new Navigation([typeof(Crop), typeof(Convert), typeof(Resize), typeof(Start)]).Tabs("bilder"));
+            new Navigation([typeof(Crop), typeof(Convert), typeof(Resize), typeof(Files)]).Tabs("bilder"));
 
     [Fact]
     public void Single_page_has_no_tabs()
     {
-        var navigation = new Navigation([typeof(Start), typeof(Convert), typeof(Resize), typeof(Share)]);
+        var navigation = new Navigation([typeof(Files), typeof(Convert), typeof(Resize), typeof(Share)]);
 
         Assert.Empty(navigation.Tabs("teilen"));
         Assert.Empty(navigation.Tabs(""));
@@ -81,12 +78,11 @@ public sealed class NavigationTests
     [InlineData(typeof(UnknownArea))]
     [InlineData(typeof(OutsideItsArea))]
     [InlineData(typeof(TooDeep))]
-    [InlineData(typeof(BelowTheStartPage))]
     [InlineData(typeof(WithoutAddress))]
     public void Broken_pages_are_named(Type page)
     {
         var error = Assert.Throws<InvalidOperationException>(
-            () => new Navigation([typeof(Start), typeof(Convert), page]));
+            () => new Navigation([typeof(Files), typeof(Convert), page]));
 
         Assert.Contains(page.Name, error.Message);
     }
@@ -108,11 +104,11 @@ public sealed class NavigationTests
         => Assert.Contains(
             nameof(Resize), Assert.Throws<InvalidOperationException>(() => new Navigation([typeof(Resize)])).Message);
 
-    /// <summary>Nennt nur diese vier, damit neue Bereiche hier nichts ändern müssen.</summary>
+    /// <summary>Nennt nur diese drei, damit neue Bereiche hier nichts ändern müssen.</summary>
     [Fact]
     public void The_real_pages_are_valid()
     {
-        string[] first = ["Snippets", "Dateien", "Bilder", "Tokens"];
+        string[] first = ["Dateien", "Bilder", "Tokens"];
 
         Assert.Equal(first, new Navigation(typeof(App).Assembly.GetTypes()).Areas.Select(a => a.Title).Intersect(first));
     }

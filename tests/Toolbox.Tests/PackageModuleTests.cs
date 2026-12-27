@@ -16,6 +16,26 @@ public sealed class PackageModuleTests : IDisposable
 
     public void Dispose() => _factory.Dispose();
 
+    [Fact]
+    public async Task Snippets_runs_in_its_own_process()
+    {
+        using var factory = new ToolboxFactory(["snippets"]) { RealProcesses = true };
+        var client = await factory.CreateTokenClient("anna", "snippets");
+        var text = "\uFEFFGrüße 👋\r\nvor\0nach"u8.ToArray();
+
+        var created = await client.PostAsync("/api/snippets", new ByteArrayContent(text)
+        {
+            Headers = { ContentType = new("text/plain") },
+        }, Ct);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(text, await client.GetByteArrayAsync("/api/snippets/latest/raw", Ct));
+        Assert.True(factory.ModuleIsRunning("snippets"));
+        Assert.True(File.Exists(Path.Combine(factory.ModulesDirectory, "snippets", "data", "module.db")));
+        Assert.Empty(await TestToolbox.Query(Path.Combine(factory.DataDirectory, "toolbox.db"),
+            "SELECT name FROM sqlite_master WHERE name LIKE 'snippets%'"));
+    }
+
     [Theory]
     [InlineData("frei", 200, 200)]
     [InlineData("kein Zugriff", 403, 403)]

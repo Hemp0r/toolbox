@@ -19,7 +19,9 @@ public static class Rejections
             }
         });
 
+    // "detail" auch mit Feld: Nur das lesen KI-Agenten und Modulseiten.
     public static IResult ToProblem(this RejectedException ex) => ex.Field is { } field
-        ? Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [ex.Message] }, statusCode: ex.Status)
+        ? Results.ValidationProblem(
+            new Dictionary<string, string[]> { [field] = [ex.Message] }, detail: ex.Message, statusCode: ex.Status)
         : Results.Problem(detail: ex.Message, statusCode: ex.Status);
 }

@@ -62,7 +62,7 @@ public sealed class PackageViews(
         if (!Directory.Exists(storage.Root))
             return [];
         return [.. Directory.GetDirectories(storage.Root).Select(folder => Path.GetFileName(folder)!)
-            .Where(id => ModuleCatalog.IsValidId(id) && IsRemoved(id)).Order(StringComparer.Ordinal)
+            .Where(installer.HasLeftovers).Order(StringComparer.Ordinal)
             .Select(id => (id, SizeOf(storage.FolderOf(id)) + backups.SizeOf(id)))];
     }
 
@@ -90,18 +90,6 @@ public sealed class PackageViews(
         var version = Version.Parse(current.Version);
         return image.Manifest.Version > version || image.Manifest.Version == version
             && (module.Manifest is null || current.Source == PackageSource.Image && current.Content != image.Content);
-    }
-
-    private bool IsRemoved(string id)
-    {
-        try
-        {
-            return PackageState.Read(storage.FolderOf(id)) is { Removed: true };
-        }
-        catch (Exception ex) when (ex is PackageException or IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
     }
 
     private static long SizeOf(string folder)

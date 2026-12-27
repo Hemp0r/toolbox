@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prüft im echten Image, ob Module im eigenen Prozess wirklich abgeschottet sind: Ein Testmodul versucht auszubrechen.
 Danach dasselbe Modul als Paket: hochladen, installieren, und ein Update, bei dem mittendrin der Strom ausfällt.
+Und Snippets, das mit dem Image kommt.
 
 Aufruf: python3 .github/module-testen.py <toolbox-image>
 Braucht Docker und das .NET-SDK. Gelöscht wird nur, was das Skript selbst angelegt hat.
@@ -188,19 +189,20 @@ def image_packages_run(data):
     return "mitgelieferte Module laufen ohne Landlock mit Warnung, und dieselben Versuche gelingen"
 
 
-class Admin:
-    """Die Seite „Module“, so wie der Browser sie bedient."""
+class Browser:
+    """Ein angemeldeter Browser, meist der eines Admins auf der Seite „Module“."""
 
-    def __init__(self, toolbox, login):
+    def __init__(self, toolbox, login, name="anna", admin=True):
         self.toolbox = toolbox
-        self.cookie = login.cookie(toolbox.url.removeprefix("http://"), "anna")
-        toolbox.shell("toolbox user admin anna")
+        self.cookie = login.cookie(toolbox.url.removeprefix("http://"), name)
+        if admin:
+            toolbox.shell(f"toolbox user admin {name}")
 
-    def call(self, method, path, body=None):
+    def call(self, method, path, body=None, kind="application/octet-stream"):
         data = json.dumps(body).encode() if isinstance(body, dict) else body
         request = urllib.request.Request(self.toolbox.url + "/api/" + path, data, method=method, headers={
             "Cookie": self.cookie, "Origin": self.toolbox.url,
-            "Content-Type": "application/json" if isinstance(body, dict) else "application/octet-stream"})
+            "Content-Type": "application/json" if isinstance(body, dict) else kind})
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 return json.loads(response.read() or b"null")
@@ -251,7 +253,7 @@ class Admin:
 
 def update_survives_power_cut(work, login):
     toolbox = Toolbox("installiert", work / "leer", ["-e", "Modules__AllowUpload=true", *login.options()])
-    admin = Admin(toolbox, login)
+    admin = Browser(toolbox, login)
     rules = {"enabled": True, "everyone": True, "users": [], "groups": []}
     admin.call("POST", "modules/probe/install", {"content": admin.upload(work / "probe-1.0.0.zip"), "rules": rules})
     admin.finish()
@@ -291,10 +293,36 @@ def update_survives_power_cut(work, login):
         expect(error.code == 404, f"Altes Ticket: {error.code}")
     admin.call("POST", "modules/probe/remove", {"deleteData": True})
     admin.finish()
-    left = toolbox.shell(f"ls -A {MODULES}; ls -A /data/backups").split()
-    expect("probe" not in left, f"Nach dem Entfernen liegt noch da: {left}")
+    left = toolbox.shell(f"ls -A {MODULES}/probe; ls -A /data/backups | grep probe; true").split()
+    # Der Vermerk "entfernt" bleibt, sonst käme ein Modul aus dem Image beim nächsten Start wieder.
+    expect(left == ["state.json"], f"Nach dem Entfernen liegt noch da: {left}")
     return ("die Webseite des Moduls kommt an, ein Update übersteht SIGKILL während der Migration, "
             "und nach dem Entfernen bleibt nichts übrig")
+
+
+def snippets_come_with_the_image(work, login, landlock):
+    """Auf einem neuen Server hat jeder Nutzer sofort Snippets, ohne dass ein Admin etwas tut."""
+    options = login.options() + ([] if landlock else WITHOUT_LANDLOCK)
+    toolbox = Toolbox("neu" if landlock else "neu-ohne-landlock", work / "leer", options)
+    expect(toolbox.health == "Healthy", f"Zustand {toolbox.health}\n{toolbox.logs()}")
+    user = Browser(toolbox, login, "bert", admin=False)
+    created = user.call("POST", "snippets", "Bleibt da".encode(), "text/plain")
+    docker("restart", toolbox.name)
+    toolbox.ready()
+    user = Browser(toolbox, login, "bert", admin=False)
+    found = [snippet["id"] for snippet in user.call("GET", "snippets")["items"]]
+    expect(found == [created["id"]], f"Nach dem Neustart: {found}\n{toolbox.logs()}")
+
+    overview = Browser(toolbox, login).call("GET", "modules/admin")
+    module = next(module for module in overview["modules"] if module["id"] == "snippets")
+    expect(module["package"]["source"] == "image" and module["rules"]["enabled"] and module["rules"]["everyone"]
+           and not overview["leftovers"], f"In der Verwaltung: {module}")
+    processes = toolbox.shell("for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null; echo; done; true").splitlines()
+    starter = [line for line in processes if "module-starter" in line and "/modules/snippets/" in line]
+    expect(len(starter) == 1, f"Der Starter von Snippets: {processes}")
+    expect(("--unprotected" in starter[0]) != landlock, f"Der Schutz passt nicht: {starter}")
+    expect(landlock or "nur zum Teil" in toolbox.logs(), "Die Warnung fehlt.")
+    return f"Snippets kommt mit dem Image und übersteht einen Neustart, {'mit' if landlock else 'mit Warnung auch ohne'} Landlock"
 
 
 def write_zip(package, version, data_version):
@@ -388,7 +416,9 @@ def main():
             with concurrent.futures.ThreadPoolExecutor() as pool:
                 runs = [pool.submit(protected, work / "upload"), pool.submit(uploads_stay_off, work / "upload"),
                         pool.submit(image_packages_run, work / "image"),
-                        pool.submit(update_survives_power_cut, work, login)]
+                        pool.submit(update_survives_power_cut, work, login),
+                        pool.submit(snippets_come_with_the_image, work, login, True),
+                        pool.submit(snippets_come_with_the_image, work, login, False)]
                 for run in runs:
                     try:
                         print("Läuft:", run.result())

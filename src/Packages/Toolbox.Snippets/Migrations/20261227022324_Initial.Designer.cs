@@ -11,8 +11,8 @@ using Toolbox.Snippets;
 namespace Toolbox.Snippets.Migrations;
 
 [DbContext(typeof(SnippetsDbContext))]
-[Migration("20261223223048_SnippetSize")]
-partial class _20261223223048_SnippetSize
+[Migration("20261227022324_Initial")]
+partial class _20261227022324_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)

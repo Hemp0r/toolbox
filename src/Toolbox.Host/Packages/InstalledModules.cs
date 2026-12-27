@@ -27,6 +27,11 @@ public sealed record InstalledModule(
     /// <summary>Was das Modul über sich sagt, vom Kern aufgehoben, damit er es dafür nicht wecken muss.</summary>
     public string DescriptionFile => Path.Combine(Folder, "packages", $"{Current.FolderName}.json");
 
+    /// <summary>Was es über seine API sagt, schon geprüft. Fehlt, wenn es nichts Brauchbares sagt.</summary>
+    public string ApiFile => Path.Combine(Folder, "packages", $"{Current.FolderName}{ApiEnding}");
+
+    internal const string ApiEnding = ".api.json";
+
     public string DataFolder => Path.Combine(Folder, "data");
 
     public string Socket => Path.Combine(TempFolder, "module.sock");
@@ -49,7 +54,6 @@ public static class InstalledModules
     /// <summary>Was nicht laufen kann, kommt mit Grund zurück und bleibt unverändert liegen.</summary>
     public static IReadOnlyList<InstalledModule> Load(ModuleStorage storage, ILogger logger)
     {
-        var protection = storage.Protection;
         string[] folders;
         try
         {
@@ -90,12 +94,18 @@ public static class InstalledModules
         }
 
         var running = modules.Where(module => module is { Error: null, Manifest.Run: not null }).Select(module => module.Id).ToList();
-        if (running.Count > 0 && protection is not { Files: true, Network: true, Signals: true })
+        WarnIfOpen(storage.Protection, running, logger);
+        return modules;
+    }
+
+    /// <summary>Schreibt ins Log, wenn der Server diese Module nicht ganz abschotten kann.</summary>
+    internal static void WarnIfOpen(Protection protection, IReadOnlyCollection<string> ids, ILogger logger)
+    {
+        if (ids.Count > 0 && protection is not { Files: true, Network: true, Signals: true })
             logger.LogWarning(
                 "Dieser Server schottet Module nur zum Teil ab. Dateien: {Files}, Netz: {Network}, Signale: {Signals}. "
                     + "Betrifft: {Modules}",
-                protection.Files, protection.Network, protection.Signals, string.Join(", ", running));
-        return modules;
+                protection.Files, protection.Network, protection.Signals, string.Join(", ", ids));
     }
 
     /// <summary>Was unter dieser ID installiert ist. Kann es nicht laufen, steht der Grund dabei.</summary>

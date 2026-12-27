@@ -82,9 +82,23 @@ public sealed class ModuleInstaller(
         {
             if (catalog.Find(moduleId) is { Installed: { } installed })
                 throw Conflict($"„{installed.Name}“ ist noch installiert. Entferne es zuerst.");
-            if (StateOf(moduleId) is not { Removed: true })
+            if (!HasLeftovers(moduleId))
                 throw new RejectedException($"Von „{moduleId}“ ist nichts mehr da.", StatusCodes.Status404NotFound);
         }, ct => RemoveAsync(moduleId, deleteData: true, ct));
+
+    /// <summary>Ob das Modul entfernt ist, aber noch Daten oder Sicherungen da sind.</summary>
+    public bool HasLeftovers(string moduleId)
+    {
+        try
+        {
+            return StateOf(moduleId) is { Removed: true }
+                && (Directory.Exists(Path.Combine(storage.FolderOf(moduleId), "data")) || backups.SizeOf(moduleId) > 0);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     /// <exception cref="RejectedException">Gerade läuft ein anderer Auftrag.</exception>
     public void RefuseIfBusy()
@@ -378,10 +392,10 @@ public sealed class ModuleInstaller(
         AfterStep?.Invoke("migrated");
 
         Step(JobStep.Starting);
-        var info = await hold.TryAsync(module, ct);
+        var (info, api) = await hold.TryAsync(module, ct);
         if (introducer.FindError(module, info) is { } error)
             throw new ModuleStartException(error);
-        await ModuleCalls.WriteDescriptionAsync(module, info, ct);
+        await ModuleCalls.WriteDescriptionAsync(module, info, api, ct);
         AfterStep?.Invoke("tried");
         return info;
     }
@@ -463,9 +477,13 @@ public sealed class ModuleInstaller(
 
         await WithAdministrationAsync(administration => administration.ForgetAsync(id, ct));
         backups.DeleteAll(id);
-        // Zuletzt und in einem Schritt: Bis dahin lässt es sich wiederholen, danach ist kein halbes Modul da.
+        // Zuletzt und in einem Schritt: Bis dahin lässt es sich wiederholen, danach sind keine halben Daten da.
+        // state.json bleibt, sonst käme ein Modul aus dem Image beim nächsten Start von selbst wieder.
+        var data = Path.Combine(folder, "data");
+        if (!Directory.Exists(data))
+            return;
         var trash = storage.NewStagingPath();
-        Directory.Move(folder, trash);
+        Directory.Move(data, trash);
         InstallRecovery.DeleteFolder(trash);
     }
 

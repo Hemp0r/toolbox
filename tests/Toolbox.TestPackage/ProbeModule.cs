@@ -166,7 +166,7 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
             async ([Description("Der Text")] string text, NotesDbContext db, TimeProvider time, CancellationToken ct) =>
             {
                 if (text == "")
-                    throw new RejectedException("Der Text fehlt.");
+                    throw new RejectedException("Der Text fehlt.", field: "text");
                 await AddAsync(text, db, time, ct);
                 return new ToolAnswer($"Größe von „{text}“", text.Length);
             },

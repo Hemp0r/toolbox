@@ -110,7 +110,7 @@ public static class InstallRecovery
                 DeleteFolder(package);
         // Die Beschreibungen neben den Paketen.
         foreach (var file in Directory.GetFiles(packages))
-            if (!kept.Contains(Path.GetFileNameWithoutExtension(file)))
+            if (!kept.Any(name => Path.GetFileName(file) is var found && (found == $"{name}.json" || found == name + InstalledModule.ApiEnding)))
                 File.Delete(file);
     }
 

@@ -39,10 +39,12 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     private readonly string _sockets = ShortTemp.Create();
     private readonly InProcessLauncher _launcher;
 
+    /// <param name="modules">Module des Kerns und Pakete aus src/Packages, sonst steht der Name für das Testmodul.</param>
     public ToolboxFactory(string[]? modules = null, string? dataDirectory = null)
     {
         _modules = modules ?? ["good"];
         _launcher = new InProcessLauncher(module => CreateModule?.Invoke(module.Id)
+            ?? (PackageModules.Contains(module.Id) ? PackageModules.Create(module.Id) : null)
             ?? new ProbeModule(module.Id, Counts, module.Manifest!.Version.ToString()), Clock);
         DataDirectory = dataDirectory ?? Path.Combine(_temp, "data");
         ClientOptions.BaseAddress = new Uri("https://localhost");
@@ -108,14 +110,20 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Ob der erste Client wartet, bis der Kern alle Module einmal eingerichtet oder es versucht hat.</summary>
     public bool WaitForModules { get; init; } = true;
 
+    /// <summary>Ob installierte Module ohne Regel für alle da sind. Im Betrieb trägt das die Installation ein.</summary>
+    public bool AllowInstalledModules { get; init; } = true;
+
     public bool ModuleIsRunning(string id)
         => Services.GetRequiredService<ModuleProcesses>().StateOf(id) == ModuleState.Running;
 
     /// <summary>Überschreibt Einstellungen; muss vor dem ersten Client gesetzt werden.</summary>
     public Dictionary<string, string> Settings { get; } = [];
 
-    /// <summary>Ersetzt Dienste, auch die von Modulen; muss vor dem ersten Client gesetzt werden.</summary>
+    /// <summary>Ersetzt Dienste des Kerns und seiner eigenen Module; muss vor dem ersten Client gesetzt werden.</summary>
     public Action<IServiceCollection>? ReplaceServices { get; set; }
+
+    /// <summary>Ersetzt Dienste der Module im eigenen Prozess; muss vor dem ersten Client gesetzt werden.</summary>
+    public Action<IServiceCollection>? ReplaceModuleServices { set => _launcher.ReplaceServices = value; }
 
     public HttpClient CreateAnonymousClient() => CreateClient();
 
@@ -132,17 +140,20 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     /// <summary>Die Sitzung eines Admins, die Einrichtung ist schon abgeschlossen.</summary>
     public async Task<HttpClient> CreateAdminClient(string name, params string[] groups)
     {
-        var ct = TestContext.Current.CancellationToken;
         var client = await CreateSessionClient(name, groups);
-        await WithDatabase(async db =>
-        {
-            var user = await db.Users.SingleAsync(u => u.Name == name, ct);
-            user.IsAdmin = true;
-            db.Setup.Add(new CompletedSetup { CompletedAt = Clock.GetUtcNow().UtcDateTime, CompletedBy = user.Id });
-            await db.SaveChangesAsync(ct);
-        });
+        await CompleteSetup(name);
         return client;
     }
+
+    /// <summary>Macht den Nutzer zum Admin; er muss sich schon einmal angemeldet haben.</summary>
+    public Task CompleteSetup(string name) => WithDatabase(async db =>
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var user = await db.Users.SingleAsync(u => u.Name == name, ct);
+        user.IsAdmin = true;
+        db.Setup.Add(new CompletedSetup { CompletedAt = Clock.GetUtcNow().UtcDateTime, CompletedBy = user.Id });
+        await db.SaveChangesAsync(ct);
+    });
 
     /// <summary>Die ID dieses Nutzers; er muss sich schon einmal angemeldet haben.</summary>
     public async Task<Guid> UserId(string name)
@@ -263,6 +274,11 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     {
         var tasks = Services.GetRequiredService<CleanupTasks>();
         var catalog = Services.GetRequiredService<ModuleCatalog>();
+        if (catalog.Find(module)?.Installed is { } installed)
+        {
+            await Services.GetRequiredService<ModuleCalls>().CleanupAsync(installed, TestContext.Current.CancellationToken);
+            return;
+        }
         var own = tasks.Registrations.Where(task => catalog.OwnerOf(task)?.Id == module).ToList();
         Assert.NotEmpty(own);
         foreach (var task in own)
@@ -280,8 +296,9 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         var host = base.CreateHost(builder);
         var catalog = host.Services.GetRequiredService<ModuleCatalog>();
         // Wie es die Installation täte. Ohne Eintrag dürfte ein Paket niemand benutzen.
-        using (var scope = host.Services.CreateScope())
+        if (AllowInstalledModules)
         {
+            using var scope = host.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<CoreDbContext>();
             var known = db.Modules.Select(m => m.ModuleId).ToList();
             db.Modules.AddRange(catalog.Entries.Where(e => e.Installed is not null && !known.Contains(e.Id))
@@ -299,7 +316,7 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         var settings = new Dictionary<string, string>
         {
             ["Data:Directory"] = DataDirectory,
-            ["Modules:Paths:0"] = ModuleFolders.CreateRoot(_temp, _modules),
+            ["Modules:Paths:0"] = ModuleFolders.CreateRoot(_temp, [.. _modules.Where(id => !PackageModules.Contains(id))]),
             ["Modules:Directory"] = ModulesDirectory,
             ["Modules:TempDirectory"] = _sockets,
             ["Auth:Authority"] = FakeAuthelia.Issuer,
@@ -322,6 +339,10 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
                     json.Remove("cleanupHours");
                     Manifest?.Invoke(json);
                 }, complete: RealProcesses);
+
+        foreach (var id in _modules.Where(PackageModules.Contains))
+            if (!Directory.Exists(Path.Combine(ModulesDirectory, id)))
+                PackageModules.Install(ModulesDirectory, id, complete: RealProcesses);
 
         // UseSetting, weil Program die Werte schon vor Build() liest.
         foreach (var (key, value) in settings)

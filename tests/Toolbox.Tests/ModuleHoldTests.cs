@@ -176,7 +176,7 @@ public sealed class ModuleHoldTests : IAsyncLifetime
         await hold.PrepareDataAsync(next, Ct);
         Assert.Equal(2, _launcher.Migrated.Count);
 
-        Assert.Equal("1.1.0", (await hold.TryAsync(next, Ct)).Version);
+        Assert.Equal("1.1.0", (await hold.TryAsync(next, Ct)).Info.Version);
         Assert.True(_launcher.Served[^1].Exited.IsCompleted);
     }
 

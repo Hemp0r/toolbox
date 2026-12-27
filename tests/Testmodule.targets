@@ -13,6 +13,8 @@
     <ModuleProject Include="$(MSBuildThisFileDirectory)Toolbox.TestModule\Toolbox.TestModule.csproj" />
     <ModuleProject Include="$(MSBuildThisFileDirectory)..\src\Modules\*\*.csproj" />
     <ProjectReference Include="@(ModuleProject)" ReferenceOutputAssembly="false" />
+    <PackageProject Include="$(MSBuildThisFileDirectory)..\src\Packages\*\*.csproj" />
+    <ProjectReference Include="@(PackageProject)" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!-- Läuft je Modulprojekt einmal und kopiert dessen Ausgabe nach module-src/<projekt>/. -->
@@ -29,6 +31,23 @@
     </ItemGroup>
     <RemoveDir Directories="$(_ModuleTarget)" />
     <Copy SourceFiles="@(_ModuleFile)" DestinationFiles="@(_ModuleFile->'$(_ModuleTarget)%(RecursiveDir)%(Filename)%(Extension)')" />
+  </Target>
+
+  <!-- Ebenso für die Module aus src/Packages, nach package-modules/<id>/. Die ID ist hier der Projektname ohne "Toolbox.". -->
+  <Target Name="CopyPackageModules" AfterTargets="Build" Outputs="%(PackageProject.Identity)">
+    <PropertyGroup>
+      <_PackageModuleName>%(PackageProject.Filename)</_PackageModuleName>
+      <_PackageModuleTarget>$(OutDir)package-modules/$(_PackageModuleName.Replace('Toolbox.', '').ToLowerInvariant())/</_PackageModuleTarget>
+    </PropertyGroup>
+    <MSBuild Projects="%(PackageProject.Identity)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" PropertyName="_PackageModuleAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <_PackageModuleFile Remove="@(_PackageModuleFile)" />
+      <_PackageModuleFile Include="$([System.IO.Path]::GetDirectoryName('$(_PackageModuleAssembly)'))/**/*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_PackageModuleTarget)" />
+    <Copy SourceFiles="@(_PackageModuleFile)" DestinationFiles="@(_PackageModuleFile->'$(_PackageModuleTarget)%(RecursiveDir)%(Filename)%(Extension)')" />
   </Target>
 
   <!-- Das Testpaket mit allem, was dazugehört, als Vorlage für installierte Module. -->

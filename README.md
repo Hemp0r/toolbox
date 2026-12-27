@@ -39,7 +39,7 @@ New tools are added as modules, so the toolbox can grow without touching its cor
 **Under the hood**
 
 - Sign-in through [Authelia](https://www.authelia.com) (OpenID Connect), so there are no passwords in Toolbox.
-- Data is stored in a single SQLite database, with backups next to it. Dropped files are kept in a folder beside it.
+- Data is stored in SQLite, one database for the core and one per module process, with backups next to them. Dropped files are kept in a folder beside it.
 - Runs in Docker with a read-only file system and without extra privileges.
 
 ## Getting started
@@ -78,6 +78,7 @@ The website, the app and the guides are currently in German.
 | [Website and desktop app](docs/oberflaeche.md) | using both, building the app |
 | [AI agents](docs/mcp.md) | enabling MCP and connecting an agent |
 | [Writing a module](docs/modul-schreiben.md) | adding your own tool |
+| [Module contract](docs/modul-vertrag.md) | how modules run in their own process, for any language on .NET |
 
 ## Development
 

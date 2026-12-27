@@ -1,7 +1,6 @@
 # Vertrag für Module im eigenen Prozess
 
-**Vorläufig.** Das ist Vertrag 1.0, so weit er steht. Bis das erste Modul der Toolbox selbst so umgezogen ist, kann sich hier
-noch etwas ändern.
+Das ist Vertrag 1.0. Als Erstes läuft Snippets danach, sein Quelltext liegt in `src/Packages/Toolbox.Snippets`.
 
 Ein Modul im eigenen Prozess ist ein Paket: ein Programm für .NET 11 und eine Datei `module.json`. Der Kern startet es, wenn
 jemand es braucht, spricht mit ihm HTTP über einen Unix-Socket und schottet es ab. Mit `Toolbox.Module` und
@@ -31,6 +30,8 @@ Ein Paket ist eine ZIP-Datei, `module.json` liegt darin ganz oben, nicht in eine
 dotnet publish Mein.Wetter -c Release -o paket
 (cd paket && zip -r ../wetter-1.4.0.zip .)
 ```
+
+Module im Ordner der Toolbox packt schon der [Build](modul-schreiben.md#4-ausliefern).
 
 Admins laden sie auf der Seite „Module“ hoch, wenn der Betreiber das
 [erlaubt hat](authelia.md#module-installieren). Vor dem Installieren sehen sie Name, Beschreibung, Rechte, Downloads und
@@ -256,7 +257,8 @@ Seite liegen:
 
 `kit.css` bringt die Klassen mit, `kit.js` vier Funktionen: `el` baut Elemente, und Text darin bleibt immer Text. `copyButton`
 kopiert und zeigt sonst den Text mit einem zweiten Knopf. `confirmButton` fragt vorher nach. `message` zeigt eine Meldung und
-liest sie vor. Wie das zusammenspielt, zeigt `tests/Toolbox.TestPackage/web`.
+liest sie vor. Heißen mehrere Knöpfe gleich, etwa in jeder Zeile einer Liste, nehmen `copyButton` und `confirmButton` als
+`describedBy` die `id` des Textes, der sagt, worum es geht. Wie das zusammenspielt, zeigt `tests/Toolbox.TestPackage/web`.
 
 ### Was offen bleibt
 
@@ -312,7 +314,17 @@ Das `detail` liest der Agent. Bei jeder anderen Antwort erfährt er nur, dass et
 Modul erst nach dem Einrichten. Antwort 204, nach
 höchstens 10 Minuten.
 
-**`GET /_toolbox/openapi.json`** ist freiwillig und beschreibt die API. Der Kern benutzt es noch nicht.
+**`GET /_toolbox/openapi.json`** ist freiwillig und beschreibt die API als OpenAPI 3, höchstens 1 MB. Der Kern holt sie einmal
+zusammen mit `/_toolbox/info` und zeigt sie unter `/docs`, für alle, die das Modul benutzen dürfen. Dort läuft sie mit der Anmeldung des
+Nutzers, deshalb bleibt nur:
+
+- Routen unter `/api/<id>`, ohne `%`, leere Teile, `.` und `..`, mit Text, Parametern, Body und Antworten
+- Schemas aus `components`. `$ref` zeigt nur auf diese, überall sonst fällt es weg
+- Texte ohne HTML und Links: `<` und `>` werden zu `‹` und `›`, Adressen bekommen ein Leerzeichen
+- bei Teilen der Adresse nur Name, Text und Typ, keine Beispiele und Vorgaben
+
+Titel und Version kommen aus `module.json`. Server, Anmeldung, Callbacks und Erweiterungen (`x-…`) übernimmt der Kern nie. Ist die
+Beschreibung kaputt, fehlt sie in `/docs`, und der Grund steht im Log. Das Modul läuft trotzdem.
 
 ## Schutz
 

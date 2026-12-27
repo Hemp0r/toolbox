@@ -77,7 +77,8 @@ Authelia-Portal ein. Bei der Anmeldung fragt Authelia, ob die Toolbox zugreifen 
 ## 3. Ordner auf Unraid vorbereiten
 
 Der Datenordner muss auf einer **lokalen Platte** liegen, nicht auf einer Netzwerkfreigabe,
-sonst kann die SQLite-Datenbank beschädigt werden. Am besten direkt auf dem Cache-Pool.
+sonst kann die SQLite-Datenbank beschädigt werden. Am besten direkt auf dem Cache-Pool. Er darf auch nicht mit `noexec`
+eingebunden sein, denn darin liegen die Programme der Module.
 
 ```bash
 mkdir -p /mnt/cache/appdata/toolbox/data
@@ -236,7 +237,7 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Auth__Groups` | `true` liest die Gruppen der Nutzer aus Authelia, siehe [Admins und Gruppen](#admins-und-gruppen); Vorgabe `false` |
 | `Auth__AdminGroup` | wer in dieser Gruppe ist, ist Admin; nur zusammen mit `Auth__Groups` |
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
-| `Modules__Enabled__0`, `__1`, … | nur diese Module laden; ohne Eintrag alle. Gilt nicht für Module im [eigenen Prozess](modul-vertrag.md) |
+| `Modules__Enabled__0`, `__1`, … | nur diese der Module laden, die im Kern laufen (`bilder`, `dateien`, `dokumente`); ohne Eintrag alle. Gilt nicht für Module im [eigenen Prozess](modul-vertrag.md) wie Snippets, die schaltet ein Admin auf der Seite „Module“ ab |
 | `Modules__Directory` | Ordner für Module im eigenen Prozess, Vorgabe `/data/modules`. Er muss auf einer lokalen Platte liegen, und Programme darin müssen starten dürfen (kein `noexec`) |
 | `Modules__AllowUpload` | `true` lässt Admins eigene [Module hochladen](#module-installieren); Vorgabe `false` |
 | `Modules__AllowUnprotected` | `true` lässt hochgeladene Module auch laufen, wenn der Server sie nicht [abschotten](modul-vertrag.md#schutz) kann. Sie können dann alles lesen und ändern, was die Toolbox kann; Vorgabe `false` |
@@ -427,7 +428,9 @@ der Seite „Module“ und `user disable`.
 
 ## Module installieren
 
-Module, die nicht fest zur Toolbox gehören, laufen im [eigenen Prozess](modul-vertrag.md). Admins verwalten sie auf der Seite
+Snippets und Module, die nicht fest zur Toolbox gehören, laufen im [eigenen Prozess](modul-vertrag.md). Was mit dem Image
+kommt, installiert die Toolbox beim ersten Start selbst und gibt es für alle frei, außer es will Verbindungen nach außen oder
+Downloads. Admins verwalten sie auf der Seite
 „Module“, siehe [oberflaeche.md](oberflaeche.md#module-verwalten). Bringt ein neues Image eine neuere Version eines
 installierten Moduls mit, spielt die Toolbox sie nach dem Start selbst ein, außer sie will mehr Rechte oder Downloads: Dann
 wartet sie auf einen Admin.
@@ -483,8 +486,8 @@ ist. Mit `Auth__AdminGroup` sehen sie stattdessen die Mitglieder der Gruppe.
   neue Nutzer an, und die sehen ihre alten Snippets nicht.
 - **Sicherungen der Toolbox woandershin kopieren.** Sie legt sie selbst unter `/data/backups`
   ab, täglich und vor Datenbankänderungen, aber auf derselben Platte. Diese Dateien kann man
-  jederzeit kopieren. `/data` als Ganzes nur bei gestopptem Container, sonst ist die
-  Datenbank in der Kopie womöglich unbrauchbar.
+  jederzeit kopieren, auch die Unterordner: Darin liegen die der Module mit eigenen Daten, etwa `snippets`.
+  `/data` als Ganzes nur bei gestopptem Container, sonst sind die Datenbanken in der Kopie womöglich unbrauchbar.
 
 ## Wiederherstellen
 
@@ -496,6 +499,9 @@ Zuerst die passende Sicherung heraussuchen:
 ```bash
 ls -l /mnt/cache/appdata/toolbox/data/backups
 ```
+
+Sie enthält alles außer den Daten der Module im eigenen Prozess, also auch keine Snippets. Die holt der
+[Abschnitt danach](#ein-modul-im-eigenen-prozess) zurück.
 
 Dann ihren Namen in der ersten Zeile eintragen und den Block ausführen. Er hebt den bisherigen
 Stand in einem eigenen Ordner auf und hält beim ersten Fehler an:
@@ -518,8 +524,8 @@ gesperrt werden muss und wer Admin ist. Die Ordner `data-vorher-…` löschen, w
 
 ### Ein Modul im eigenen Prozess
 
-Seine Daten sind eine eigene Datenbank, `modules/<id>/data/module.db`. Gesichert wird sie täglich und vor Updates, die sie
-ändern, unter `backups/<id>`. Sicherungen von vor einem Update passen auch zur neuen Version: Sie bringt sie beim
+Seine Daten sind eine eigene Datenbank, `modules/<id>/data/module.db`, bei Snippets also `modules/snippets/data/module.db`.
+Gesichert wird sie täglich und vor Updates, die sie ändern, unter `backups/<id>`. Sicherungen von vor einem Update passen auch zur neuen Version: Sie bringt sie beim
 nächsten Start auf den neuen Stand. Umgekehrt geht es nicht.
 
 ```bash

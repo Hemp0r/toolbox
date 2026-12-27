@@ -27,7 +27,12 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
 
     protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private protected ToolboxFactory Toolbox { get; } = new()
+    private ToolboxFactory? _toolbox;
+
+    private protected ToolboxFactory Toolbox => _toolbox ??= CreateToolbox();
+
+    /// <summary>Welche Module laufen, ohne Angabe zwei Testmodule.</summary>
+    private protected virtual ToolboxFactory CreateToolbox() => new()
     {
         Packages = ["probe", "probe2"],
         Manifest = json => json["name"] = json["id"]!.GetValue<string>() == "probe" ? "Probe" : "Andere",
@@ -71,7 +76,12 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     protected bool NeedsHttp2 { get; set; }
 
     /// <summary>Meldet den Nutzer an und öffnet eine Seite der Toolbox.</summary>
-    protected async Task<IPage> OpenAsync(string browser, string path = "/m/probe", int width = 1280, int height = 800)
+    /// <param name="prepare">
+    /// Läuft nach der Anmeldung. Nicht stattdessen eine Seite öffnen und gleich wieder verlassen: Auf so viele abgebrochene Anfragen
+    /// antwortet Kestrel auch Chromium mit ENHANCE_YOUR_CALM, und die nächste Seite lädt nicht.
+    /// </param>
+    protected async Task<IPage> OpenAsync(
+        string browser, string path = "/m/probe", int width = 1280, int height = 800, Func<Task>? prepare = null)
     {
         var instance = browsers.Get(browser);
         if (browser == Browsers.WebKit && OperatingSystem.IsLinux() && !NeedsHttp2)
@@ -89,6 +99,8 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         // Skripte, die nie antworten, kennt Playwright sonst keine Frist. So scheitert der Test, statt zu hängen.
         _limit = new Timer(_ => _ = _context.CloseAsync(), null, TimeSpan.FromSeconds(60), Timeout.InfiniteTimeSpan);
         await SignInAsync("anna");
+        if (prepare is not null)
+            await prepare();
         var page = await _context.NewPageAsync();
         await page.GotoAsync(path);
         return page;
