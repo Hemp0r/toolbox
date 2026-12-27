@@ -175,6 +175,12 @@ public sealed partial record ModuleManifest
         foreach (var field in document.RootElement.EnumerateObject())
             if (field.Value.ValueKind == JsonValueKind.Null)
                 throw Invalid(field.Name, T($"null is not allowed, leave the field out instead"));
+        // In den anderen Listen ist jedes Feld Pflicht oder hat eine Vorgabe, dort fällt null beim Prüfen auf.
+        if (document.RootElement.TryGetProperty("public", out var routes))
+            foreach (var entry in routes.EnumerateArray().Where(entry => entry.ValueKind == JsonValueKind.Object))
+                foreach (var field in entry.EnumerateObject())
+                    if (field.Value.ValueKind == JsonValueKind.Null)
+                        throw Invalid("public", T($"\"{field.Name}\" must not be null, leave the field out instead"));
     }
 
     private static ModuleManifest Check(Raw raw, ContractVersion contract)
@@ -280,7 +286,7 @@ public sealed partial record ModuleManifest
                 throw Invalid("settings", T($"\"{setting.Id}\" is listed twice"));
             if (setting is not { Min: { } min, Max: { } max, Default: { } value }
                 || min < -MaxNumber || min > value || value > max || max > MaxNumber)
-                throw Invalid("settings", T($"\"{setting.Id}\" needs whole numbers for \"min\", \"max\" and \"default\", with \"default\" between the other two and none above {MaxNumber}"));
+                throw Invalid("settings", T($"\"{setting.Id}\" needs whole numbers from {-MaxNumber} to {MaxNumber} for \"min\", \"max\" and \"default\", with \"default\" between the other two"));
             result.Add(new ManifestSetting(setting.Id, min, max, value));
         }
         return result;
