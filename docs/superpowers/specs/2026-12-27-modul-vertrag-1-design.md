@@ -67,7 +67,7 @@ Alles andere in diesem Dokument war ein Vorschlag und gilt seit der Freigabe als
 
 | Thema | Gewählt | Verworfen |
 |---|---|---|
-| Version | 1.0, der Kern kennt das bereits installierte „1.1“ vorübergehend als Vorläufer | 1.2 weiterzählen: gegen den Wunsch des Nutzers; hartes 1.0: installiertes Snippets 1.1.0 wäre „defekt“ und bekäme kein Update, siehe [Rückkehr zu 1.0](#rückkehr-zu-10) |
+| Version | 1.0 ohne Ausnahme, siehe [Rückkehr zu 1.0](#rückkehr-zu-10) | 1.2 weiterzählen: gegen den Wunsch des Nutzers; installierte Pakete mit „1.1“ weiter annehmen: unnötig, noch ist nichts deployed |
 | Schwere Aufgaben | Manifest nennt die Routen, der Kern lässt immer nur eine durch | Modul fragt den Kern: bräuchte einen Rückkanal; Sperre je Modul: zwei Module rechnen zugleich |
 | Öffentliche Routen | Manifest nennt Methode und Weg, der Kern prüft und leitet weiter | alles unter `/<id>/` öffentlich: `link.example.com/links/x` ist kein Kurzlink; Modul öffnet selbst einen Port: Landlock verbietet es, zu Recht |
 | Gesperrte Besitzer | der Kern schickt ihre IDs mit | Modul nennt den Besitzer in der Antwort: Eine Nachricht, die nur einmal lesbar ist, wäre dann schon verbraucht |
@@ -209,21 +209,13 @@ Gehört nicht zum Vertrag, wird aber von allen Umzügen gebraucht: `tabs`, `drop
 
 ## Rückkehr zu 1.0
 
-`ContractVersion.Current` wird 1.0. **Der Haken:** Installiert ist Snippets 1.1.0 mit `"contract": "1.1"`. Ein Kern mit 1.0 kann dieses Manifest nicht lesen,
-`ImageUpdates` überspringt Module ohne lesbares Manifest, und `FirstInstall` überspringt alles, was schon installiert ist. Snippets bliebe also
-kaputt, bis ein Admin eingreift.
+`ContractVersion.Current` wird 1.0, ohne Ausnahme: `"1.1"` lehnt der Kern überall ab, auch bei installierten Paketen. Noch ist nichts deployed, deshalb braucht es keinen
+Übergang (Entscheidung des Nutzers vom 27.12.2026).
 
-Deshalb gilt **nur für bereits installierte Pakete**: `"1.1"` wird wie `"1.0"` gelesen, denn 1.0 enthält alles aus 1.1. Hochgeladene Pakete, Katalog und Image
-bekommen diese Ausnahme nicht. Danach ersetzt das Image Snippets 1.1.0 durch 1.2.0 mit Vertrag 1.0, `dataVersion` bleibt 1, die Daten bleiben.
-
-- Die Ausnahme fällt weg, sobald die Installation des Nutzers Snippets 1.2.0 zeigt, spätestens bevor es einen echten Vertrag 1.1 gibt. Sie trägt im Code
-  den Kommentar `VORLÄUFER 1.1`.
+- Snippets erscheint als 1.2.0 mit Vertrag 1.0, `dataVersion` bleibt 1.
 - `translations` setzt keinen Vertrag 1.1 mehr voraus.
 - Im Katalog verschwinden die Einträge Snippets 1.0.0 und 1.1.0 **nach** dem Erscheinen von 1.2.0. Der Katalog ist der öffentliche Branch `katalog`; das macht der
   Nutzer oder jemand mit seinem ausdrücklichen Ja. Die Releases bleiben.
-- Zurück zum alten Image: Es lehnt Snippets 1.2.0 ab, denn `translations` erlaubt es nur zusammen mit `"contract": "1.1"` (ausprobiert am 27.12.2026). Snippets läuft dort erst wieder, wenn ein Admin
-  auf der Seite „Module“ zur vorigen Version 1.1.0 zurückgeht. Die Einträge bleiben, die `dataVersion` ist dieselbe. Danach kommt 1.2.0 mit dem neuen Image nicht mehr von selbst, weil der Kern
-  sich merkt, wovon ein Admin zurückging. Die Pakete `bilder`, `dateien` und `dokumente` überspringt das alte Image, weil es gleichnamige Module im Kern hat.
 
 ## Umzug der Module
 
@@ -263,7 +255,7 @@ der Entwurf geändert und nicht umgangen.
 ## Fertig, wenn
 
 1. `src/Modules` ist leer. Ein frisches Image installiert `bilder`, `dateien`, `dokumente`, `generatoren` und `snippets` von selbst, `/health` ist `Healthy`.
-2. Eine Installation mit Snippets 1.1.0 hat nach dem neuen Image Snippets 1.2.0 und alle Einträge, ohne dass jemand etwas anklickt.
+2. entfällt, noch nichts deployed
 3. Alle Backend-Tests der drei Module laufen gegen die Pakete, ohne geänderte Erwartungen an Routen, Texte und Werkzeuge.
 4. Zwei gleichzeitige Umwandlungen, eine in Bilder und eine in Dokumente, rechnen nachweislich nacheinander.
 5. Im Container mit 768 MB läuft das größte erlaubte Bild durch, während alle fünf Module wach sind und eine Datei hochlädt. Kein Prozess stirbt am Speicher.
@@ -282,5 +274,5 @@ In dieser Reihenfolge, je mit eigenem Plan:
    gibt absichtlich keinen Zugang zu Verwaltung, Tokens und Anmeldung.
 4. Kurzlinks und Secret Drop.
 
-**Backlog:** Ausnahme `VORLÄUFER 1.1` entfernen. Weg für Module im Kern entfernen. Module auf Windows und Mac abschotten. Pakete mit Bibliotheken für Windows und macOS bauen. `qpdf` ins Paket
+**Backlog:** Weg für Module im Kern entfernen. Module auf Windows und Mac abschotten. Pakete mit Bibliotheken für Windows und macOS bauen. `qpdf` ins Paket
 `dokumente` statt ins Image.

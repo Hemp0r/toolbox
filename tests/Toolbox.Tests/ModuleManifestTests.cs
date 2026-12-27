@@ -89,19 +89,6 @@ public sealed class ModuleManifestTests
         Assert.Equal("The module needs contract 1.1, this Toolbox has 1.0.", error.Explanation.In(English));
     }
 
-    /// <summary>VORLÄUFER 1.1: Nur genau diese Version und nur bei Paketen, die schon installiert sind.</summary>
-    [Fact]
-    public void Installed_package_may_still_say_1_1()
-    {
-        Assert.Equal(new ContractVersion(1, 0), ParseInstalled("1.1").Contract);
-        Assert.Equal(new ContractVersion(1, 0), ParseInstalled("1.0").Contract);
-        foreach (var other in (string[])["1.2", "2.0", "0.9"])
-            Assert.Contains($"Vertrag {other}", Assert.Throws<PackageException>(() => ParseInstalled(other)).Message);
-
-        static ModuleManifest ParseInstalled(string contract)
-            => ModuleManifest.Parse(Encoding.UTF8.GetBytes(With($$"""{"contract": "{{contract}}"}""")), installed: true);
-    }
-
     [Theory]
     [InlineData("1.2")]
     [InlineData("2.0")]

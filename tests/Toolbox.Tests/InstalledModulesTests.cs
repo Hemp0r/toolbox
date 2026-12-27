@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toolbox.Host.Modules;
@@ -53,12 +54,14 @@ public sealed class InstalledModulesTests : IDisposable
     }
 
     [Fact]
-    public void An_installed_package_with_contract_1_1_still_runs()
+    public void An_installed_package_with_contract_1_1_is_broken_and_the_others_run()
     {
-        TestPackages.Install(Modules, "probe", manifest: json => json["contract"] = "1.1");
-        var module = Assert.Single(Load());
-        Assert.Null(module.Error);
-        Assert.Equal(new ContractVersion(1, 0), module.Manifest!.Contract);
+        TestPackages.Install(Modules, "alt", manifest: json => json["contract"] = "1.1");
+        TestPackages.Install(Modules, "gut");
+        var modules = Load();
+        Assert.Equal("The module needs contract 1.1, this Toolbox has 1.0.",
+            modules.Single(m => m.Id == "alt").Error!.In(CultureInfo.GetCultureInfo("en")));
+        Assert.Null(modules.Single(m => m.Id == "gut").Error);
     }
 
     [Fact]

@@ -426,7 +426,6 @@ Damit bietet ein Repository Module an. Die Datei liegt oben im Repository. Träg
 
 - Der Kern lädt ein Modul, wenn die Hauptversion von `contract` seiner eigenen gleicht und die Nebenversion nicht höher ist.
 - Eine neue Nebenversion ergänzt nur. Module ignorieren deshalb Kopfzeilen und Variablen, die sie nicht kennen.
-- Vorübergehend hieß dieser Vertrag 1.1. Installierte Pakete mit dieser Angabe laufen weiter, neue nimmt der Kern damit nicht an.
 - Alles auf dieser Seite Zugesagte ändert sich nur mit einer neuen Hauptversion.
 - `version` nennt den Stand des Moduls, `dataVersion` den seiner Daten. Ändert sich der Aufbau von `module.db`, steigt
   `dataVersion`.

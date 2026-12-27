@@ -138,7 +138,7 @@ public static class InstalledModules
             if (!File.Exists(file))
                 return module with { Error = T($"The package of version {version} is missing.") };
 
-            var manifest = ModuleManifest.Parse(File.ReadAllBytes(file), installed: true);
+            var manifest = ModuleManifest.Parse(File.ReadAllBytes(file));
             if (manifest.Id != id || manifest.Version.ToString() != version)
                 return module with
                 {

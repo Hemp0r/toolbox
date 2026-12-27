@@ -121,9 +121,8 @@ public sealed partial record ModuleManifest
     /// <summary>Downloads, die <paramref name="before"/> noch nicht hatte, auch solche mit neuem Inhalt.</summary>
     internal IEnumerable<ModuleDownload> NewDownloads(ModuleManifest? before) => OwnDownloads.Except(before?.Downloads ?? []);
 
-    /// <param name="installed">Das Paket ist schon installiert. Nur dann gilt der Vorläufer 1.1 noch.</param>
     /// <exception cref="PackageException">Die Datei ist nicht in Ordnung oder braucht einen anderen Kern.</exception>
-    public static ModuleManifest Parse(ReadOnlyMemory<byte> json, bool installed = false)
+    public static ModuleManifest Parse(ReadOnlyMemory<byte> json)
     {
         if (json.Length > MaxBytes)
             throw new PackageException(T($"{FileName} is larger than 256 KB."));
@@ -131,10 +130,6 @@ public sealed partial record ModuleManifest
         {
             // Zuerst: Ein neuerer Vertrag kennt Felder, die hier sonst als Fehler im Paket erschienen.
             var contract = ReadContract(json);
-            // VORLÄUFER 1.1: 1.0 enthält alles aus dem früheren 1.1. Ohne das wäre ein installiertes Snippets 1.1.0 defekt und bekäme
-            // kein Update. Wann es wegfällt, steht unter „Rückkehr zu 1.0“ in docs/superpowers/specs/2026-12-27-modul-vertrag-1-design.md.
-            if (installed && contract == new ContractVersion(1, 1))
-                contract = new ContractVersion(1, 0);
             if (!ContractVersion.Current.Supports(contract))
                 throw new PackageException(
                     T($"The module needs contract {contract}, this Toolbox has {ContractVersion.Current}."));
