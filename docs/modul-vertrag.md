@@ -149,7 +149,69 @@ Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `A
 
 ## Schwere Aufgaben
 
-<!-- Füllt Paket B. -->
+Schwer ist eine Anfrage, wenn sie mehr als etwa 100 MB Speicher braucht, länger als ein paar Sekunden rechnet oder eine fremde Datei
+an eine Bibliothek in C gibt. Ihre Route steht im Manifest unter `heavy`:
+
+```json
+"heavy": ["POST /convert"]
+```
+
+Über alle Module rechnet immer nur **eine** zugleich, denn der Speicher gehört allen.
+
+- **Vergleich:** Der Kern löst den Pfad auf wie ein Webserver. Groß und Klein, doppelte `/` und ein `/` am Ende zählen nicht, `HEAD`
+  gilt als `GET`. Alles darunter, etwa `/convert/x`, ist ein anderer Weg.
+- **Warten:** Der Kern holt den Platz, bevor er das Modul weckt oder ihm etwas schickt. Nach 30 Sekunden antwortet er selbst mit 503 und
+  `Retry-After`. Eine Seite versucht es dann von allein noch einmal.
+- **Frist:** Vom Eintreffen der Anfrage bis zum Anfang der Antwort vergehen höchstens 90 Sekunden, Warten, Wecken und Hochladen
+  eingeschlossen. Danach darf jedes weitere Stück der Antwort 90 Sekunden dauern. `Toolbox-Heavy: <Sekunden>` sagt dem Modul, wie lange der
+  Kern noch auf den Anfang wartet. Gib etwas früher auf, dann liest der Nutzer deinen Text und nicht 504.
+- **Ende:** Mit dem Ende der Antwort ist der Platz frei. Beende sie erst, wenn nichts mehr rechnet. Geht der Nutzer vorher, bleiben dir
+  2 Sekunden, um alles zu beenden.
+- **Schlafen:** Ist der Speicher knapp, beendet der Kern vorher die anderen Module, die gerade keine Anfrage haben. Die nächste Anfrage
+  startet sie wieder. Ein Modul mit laufender Anfrage beendet er dafür nie.
+- Andere Routen warten nie, auch nicht im selben Modul.
+
+Rechne in einem eigenen Programm, nicht im Modul: Stürzt eine Bibliothek ab oder geht der Speicher aus, läuft das Modul weiter. Als
+Kind des Moduls gelten für das Programm dieselben [Grenzen](#schutz). Zwischendateien gehören nach `TOOLBOX_TEMP` und zählen als
+Arbeitsspeicher.
+
+**Mit dem SDK** macht das `IHeavyWork`:
+
+```csharp
+group.MapPost("/convert", (HttpContext http, IHeavyWork heavy, CancellationToken ct) => heavy.RunAsync(http, new HeavyJob
+{
+    Program = typeof(Worker),
+    Arguments = ["1600"],
+    MediaType = "image/jpeg",
+    MaxInputBytes = 30_000_000,
+    TooLarge = T($"The file is too large. The limit is 30 MB.").ToString(),
+    TooSlow = T($"Resizing takes too long.").ToString(),
+    Failed = T($"The picture could not be resized.").ToString(),
+}, ct));
+```
+
+Es startet die DLL, in der `Worker` liegt, mit dem Body als Eingabe und schickt das Ergebnis als Antwort. Das ist dieselbe DLL wie
+beim Modul, deshalb unterscheidet ihr `Main` an den Argumenten: Das Modul startet der Kern ohne.
+
+```csharp
+return args.Length > 0 ? Worker.Run(args) : await ModuleProgram.RunAsync(new HalloModule());
+```
+
+```csharp
+internal static class Worker
+{
+    public static int Run(string[] args) => WorkerProgram.Run(args, (own, data, result) =>
+    {
+        if (data.Count == 0)
+            throw new WorkerException(T($"The file is empty."));
+        // own ist ["1600"], data die ganze Eingabe, result nimmt das Ergebnis an.
+    });
+}
+```
+
+- Lehne mit `WorkerException` ab, bevor etwas in `result` steht. Danach bricht die Antwort nur noch ab.
+- Die Standardausgabe gehört dem Ergebnis, Fehler gehen nach `Console.Error`.
+- Fehlt die Route unter `heavy`, scheitert der Aufruf, und im Log steht, welcher Eintrag fehlt.
 
 ## Einstellungen
 
