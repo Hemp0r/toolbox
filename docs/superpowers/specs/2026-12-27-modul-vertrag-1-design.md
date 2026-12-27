@@ -1,0 +1,289 @@
+# Vertrag 1.0 für Module
+
+Stand: 27.12.2026 · Status: Entwurf, vom Nutzer noch freizugeben · Geprüft gegen `origin/main` (`08bcc23`)
+· Umsetzung: [Bauplan](../plans/2026-12-27-v1-vertrag.md) · Vorgeschichte: [Modul-Plattform](2026-12-25-modul-plattform-design.md),
+[Ideensammlung](2026-12-27-werkzeuge-ideen.md)
+
+Dieses Dokument reicht zum Bauen aus, ohne die Gespräche davor zu kennen. **Alles hier ist aus dem Code gelesen, nichts wurde
+gebaut oder ausprobiert.** Was deshalb zuerst zu klären ist, steht unter [Zuerst ausprobieren](#zuerst-ausprobieren).
+
+## Ziel
+
+Bald sollen mehrere KI-Agenten gleichzeitig Module bauen. Dafür muss vorher feststehen, was der Kern einem Modul zusagt. Heute gibt
+es zwei Sorten: Snippets läuft als Paket im eigenen Prozess nach Vertrag 1.1. Bilder, Dateien und Dokumente laufen im Kern, mit
+dessen vollen Rechten, und können Dinge, die der Vertrag nicht kennt.
+
+Danach gilt:
+
+- Der Vertrag kann alles, was die vorhandenen Module brauchen, und heißt **1.0**.
+- Bilder, Dateien, Dokumente und die Generatoren sind Pakete nach diesem Vertrag. Im Kern liegt kein eigenes Modul mehr.
+- Jedes Modul hat dieselbe Form: **Oberfläche in JavaScript** über das SDK, **Funktionen in C#** unter `/api/<id>/…`. Module, die alles im
+  Browser erledigen, brauchen kein C#.
+
+**Misslungen wäre es,** wenn Module danach vom Kern oder voneinander mehr wissen müssen als heute, wenn Uploads beim Seitenwechsel
+wieder abbrechen, oder wenn der Container unter Last öfter an den Speicher stößt als vorher.
+
+## Entschieden (vom Nutzer)
+
+| Thema | Entscheidung |
+|---|---|
+| Version | Zurück auf 1.0. Die Toolbox läuft nur beim Nutzer selbst, fremde Installationen gibt es nicht. Snippets erscheint mit höherer Modulversion neu, alte Katalogeinträge kommen weg |
+| Reihenfolge | erst der Vertrag samt Umzug, dann der Skill `neues-modul`, dann das parallele Bauen neuer Module |
+| Oberflächen | JavaScript mit SDK und Baukasten. Keine neuen Blazor-Seiten. Langfristig auch der Kern ohne Blazor |
+| Kern | schlank. Er übernimmt nur, was ein Modul nicht selbst kann oder nicht selbst dürfen soll. Module rufen weder einander noch den Kern auf |
+| Desktop | Ein lokaler Modus wird eine eigene Umgebung mit eigenen Daten, ohne Abgleich mit einem Server. Auf Windows und Mac sind Module dort nicht abgeschottet, die App sagt das. Module nennen die Systeme, auf denen sie laufen |
+
+Alles andere in diesem Dokument ist ein Vorschlag. Mit der Freigabe gilt er als entschieden.
+
+## Vor der Freigabe zu entscheiden
+
+Beides hat eine Voreinstellung, mit der gebaut wird, wenn nichts anderes gesagt ist.
+
+1. **Abgelegte Dateien werden nicht übernommen.** Sie laufen ohnehin nach 7 Tagen ab, eine Übernahme bräuchte Code im Kern, den danach
+   niemand mehr braucht. Vor dem Update herunterladen, was noch gebraucht wird. `/data/dateien` und die alten Tabellen bleiben unberührt
+   liegen, ein altes Image findet sie wieder vor.
+2. **Der eigene Ordner für „Dateien“ entfällt.** Heute lässt sich `/data/dateien` auf eine andere Platte legen, auch über
+   `Dateien__Directory`. Ein abgeschottetes Modul schreibt nur in seinen Datenordner `/data/modules/dateien/data`. Bis zu 10 GB je Nutzer liegen dann
+   dort. Diesen Ordner einzeln einzubinden geht nicht: `FirstInstall` hält einen schon vorhandenen Modulordner für fremd und installiert
+   nichts, und beim Löschen der Daten lässt sich ein eingebundener Ordner nicht verschieben. **Liegt die Ablage heute auf einer eigenen Platte, muss das vor Paket M4 geklärt sein.** Denkbar wäre ein zweiter Ordner für
+   große Dateien (`TOOLBOX_FILES`), den der Kern je Modul anlegt.
+
+## Nicht dabei
+
+- **Benachrichtigungen.** Sie lassen sich später ergänzen, ohne 1.0 zu brechen: Das Modul gibt Meldungen in seiner Antwort mit, der Kern prüft
+  ein Recht und stellt zu.
+- **Lokaler Modus.** Hier kommen nur die Angaben im Manifest dazu, die er später braucht.
+- **Zugangsschlüssel** als Einstellung, eine Oberfläche für Einstellungen, schwere MCP-Werkzeuge.
+- **Der Weg für Module im Kern** (`src/Modules`, `/modules`, `IHeavyWork` im Host) bleibt technisch bestehen, auch die Tests dafür. Ihn
+  zu entfernen ist ein eigener Schritt.
+- **Kurzlinks und Secret Drop.** Der Vertrag macht sie möglich, gebaut werden sie danach.
+- **Die Kernseiten** (Module, Tokens, Einrichtung, Rahmen) in JavaScript, siehe [Danach](#danach).
+
+## Drei Orte
+
+| Ort | Was dorthin gehört |
+|---|---|
+| **Kern** (Vertrag) | Sicherheitsgrenzen, was laufen muss, während das Modul schläft, und was es nur einmal geben kann. Dazu müssen zwei echte Module es brauchen |
+| **Baukasten und SDK** (`Toolbox.Kit`, `Toolbox.Module`) | gemeinsamer Code. Wird beim Bauen in jedes Paket kopiert, zur Laufzeit hängt niemand davon ab |
+| **Modul** | alles andere |
+
+## Wege
+
+| Thema | Gewählt | Verworfen |
+|---|---|---|
+| Version | 1.0, der Kern kennt das bereits installierte „1.1“ vorübergehend als Vorläufer | 1.2 weiterzählen: gegen den Wunsch des Nutzers; hartes 1.0: installiertes Snippets 1.1.0 wäre „defekt“ und bekäme kein Update, siehe [Rückkehr zu 1.0](#rückkehr-zu-10) |
+| Schwere Aufgaben | Manifest nennt die Routen, der Kern lässt immer nur eine durch | Modul fragt den Kern: bräuchte einen Rückkanal; Sperre je Modul: zwei Module rechnen zugleich |
+| Öffentliche Routen | Manifest nennt Methode und Weg, der Kern prüft und leitet weiter | alles unter `/<id>/` öffentlich: `link.example.com/links/x` ist kein Kurzlink; Modul öffnet selbst einen Port: Landlock verbietet es, zu Recht |
+| Gesperrte Besitzer | der Kern schickt ihre IDs mit | Modul nennt den Besitzer in der Antwort: Eine Nachricht, die nur einmal lesbar ist, wäre dann schon verbraucht |
+| Einstellungen | Umgebungsvariablen des Kerns, geprüft nach dem Manifest | Eingabe auf der Webseite: mehr Oberfläche, bisher braucht es ein Modul |
+| Uploads beim Seitenwechsel | Seite meldet „beschäftigt“, ihr iframe bleibt versteckt offen | Uploads im Rahmen selbst: Der Kern müsste die Warteschlangen der Module kennen; Service Worker: gehen in einer Seite ohne Herkunft nicht |
+| Große Downloads | der Browser lädt selbst, ausgelöst vom Rahmen | wie bisher als Blob: 1 GB im Speicher des Tabs |
+
+## Was der Vertrag 1.0 zusagt
+
+**Alles aus dem heutigen [Vertrag 1.1](../../modul-vertrag.md) gilt weiter**, samt `translations`, `language` und der Zusage zu `Accept-Language`.
+Neu ist das Folgende.
+
+### Manifest
+
+```json
+{
+  "contract": "1.0",
+  "id": "beispiel",
+  "name": "Example",
+  "description": "Shows every new field.",
+  "version": "1.0.0",
+  "run": "Toolbox.Beispiel.dll",
+  "page": "web/index.html",
+  "os": ["linux"],
+  "serverOnly": true,
+  "rights": ["public"],
+  "heavy": ["POST /convert"],
+  "settings": [
+    { "id": "maxFileMegabytes", "type": "number", "min": 1, "max": 1048576, "default": 1024 }
+  ],
+  "public": [
+    { "method": "GET", "path": "/s/{key}" },
+    { "method": "POST", "path": "/hook/{key}", "maxBytes": 262144 }
+  ]
+}
+```
+
+| Feld | Regeln | Fehlt es |
+|---|---|---|
+| `os` | Liste aus `linux`, `windows`, `macos`, nicht leer, nichts doppelt | mit `run`: nur `linux`. Ohne `run`: überall |
+| `serverOnly` | `true` oder `false`. Ergibt nur auf einem Server Sinn, der lokale Modus bietet es nicht an | `false` |
+| `heavy` | höchstens 20 Einträge `<METHODE> <Weg>`. Methode `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Der Weg beginnt mit `/`, gilt ab `/api/<id>`, besteht aus `a-z`, `0-9`, `-` und `/`, keine Platzhalter. Nur mit `run` | nichts ist schwer |
+| `settings` | höchstens 20. `id`: `[a-z][a-zA-Z0-9]{0,31}`, nur einmal, Groß und Klein zählt dabei nicht. `type`: nur `number`, eine ganze Zahl. `min` ≤ `default` ≤ `max`, alle drei Pflicht und höchstens 2^53−1. Nur mit `run` | keine |
+| `public` | höchstens 20, siehe [Öffentliche Routen](#öffentliche-routen). Genau dann vorhanden, wenn `rights` `public` nennt. Nur mit `run` | nichts ist öffentlich |
+| `rights` | jetzt `network` und `public`, jedes höchstens einmal | keine |
+| `downloads[].os` | eines aus `linux`, `windows`, `macos`. Doppelt ist ein Eintrag bei gleichem `name`, `arch` und `os` | `linux` |
+
+Der Server versteht sich immer als `linux`, auch wenn jemand ihn zum Entwickeln auf einem Mac startet. Nennt ein Paket mit `run` kein `linux`, lehnt er es mit
+Grund ab. Von den Downloads zählen nur die für `linux`. `serverOnly` liest und zeigt er nicht, er prüft nur die Form. Programme
+unter `bin/` je System zu ordnen ist Sache des Moduls.
+
+Der Build in `src/Packages` packt weiterhin nur Bibliotheken für Linux. Bis der lokale Modus kommt, nennt kein eigenes Modul mit `run` ein anderes System.
+
+### Schwere Aufgaben
+
+Der Container hat 768 MB. Eine Bildumwandlung darf allein 450 MB belegen, also rechnet **über alle Module nur eine zugleich**.
+
+- Passt eine Anfrage auf einen Eintrag in `heavy`, holt sich der Kern den Platz, **bevor** er das Modul weckt oder etwas an es schickt. Verglichen wird der
+  aufgelöste Pfad ohne Schrägstrich am Ende, Groß und Klein zählt nicht. Sonst ließe sich die Sperre mit `/Convert/` umgehen, denn
+  das Modul nimmt auch das an.
+- Wartezeit höchstens 30 Sekunden, danach 503 mit `Retry-After` und dem Text wie heute („Toolbox is busy right now. Try again in a moment.“).
+- Vom Eintreffen der Anfrage bis zum Anfang der Antwort vergehen höchstens 90 Sekunden, **Warten und Hochladen eingeschlossen**. Danach darf jedes weitere Stück
+  der Antwort 90 Sekunden auf sich warten lassen. Beides ist wie bisher in `HeavyWork.cs`; die großzügigere Regel für normale Anfragen gilt hier
+  nicht, sonst blockiert ein langsamer Upload alle.
+- Frei wird der Platz mit dem Ende der Antwort. Das Modul beendet sie erst, wenn sein Rechenprozess weg ist. Bricht der Nutzer ab, gibt ihn der Kern 2
+  Sekunden später frei, denn vom Ende des Rechenprozesses erfährt er dann nichts.
+- Der Kern schickt `Toolbox-Heavy: <Sekunden>` mit: so lange wartet er noch auf den Anfang der Antwort.
+- Module im Kern und Pakete teilen sich **denselben** Platz.
+
+**SDK für C#:** `IHeavyWork` und `HeavyJob` aus `Toolbox.Abstractions` gelten unverändert auch im Paket. Der Code der drei Module ändert sich
+dafür nicht. Die Fassung in `Toolbox.Module` startet denselben Rechenprozess (`Toolbox.Worker`), hat aber keine eigene Sperre. Fehlt `Toolbox-Heavy`,
+wirft sie `InvalidOperationException`: `The route "POST /convert" is missing under "heavy" in module.json.` So fällt ein vergessener Eintrag beim ersten Test auf. Ihre
+Frist ist der Wert aus `Toolbox-Heavy` minus 2 Sekunden. Dann bekommt der Nutzer den Text des Moduls und nicht den des Kerns.
+
+### Einstellungen des Betreibers
+
+- Der Betreiber setzt `Modules__Settings__<id>__<einstellung>`, etwa `Modules__Settings__dateien__maxFileMegabytes: "2048"`. **Nie** liest der Kern dafür einen
+  Abschnitt, der nur wie das Modul heißt: Ein Modul namens `auth` könnte sich sonst `Auth:ClientSecret` geben lassen.
+- Der Kern prüft den Wert nach dem Manifest. Passt er nicht, läuft das Modul nicht, und der Grund steht auf der Seite „Module“ und im Log: `The setting
+  "Modules:Settings:dateien:days" must be a whole number from 1 to 3650, not "abc".`
+- Einträge für unbekannte Einstellungen eines installierten Moduls stehen als Warnung im Log.
+- Das Modul bekommt **alle** seine Einstellungen mit dem geltenden Wert in `TOOLBOX_SETTINGS`, als JSON: `{"maxFileMegabytes":2048,"days":7}`. Ohne Einstellungen
+  fehlt die Variable.
+- SDK: `config` in `ConfigureServices` enthält sie, `config["maxFileMegabytes"]` ist `"2048"`. Sonst bleibt `config` leer. Neu ist
+  `ModulePaths(string Data, string Temp)` als Dienst, damit ein Modul seinen Datenordner kennt, ohne die Umgebung zu lesen.
+
+### Öffentliche Routen
+
+Für Einträge, die ein Nutzer ausdrücklich ohne Anmeldung erreichbar macht. Es gibt sie nur am Port für `Share__Url`; der
+bestehende Aufbau in `PublicSite.cs` bleibt: eigene Kette, eigene Routentabelle, 60 Anfragen je Absender und Minute, keine Cookies und Tokens.
+
+**Wege:** `method` ist `GET` oder `POST`. `path` hat 1 bis 5 Teile, jeder entweder fest (`a-z`, `0-9`, `-`, `.`, nicht nur Punkte) oder ganz ein
+Platzhalter (`{name}`, Name aus `a-z`). `maxBytes` nur bei `POST`, 1 bis 1.000.000, Vorgabe 4.096. Zwei Wege, die sich nur im Namen des Platzhalters
+oder in der Methode unterscheiden, sind bei verschiedenen Modulen derselbe Weg. Das zweite Modul lehnt der Kern beim Installieren mit Grund ab. Feste Teile gehen vor
+Platzhalter: `/s` und `/{name}` dürfen verschiedenen Modulen gehören.
+
+**Anfrage an das Modul:** Der Kern leitet `/s/abc?x=1` an `/public/s/abc?x=1` weiter.
+
+- Im Pfad erlaubt sind nur `A-Z a-z 0-9 . _ ~ - /`, keine leeren Teile und weder `.` noch `..` als Teil. Alles andere ist 404, geprüft an der
+  **rohen** Adresse. Die Abfrage geht unverändert mit.
+- Kopfzeilen: `Toolbox-Secret`, `Toolbox-Caller: public` und `Toolbox-Blocked-Users`, die IDs aller gesperrten Nutzer mit Komma. Kein `Toolbox-User`, keine Rollen.
+- Das Modul nimmt unter `/public/` nur `Toolbox-Caller: public` an und `public` nur dort, sonst 403.
+- Der Kern liest den Body vor dem Weiterleiten ganz und prüft dabei `maxBytes`.
+- Das Modul hat 30 Sekunden bis zum Anfang der Antwort.
+
+**Antwort:** Es gilt dieselbe Liste erlaubter Kopfzeilen wie bei der API. `no-store`, `noindex` und CSP setzt weiterhin der Kern. 404 und 405 ergeben immer dieselbe Seite. Startet
+das Modul nicht, stürzt es ab oder antwortet zu spät, sieht der Besucher eine schlichte Seite mit 503, **ohne** Name oder Meldung des Moduls. Ist das Modul
+abgeschaltet oder entfernt, ist es 404.
+
+**Öffentlich machen** darf nur eine Browser-Sitzung. Beim Start bekommt ein Modul mit dem Recht `public` die Adresse in `TOOLBOX_PUBLIC_URL`; ohne
+`Share__Url` fehlt sie. Im SDK bleiben `IPublicModule` und `IPublicAccess` wie im Kern, mit denselben Status: `RequireAllowed()` ergibt 403 ohne Sitzung und 409 ohne Adresse,
+`IsActiveAsync(userId)` ist `false` für Gesperrte. Neu ist `string? Address` an `IPublicAccess`, um fertige Links zu zeigen. Das SDK prüft beides im
+Modul. Ein bösartiges Modul mit dem Recht `public` könnte es weglassen, deshalb bestätigt ein Admin das Recht beim Installieren und
+sieht dort die Wege.
+
+### SDK für Seiten
+
+Alles kommt zu `_toolbox/v1/sdk.js` dazu, `PROTOCOL` bleibt 1.
+
+| Funktion | Verhalten |
+|---|---|
+| `download(pfad, name?)` | Der Browser lädt eine Datei der eigenen API herunter, ohne sie in den Speicher zu holen, auch 1 GB. Der Rahmen fragt vorher `/api/me`: Ist die Sitzung zu Ende, führt er zur Anmeldung; ist jemand anderes angemeldet, kommt 409. Das Versprechen erfüllt sich, sobald der Download **beginnt**. Was danach schiefgeht, zeigt nur der Browser |
+| `api.upload(pfad, datei, { method })` | `method` ist `POST` (Vorgabe) oder `PUT`. „Dateien“ lädt Teile mit `PUT` hoch und braucht dabei den Fortschritt |
+| `busy()` | Meldet die Seite als beschäftigt. Zurück kommt eine Funktion, die das beendet; zweimal aufgerufen schadet sie nicht. Mehrere Aufrufe zählen einzeln |
+
+**Beschäftigte Seiten:**
+
+- Wechselt der Nutzer innerhalb der Toolbox auf eine andere Seite, bleibt eine beschäftigte Seite samt ihren Anfragen unsichtbar offen. Kommt er zurück, sieht er dieselbe Seite, ohne
+  neu zu laden, und sie bekommt `navigate` mit der aktuellen Unterseite.
+- Sobald sie nicht mehr beschäftigt ist, wird eine unsichtbare Seite geschlossen. Nicht beschäftigte schließen sofort, wie bisher.
+- Unsichtbar darf sie `navigate`, `openLink` und `copy` nicht: Fehler 409. `announce` und Aktionen haben dann keine Wirkung. `save` und `download` gehen.
+- Abmelden, Benutzerwechsel und ein abgeschaltetes Modul schließen sie sofort.
+- Solange eine Seite beschäftigt ist, fragt der Browser vor dem Schließen des Tabs nach.
+
+### Baukasten
+
+Gehört nicht zum Vertrag, wird aber von allen Umzügen gebraucht: `tabs`, `dropZone`, `progress`. Die genauen Funktionen stehen im
+[Bauplan, Paket F](../plans/2026-12-27-v1-vertrag.md#paket-f-baukasten).
+
+## Rückkehr zu 1.0
+
+`ContractVersion.Current` wird 1.0. **Der Haken:** Installiert ist Snippets 1.1.0 mit `"contract": "1.1"`. Ein Kern mit 1.0 kann dieses Manifest nicht lesen,
+`ImageUpdates` überspringt Module ohne lesbares Manifest, und `FirstInstall` überspringt alles, was schon installiert ist. Snippets bliebe also
+kaputt, bis ein Admin eingreift.
+
+Deshalb gilt **nur für bereits installierte Pakete**: `"1.1"` wird wie `"1.0"` gelesen, denn 1.0 enthält alles aus 1.1. Hochgeladene Pakete, Katalog und Image
+bekommen diese Ausnahme nicht. Danach ersetzt das Image Snippets 1.1.0 durch 1.2.0 mit Vertrag 1.0, `dataVersion` bleibt 1, die Daten bleiben.
+
+- Die Ausnahme fällt weg, sobald die Installation des Nutzers Snippets 1.2.0 zeigt, spätestens bevor es einen echten Vertrag 1.1 gibt. Sie trägt im Code
+  den Kommentar `VORLÄUFER 1.1`.
+- `translations` setzt keinen Vertrag 1.1 mehr voraus.
+- Im Katalog verschwinden die Einträge Snippets 1.0.0 und 1.1.0 **nach** dem Erscheinen von 1.2.0. Der Katalog ist der öffentliche Branch `katalog`; das macht der
+  Nutzer oder jemand mit seinem ausdrücklichen Ja. Die Releases bleiben.
+- Zurück zum alten Image: Es kennt 1.0 und liest Snippets 1.2.0, weil dessen Manifest keine neuen Felder hat. Die Pakete `bilder`, `dateien` und `dokumente` überspringt es, weil es
+  gleichnamige Module im Kern hat.
+
+## Umzug der Module
+
+Für alle vier gilt:
+
+- **ID, Routen, Antworten, Fehlertexte und MCP-Werkzeuge bleiben gleich.** Tokens und Skripte laufen weiter. Die vorhandenen Backend-Tests behalten ihre Erwartungen.
+- `version` ist `1.0.0`, `contract` `1.0`. Keine Rechte, keine Downloads: So installiert die Toolbox sie beim Start von selbst. Wer sie benutzen darf, bleibt, wie der Admin es
+  eingestellt hat.
+- Die Adresse der Seite wird `/m/<id>/…` mit denselben Unterseiten wie heute. `/bilder/groesse` leitet auf `/m/bilder/groesse` weiter, damit Lesezeichen gelten.
+- In der Leiste stehen sie danach bei den Modulen, alphabetisch nach Snippets.
+- Die neue Seite kann, was die alte konnte. Maßstab sind die Tests der alten Seite in `tests/Toolbox.Web.Tests`: Zu jedem gibt es danach einen Test im echten Browser, oder er steht mit
+  Grund in der Liste „entfällt“ im PR.
+- Entwürfe, Warteschlangen und fertige Ergebnisse überstehen einen Seitenwechsel wie heute, solange die Seite beschäftigt ist.
+
+| Modul | Heute | Besonderes |
+|---|---|---|
+| `generatoren` | QR-Codes und Passwörter, nur Blazor, kein Backend | Seite ohne `run`. Bibliothek für QR-Codes und Wortliste liegen im Paket. Passwörter entstehen nur im Browser mit `crypto.getRandomValues`, ohne Schieflage durch `%`. `os` fehlt |
+| `bilder` | `src/Modules/Toolbox.Bilder`, vier Seiten | `heavy`: `POST /convert`, `POST /redact`, `POST /metadata`. Magick.NET samt `Notice.txt` im Paket |
+| `dokumente` | `src/Modules/Toolbox.Dokumente`, zwei Seiten | `heavy`: alle sieben Routen (`/metadata`, `/metadata/remove`, `/pdf/merge`, `/pdf/pages`, `/pdf/split`, `/pdf/rotate`, `/pdf/compress`). `qpdf` bleibt im Image |
+| `dateien` | `src/Modules/Toolbox.Dateien`, eine Seite | `dataVersion` 1, `cleanupHours` 1. Einstellungen `maxFileMegabytes` (1 bis 1048576, Vorgabe 1024), `maxUserMegabytes` (1 bis 1073741824, Vorgabe 10240), `days` (1 bis 3650, Vorgabe 7). Inhalte in `<Datenordner>/dateien`. Lädt mit `download` herunter |
+
+Sind noch alte Einstellungen `Dateien__…` gesetzt, wirken sie nicht mehr. Der Kern nennt sie beim Start als Warnung mit dem neuen Namen.
+
+## Zuerst ausprobieren
+
+Diese Annahmen tragen den Entwurf und sind ungeprüft. Jede gehört einem Paket im Bauplan und kommt dort **vor** dem eigentlichen Bauen. Fällt eine, wird
+der Entwurf geändert und nicht umgangen.
+
+| Annahme | Falls nicht |
+|---|---|
+| Core, vier wache Module und eine schwere Aufgabe passen in 768 MB. Vermutung: knapp oder zu viel, denn jeder .NET-Prozess braucht Speicher für sich | Vor jeder schweren Aufgabe legt der Kern die Module schlafen, die gerade nichts tun, außer dem gefragten |
+| `Toolbox.Worker` mit Magick.NET und mit `qpdf` läuft unter Landlock, als Kind eines Moduls und mit `TOOLBOX_TEMP` als Zwischenordner | Starter oder Umgebung des Kindprozesses anpassen, nie die Abschottung lockern |
+| Ein Download aus dem Rahmen klappt in Chromium und WebKit trotz der Kopfzeile `Content-Security-Policy: sandbox`, die der Kern Antworten von Modulen gibt | bei Antworten mit `Content-Disposition: attachment` zusätzlich `allow-downloads` |
+| Ein versteckter iframe lädt in Chromium und WebKit weiter hoch und runter | aus dem Bild schieben statt `display: none` |
+| Paket `bilder` für beide Architekturen bleibt unter 200 MB | `arch` je Paket, dann muss `katalog.py` zwei Pakete bauen |
+
+## Fertig, wenn
+
+1. `src/Modules` ist leer. Ein frisches Image installiert `bilder`, `dateien`, `dokumente`, `generatoren` und `snippets` von selbst, `/health` ist `Healthy`.
+2. Eine Installation mit Snippets 1.1.0 hat nach dem neuen Image Snippets 1.2.0 und alle Einträge, ohne dass jemand etwas anklickt.
+3. Alle Backend-Tests der drei Module laufen gegen die Pakete, ohne geänderte Erwartungen an Routen, Texte und Werkzeuge.
+4. Zwei gleichzeitige Umwandlungen, eine in Bilder und eine in Dokumente, rechnen nachweislich nacheinander.
+5. Im Container mit 768 MB läuft das größte erlaubte Bild durch, während alle fünf Module wach sind und eine Datei hochlädt. Kein Prozess stirbt am Speicher.
+6. Eine Datei mit 1 GB lädt hoch, während der Nutzer zu einer anderen Seite und zurück wechselt, und danach wieder herunter, ohne dass der Speicher des Tabs mitwächst.
+7. Ein Testmodul mit öffentlichen Routen: An Port 8082 antwortet nur, was im Manifest steht; am normalen Port nichts davon.
+8. `docs/modul-vertrag.md` beschreibt genau Vertrag 1.0, jedes Beispiel darin läuft. Die ganze Suite ist grün.
+
+## Danach
+
+In dieser Reihenfolge, je mit eigenem Plan:
+
+1. **Skill `neues-modul`** nach dem Vertrag 1.0: Gerüst auch für Module nur mit Seite, Auftragsvorlage mit „Fertig, wenn“ und festem Abschlussbericht, lokale Vorschau, Regeln für
+   gemeinsame Dateien und für mitgelieferte JavaScript-Bibliotheken. Wichtig: Ein Merge auf `main` mit höherer `version` **veröffentlicht** ein Modul.
+2. **Probe mit zwei Agenten zugleich:** ein Modul nur mit Seite (JSON und YAML prüfen) und eines mit Prozess und Netz (DNS).
+3. **Kernseiten in JavaScript**, Blazor fällt weg. Sie benutzen den Baukasten, sprechen aber direkt mit der API des Kerns. Das Modul-SDK kommt dafür nicht in Frage: Es
+   gibt absichtlich keinen Zugang zu Verwaltung, Tokens und Anmeldung.
+4. Kurzlinks und Secret Drop.
+
+**Backlog:** Ausnahme `VORLÄUFER 1.1` entfernen. Weg für Module im Kern entfernen. Module auf Windows und Mac abschotten. Pakete mit Bibliotheken für Windows und macOS bauen. `qpdf` ins Paket
+`dokumente` statt ins Image.
