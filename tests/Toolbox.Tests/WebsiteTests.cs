@@ -67,7 +67,7 @@ public sealed partial class WebsiteTests : IDisposable
         Assert.DoesNotMatch("<script(?![^>]*src=)", html);
         Assert.DoesNotContain("//", html);
         // Benutzen verlängert die Sitzung, und mit Cookie darf nichts in einen Cache.
-        Assert.Contains("__Host-toolbox=", Assert.Single(response.Headers.GetValues("Set-Cookie")));
+        Assert.StartsWith("__Host-toolbox-activity.", Assert.Single(response.Headers.GetValues("Set-Cookie")));
         Assert.True(response.Headers.CacheControl!.NoStore);
     }
 
@@ -341,7 +341,7 @@ public sealed partial class WebsiteTests : IDisposable
     {
         var anna = await _factory.CreateSessionClient("anna");
         var ended = await _factory.CreateSessionClient("bert");
-        // Ein Cookie, das nicht mehr gilt: die Antwort löscht es.
+        // Ein Cookie, das nicht mehr gilt.
         await (await _factory.CreateSessionClient("bert")).PostAsync("/logout", null, Ct);
 
         foreach (var client in new[] { anna, ended, _factory.CreateAnonymousClient() })

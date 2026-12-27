@@ -12,7 +12,10 @@ public static class ToolboxClaims
     public const string Name = "name";
     public const string Stamp = "stamp";
 
-    /// <summary>Zeitpunkt des Logins in Unix-Sekunden. Verlängert sich das Cookie, bleibt er gleich.</summary>
+    /// <summary>Jede Anmeldung bekommt eine eigene, auch die desselben Nutzers.</summary>
+    public const string SessionId = "sid";
+
+    /// <summary>Zeitpunkt des Logins in Unix-Sekunden.</summary>
     public const string Login = "login";
 
     /// <summary><see cref="Session"/>, <see cref="Token"/> oder <see cref="Agent"/>.</summary>
@@ -32,7 +35,7 @@ public static class ToolboxClaims
 /// <summary>Macht aus einer Anmeldung bei Authelia eine eigene Sitzung und prüft sie bei jeder Anfrage.</summary>
 public sealed class UserSessions(CoreDbContext db, TimeProvider time)
 {
-    private static readonly TimeSpan MaxAge = TimeSpan.FromDays(7);
+    public static readonly TimeSpan MaxAge = TimeSpan.FromDays(7);
 
     /// <summary>Legt den Nutzer beim ersten Mal an und übernimmt einen geänderten Namen.</summary>
     /// <param name="groups">null, wenn die Gruppen nicht gelesen wurden; dann bleiben die gespeicherten stehen.</param>
@@ -72,6 +75,7 @@ public sealed class UserSessions(CoreDbContext db, TimeProvider time)
                 new Claim(ToolboxClaims.Name, user.Name),
                 new Claim(ToolboxClaims.Stamp, user.SessionStamp.ToString()),
                 new Claim(ToolboxClaims.Kind, ToolboxClaims.Session),
+                new Claim(ToolboxClaims.SessionId, Guid.NewGuid().ToString("N")),
                 new Claim(ToolboxClaims.Login, time.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)),
             ],
             CookieAuthenticationDefaults.AuthenticationScheme, ToolboxClaims.Name, roleType: null);
