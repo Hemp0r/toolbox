@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Playwright;
 
 namespace Toolbox.Browser.Tests;
@@ -145,6 +146,29 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
             () => [0, 1, 999, 1000, 1536, 1150, 999_949, 999_950, 20_000_000, 999_949_999, 999_950_000, 2 ** 30, 1.234e12].map(kit.size).join('|')
             """));
     }
+
+    /// <summary>Das Beispiel aus docs/modul-vertrag.md, genau so, wie es dort steht. Nur die Route heißt im Testmodul anders.</summary>
+    [Theory, InBoth]
+    public async Task Example_from_the_docs_runs(string browser)
+    {
+        var section = (await File.ReadAllTextAsync(Docs(), Ct)).Split("\n### Baukasten\n")[1].Split("\n### ")[0];
+        var code = section.Split("```js\n")[1].Split("```")[0];
+        Assert.Contains("api.upload('files'", code, StringComparison.Ordinal);
+        // Was es einführt, muss es in SDK und Baukasten auch geben.
+        code = code.Replace("api.upload('files'", "api.upload('echo/a'", StringComparison.Ordinal)
+            .Replace("import {", "const {", StringComparison.Ordinal)
+            .Replace("} from './_toolbox/v1/sdk.js'", "} = sdk", StringComparison.Ordinal).Replace("} from './kit/kit.js'", "} = kit", StringComparison.Ordinal);
+        var frame = await OpenKitAsync(browser);
+        await frame.EvaluateAsync($"() => {{ {code} }}");
+
+        await frame.Locator(".kit-drop input").SetInputFilesAsync(new FilePayload { Name = "a.pdf", MimeType = "application/pdf", Buffer = new byte[1536] });
+        await frame.GetByText("a.pdf, 1,5 KB", new() { Exact = true }).WaitForAsync();
+        await frame.GetByRole(AriaRole.Button, new() { Name = "Settings" }).ClickAsync();
+        await frame.Locator(".kit-drop").WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+    }
+
+    private static string Docs([CallerFilePath] string here = "")
+        => Path.Combine(Path.GetDirectoryName(here)!, "..", "..", "docs", "modul-vertrag.md");
 
     private const string Dark = """
         () => {
@@ -426,6 +450,8 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         Assert.True(chooser.IsMultiple);
         await chooser.SetFilesAsync([Payload("a.txt"), Payload("b.txt")]);
         await frame.WaitForFunctionAsync("() => got.length === 1");
+        // Steht die Auswahl noch im Feld, meldet der Browser dieselbe Datei kein zweites Mal. Playwright meldet sie immer.
+        Assert.Equal(0, await frame.EvaluateAsync<int>("zone.querySelector('input').files.length"));
         // Dieselbe Datei noch einmal, diesmal mit der Tastatur.
         chooser = await frame.Page.RunAndWaitForFileChooserAsync(() => button.PressAsync("Enter"));
         await chooser.SetFilesAsync([Payload("a.txt"), Payload("b.txt")]);
