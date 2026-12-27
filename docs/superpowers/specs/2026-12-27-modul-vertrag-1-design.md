@@ -28,7 +28,7 @@ wieder abbrechen, oder wenn der Container unter Last öfter an den Speicher stö
 | Thema | Entscheidung |
 |---|---|
 | Version | Zurück auf 1.0. Die Toolbox läuft nur beim Nutzer selbst, fremde Installationen gibt es nicht. Snippets erscheint mit höherer Modulversion neu, alte Katalogeinträge kommen weg |
-| Reihenfolge | erst der Vertrag samt Umzug, dann der Skill `neues-modul`, dann das parallele Bauen neuer Module |
+| Reihenfolge | erst der Vertrag samt Umzug, dann die Module in ein eigenes Repository (entschieden am 27.12.2026), dann der Skill `neues-modul`, dann das parallele Bauen neuer Module |
 | Oberflächen | JavaScript mit SDK und Baukasten. Keine neuen Blazor-Seiten. Langfristig auch der Kern ohne Blazor |
 | Kern | schlank. Er übernimmt nur, was ein Modul nicht selbst kann oder nicht selbst dürfen soll. Module rufen weder einander noch den Kern auf |
 | Desktop | Ein lokaler Modus wird eine eigene Umgebung mit eigenen Daten, ohne Abgleich mit einem Server. Auf Windows und Mac sind Module dort nicht abgeschottet, die App sagt das. Module nennen die Systeme, auf denen sie laufen |
@@ -293,12 +293,14 @@ der Entwurf geändert und nicht umgangen.
 
 In dieser Reihenfolge, je mit eigenem Plan:
 
-1. **Skill `neues-modul`** nach dem Vertrag 1.0: Gerüst auch für Module nur mit Seite, Auftragsvorlage mit „Fertig, wenn“ und festem Abschlussbericht, lokale Vorschau, Regeln für
+1. **Eigenes Repository für die Module,** eines für alle fünf. Vorher zu lösen: SDK für C# und Baukasten als Paket mit Version statt Verweis auf den Quellcode; das Image holt fertige Pakete in festgelegter
+   Version; die Tests der Module brauchen den Kern als Testpaket oder Image; der Katalog entsteht im neuen Repository. Neue Module entstehen dann gleich dort.
+2. **Skill `neues-modul`** nach dem Vertrag 1.0: Gerüst auch für Module nur mit Seite, Auftragsvorlage mit „Fertig, wenn“ und festem Abschlussbericht, lokale Vorschau, Regeln für
    gemeinsame Dateien und für mitgelieferte JavaScript-Bibliotheken. Wichtig: Ein Merge auf `main` mit höherer `version` **veröffentlicht** ein Modul.
-2. **Probe mit zwei Agenten zugleich:** ein Modul nur mit Seite (JSON und YAML prüfen) und eines mit Prozess und Netz (DNS).
-3. **Kernseiten in JavaScript**, Blazor fällt weg. Sie benutzen den Baukasten, sprechen aber direkt mit der API des Kerns. Das Modul-SDK kommt dafür nicht in Frage: Es
+3. **Probe mit zwei Agenten zugleich:** ein Modul nur mit Seite (JSON und YAML prüfen) und eines mit Prozess und Netz (DNS).
+4. **Kernseiten in JavaScript**, Blazor fällt weg. Sie benutzen den Baukasten, sprechen aber direkt mit der API des Kerns. Das Modul-SDK kommt dafür nicht in Frage: Es
    gibt absichtlich keinen Zugang zu Verwaltung, Tokens und Anmeldung.
-4. Kurzlinks und Secret Drop.
+5. Kurzlinks und Secret Drop.
 
 **Backlog:** Weg für Module im Kern entfernen. Module auf Windows und Mac abschotten. Pakete mit Bibliotheken für Windows und macOS bauen. `qpdf` ins Paket
 `dokumente` statt ins Image.
