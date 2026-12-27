@@ -338,7 +338,7 @@ Seite liegen:
 | `confirmButton(name, frage, lauf, { describedBy })` | fragt vorher nach |
 | `tabs([{ path, label }], { label })` | Reiter für die Unterseiten. Der aktive folgt `navigate` |
 | `dropZone({ label, hint, accept, multiple, paste, onFiles })` | Dateien auswählen, hineinziehen oder einfügen |
-| `progress(label)` | ein Fortschrittsbalken: `{ element, set(fertig, gesamt), wait(), finish(text) }` |
+| `progress(label)` | ein Fortschrittsbalken: `{ element, set(fertig, gesamt), wait(), finish(text, { error }) }` |
 | `size(bytes)` | `1.5 KB`, auf Deutsch `1,5 KB` |
 
 | Klasse | |
@@ -384,13 +384,15 @@ async function upload(file) {
     await api.upload('files', file, { onProgress: bar.set });
     bar.finish(`${file.name}, ${size(file.size)}`);
   } catch (error) {
-    bar.finish(error.detail);
+    bar.finish(error.detail, { error: true });
   }
 }
 ```
 
+- **Ausblenden:** `hidden` wirkt bei jeder Klasse.
 - **Mehrere gleiche Knöpfe,** etwa in jeder Zeile einer Liste: `describedBy` ist die `id` des Textes, der sagt, worum es geht.
-- **`tabs`** wechselt nur die Adresse. Was darunter steht, tauscht die Seite in `on('navigate', …)` aus.
+- **`tabs`** wechselt nur die Adresse. Was darunter steht, tauscht die Seite in `on('navigate', …)` aus. Bau die Reiter einmal und lass sie stehen: Einmal
+  entfernt, folgen sie der Adresse nicht mehr.
 - **`onFiles`** bekommt immer ein Array mit mindestens einer Datei. Ordner und falsche Typen lehnt die Ablage selbst ab und sagt es. `accept` nennt am
   besten Endungen **und** MIME-Typen. Kennt der Browser den Typ einer Datei nicht, geht sie durch: Prüfen muss das Backend ohnehin.
 - **`multiple: false`** gilt nur für den Dialog. Hineingezogen oder eingefügt kommen auch mehrere an, damit die Seite sagen kann, ob die erste gilt oder
@@ -398,8 +400,26 @@ async function upload(file) {
 - **Einfügen** gilt für die ganze Seite und geht an die erste sichtbare Ablage. Text in einem Textfeld bleibt, was er ist. `paste: false` schaltet es ab.
 - **`hint`** darf auch ein Element sein, dessen Text sich später ändert. Den Knopf der Ablage gibt `zone.querySelector('button')`, etwa für den Fokus.
 - **Arbeitet ein Knopf gerade,** nimm `aria-disabled="true"` und übergeh weitere Klicks im Skript. Mit `disabled` verlöre er den Fokus.
-- **`wait()`** zeigt und meldet „Wartet, eine andere Aufgabe läuft gerade“, für 503 mit `retryAfter`. Der nächste Aufruf von `set` beendet es, `set(0, null)`
-  auch dann, wenn unbekannt ist, wie lange es dauert. Warten und wiederholen muss die Seite selbst.
+- **`wait()`** zeigt „Wartet, eine andere Aufgabe läuft gerade“, für 503 mit `retryAfter`. Vorgelesen wird es je Balken nur einmal, `set` beendet die Anzeige.
+  Warten und wiederholen muss die Seite selbst, und zwar **ohne** `onProgress`: Der Kern hält auch den nächsten Versuch bis zu 30 Sekunden fest, und
+  mit Prozenten vom Hochladen wäre „Wartet“ so lange weg. Wann sie dran ist, erfährt die Seite nicht, „Wartet“ bleibt deshalb bis zur Antwort stehen:
+
+  ```js
+  async function convert(file, bar, signal) {
+    for (;;) {
+      try {
+        return await api.post('convert', file, { signal });
+      } catch (error) {
+        if (error.status !== 503 || !error.retryAfter)
+          throw error;
+        bar.wait();
+        await new Promise(done => setTimeout(done, error.retryAfter * 1000));
+      }
+    }
+  }
+  ```
+
+  Bricht der Nutzer mit `signal` ab, endet die Schleife beim nächsten Versuch. `bar.finish('Cancelled')` darf die Seite sofort zeigen.
 - **`set`** geht auch rückwärts, `gesamt` ist `null`, solange es unbekannt ist. Vorgelesen wird in Schritten von 25 %. **`finish`** gehört
   immer ans Ende, auch nach Fehler und Abbruch: Es ersetzt den Balken durch den Text und liest ihn vor. Danach ändert sich nichts mehr, ein neuer Versuch nimmt
   einen neuen Balken.

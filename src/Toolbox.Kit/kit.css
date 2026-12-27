@@ -10,6 +10,8 @@
 }
 
 *, ::before, ::after { box-sizing: border-box; }
+/* Sonst gewänne jede Klasse mit eigenem "display". */
+[hidden] { display: none !important; }
 
 /* Dieselben Abstände wie auf den Seiten der Toolbox. */
 body { max-width: 1000px; margin: 0; padding: 24px 20px 40px; background: var(--kit-background); color: var(--kit-text); font: 16px/1.45 system-ui, sans-serif; }
@@ -71,6 +73,7 @@ a { color: var(--kit-accent); }
 .kit-tabs > [aria-current] { border-bottom-color: var(--kit-accent); color: var(--kit-accent); font-weight: 600; }
 
 .kit-progress { color: var(--kit-muted); font-size: 14px; overflow-wrap: anywhere; }
+.kit-progress.error { color: var(--kit-danger); }
 .kit-progress > [role=progressbar] { height: 10px; margin-top: 6px; overflow: hidden; border: 1px solid var(--kit-line); border-radius: 5px; background: var(--kit-background); }
 .kit-progress > [role=progressbar] > span { display: block; width: 30%; height: 100%; background: var(--kit-accent); }
 /* Unbekannt, wie viel es wird: ein Stück wandert. Wer keine Bewegung möchte, sieht einen gestreiften Balken. */
@@ -86,7 +89,6 @@ a { color: var(--kit-accent); }
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 20px 16px;
     border: 1px dashed color-mix(in srgb, var(--kit-muted) 65%, var(--kit-surface)); border-radius: 10px; background: var(--kit-surface);
 }
-.kit-drop[hidden] { display: none; }
 .kit-drop.over { border-color: var(--kit-accent); background: color-mix(in srgb, var(--kit-accent) 12%, var(--kit-surface)); }
 .kit-drop-hint { flex: 1 1 240px; min-width: 0; color: var(--kit-muted); font-size: 14px; }
 .kit-drop-problem { flex-basis: 100%; min-width: 0; }

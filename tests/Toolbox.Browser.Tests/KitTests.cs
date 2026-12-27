@@ -635,12 +635,14 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         Language = language;
         var frame = await OpenKitAsync(browser);
         await ListenAsync(frame);
-        // Bei jedem neuen Versuch noch einmal gemeldet, vorgelesen aber nur einmal.
+        // Bei jedem neuen Versuch noch einmal gemeldet, vorgelesen aber nur einmal, auch wenn dazwischen wieder Prozente kamen.
         await frame.EvaluateAsync("""
             () => {
                 window.bar = kit.progress('foto.heic');
                 document.body.append(bar.element);
                 bar.set(50, 100);
+                bar.wait();
+                bar.set(60, 100);
                 bar.wait();
                 bar.wait();
             }
@@ -656,7 +658,7 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         Assert.Null(await track.GetAttributeAsync("aria-valuetext"));
         await frame.EvaluateAsync("() => { bar.wait(); bar.finish('Abgebrochen'); bar.wait(); }");
         Assert.Equal("Abgebrochen", await frame.EvaluateAsync<string>("bar.element.innerText.trim()"));
-        Assert.Equal([$"{text}, foto.heic", $"{text}, foto.heic", "Abgebrochen"], (await frame.EvaluateAsync<string[]>("said"))[^3..]);
+        Assert.Equal([$"50{(language == "de-DE" ? " " : "")}%, foto.heic", $"{text}, foto.heic", "Abgebrochen"], await frame.EvaluateAsync<string[]>("said"));
     }
 
     private static Task ShowFormAsync(IFrame frame) => frame.EvaluateAsync("""
@@ -708,5 +710,96 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         var frame = await OpenKitAsync(browser);
         await ShowFormAsync(frame);
         await FitsAsync(frame, ".kit-choice");
+    }
+
+    [Theory, InBoth]
+    public async Task Progress_shows_a_failure_in_red(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ListenAsync(frame);
+        await frame.EvaluateAsync("""
+            () => {
+                for (const error of [false, true]) {
+                    const bar = kit.progress('foto.heic');
+                    document.body.prepend(bar.element);
+                    bar.finish(error ? 'Das Bild ist kaputt.' : 'Fertig', { error });
+                }
+            }
+            """);
+
+        const string Color = "e => getComputedStyle(e).color";
+        Assert.Equal("rgb(163, 38, 27)", await frame.GetByText("Das Bild ist kaputt.").EvaluateAsync<string>(Color));
+        Assert.Equal("rgb(74, 91, 87)", await frame.GetByText("Fertig", new() { Exact = true }).EvaluateAsync<string>(Color));
+        Assert.Equal(["Fertig", "Das Bild ist kaputt."], await frame.EvaluateAsync<string[]>("said"));
+        await FitsAsync(frame, ".kit-progress");
+    }
+
+    /// <summary>Baut eine Seite die Reiter neu, sind die alten still und hören nicht mehr zu.</summary>
+    [Theory, InBoth]
+    public async Task Removed_tabs_are_silent(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowTabsAsync(frame);
+        await CurrentTabAsync(frame, "Umwandeln");
+        await frame.EvaluateAsync("() => { window.old = document.querySelector('.kit-tabs'); old.remove(); }");
+        await ShowTabsAsync(frame);
+        await CurrentTabAsync(frame, "Umwandeln");
+        await ListenAsync(frame);
+
+        await frame.GetByRole(AriaRole.Button, new() { Name = "Größe" }).ClickAsync();
+        await CurrentTabAsync(frame, "Größe");
+        await frame.GetByRole(AriaRole.Button, new() { Name = "Metadaten" }).ClickAsync();
+        await CurrentTabAsync(frame, "Metadaten");
+
+        Assert.Equal(["Größe", "Metadaten"], await frame.EvaluateAsync<string[]>("said"));
+        Assert.Equal("Umwandeln", await frame.EvaluateAsync<string>("old.querySelector('[aria-current]').textContent"));
+    }
+
+    /// <summary>Seiten blenden Teile je nach Auswahl aus. Klassen mit eigenem "display" gewännen sonst gegen "hidden".</summary>
+    [Theory, InBoth]
+    public async Task Hidden_hides_every_part(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        Assert.Empty(await frame.EvaluateAsync<string[]>("""
+            async () => {
+                const css = await (await sdk.file('kit/kit.css')).slice(0);
+                const names = [...new Set(new TextDecoder().decode(css).match(/\.kit-[a-z-]+/g))].map(name => name.slice(1));
+                if (names.length < 15)
+                    return ['zu wenige Klassen gefunden'];
+                return names.filter(name => {
+                    const part = kit.el('div', { class: name, hidden: true }, 'x');
+                    document.body.append(part);
+                    return getComputedStyle(part).display !== 'none';
+                });
+            }
+            """));
+    }
+
+    /// <summary>Die Schleife aus docs/modul-vertrag.md: „Wartet“ bleibt über alle Versuche stehen und wird einmal vorgelesen.</summary>
+    [Theory, InBoth]
+    public async Task Waiting_from_the_docs_stays_until_the_answer(string browser)
+    {
+        var section = (await File.ReadAllTextAsync(Docs(), Ct)).Split("async function convert(")[1].Split("```")[0];
+        var frame = await OpenKitAsync(browser);
+        await ListenAsync(frame);
+
+        Assert.Equal("fertig|3|foto.heic: Wartet, eine andere Aufgabe läuft gerade", await frame.EvaluateAsync<string>($$"""
+            async () => {
+                let tries = 0;
+                const seen = new Set();
+                const bar = kit.progress('foto.heic');
+                document.body.append(bar.element);
+                const api = { post: async () => {
+                    if (tries++ > 0)
+                        seen.add(bar.element.innerText.trim());
+                    if (tries < 3)
+                        throw Object.assign(new Error(), { status: 503, retryAfter: 0.01 });
+                    return 'fertig';
+                } };
+                async function convert({{section}}
+                return [await convert(null, bar), tries, ...seen].join('|');
+            }
+            """));
+        Assert.Single(await frame.EvaluateAsync<string[]>("said"));
     }
 }

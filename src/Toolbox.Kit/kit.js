@@ -164,7 +164,7 @@ export function size(bytes) {
 
 /**
  * Reiter für die Unterseiten eines Moduls: entries = [{ path, label }]. Der aktive folgt "navigate", auch bei "Zurück" und beim Öffnen.
- * Den Inhalt darunter wechselt die Seite selbst, mit on('navigate', …).
+ * Den Inhalt darunter wechselt die Seite selbst, mit on('navigate', …). Aus der Seite entfernt, folgen sie nicht mehr.
  */
 export function tabs(entries, { label }) {
     const plain = path => path.replace(/[?#].*$/s, '').replace(/^\/+|\/+$/g, '');
@@ -172,23 +172,31 @@ export function tabs(entries, { label }) {
     const buttons = entries.map(({ path, label }) => el('button', {
         type: 'button', onclick: () => sdk.navigate(plain(path)).catch(console.error),
     }, label));
+    const nav = el('nav', { class: 'kit-tabs', 'aria-label': label }, buttons);
     let before = null;
-    sdk.on('navigate', now => {
+    let shown = false;
+    const stop = sdk.on('navigate', now => {
+        // Die erste Meldung kann kommen, bevor die Seite die Reiter eingesetzt hat. Waren sie schon da, sind sie jetzt entfernt.
+        if (shown && !nav.isConnected) {
+            stop();
+            return;
+        }
+        shown = nav.isConnected;
         const active = entries.findIndex(({ path }) => encodeURI(plain(path)) === plain(now));
         buttons.forEach((button, index) => index === active
             ? button.setAttribute('aria-current', 'page') : button.removeAttribute('aria-current'));
         // Der Fokus bleibt auf dem Reiter, also hört man den Wechsel nur so. Beim Öffnen liest der Vorleser ohnehin die Seite.
-        if (before !== null && before !== active && active >= 0)
+        if (before !== null && before !== active && active >= 0 && shown)
             sdk.announce(entries[active].label);
         before = active;
     });
-    return el('nav', { class: 'kit-tabs', 'aria-label': label }, buttons);
+    return nav;
 }
 
 /**
  * Ein Fortschrittsbalken mit Text. set(done, total) geht auch rückwärts, total null heißt: unbekannt. wait() sagt, dass gerade eine andere
  * Aufgabe läuft (503 mit Retry-After), bis zum nächsten set. finish(text) ersetzt den Balken durch
- * den Text, auch nach einem Fehler oder Abbruch. Danach ändert nichts mehr etwas, ein neuer Versuch bekommt einen neuen Balken.
+ * den Text, auch nach einem Abbruch, mit { error: true } in Rot. Danach ändert nichts mehr etwas, ein neuer Versuch bekommt einen neuen Balken.
  */
 export function progress(label) {
     const number = el('span', null);
@@ -196,14 +204,13 @@ export function progress(label) {
     const track = el('div', { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill);
     const element = el('div', { class: 'kit-progress' }, el('div', null, el('bdi', null, label), number), track);
     let finished = false;
-    let waiting = false;
+    let toldToWait = false;
     let announced = 0;
     return { element, set, wait, finish };
 
     function set(done, total) {
         if (finished)
             return;
-        waiting = false;
         track.removeAttribute('aria-valuetext');
         if (total === null || total === undefined) {
             unknown('');
@@ -224,13 +231,14 @@ export function progress(label) {
     }
 
     function wait() {
-        // Jeder neue Versuch meldet es wieder, vorgelesen wird es nur einmal.
-        if (finished || waiting)
+        if (finished)
             return;
-        waiting = true;
         unknown(`: ${texts.waiting}`);
         track.setAttribute('aria-valuetext', texts.waiting);
-        sdk.announce(`${texts.waiting}, ${label}`);
+        // Jeder neue Versuch zeigt es wieder, vorgelesen wird es je Balken nur einmal.
+        if (!toldToWait)
+            sdk.announce(`${texts.waiting}, ${label}`);
+        toldToWait = true;
     }
 
     function unknown(text) {
@@ -239,10 +247,11 @@ export function progress(label) {
         track.removeAttribute('aria-valuenow');
     }
 
-    function finish(text) {
+    function finish(text, { error = false } = {}) {
         if (finished)
             return;
         finished = true;
+        element.classList.toggle('error', error);
         element.replaceChildren(String(text));
         sdk.announce(text);
     }
