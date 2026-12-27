@@ -168,15 +168,20 @@ an eine Bibliothek in C gibt. Ihre Route steht im Manifest unter `heavy`:
 - **Frist:** Vom Eintreffen der Anfrage bis zum Anfang der Antwort vergehen höchstens 90 Sekunden, Warten, Wecken und Hochladen
   eingeschlossen. Danach darf jedes weitere Stück der Antwort 90 Sekunden dauern. `Toolbox-Heavy: <Sekunden>` sagt dem Modul, wie lange der
   Kern noch auf den Anfang wartet. Gib etwas früher auf, dann liest der Nutzer deinen Text und nicht 504.
+- **Abholen:** Auch der Nutzer hat eine Frist, denn bis er das ganze Ergebnis hat, ist der Platz belegt: 30 Sekunden für jedes Stück (höchstens
+  80 KB) und 3 Minuten für alle zusammen. Solange das Modul noch rechnet, zählt nicht mit. Für 25 MB reichen damit etwa 1,2 Mbit/s. Danach
+  bricht der Kern die Verbindung ab. Beim Nutzer gilt der Download als gescheitert, für das Modul ist es, als wäre er gegangen.
 - **Ende:** Mit dem Ende der Antwort ist der Platz frei. Beende sie erst, wenn nichts mehr rechnet. Geht der Nutzer vorher, bleiben dir
   2 Sekunden, um alles zu beenden.
 - **Schlafen:** Ist der Speicher knapp, beendet der Kern vorher die anderen Module, die gerade keine Anfrage haben. Die nächste Anfrage
-  startet sie wieder. Ein Modul mit laufender Anfrage beendet er dafür nie.
+  startet sie wieder. Ein Modul mit laufender Anfrage beendet er dafür nie. Endet eines nicht binnen 15 Sekunden, beginnt die Aufgabe
+  trotzdem.
 - Andere Routen warten nie, auch nicht im selben Modul.
 
 Rechne in einem eigenen Programm, nicht im Modul: Stürzt eine Bibliothek ab oder geht der Speicher aus, läuft das Modul weiter. Als
 Kind des Moduls gelten für das Programm dieselben [Grenzen](#schutz). Zwischendateien gehören nach `TOOLBOX_TEMP` und zählen als
-Arbeitsspeicher.
+Arbeitsspeicher. Lösche sie gleich nach der Aufgabe. Stürzt das Modul ab, räumt der Kern sofort nur die Ordner des SDK weg, alles andere
+erst beim nächsten Start.
 
 **Mit dem SDK** macht das `IHeavyWork`:
 
