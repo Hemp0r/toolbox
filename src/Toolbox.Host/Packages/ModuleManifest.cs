@@ -116,15 +116,19 @@ public sealed partial record ModuleManifest
         .Where(download => download.Os == ServerOs && download.Arch == InstalledModules.Arch);
 
     /// <summary>
-    /// Rechte, die <paramref name="before"/> noch nicht hatte. "public" auch dann, wenn nur ein Weg dazukommt: Bestätigt hat der
+    /// Rechte, die <paramref name="before"/> noch nicht hatte. "public" auch dann, wenn nur ein Weg dazukommt oder mehr annimmt: Bestätigt hat der
     /// Admin die Wege, die er gesehen hat.
     /// </summary>
     internal IEnumerable<string> NewRights(ModuleManifest? before)
         => Rights.Where(right => before?.Rights.Contains(right) != true || right == "public" && NewPublic(before).Any());
 
-    /// <summary>Wege ohne Anmeldung, die <paramref name="before"/> noch nicht hatte. Die Namen der Platzhalter zählen nicht.</summary>
+    /// <summary>
+    /// Wege ohne Anmeldung, die <paramref name="before"/> noch nicht oder nur mit einer niedrigeren Grenze hatte. Die Namen der
+    /// Platzhalter zählen nicht.
+    /// </summary>
     internal IEnumerable<PublicRoute> NewPublic(ModuleManifest? before)
-        => Public.ExceptBy((before?.Public ?? []).Select(route => (route.Method, route.Shape)), route => (route.Method, route.Shape));
+        => Public.Where(route => before?.Public.Any(known => known.Method == route.Method && known.Shape == route.Shape
+            && known.MaxBytes >= route.MaxBytes) != true);
 
     /// <summary>Downloads, die <paramref name="before"/> noch nicht hatte, auch solche mit neuem Inhalt.</summary>
     internal IEnumerable<ModuleDownload> NewDownloads(ModuleManifest? before) => OwnDownloads.Except(before?.Downloads ?? []);

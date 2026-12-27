@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Mime;
 using System.Text;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Primitives;
 using Toolbox.Abstractions;
@@ -94,11 +95,15 @@ public static class PublicSite
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; "
         + "form-action 'none'; frame-ancestors 'none'";
 
+    /// <summary>So lange darf ein ganzer Body brauchen, egal wie viel davon schon da ist.</summary>
+    private static readonly TimeSpan BodyWithin = TimeSpan.FromSeconds(30);
+
     public static IServiceCollection AddToolboxShare(this IServiceCollection services, ShareSettings settings)
         => services
             .AddSingleton(settings)
             .AddSingleton<PublicLimiter>()
             .AddSingleton<PublicForwarder>()
+            .AddSingleton<PublicBodies>()
             .AddScoped<IPublicAccess, PublicAccess>();
 
     public static void MapShareEndpoints(this IEndpointRouteBuilder app)
@@ -169,6 +174,8 @@ public static class PublicSite
         // Auch 405: Die Antwort verriete sonst, dass es den Weg gibt.
         if (response.StatusCode is StatusCodes.Status404NotFound or StatusCodes.Status405MethodNotAllowed)
             await WritePageAsync(response, StatusCodes.Status404NotFound, T($"This link does not exist, or no longer exists."));
+        else if (response.StatusCode == StatusCodes.Status408RequestTimeout)
+            await WritePageAsync(response, response.StatusCode, T($"The request took too long."));
         else if (response.StatusCode == StatusCodes.Status413PayloadTooLarge)
             await WritePageAsync(response, response.StatusCode, T($"The request is too large."));
         else if (response.StatusCode == StatusCodes.Status429TooManyRequests)
@@ -205,35 +212,48 @@ public static class PublicSite
             return;
         }
 
-        // Gleich ganz gelesen gilt die Grenze immer, auch ohne Längenangabe und egal, was eine Route selbst einstellt.
-        var max = endpoint.Metadata.GetMetadata<PublicModuleRoute>()?.Way.MaxBytes ?? PublicRoute.DefaultMaxBytes;
-        var tooLarge = context.Request.ContentLength > max;
-        // Wächst mit dem, was wirklich kommt: Sonst belegte jede leere Anfrage gleich so viel, wie die Route erlaubt.
-        var body = new MemoryStream();
-        try
+        // Ein Link kommt ohne Body. So geht er auch dann auf, wenn für Bodys gerade kein Platz ist.
+        if (context.Features.Get<IHttpRequestBodyDetectionFeature>() is { CanHaveBody: false })
         {
-            var chunk = new byte[4096];
-            int read;
-            while (!tooLarge && (read = await context.Request.Body.ReadAsync(chunk, context.RequestAborted)) > 0)
-            {
-                body.Write(chunk, 0, read);
-                tooLarge = body.Length > max;
-            }
-        }
-        catch (BadHttpRequestException ex)
-        {
-            // Kaputt oder zu langsam geschickt. Als Ausnahme stünde das als Fehler im Log, und das könnte jeder füllen.
-            context.Response.StatusCode = ex.StatusCode;
+            context.Request.Body = Stream.Null;
+            await next(context);
             return;
         }
-        if (tooLarge)
+
+        // Gleich ganz gelesen gilt die Grenze immer, auch ohne Längenangabe und egal, was eine Route selbst einstellt.
+        var max = endpoint.Metadata.GetMetadata<PublicModuleRoute>()?.Way.MaxBytes ?? PublicRoute.DefaultMaxBytes;
+        if (context.Request.ContentLength > max)
         {
             context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
             return;
         }
-        body.Position = 0;
-        context.Request.Body = body;
+        using var body = context.RequestServices.GetRequiredService<PublicBodies>().Create(max);
+        if (await TryReadAsync(context, body) is { } status)
+        {
+            context.Response.StatusCode = status;
+            // Der Rest des Bodys steckt noch in der Leitung. Kestrel verwirft ihn einige Sekunden lang, ohne ihn zu behalten.
+            context.Response.Headers.Connection = "close";
+            return;
+        }
+        context.Request.Body = body.Open();
         await next(context);
+    }
+
+    private static async Task<int?> TryReadAsync(HttpContext context, PublicBody body)
+    {
+        // Kestrel trennt nur, wer im Durchschnitt zu langsam ist. Wer fast alles sofort schickt und dann schweigt, bliebe sonst lange.
+        using var limit = new CancellationTokenSource(BodyWithin, context.RequestServices.GetRequiredService<TimeProvider>());
+        // Nicht über das Token: Danach gälte der Body für Kestrel noch als gelesen, und es schriebe jedes Mal einen Fehler ins Log.
+        using var ending = limit.Token.Register(context.Request.BodyReader.CancelPendingRead);
+        try
+        {
+            return await body.ReadAsync(context.Request.BodyReader, context.RequestAborted);
+        }
+        catch (BadHttpRequestException ex)
+        {
+            // Kaputt oder zu langsam geschickt. Als Ausnahme stünde das als Fehler im Log, und das könnte jeder füllen.
+            return ex.StatusCode;
+        }
     }
 
     // Ohne Verweis auf die Toolbox: Wer hier landet, soll nicht erfahren, was dahinter steht.
@@ -253,7 +273,11 @@ public static class PublicSite
             </html>
 
             """);
+        var close = response.Headers.Connection;
         response.Clear();
+        response.Headers.Connection = close;
+        if (status == StatusCodes.Status503ServiceUnavailable)
+            response.Headers.RetryAfter = "30";
         response.StatusCode = status;
         response.ContentType = $"{MediaTypeNames.Text.Html}; charset=utf-8";
         response.ContentLength = page.Length;

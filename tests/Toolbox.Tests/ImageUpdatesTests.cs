@@ -63,6 +63,7 @@ public sealed class ImageUpdatesTests : IDisposable
     [InlineData("public")]
     [InlineData("new way")]
     [InlineData("new method")]
+    [InlineData("new limit")]
     [InlineData("skipped")]
     [InlineData("older")]
     [InlineData("uploaded")]
@@ -76,7 +77,7 @@ public sealed class ImageUpdatesTests : IDisposable
             {
                 json.Remove("cleanupHours");
                 if (why.StartsWith("new "))
-                    PublicPackage.Set(json, "GET /s/{key}");
+                    PublicPackage.Set(json, "GET /s/{key}", "POST /hook 5000");
             });
         var state = PackageState.Read(Folder)!;
         if (why == "skipped")
@@ -97,8 +98,8 @@ public sealed class ImageUpdatesTests : IDisposable
             {
                 if (why == "rights")
                     json["rights"] = new JsonArray("network");
-                if (why is "public" or "new way" or "new method")
-                    PublicPackage.Set(json, "GET /s/{key}", why == "new method" ? "POST /s/{key}" : "GET /neu");
+                if (why is "public" or "new way" or "new method" or "new limit")
+                    PublicPackage.Set(json, "GET /s/{key}", why switch { "new method" => "POST /s/{key}", "new limit" => "POST /hook 5001", _ => "GET /neu" });
                 if (why == "downloads")
                     json["downloads"] = new JsonArray(new JsonObject
                     {
@@ -123,9 +124,9 @@ public sealed class ImageUpdatesTests : IDisposable
         TestPackages.Install(_factory.ModulesDirectory, "probe", manifest: json =>
         {
             json.Remove("cleanupHours");
-            PublicPackage.Set(json, "GET /s/{key}", "GET /weg");
+            PublicPackage.Set(json, "GET /s/{key}", "GET /weg", "POST /hook 5000", "POST /gleich 5000");
         });
-        Add("1.1.0", manifest: json => PublicPackage.Set(json, "GET /s/{id}"));
+        Add("1.1.0", manifest: json => PublicPackage.Set(json, "GET /s/{id}", "POST /hook 4999", "POST /gleich 5000"));
         Assert.Equal("1.1.0", await VersionAfterUpdates());
     }
 

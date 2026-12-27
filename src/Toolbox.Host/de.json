@@ -144,6 +144,7 @@
   "The request failed. The log states the reason.": "Die Abfrage scheiterte, der Grund steht im Log.",
   "The request is too large, 30 MB are allowed.": "Die Anfrage ist zu groß, erlaubt sind 30 MB.",
   "The request is too large.": "Die Anfrage ist zu groß.",
+  "The request took too long.": "Die Anfrage hat zu lange gedauert.",
   "The result is too large, {0} MB are allowed.": "Das Ergebnis ist zu groß, erlaubt sind {0} MB.",
   "The setting Share__Url is missing for this.": "Dafür fehlt die Einstellung Share__Url.",
   "The setting \"{0}\" must be a whole number from {1} to {2}, not \"{3}\".": "Die Einstellung \"{0}\" muss eine ganze Zahl von {1} bis {2} sein, nicht \"{3}\".",

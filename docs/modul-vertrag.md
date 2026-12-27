@@ -190,7 +190,7 @@ jeden Weg:
 
 Diese Wege gibt es nur unter der Adresse aus [`Share__Url`](authelia.md#öffentliche-links), ohne die ID des Moduls, also
 `https://link.example.com/s/abc`. Unter der normalen Adresse der Toolbox gibt es sie nicht. Vor dem Installieren sieht der Admin jeden Weg, und
-bringt ein Update einen neuen mit, fragt die Toolbox erneut.
+bringt ein Update einen neuen oder ein höheres `maxBytes` mit, fragt die Toolbox erneut.
 
 - **Jeder Weg gehört einem Modul.** Namen von Platzhaltern und die Methode zählen dabei nicht: `/s/{key}` und `/s/{id}` sind
   derselbe. Hat ihn schon ein anderes Modul, lässt sich dieses nicht installieren. Feste Teile gehen vor Platzhalter, `/s` und
@@ -200,10 +200,14 @@ bringt ein Update einen neuen mit, fragt die Toolbox erneut.
 - **Kopfzeilen:** vom Kern `Toolbox-Secret`, `Toolbox-Caller: public` und `Toolbox-Blocked-Users`, die IDs aller gesperrten Nutzer
   mit Komma getrennt, leer ohne gesperrte. Vom Besucher nur `Accept`, `Accept-Language`, `Content-Type`, `If-None-Match`,
   `If-Modified-Since`, `Range` und `User-Agent`. Einen Nutzer gibt es nicht.
+- **Lange Kopfzeile:** `Toolbox-Blocked-Users` braucht 37 Zeichen je gesperrtem Nutzer. Ein Modul muss 5.000 aushalten, also
+  Kopfzeilen von zusammen mindestens 200 KB. Viele Webserver nehmen von sich aus nur 8 bis 32 KB an. Das SDK für C# ist auf 256 KB eingestellt.
 - **Prüfen:** Unter `/public/` nimmt das Modul nur `Toolbox-Caller: public` an und `public` nur dort, sonst antwortet es mit 403.
   Gehört ein Eintrag jemandem aus `Toolbox-Blocked-Users`, gibt es ihn nicht. Das SDK für C# erledigt das erste selbst, das zweite
   beantwortet `IsActiveAsync`.
-- **Body:** nur bei `POST`, höchstens `maxBytes`. Der Kern liest ihn ganz, bevor er das Modul fragt.
+- **Body:** nur bei `POST`, höchstens `maxBytes`. Der Kern liest ihn ganz, bevor er das Modul fragt. Ist er nach 30
+  Sekunden nicht da, antwortet er mit 408. Alle Bodys, die er gerade hält, belegen zusammen höchstens 16 MB. Ist kein Platz mehr,
+  bekommt der Besucher sofort 503 mit `Retry-After`. Wer an so einen Weg meldet, sollte es also später noch einmal versuchen.
 - **Antwort:** Das Modul hat 30 Sekunden bis zum Anfang. Es gelten dieselben Kopfzeilen wie bei [Anfragen](#anfragen). `no-store`,
   `noindex` und die Content Security Policy setzt der Kern: Eine Seite darf nur Skripte, Stile und Daten von derselben Adresse
   laden, keine Bilder und Formulare.

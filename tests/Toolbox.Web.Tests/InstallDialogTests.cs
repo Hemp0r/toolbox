@@ -37,6 +37,8 @@ public sealed class InstallDialogTests : WebTest
 
     private static string Flat(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    private static readonly PublicWay[] Ways = [new("GET", "/s/{key}", 4096), new("POST", "/hook/{key}", 262_144)];
+
     private static IEnumerable<string> RightsIn(IRenderedComponent<InstallDialog> dialog)
         => dialog.Find("dd").Children.Select(line => line.TextContent);
 
@@ -71,13 +73,14 @@ public sealed class InstallDialogTests : WebTest
     [Fact]
     public void Public_ways_are_listed_before_installing()
     {
-        var package = Package with { Rights = ["network", "public"], NewRights = ["network", "public"], Public = ["GET /s/{key}", "POST /hook/{key}"], NewPublic = ["GET /s/{key}", "POST /hook/{key}"] };
+        var package = Package with { Rights = ["network", "public"], NewRights = ["network", "public"], Public = Ways, NewPublic = Ways };
         var dialog = Open(package);
 
-        Assert.Equal(["Verbindungen ins Netz", "Ohne Anmeldung erreichbar", "GET /s/{key}", "POST /hook/{key}"], RightsIn(dialog));
+        Assert.Equal(["Verbindungen ins Netz", "Ohne Anmeldung erreichbar", "GET /s/{key}", "POST /hook/{key}, bis 262,1 KB"], RightsIn(dialog));
         Assert.Equal(["GET /s/{key}", "POST /hook/{key}"], dialog.FindAll("dl bdi").Select(b => b.TextContent).Where(t => t.Contains('/')));
         Speak("en");
         Assert.Contains("Can be reached without signing in", Open(package).Markup);
+        Assert.Contains("POST /hook/{key}, up to 262.1 KB", RightsIn(Open(package)));
     }
 
     /// <summary>Beim Update zählt nur, was dazukommt.</summary>
@@ -86,11 +89,12 @@ public sealed class InstallDialogTests : WebTest
     {
         var dialog = Open(Package with
         {
-            Installed = "1.3.0", Rights = ["network", "public"], NewRights = ["public"], Public = ["GET /s/{key}", "GET /neu"], NewPublic = ["GET /neu"],
+            Installed = "1.3.0", Rights = ["network", "public"], NewRights = ["public"], Public = [new("GET", "/s/{key}", 4096), new("GET", "/neu", 4096), new("POST", "/hook", 1_000_000)],
+            NewPublic = [new("GET", "/neu", 4096), new("POST", "/hook", 1_000_000)],
         });
 
         Assert.Equal("Neue Rechte", dialog.Find("dt").TextContent);
-        Assert.Equal(["Ohne Anmeldung erreichbar", "GET /neu"], RightsIn(dialog));
+        Assert.Equal(["Ohne Anmeldung erreichbar", "GET /neu", "POST /hook, bis 1 MB"], RightsIn(dialog));
         Assert.DoesNotContain("/s/{key}", dialog.Markup);
     }
 

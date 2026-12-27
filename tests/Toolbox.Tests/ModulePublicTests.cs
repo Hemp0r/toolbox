@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using Toolbox.Abstractions;
+using Toolbox.Host.Data;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
@@ -193,6 +194,20 @@ public sealed class ModulePublicTests : IDisposable
         await SetDisabled(false, "berta");
         Assert.Equal("da", await (await Send("GET", $"/von/{berta}")).Content.ReadAsStringAsync(Ct));
         Assert.Equal(starts, _factory.ModuleStarts);
+    }
+
+    /// <summary>Die Liste reist in einer Kopfzeile. Passte sie nicht hinein, wäre mit vielen Gesperrten alles Öffentliche weg.</summary>
+    [Fact]
+    public async Task Thousands_of_blocked_users_still_fit()
+    {
+        await _factory.CreateSessionClient("anna");
+        await _factory.WithDatabase(async db =>
+        {
+            for (var i = 0; i < 5000; i++)
+                db.Users.Add(new User { Issuer = "https://auth.example.com", Subject = $"weg{i}", Name = $"weg{i}", Disabled = true });
+            await db.SaveChangesAsync(Ct);
+        });
+        Assert.Equal(5000, (await View(await Send("GET", "/s/abc"))).Headers["Toolbox-Blocked-Users"].Split(',').Length);
     }
 
     [Theory]

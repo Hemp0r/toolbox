@@ -39,6 +39,8 @@ public static class ModuleHost
         {
             kestrel.AddServerHeader = false;
             kestrel.Limits.MaxRequestBodySize = ModuleProtocol.MaxBodyBytes;
+            // Toolbox-Blocked-Users nennt alle gesperrten Nutzer, je 37 Zeichen. Das reicht für über 6.000.
+            kestrel.Limits.MaxRequestHeadersTotalSize = 256 * 1024;
             kestrel.ListenUnixSocket(settings.Socket);
         });
         // Der Kern wartet 10 Sekunden, dann beendet er das Modul hart.
