@@ -33,6 +33,12 @@ public sealed partial class LanguageTests(Browsers browsers) : BrowserTest(brows
     [InlineData(Browsers.WebKit, "fr-FR", "en", "New token", "Files")]
     [InlineData(Browsers.Chromium, "fr-FR,en-GB,de", "en-GB", "New token", "Files")]
     [InlineData(Browsers.WebKit, "fr-FR,en-GB,de", "en-GB", "New token", "Files")]
+    // Wer sein System anders einstellt als sein Land, schickt auch seltene Paare.
+    [InlineData(Browsers.Chromium, "de-US", "de-US", "Neues Token", "Dateien")]
+    [InlineData(Browsers.WebKit, "de-US", "de-US", "Neues Token", "Dateien")]
+    [InlineData(Browsers.Chromium, "en-PL", "en-PL", "New token", "Files")]
+    [InlineData(Browsers.WebKit, "en-PL", "en-PL", "New token", "Files")]
+    [InlineData(Browsers.Chromium, "en-XX", "en-XX", "New token", "Files")]
     public async Task Page_follows_the_first_supported_language(
         string browser, string wanted, string language, string heading, string area)
     {

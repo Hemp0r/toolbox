@@ -69,6 +69,21 @@ public class RequestLanguageTests
         Assert.DoesNotContain(toolbox.LogMessages, line => line.Contains("Die Daten"));
     }
 
+    /// <summary>Wer das Modul weckt, bestimmt nicht die Sprache im Log.</summary>
+    [Fact]
+    public async Task Failed_start_is_logged_in_English()
+    {
+        using var toolbox = new ToolboxFactory { Packages = ["probe"], ReplaceProcess = (_, _) => new ModuleInstallerTests.Ended(1) };
+        var client = await toolbox.CreateAdminClient("anna");
+        client.DefaultRequestHeaders.AcceptLanguage.Clear();
+        client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("de");
+
+        await client.GetAsync("/api/probe/ping", Ct);
+
+        var line = toolbox.LogMessages.First(line => line.Contains("does not start"));
+        Assert.Contains("ended with code 1", line);
+    }
+
     [Fact]
     public async Task Broken_module_is_explained_in_both_languages()
     {

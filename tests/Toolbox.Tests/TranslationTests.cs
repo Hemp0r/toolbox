@@ -61,6 +61,17 @@ public partial class TranslationTests
         => Assert.Empty(Files(Path.Combine(Source, project)).SelectMany(Literals).Where(text => German().IsMatch(text.Key))
             .Select(text => $"{text.Place}: {text.Key}"));
 
+    /// <summary>In Skripten steht Deutsch nur als zweiter Wert von "say", hinter der Frage nach der Sprache und in texte.js.</summary>
+    [Fact]
+    public void No_German_is_left_in_the_scripts()
+    {
+        var scripts = Directory.GetFiles(Source, "*.js", SearchOption.AllDirectories)
+            .Where(file => IsSource(file) && Path.GetFileName(file) != "texte.js" && !file.Contains("/lib/")).ToList();
+        Assert.Contains(scripts, file => Path.GetFileName(file) == "frame.js");
+        Assert.Empty(scripts.SelectMany(file => ScriptText().Matches(Translated().Replace(ScriptComment().Replace(File.ReadAllText(file), ""), ""))
+            .Where(text => German().IsMatch(text.Value)).Select(text => $"{Path.GetFileName(file)}: {text.Value}")));
+    }
+
     private static Dictionary<string, string> Read(string folder)
         => JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(folder, "de.json")))!;
 
@@ -133,6 +144,15 @@ public partial class TranslationTests
 
     [GeneratedRegex(@"\{l:T '(?<text>[^']*)'\}|^@attribute \[ToolPage\(""\w*"", ""(?<text>[^""]*)""", RegexOptions.Multiline)]
     private static partial Regex Markup();
+
+    [GeneratedRegex(@"^\s*//[^\n]*|/\*.*?\*/", RegexOptions.Multiline | RegexOptions.Singleline)]
+    private static partial Regex ScriptComment();
+
+    [GeneratedRegex(@"\bsay\(\s*('[^']*'|`[^`]*`),\s*('[^']*'|`[^`]*`)\)|=== 'de' \? (\{[^}]*\}|'[^']*')")]
+    private static partial Regex Translated();
+
+    [GeneratedRegex("'[^'\n]*'|`[^`]*`|\"[^\"\n]*\"")]
+    private static partial Regex ScriptText();
 
     [GeneratedRegex(@"\{(\d+)")]
     private static partial Regex Placeholder();

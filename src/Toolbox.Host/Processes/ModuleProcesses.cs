@@ -384,6 +384,7 @@ public sealed class ModuleProcesses(
     /// <summary>Wirft nie, den Grund hält <see cref="Slot.Error"/> fest.</summary>
     private async Task<StartResult> StartAsync(Slot slot, InstalledModule module, CancellationTokenSource cancel)
     {
+        Languages.UseEnglish();
         RunningModule? run = null;
         Text? error = null;
         try

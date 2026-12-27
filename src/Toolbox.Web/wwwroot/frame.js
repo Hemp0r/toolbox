@@ -205,7 +205,7 @@ export function attach(iframe, blazor, page) {
             }
         const seconds = Number(header('Retry-After') ?? NaN);
         return new Refusal(
-            status, typeof detail === 'string' ? detail : `Das Modul antwortet mit ${status}.`,
+            status, typeof detail === 'string' ? detail : toolbox.say(`The module answers with ${status}.`, `Das Modul antwortet mit ${status}.`),
             Number.isFinite(seconds) ? seconds : undefined);
     }
 
@@ -253,7 +253,8 @@ export function attach(iframe, blazor, page) {
 
     async function stream(args, signal, _, id) {
         if (streams.size >= MAX_STREAMS)
-            throw new Refusal(429, `Höchstens ${MAX_STREAMS} fortlaufende Antworten zugleich.`);
+            throw new Refusal(429, toolbox.say(`At most ${MAX_STREAMS} streamed answers at the same time.`,
+                `Höchstens ${MAX_STREAMS} fortlaufende Antworten zugleich.`));
         streams.set(id, null);
         const end = () => streams.delete(id);
         signal.addEventListener('abort', end);
@@ -370,7 +371,8 @@ export function attach(iframe, blazor, page) {
 
     async function register({ id, name }) {
         if (!actions.has(id) && actions.size >= MAX_ACTIONS)
-            throw new Refusal(400, `Ein Modul darf höchstens ${MAX_ACTIONS} Aktionen anbieten.`);
+            throw new Refusal(400, toolbox.say(`A module may offer at most ${MAX_ACTIONS} actions.`,
+                `Ein Modul darf höchstens ${MAX_ACTIONS} Aktionen anbieten.`));
         actions.set(id, name.trim());
         await showActions();
     }
