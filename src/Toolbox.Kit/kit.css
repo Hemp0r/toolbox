@@ -25,7 +25,7 @@ a { color: var(--kit-accent); }
     border: 1px solid var(--kit-line); border-radius: 8px; background: var(--kit-surface); color: var(--kit-text);
     font: inherit; font-weight: 500; text-decoration: none; cursor: pointer;
 }
-.kit-button:disabled { opacity: .6; cursor: default; }
+.kit-button:is(:disabled, [aria-disabled=true]) { opacity: .6; cursor: default; }
 .kit-button.primary { padding: 0 20px; border-color: var(--kit-accent); background: var(--kit-accent); color: var(--kit-surface); font-weight: 600; }
 .kit-button.danger { border-color: var(--kit-danger); color: var(--kit-danger); }
 .kit-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -37,6 +37,17 @@ a { color: var(--kit-accent); }
     background: var(--kit-surface); color: var(--kit-text); font: inherit; font-size: 16px;
 }
 .kit-field > textarea { padding: 12px; resize: vertical; }
+
+/* Radioknöpfe und Haken, als <fieldset>. */
+.kit-choice { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 0 20px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.kit-choice > legend { padding: 0; color: var(--kit-muted); font-size: 14px; }
+.kit-choice > label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.kit-choice > label > input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--kit-accent); }
+.kit-choice:disabled > label { color: var(--kit-muted); }
+.kit-choice > .kit-note { flex-basis: 100%; }
+.kit-note { color: var(--kit-muted); font-size: 14px; }
+/* Unsichtbar, aber anders als mit "display: none" für Vorleser da. Auch als Überschrift einer Auswahl. */
+.kit-reader.kit-reader { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .kit-list { margin: 0; padding: 0; border: 1px solid var(--kit-line); border-radius: 10px; background: var(--kit-surface); list-style: none; }
 /* Sonst zeigt sie beim Laden einen Strich. */

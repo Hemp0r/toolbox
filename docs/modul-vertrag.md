@@ -320,8 +320,27 @@ Seite liegen:
 | `confirmButton(name, frage, lauf, { describedBy })` | fragt vorher nach |
 | `tabs([{ path, label }], { label })` | Reiter für die Unterseiten. Der aktive folgt `navigate` |
 | `dropZone({ label, hint, accept, multiple, paste, onFiles })` | Dateien auswählen, hineinziehen oder einfügen |
-| `progress(label)` | ein Fortschrittsbalken: `{ element, set(fertig, gesamt), finish(text) }` |
+| `progress(label)` | ein Fortschrittsbalken: `{ element, set(fertig, gesamt), wait(), finish(text) }` |
 | `size(bytes)` | `1.5 KB`, auf Deutsch `1,5 KB` |
+
+| Klasse | |
+|---|---|
+| `kit-button`, dazu `primary` oder `danger` | Knopf. `disabled` und `aria-disabled="true"` sehen gleich aus |
+| `kit-buttons` | mehrere Knöpfe nebeneinander |
+| `kit-form`, `kit-field` | Formular, und darin ein `<label>` mit Eingabefeld |
+| `kit-choice` | `<fieldset>` mit Radioknöpfen oder Haken, jeder in seinem `<label>` |
+| `kit-list`, `kit-text` | Liste, und darin der Text, der den Platz bekommt |
+| `kit-note` | kleiner grauer Text, in `kit-choice` als Erklärung darunter |
+| `kit-reader` | nur für Vorleser, etwa ein `<legend>`, den man nicht zu sehen braucht |
+
+```html
+<fieldset class="kit-choice">
+  <legend>Target format</legend>
+  <label><input type="radio" name="format" checked aria-describedby="keep">As before</label>
+  <label><input type="radio" name="format">JPEG</label>
+  <span class="kit-note" id="keep">“As before” leaves JPEG, PNG and WebP as they are.</span>
+</fieldset>
+```
 
 Reiter, Ablage, Fortschritt und Größe zusammen:
 
@@ -360,6 +379,9 @@ async function upload(file) {
   keine.
 - **Einfügen** gilt für die ganze Seite und geht an die erste sichtbare Ablage. Text in einem Textfeld bleibt, was er ist. `paste: false` schaltet es ab.
 - **`hint`** darf auch ein Element sein, dessen Text sich später ändert. Den Knopf der Ablage gibt `zone.querySelector('button')`, etwa für den Fokus.
+- **Arbeitet ein Knopf gerade,** nimm `aria-disabled="true"` und übergeh weitere Klicks im Skript. Mit `disabled` verlöre er den Fokus.
+- **`wait()`** zeigt und meldet „Wartet, eine andere Aufgabe läuft gerade“, für 503 mit `retryAfter`. Der nächste Aufruf von `set` beendet es, `set(0, null)`
+  auch dann, wenn unbekannt ist, wie lange es dauert. Warten und wiederholen muss die Seite selbst.
 - **`set`** geht auch rückwärts, `gesamt` ist `null`, solange es unbekannt ist. Vorgelesen wird in Schritten von 25 %. **`finish`** gehört
   immer ans Ende, auch nach Fehler und Abbruch: Es ersetzt den Balken durch den Text und liest ihn vor. Danach ändert sich nichts mehr, ein neuer Versuch nimmt
   einen neuen Balken.

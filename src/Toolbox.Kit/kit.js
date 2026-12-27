@@ -7,10 +7,12 @@ const texts = sdk.language === 'de' ? {
     textToCopy: 'Text zum Kopieren', cancel: 'Abbrechen',
     byte: 'Byte', bytes: 'Byte', percent: value => `${value} %`,
     noFolders: 'Ordner gehen hier nicht. Nimm stattdessen die Dateien darin.', wrongType: 'Das passt hier nicht:',
+    waiting: 'Wartet, eine andere Aufgabe läuft gerade',
 } : {
     failed: 'That did not work.', copy: 'Copy', copied: 'Copied', copyAgain: 'Copy again', textToCopy: 'Text to copy', cancel: 'Cancel',
     byte: 'byte', bytes: 'bytes', percent: value => `${value}%`,
     noFolders: 'Folders do not work here. Choose the files in them instead.', wrongType: 'This does not fit here:',
+    waiting: 'Waiting, another task is running',
 };
 
 /** Baut ein Element. Text bleibt immer Text, "on…" ist eine Funktion, null und false fallen weg. */
@@ -184,7 +186,8 @@ export function tabs(entries, { label }) {
 }
 
 /**
- * Ein Fortschrittsbalken mit Text. set(done, total) geht auch rückwärts, total null heißt: unbekannt. finish(text) ersetzt den Balken durch
+ * Ein Fortschrittsbalken mit Text. set(done, total) geht auch rückwärts, total null heißt: unbekannt. wait() sagt, dass gerade eine andere
+ * Aufgabe läuft (503 mit Retry-After), bis zum nächsten set. finish(text) ersetzt den Balken durch
  * den Text, auch nach einem Fehler oder Abbruch. Danach ändert nichts mehr etwas, ein neuer Versuch bekommt einen neuen Balken.
  */
 export function progress(label) {
@@ -193,16 +196,17 @@ export function progress(label) {
     const track = el('div', { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 100 }, fill);
     const element = el('div', { class: 'kit-progress' }, el('div', null, el('bdi', null, label), number), track);
     let finished = false;
+    let waiting = false;
     let announced = 0;
-    return { element, set, finish };
+    return { element, set, wait, finish };
 
     function set(done, total) {
         if (finished)
             return;
+        waiting = false;
+        track.removeAttribute('aria-valuetext');
         if (total === null || total === undefined) {
-            number.textContent = '';
-            fill.style.width = '';
-            track.removeAttribute('aria-valuenow');
+            unknown('');
             return;
         }
         // Abgerundet, damit 100 erst dasteht, wenn wirklich alles da ist.
@@ -217,6 +221,22 @@ export function progress(label) {
             announced = step;
             sdk.announce(`${text}, ${label}`);
         }
+    }
+
+    function wait() {
+        // Jeder neue Versuch meldet es wieder, vorgelesen wird es nur einmal.
+        if (finished || waiting)
+            return;
+        waiting = true;
+        unknown(`: ${texts.waiting}`);
+        track.setAttribute('aria-valuetext', texts.waiting);
+        sdk.announce(`${texts.waiting}, ${label}`);
+    }
+
+    function unknown(text) {
+        number.textContent = text;
+        fill.style.width = '';
+        track.removeAttribute('aria-valuenow');
     }
 
     function finish(text) {

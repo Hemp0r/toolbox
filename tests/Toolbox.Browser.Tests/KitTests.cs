@@ -623,4 +623,90 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         await FitsAsync(frame, ".kit-drop");
         Assert.True(await frame.EvaluateAsync<bool>("zone.querySelector('button').offsetHeight >= 44"));
     }
+
+    /// <summary>Eine Aufgabe, für die der Kern gerade keinen Platz hat: Die Seite wartet, und zwar sichtbar.</summary>
+    [Theory]
+    [InlineData(Browsers.Chromium, "de-DE", "Wartet, eine andere Aufgabe läuft gerade")]
+    [InlineData(Browsers.WebKit, "de-DE", "Wartet, eine andere Aufgabe läuft gerade")]
+    [InlineData(Browsers.Chromium, "en-US", "Waiting, another task is running")]
+    [InlineData(Browsers.WebKit, "en-US", "Waiting, another task is running")]
+    public async Task Progress_can_wait(string browser, string language, string text)
+    {
+        Language = language;
+        var frame = await OpenKitAsync(browser);
+        await ListenAsync(frame);
+        // Bei jedem neuen Versuch noch einmal gemeldet, vorgelesen aber nur einmal.
+        await frame.EvaluateAsync("""
+            () => {
+                window.bar = kit.progress('foto.heic');
+                document.body.append(bar.element);
+                bar.set(50, 100);
+                bar.wait();
+                bar.wait();
+            }
+            """);
+        var track = frame.GetByRole(AriaRole.Progressbar, new() { Name = "foto.heic" });
+        Assert.Equal($"foto.heic: {text}", await frame.EvaluateAsync<string>("bar.element.innerText.trim()"));
+        Assert.Null(await track.GetAttributeAsync("aria-valuenow"));
+        Assert.Equal(text, await track.GetAttributeAsync("aria-valuetext"));
+
+        // Dran: Der Hinweis ist weg, auch wenn unbekannt ist, wie lange es dauert.
+        await frame.EvaluateAsync("bar.set(0, null)");
+        Assert.Equal("foto.heic", await frame.EvaluateAsync<string>("bar.element.innerText.trim()"));
+        Assert.Null(await track.GetAttributeAsync("aria-valuetext"));
+        await frame.EvaluateAsync("() => { bar.wait(); bar.finish('Abgebrochen'); bar.wait(); }");
+        Assert.Equal("Abgebrochen", await frame.EvaluateAsync<string>("bar.element.innerText.trim()"));
+        Assert.Equal([$"{text}, foto.heic", $"{text}, foto.heic", "Abgebrochen"], (await frame.EvaluateAsync<string[]>("said"))[^3..]);
+    }
+
+    private static Task ShowFormAsync(IFrame frame) => frame.EvaluateAsync("""
+        () => {
+            const { el } = kit;
+            const choice = (type, name, ...labels) => labels.map((label, i) => el('label', null, el('input', { type, name, checked: i === 0 }), label));
+            document.body.replaceChildren(el('main', { id: 'form' },
+                el('fieldset', { class: 'kit-choice', id: 'offen' }, el('legend', null, 'Zielformat'), choice('radio', 'format', 'Wie bisher', 'JPEG', 'PNG', 'WebP'),
+                    el('span', { class: 'kit-note' }, '„Wie bisher“ lässt JPEG, PNG und WebP, wie sie sind.')),
+                el('fieldset', { class: 'kit-choice', id: 'zu', disabled: true }, el('legend', { class: 'kit-reader' }, 'Metadaten'), choice('checkbox', 'meta', 'Metadaten entfernen?')),
+                el('button', { type: 'button', class: 'kit-button primary', 'aria-disabled': 'true' }, 'Start')));
+        }
+        """);
+
+    [Theory, InBoth]
+    public async Task Choices_are_easy_to_hit_and_keep_their_names(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowFormAsync(frame);
+
+        // Der Name der zweiten Gruppe steht nur für Vorleser da.
+        await frame.GetByRole(AriaRole.Group, new() { Name = "Metadaten", Exact = true }).WaitForAsync();
+        Assert.Equal("1 1", await frame.EvaluateAsync<string>("(() => { const l = document.querySelector('.kit-reader'); return `${l.offsetWidth} ${l.offsetHeight}`; })()"));
+        Assert.True(await frame.EvaluateAsync<bool>("[...document.querySelectorAll('.kit-choice label')].every(l => l.offsetHeight >= 44 && l.firstChild.offsetWidth === 20)"));
+        // Die Erklärung steht unter der Auswahl, nicht daneben.
+        Assert.True(await frame.EvaluateAsync<bool>("document.querySelector('.kit-note').offsetTop >= document.querySelector('label').offsetTop + 44"));
+        Assert.True(await frame.EvaluateAsync<bool>("getComputedStyle(document.querySelector('#zu label')).color !== getComputedStyle(document.querySelector('#offen label')).color"));
+
+        await frame.GetByText("JPEG", new() { Exact = true }).ClickAsync();
+        // Safari gibt einem Radioknopf beim Klick nicht den Fokus.
+        await frame.GetByRole(AriaRole.Radio, new() { Name = "JPEG" }).PressAsync("ArrowRight");
+        Assert.True(await frame.GetByRole(AriaRole.Radio, new() { Name = "PNG" }).IsCheckedAsync());
+    }
+
+    /// <summary>Mit "disabled" verlöre der Knopf mitten in der Arbeit den Fokus.</summary>
+    [Theory, InBoth]
+    public async Task Busy_button_looks_disabled_and_keeps_the_focus(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowFormAsync(frame);
+        await frame.GetByRole(AriaRole.Button, new() { Name = "Start" }).FocusAsync();
+        Assert.Equal("Start 0.6 default", await frame.EvaluateAsync<string>(
+            "(() => { const e = document.activeElement, s = getComputedStyle(e); return `${e.textContent} ${s.opacity} ${s.cursor}`; })()"));
+    }
+
+    [Theory, InBoth]
+    public async Task Choices_fit_on_a_phone(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowFormAsync(frame);
+        await FitsAsync(frame, ".kit-choice");
+    }
 }
