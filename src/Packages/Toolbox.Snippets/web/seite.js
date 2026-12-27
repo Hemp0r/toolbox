@@ -1,7 +1,10 @@
 import { announce, api, draft } from './_toolbox/v1/sdk.js';
 import { el } from './kit/kit.js';
 import { merge, preview, sorted } from './liste.js';
+import { t, translatePage } from './texte.js';
 import { createRow, failure } from './zeile.js';
+
+translatePage();
 
 const STEP = 50;
 // So viele gibt die API höchstens auf einmal her.
@@ -70,7 +73,7 @@ async function save() {
         if (field.value === text)
             setText('');
         changes++;
-        announce('Gespeichert');
+        announce(t('Saved'));
         if (items === null) {
             await load();
             return;
@@ -109,7 +112,7 @@ const page = {
         changes++;
         items = items.filter(item => item.id !== id);
         render();
-        announce('Gelöscht');
+        announce(t('Deleted'));
         if (lost)
             box.focus({ preventScroll: true });
     },
@@ -118,7 +121,7 @@ const page = {
 document.getElementById('weitere').addEventListener('click', () => {
     shown += STEP;
     render();
-    announce(`${Math.min(shown, items.length)} von ${items.length} Snippets sichtbar`);
+    announce(t('{0} of {1} snippets visible', Math.min(shown, items.length), items.length));
     if (more.hidden)
         box.focus({ preventScroll: true });
 });
@@ -169,8 +172,8 @@ async function read() {
     keepPlace(render);
 }
 
-// Immer alle, höchstens 1000 Vorschauen: Die API sortiert nur nach Alter, und Angepinnte sind meist die ältesten. "Mehr
-// laden" zeigt nur mehr davon.
+// Immer alle, höchstens 1000 Vorschauen: Die API sortiert nur nach Alter, und Angepinnte sind meist die ältesten. "Load
+// more" zeigt nur mehr davon.
 async function readAll() {
     const all = [];
     let answer;
@@ -200,7 +203,7 @@ function render() {
     arrange(visible);
     more.hidden = items.length <= shown;
     status.replaceChildren(...items.length === 0
-        ? [el('p', { class: 'leer' }, 'Noch keine Snippets. Füg oben einen Text ein und speichere ihn.')] : []);
+        ? [el('p', { class: 'leer' }, t('No snippets yet. Paste a text above and save it.'))] : []);
 }
 
 // Die Zeile mit dem Fokus bleibt liegen, und die anderen ordnen sich um sie herum: Beim Verschieben verlöre sie ihn.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using Toolbox.Host.Catalogs;
@@ -41,7 +42,7 @@ public sealed class CatalogIndexTests
         Assert.Equal("Bertas Module", index.Name);
         Assert.Empty(index.Problems);
         var module = Assert.Single(index.Modules);
-        Assert.Equal(("wetter", "Wetter", "Wetter für deinen Ort"), (module.Id, module.Name, module.Description));
+        Assert.Equal(("wetter", "Wetter", "Wetter für deinen Ort"), (module.Id, module.Name.ToString(), module.Description.ToString()));
         Assert.Equal(
             new CatalogVersion(new Version(1, 4, 0), Contract, null, new Uri("https://example.com/wetter-1.4.0.zip"), Hash, 1843200),
             Assert.Single(module.Versions));
@@ -242,5 +243,23 @@ public sealed class CatalogIndexTests
         if (arch is not null)
             json["arch"] = arch;
         return json;
+    }
+
+    [Fact]
+    public void Catalog_shows_the_translated_description()
+    {
+        var good = Module("a");
+        good["translations"] = JsonNode.Parse("""{"de": {"description": "Auf Deutsch"}, "fr": 1}""");
+        var bad = Module("b");
+        bad["translations"] = JsonNode.Parse("""{"de": {"name": 1, "description": "Auf Deutsch"}}""");
+        var strange = Module("c");
+        strange["translations"] = "de";
+
+        var index = Parse(good, bad, strange);
+
+        Assert.Equal(["Auf Deutsch", "Auf Deutsch", "Beschreibung"], index.Modules.Select(m => m.Description.In(CultureInfo.GetCultureInfo("de"))));
+        Assert.All(index.Modules, m => Assert.Equal(("Name", "Beschreibung"),
+            (m.Name.ToString(), m.Description.In(CultureInfo.GetCultureInfo("en")))));
+        Assert.Equal("„b“: die Übersetzung von \"name\" ist ungültig.", Assert.Single(index.Problems).ToString());
     }
 }

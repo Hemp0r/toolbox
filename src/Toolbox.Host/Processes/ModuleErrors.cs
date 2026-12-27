@@ -14,7 +14,7 @@ internal static class ModuleErrors
     public static RejectedException StillStarting(InstalledModule module) => new(
         T($"“{module.Name}” is still starting. Try again in a moment."), StatusCodes.Status503ServiceUnavailable);
 
-    public static RejectedException Updating(string name) => new(
+    public static RejectedException Updating(Text name) => new(
         T($"“{name}” is being updated. Try again in a moment."), StatusCodes.Status503ServiceUnavailable);
 
     /// <summary>Entfernt oder abgeschaltet, während jemand wartete. Sonst antwortet schon die Route so.</summary>

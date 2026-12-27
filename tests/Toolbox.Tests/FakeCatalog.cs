@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -66,7 +67,7 @@ internal sealed class FakeCatalog : IAsyncDisposable
         var entry = new JsonObject
         {
             ["version"] = version,
-            ["contract"] = ContractVersion.Current.ToString(),
+            ["contract"] = ContractOf(zipFile),
             ["url"] = _origin + path,
             ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(content)),
             ["size"] = content.Length,
@@ -80,6 +81,23 @@ internal sealed class FakeCatalog : IAsyncDisposable
                     ["id"] = id, ["name"] = name ?? id, ["description"] = description, ["versions"] = new JsonArray(),
                 });
             module["versions"]!.AsArray().Add(entry);
+        }
+    }
+
+    /// <summary>Snippets braucht mehr als die Testpakete. Kaputte bekommen den kleinsten.</summary>
+    private static string ContractOf(string zipFile)
+    {
+        try
+        {
+            using var zip = ZipFile.OpenRead(zipFile);
+            using var manifest = zip.GetEntry(ModuleManifest.FileName)!.Open();
+            using var content = new MemoryStream();
+            manifest.CopyTo(content);
+            return ModuleManifest.Parse(content.ToArray()).Contract.ToString();
+        }
+        catch (Exception ex) when (ex is InvalidDataException or PackageException)
+        {
+            return "1.0";
         }
     }
 

@@ -7,7 +7,7 @@ namespace Toolbox.Host.Catalogs;
 /// <param name="Version">null, wenn hier keine davon läuft. Dann sagt <paramref name="Note"/>, warum.</param>
 /// <param name="Installed">Die Version, die es ersetzt; null, wenn das Modul nicht installiert ist.</param>
 public sealed record CatalogOffer(
-    string Id, string Name, string Description, string? Version, long Size, string? Installed, Text? Note);
+    string Id, Text Name, Text Description, string? Version, long Size, string? Installed, Text? Note);
 
 /// <param name="Package">Geprüft und bereit zum Bestätigen; null, solange es lädt oder nach einem Fehler.</param>
 public sealed record CatalogLoad(string Id, string Version, long Received, long Size, Text? Error, PackagePreview? Package);
@@ -30,7 +30,7 @@ public sealed class CatalogViews(
         var state = source.State;
         return new CatalogView(
             state.FetchedAt, state.Error, state.Index?.Problems ?? [],
-            [.. Offers().OrderBy(offer => offer.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(offer => offer.Id, StringComparer.Ordinal)],
+            [.. Offers().OrderBy(offer => offer.Name.ToString(), StringComparer.CurrentCultureIgnoreCase).ThenBy(offer => offer.Id, StringComparer.Ordinal)],
             packages.Current is { } load
                 ? new CatalogLoad(load.Id, load.Entry.Version.ToString(), load.Received, load.Entry.Size, load.Error,
                     load.Package is { } package ? views.Preview(package) : null)

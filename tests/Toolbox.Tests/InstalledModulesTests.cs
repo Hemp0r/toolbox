@@ -27,7 +27,7 @@ public sealed class InstalledModulesTests : IDisposable
         TestPackages.Install(Modules, "probe", "upload");
         var module = Assert.Single(Load());
         Assert.Null(module.Error);
-        Assert.Equal(("probe", "Probe", PackageSource.Upload), (module.Id, module.Name, module.Source));
+        Assert.Equal(("probe", "Probe", PackageSource.Upload), (module.Id, module.Name.ToString(), module.Source));
         Assert.Equal(Path.Combine(Modules, "probe", "packages", TestPackages.FolderName), module.PackageFolder);
         Assert.Equal(Path.Combine(Modules, "probe", "packages", TestPackages.FolderName + ".json"), module.DescriptionFile);
         Assert.Equal(Path.Combine(Modules, "probe", "data"), module.DataFolder);
@@ -35,7 +35,7 @@ public sealed class InstalledModulesTests : IDisposable
     }
 
     [Theory]
-    [InlineData("contract", "1.1", "Vertrag 1.1")]
+    [InlineData("contract", "1.2", "Vertrag 1.2")]
     [InlineData("contract", "2.0", "Vertrag 2.0")]
     [InlineData("id", "andere", "andere")]
     [InlineData("version", "1.0.1", "1.0.1")]

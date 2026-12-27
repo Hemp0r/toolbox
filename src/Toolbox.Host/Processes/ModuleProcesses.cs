@@ -203,7 +203,7 @@ public sealed class ModuleProcesses(
             }
             catch (TimeoutException)
             {
-                await run!.RefuseAsync(ModuleErrors.Updating(catalog.Find(slot.ModuleId)?.Installed?.Name ?? slot.ModuleId));
+                await run!.RefuseAsync(ModuleErrors.Updating(catalog.Find(slot.ModuleId)?.Installed?.Name ?? Text.Verbatim(slot.ModuleId)));
             }
 
         Task stop;

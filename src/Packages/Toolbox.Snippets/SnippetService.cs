@@ -29,13 +29,13 @@ internal sealed class SnippetService(SnippetsDbContext db, ICurrentUser user, Ti
         var expiresAt = ToUtc(request.ExpiresAt);
         // Aus JSON kann trotz des Typs auch null ankommen.
         if (string.IsNullOrEmpty(request.Content))
-            throw Invalid("content", "Der Inhalt darf nicht leer sein.");
+            throw Invalid("content", T($"The content must not be empty."));
         var size = Encoding.UTF8.GetByteCount(request.Content);
         if (size > MaxContentBytes)
             throw TooLarge();
         CheckTitle(request.Title);
         if (request.Pinned && expiresAt is not null)
-            throw Invalid("expiresAt", "Angepinnte Snippets laufen nicht ab.");
+            throw Invalid("expiresAt", T($"Pinned snippets do not expire."));
         CheckExpiry(expiresAt, now);
 
         var snippet = new Snippet
@@ -50,8 +50,7 @@ internal sealed class SnippetService(SnippetsDbContext db, ICurrentUser user, Ti
         };
         if (!await TrySaveAsync(snippet, now, ct))
             throw new RejectedException(
-                "Je Nutzer sind höchstens 1.000 Snippets und zusammen 100 MiB Text möglich. "
-                    + "Bitte zuerst alte Snippets löschen.",
+                T($"Each user can have at most 1,000 snippets with 100 MiB of text in total. Please delete old snippets first."),
                 409);
         return ToDto(snippet);
     }
@@ -59,9 +58,9 @@ internal sealed class SnippetService(SnippetsDbContext db, ICurrentUser user, Ti
     public async Task<SnippetPage> ListAsync(int page, int pageSize, CancellationToken ct)
     {
         if (page < 1)
-            throw Invalid("page", "Die erste Seite ist 1.");
+            throw Invalid("page", T($"The first page is 1."));
         if (pageSize is < 1 or > MaxPageSize)
-            throw Invalid("pageSize", $"Erlaubt sind 1 bis {MaxPageSize}.");
+            throw Invalid("pageSize", T($"1 to {MaxPageSize} are allowed."));
 
         var visible = db.VisibleTo(user.Id, Now);
         var total = await visible.CountAsync(ct);
@@ -102,7 +101,7 @@ internal sealed class SnippetService(SnippetsDbContext db, ICurrentUser user, Ti
         var pinned = snippet.ExpiresAt is null;
         var expiresAt = ToUtc(request.ExpiresAt);
         if (expiresAt is not null && (request.Pinned ?? pinned))
-            throw Invalid("expiresAt", "Angepinnte Snippets laufen nicht ab. Zum Befristen pinned=false mitschicken.");
+            throw Invalid("expiresAt", T($"Pinned snippets do not expire. To set an expiry, also send pinned=false."));
         CheckExpiry(expiresAt, now);
 
         if (request.Title is not null)
@@ -124,7 +123,7 @@ internal sealed class SnippetService(SnippetsDbContext db, ICurrentUser user, Ti
             throw RejectedException.NotFound();
     }
 
-    public static RejectedException TooLarge() => new("Ein Snippet darf höchstens 1 MiB Text enthalten.", 413);
+    public static RejectedException TooLarge() => new(T($"A snippet can contain at most 1 MiB of text."), 413);
 
     private async Task<Snippet> FindAsync(Guid id, CancellationToken ct)
         => await db.VisibleTo(user.Id, Now).SingleOrDefaultAsync(s => s.Id == id, ct)
@@ -195,14 +194,14 @@ internal sealed class SnippetService(SnippetsDbContext db, ICurrentUser user, Ti
     private static void CheckTitle(string? title)
     {
         if (title?.Length > MaxTitleLength)
-            throw Invalid("title", $"Erlaubt sind höchstens {MaxTitleLength} Zeichen.");
+            throw Invalid("title", T($"At most {MaxTitleLength} characters are allowed."));
     }
 
     private static void CheckExpiry(DateTime? expiresAt, DateTime now)
     {
         if (expiresAt <= now)
-            throw Invalid("expiresAt", "Der Ablauf muss in der Zukunft liegen.");
+            throw Invalid("expiresAt", T($"The expiry must be in the future."));
     }
 
-    private static RejectedException Invalid(string field, string message) => new(message, field: field);
+    private static RejectedException Invalid(string field, Text message) => new(message, field: field);
 }

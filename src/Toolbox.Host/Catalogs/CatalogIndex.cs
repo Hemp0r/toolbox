@@ -11,7 +11,7 @@ public sealed record CatalogVersion(Version Version, ContractVersion Contract, s
 }
 
 /// <param name="Versions">Absteigend.</param>
-public sealed record CatalogModule(string Id, string Name, string Description, IReadOnlyList<CatalogVersion> Versions)
+public sealed record CatalogModule(string Id, Text Name, Text Description, IReadOnlyList<CatalogVersion> Versions)
 {
     /// <returns>Die höchste, die hier läuft; null, wenn keine passt.</returns>
     public CatalogVersion? Best(ContractVersion contract, string arch)
@@ -111,9 +111,21 @@ public sealed record CatalogIndex(string Name, IReadOnlyList<CatalogModule> Modu
                 versions.Add(version);
         }
         return versions is [] ? null : new CatalogModule(
-            id, name!, description!,
+            id, Translate("name", name!, 40), Translate("description", description!, 200),
             // Bei gleicher Version zuerst die für eine bestimmte Architektur.
             [.. versions.OrderByDescending(version => version.Version).ThenBy(version => version.Arch is null)]);
+
+        // Taugt eine Übersetzung nichts, gilt das Original. Darauf hinweisen genügt.
+        Text Translate(string field, string original, int max)
+        {
+            var german = Field(entry, "translations") is { } all && Field(all, "de") is { } de ? Field(de, field) : null;
+            if (german is null)
+                return Texts.Text.Verbatim(original);
+            if (german is { ValueKind: JsonValueKind.String } value && ModuleManifest.IsText(value.GetString(), max))
+                return Texts.Text.Translated(original, new Dictionary<string, string> { ["de"] = value.GetString()! });
+            problems.Add(T($"“{id}”: the translation of \"{field}\" is invalid."));
+            return Texts.Text.Verbatim(original);
+        }
     }
 
     private static (CatalogVersion? Version, Text? Error) ReadVersion(JsonElement item)

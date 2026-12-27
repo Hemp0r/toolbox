@@ -44,7 +44,7 @@ public static class ModuleDocs
         [
             .. catalog.Entries.Where(entry => usable.Contains(entry.Id)).Select(entry => entry.Installed).OfType<InstalledModule>()
                 .Where(module => module.Error is null && File.Exists(module.ApiFile))
-                .OrderBy(module => module.Name, StringComparer.CurrentCultureIgnoreCase),
+                .OrderBy(module => module.Name.In(Languages.English), StringComparer.CurrentCultureIgnoreCase),
         ];
     }
 }

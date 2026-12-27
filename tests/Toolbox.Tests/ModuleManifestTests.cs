@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using Toolbox.Host.Packages;
@@ -32,8 +33,8 @@ public sealed class ModuleManifestTests
 
         Assert.Equal(new ContractVersion(1, 0), manifest.Contract);
         Assert.Equal("snippets", manifest.Id);
-        Assert.Equal("Snippets", manifest.Name);
-        Assert.Equal("Textschnipsel ablegen und auf anderen Geräten holen", manifest.Description);
+        Assert.Equal("Snippets", manifest.Name.ToString());
+        Assert.Equal("Textschnipsel ablegen und auf anderen Geräten holen", manifest.Description.ToString());
         Assert.Equal(new Version(1, 0, 0), manifest.Version);
         Assert.Null(manifest.Arch);
         Assert.Equal("Toolbox.Snippets.dll", manifest.Run);
@@ -63,7 +64,7 @@ public sealed class ModuleManifestTests
 
         Assert.Equal("arm64", manifest.Arch);
         Assert.True(manifest.Network);
-        Assert.Equal(new ModuleRole("editor", "Bearbeiten", "Darf ändern"), Assert.Single(manifest.Roles));
+        Assert.Equal(new ModuleRole("editor", Texts.Text.Verbatim("Bearbeiten"), Texts.Text.Verbatim("Darf ändern")), Assert.Single(manifest.Roles));
         Assert.Equal(2, manifest.Downloads.Count);
         Assert.Equal(
             new ModuleDownload("qpdf", "amd64", new Uri("https://example.com/a.zip"), Hash, 8_000_000), manifest.Downloads[0]);
@@ -81,7 +82,7 @@ public sealed class ModuleManifestTests
     }
 
     [Theory]
-    [InlineData("1.1")]
+    [InlineData("1.2")]
     [InlineData("2.0")]
     [InlineData("0.9")]
     public void Newer_contract_wins_over_unknown_fields(string contract)
@@ -89,7 +90,7 @@ public sealed class ModuleManifestTests
         var error = Assert.Throws<PackageException>(
             () => Parse(With($$$"""{"contract": "{{{contract}}}", "future": {"a": 1}}""")));
 
-        Assert.Equal($"Das Modul braucht Vertrag {contract}, dieser Kern hat 1.0.", error.Message);
+        Assert.Equal($"Das Modul braucht Vertrag {contract}, dieser Kern hat 1.1.", error.Message);
     }
 
     [Theory]
@@ -248,4 +249,46 @@ public sealed class ModuleManifestTests
     }
 
     private static ModuleManifest Parse(string json) => ModuleManifest.Parse(Encoding.UTF8.GetBytes(json));
+
+    [Fact]
+    public void Partly_translated_module_falls_back_per_field()
+    {
+        var manifest = Parse("""
+            {
+              "contract": "1.1", "id": "qr", "name": "QR codes", "description": "Creates QR codes", "version": "0.1.0", "page": "web/index.html",
+              "roles": [{"id": "admin", "name": "Admin", "description": "May change everything"}, {"id": "guest", "name": "Guest", "description": "May look"}],
+              "translations": {
+                "de": {"description": "Erstellt QR-Codes", "roles": {"admin": {"description": "Darf alles ändern"}}},
+                "fr": {"name": "Codes QR"}
+              }
+            }
+            """);
+
+        Assert.Equal("QR codes", manifest.Name.In(German));
+        Assert.Equal("Erstellt QR-Codes", manifest.Description.In(German));
+        Assert.Equal("Creates QR codes", manifest.Description.In(English));
+        Assert.Equal(("Admin", "Darf alles ändern"), (manifest.Roles[0].Name.In(German), manifest.Roles[0].Description.In(German)));
+        Assert.Equal("May change everything", manifest.Roles[0].Description.In(English));
+        Assert.Equal("May look", manifest.Roles[1].Description.In(German));
+    }
+
+    [Theory]
+    [InlineData("1.0", """{"de": {"name": "QR"}}""", "\"contract\": \"1.1\"")]
+    [InlineData("1.1", """{"de": {"name": ""}}""", "1 bis 40")]
+    [InlineData("1.1", """{"de": null}""", "1 bis 40")]
+    [InlineData("1.1", """{"de": {"title": "QR"}}""", "Feld \"title\"")]
+    [InlineData("1.1", """{"de": {"roles": {"admin": {"name": "Admin"}}}}""", "keine Rolle \"admin\"")]
+    [InlineData("1.1", "null", "null")]
+    [InlineData("1.1", "[]", "translations")]
+    public void Wrong_translations_are_refused(string contract, string translations, string error)
+    {
+        var refused = Assert.Throws<PackageException>(() => Parse($$"""
+            {"contract":"{{contract}}","id":"qr","name":"QR","description":"QR-Codes","version":"0.1.0","page":"web/index.html","translations":{{translations}}}
+            """));
+
+        Assert.Contains(error, refused.Message);
+    }
+
+    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-GB");
+    private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-AT");
 }

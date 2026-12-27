@@ -31,6 +31,24 @@ public partial class TranslationTests
         Assert.DoesNotContain(german, entry => (entry.Key + entry.Value).Contains("{{"));
     }
 
+    /// <summary>Webseiten von Modulen übersetzen selbst, in texte.js neben der Seite.</summary>
+    [Fact]
+    public void Every_text_of_a_page_is_translated()
+    {
+        var pages = Directory.GetFiles(Source, "texte.js", SearchOption.AllDirectories).Where(IsSource).ToList();
+        Assert.NotEmpty(pages);
+        foreach (var page in pages)
+        {
+            var german = PageEntry().Matches(File.ReadAllText(page)).Select(match => (Key: match.Groups[1].Value, Value: match.Groups[2].Value)).ToList();
+            var used = Directory.GetFiles(Path.GetDirectoryName(page)!).Where(file => file != page && Path.GetExtension(file) is ".js" or ".html")
+                .SelectMany(file => PageText().Matches(File.ReadAllText(file)))
+                .Select(match => match.Groups.Values.Skip(1).Single(group => group.Success).Value).ToHashSet();
+
+            Assert.Equal(used.Order(), german.Select(entry => entry.Key).Order());
+            Assert.All(german, entry => Assert.Equal(Placeholders(entry.Key), Placeholders(entry.Value)));
+        }
+    }
+
     /// <summary>Alle Projekte teilen sich im selben Programm eine Tabelle.</summary>
     [Fact]
     public void Same_text_has_the_same_translation_everywhere()
@@ -106,6 +124,12 @@ public partial class TranslationTests
 
     [GeneratedRegex(@"(?<![\w.])(T|Text\.Of)\(\$""")]
     private static partial Regex Call();
+
+    [GeneratedRegex("^    '([^']+)': '([^']+)',", RegexOptions.Multiline)]
+    private static partial Regex PageEntry();
+
+    [GeneratedRegex(@"\bt\('([^']+)'|data-t>([^<]+)<|(?:placeholder|aria-label)=""([^""]+)""")]
+    private static partial Regex PageText();
 
     [GeneratedRegex(@"\{l:T '([^']*)'\}")]
     private static partial Regex Markup();

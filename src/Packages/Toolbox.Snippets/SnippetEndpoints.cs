@@ -30,7 +30,7 @@ internal static class SnippetEndpoints
         group.MapPost("/", CreateAsync).AddOpenApiOperationTransformer(async (operation, context, ct) =>
             operation.RequestBody = RequestBody(
                 (Json, await JsonSchemaAsync<CreateSnippet>(context, ct, required: "content"),
-                    new JsonObject { ["content"] = "Hallo Toolbox" }),
+                    new JsonObject { ["content"] = "Hello Toolbox" }),
                 (PlainText, new OpenApiSchema { Type = JsonSchemaType.String }, null)));
         group.MapGet("/", ListAsync);
         group.MapGet("/latest/raw", LatestRawAsync);
@@ -38,7 +38,7 @@ internal static class SnippetEndpoints
         group.MapGet("/{id:guid}/raw", RawAsync);
         group.MapPatch("/{id:guid}", UpdateAsync).AddOpenApiOperationTransformer(async (operation, context, ct) =>
             operation.RequestBody = RequestBody((Json, await JsonSchemaAsync<UpdateSnippet>(context, ct),
-                new JsonObject { ["title"] = "Neuer Titel" })));
+                new JsonObject { ["title"] = "New title" })));
         group.MapDelete("/{id:guid}", DeleteAsync);
     }
 
@@ -128,17 +128,17 @@ internal static class SnippetEndpoints
         }
         catch (DecoderFallbackException)
         {
-            throw new RejectedException("Der Text ist kein gültiges UTF-8.", field: "content");
+            throw new RejectedException(T($"The text is not valid UTF-8."), field: "content");
         }
     }
 
-    private static async Task<T> ReadJsonAsync<T>(Stream body, JsonOptions options, CancellationToken ct)
-        where T : class
+    private static async Task<TBody> ReadJsonAsync<TBody>(Stream body, JsonOptions options, CancellationToken ct)
+        where TBody : class
     {
         var bytes = await ReadAsync(body, MaxJsonBytes, ct);
         try
         {
-            if (await JsonSerializer.DeserializeAsync<T>(
+            if (await JsonSerializer.DeserializeAsync<TBody>(
                 new MemoryStream(bytes), options.SerializerOptions, ct) is { } value)
                 return value;
         }
@@ -147,7 +147,7 @@ internal static class SnippetEndpoints
         {
         }
 
-        throw new RejectedException("Kein gültiges JSON mit gültigem Unicode.", field: "body");
+        throw new RejectedException(T($"This is not valid JSON with valid Unicode."), field: "body");
     }
 
     /// <summary>Lehnt ab, wenn der Body größer als <paramref name="limit"/> ist.</summary>
@@ -166,6 +166,6 @@ internal static class SnippetEndpoints
     }
 
     private static RejectedException UnsupportedMediaType() => new(
-        $"Erlaubt sind {PlainText} und {Json}, jeweils in UTF-8; zum Ändern nur {Json}.",
+        T($"Allowed are {PlainText} and {Json}, both in UTF-8. Changes only accept {Json}."),
         StatusCodes.Status415UnsupportedMediaType);
 }

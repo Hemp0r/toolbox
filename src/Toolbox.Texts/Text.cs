@@ -16,10 +16,13 @@ public sealed class Text : IEquatable<Text>
     // null: _format ist schon der fertige Text.
     private readonly object?[]? _values;
 
-    private Text(string format, object?[]? values)
+    private readonly IReadOnlyDictionary<string, string> _translations;
+
+    private Text(string format, object?[]? values, IReadOnlyDictionary<string, string>? translations = null)
     {
         _format = format;
         _values = values;
+        _translations = translations ?? new Dictionary<string, string>();
     }
 
     /// <summary>Kurz <c>T($"…")</c>, siehe <see cref="Later"/>. Ohne Werte ist "$" trotzdem nötig, und geschweifte Klammern sind doppelt.</summary>
@@ -29,13 +32,17 @@ public sealed class Text : IEquatable<Text>
     /// <summary>Schon fertig, etwa weil ein Modul oder das Betriebssystem ihn schrieb.</summary>
     public static Text Verbatim(string text) => new(text, null);
 
+    /// <summary>Bringt seine Übersetzungen selbst mit, etwa aus dem Paket eines Moduls.</summary>
+    /// <param name="translations">Nach "de" usw. Was fehlt, gilt im Original.</param>
+    public static Text Translated(string original, IReadOnlyDictionary<string, string> translations) => new(original, null, translations);
+
     /// <summary>Was die Ausnahme dem Nutzer sagt.</summary>
     public static Text From(Exception exception) => (exception as IExplained)?.Explanation ?? Verbatim(exception.Message);
 
     public string In(CultureInfo culture)
     {
         if (_values is null)
-            return _format;
+            return _translations.GetValueOrDefault(culture.Code(), _format);
         var values = Array.ConvertAll(_values, value => value is Text text ? text.In(culture) : value);
         return string.Format(culture, Translations.Find(_format, culture) ?? _format, values);
     }
@@ -45,7 +52,8 @@ public sealed class Text : IEquatable<Text>
 
     public bool Equals(Text? other)
         => other is not null && _format == other._format && (_values is null) == (other._values is null)
-            && (_values ?? []).SequenceEqual(other._values ?? []);
+            && (_values ?? []).SequenceEqual(other._values ?? [])
+            && _translations.Count == other._translations.Count && !_translations.Except(other._translations).Any();
 
     public override bool Equals(object? obj) => Equals(obj as Text);
 

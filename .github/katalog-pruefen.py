@@ -77,11 +77,11 @@ class Test:
     def git(self, *arguments, at=None):
         return subprocess.run(["git", *arguments], cwd=at or self.repository, check=True, capture_output=True, text=True).stdout
 
-    def module(self, id, version, name=None):
+    def module(self, id, version, name=None, **more):
         project = self.repository / "src" / "Packages" / f"Toolbox.{id.title()}"
         project.mkdir(parents=True, exist_ok=True)
         (project / "module.json").write_text(json.dumps(
-            {"contract": "1.0", "id": id, "name": name or id.title(), "description": "Zum Testen", "version": version}))
+            {"contract": "1.0", "id": id, "name": name or id.title(), "description": "Zum Testen", "version": version} | more))
 
     def publish(self, project, folder):
         manifest = json.loads((project / "module.json").read_text())
@@ -164,11 +164,13 @@ def main():
 
         # Höhere Version und ein zweites Modul in einem Lauf, der beim zweiten stirbt.
         test.module("snippets", "1.10.0", name="Schnipsel")
-        test.module("ping", "0.1.0")
+        test.module("ping", "0.1.0", contract="1.1", translations={
+            "de": {"description": "Auf Deutsch", "roles": {}}, "fr": {"roles": {}}})
         test.run(stop="release")
         test.run()
         assert test.versions() == ["1.10.0", "1.0.0"] and test.versions("ping") == ["0.1.0"], test.listed()
         assert [m["name"] for m in test.listed()["modules"]] == ["Ping", "Schnipsel"]
+        assert [m.get("translations") for m in test.listed()["modules"]] == [{"de": {"description": "Auf Deutsch"}}, None]
         test.check_entries()
 
         # Ein Entwurf ohne Paket, wie ihn ein abgebrochenes "gh release create" hinterlässt.

@@ -35,7 +35,7 @@ public static partial class ApiDescription
                 return null;
             response.EnsureSuccessStatusCode();
             await response.Content.LoadIntoBufferAsync(MaxBytes, either.Token);
-            return Check(await response.Content.ReadAsByteArrayAsync(either.Token), module.Id, module.Name, module.Manifest!.Version.ToString());
+            return Check(await response.Content.ReadAsByteArrayAsync(either.Token), module.Id, module.Name.In(Languages.English), module.Manifest!.Version.ToString());
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

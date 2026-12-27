@@ -7,7 +7,7 @@ namespace Toolbox.Host.Packages;
 public readonly partial record struct ContractVersion(int Major, int Minor)
 {
     /// <summary>Was dieser Kern kann.</summary>
-    public static ContractVersion Current { get; } = new(1, 0);
+    public static ContractVersion Current { get; } = new(1, 1);
 
     public static bool TryParse(string? text, out ContractVersion version)
     {

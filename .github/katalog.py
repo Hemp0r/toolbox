@@ -97,7 +97,13 @@ def read(package):
         "sha256": hashlib.sha256(content).hexdigest(),
         "size": len(content),
     }
-    return {"id": id, "name": manifest["name"], "description": manifest["description"]}, entry
+    module = {"id": id, "name": manifest["name"], "description": manifest["description"]}
+    # Ohne die Rollen: Die zeigt erst das geladene Paket.
+    translations = {language: texts for language, all in manifest.get("translations", {}).items()
+                    if (texts := {field: all[field] for field in ("name", "description") if field in all})}
+    if translations:
+        module["translations"] = translations
+    return module, entry
 
 
 def repository():

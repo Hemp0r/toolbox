@@ -4,7 +4,7 @@ using Toolbox.Host.Modules;
 
 namespace Toolbox.Host.Packages;
 
-public sealed record ModuleRole(string Id, string Name, string Description);
+public sealed record ModuleRole(string Id, Text Name, Text Description);
 
 /// <param name="Arch">"amd64" oder "arm64".</param>
 public sealed record ModuleDownload(string Name, string Arch, Uri Url, string Sha256, long Size);
@@ -35,8 +35,8 @@ public sealed partial record ModuleManifest
 
     public required ContractVersion Contract { get; init; }
     public required string Id { get; init; }
-    public required string Name { get; init; }
-    public required string Description { get; init; }
+    public required Text Name { get; init; }
+    public required Text Description { get; init; }
     public required Version Version { get; init; }
 
     /// <summary>null: läuft überall.</summary>
@@ -143,12 +143,14 @@ public sealed partial record ModuleManifest
         if (raw.Rights is null || raw.Rights.Any(right => right != "network") || raw.Rights.Length > 1)
             throw Invalid("rights", T($"only \"network\" is allowed, and only once"));
 
+        CheckTranslations(raw, contract);
+
         return new ModuleManifest
         {
             Contract = contract,
             Id = raw.Id,
-            Name = raw.Name!,
-            Description = raw.Description!,
+            Name = Translate(raw, raw.Name!, translation => translation.Name),
+            Description = Translate(raw, raw.Description!, translation => translation.Description),
             Version = Version.Parse(raw.Version),
             Arch = raw.Arch,
             Run = raw.Run,
@@ -156,13 +158,14 @@ public sealed partial record ModuleManifest
             DataVersion = raw.DataVersion,
             CleanupHours = raw.CleanupHours,
             Rights = raw.Rights,
-            Roles = CheckRoles(raw.Roles),
+            Roles = CheckRoles(raw),
             Downloads = CheckDownloads(raw.Downloads),
         };
     }
 
-    private static List<ModuleRole> CheckRoles(RawRole?[]? roles)
+    private static List<ModuleRole> CheckRoles(Raw raw)
     {
+        var roles = raw.Roles;
         if (roles is null || roles.Length > MaxRoles)
             throw Invalid("roles", T($"at most {MaxRoles} roles"));
         var result = new List<ModuleRole>();
@@ -173,10 +176,41 @@ public sealed partial record ModuleManifest
                 throw Invalid("roles", T($"every role needs \"id\" (a-z and 0-9, at most 32 characters), \"name\" and \"description\""));
             if (result.Any(r => r.Id == role.Id))
                 throw Invalid("roles", T($"the role \"{role.Id}\" is listed twice"));
-            result.Add(new ModuleRole(role.Id, role.Name!, role.Description!));
+            result.Add(new ModuleRole(
+                role.Id,
+                Translate(raw, role.Name!, translation => translation.Roles?.GetValueOrDefault(role.Id)?.Name),
+                Translate(raw, role.Description!, translation => translation.Roles?.GetValueOrDefault(role.Id)?.Description)));
         }
         return result;
     }
+
+    /// <summary>Jeder Teil darf fehlen. Für den Rest gilt dasselbe wie für das Original.</summary>
+    private static void CheckTranslations(Raw raw, ContractVersion contract)
+    {
+        if (raw.Translations is null)
+            return;
+        // Ein älterer Kern lehnte das Feld ab. So merkt es der Autor und nicht erst dessen Admin.
+        if (!contract.Supports(new ContractVersion(1, 1)))
+            throw Invalid("translations", T($"it needs at least \"contract\": \"1.1\""));
+        foreach (var (language, translation) in raw.Translations)
+        {
+            if (translation is null || translation.Name is not null && !IsText(translation.Name, 40)
+                || translation.Description is not null && !IsText(translation.Description, 200))
+                throw Invalid("translations", T($"in \"{language}\", \"name\" has 1 to 40 characters and \"description\" 1 to 200"));
+            foreach (var (id, role) in translation.Roles ?? [])
+            {
+                if (raw.Roles?.Any(known => known?.Id == id) is not true)
+                    throw Invalid("translations", T($"in \"{language}\", there is no role \"{id}\""));
+                if (role is null || role.Name is not null && !IsText(role.Name, 40)
+                    || role.Description is not null && !IsText(role.Description, 200))
+                    throw Invalid("translations", T($"in \"{language}\", \"name\" has 1 to 40 characters and \"description\" 1 to 200"));
+            }
+        }
+    }
+
+    private static Text Translate(Raw raw, string original, Func<RawTranslation, string?> part)
+        => Text.Translated(original, (raw.Translations ?? []).Select(entry => (entry.Key, Value: part(entry.Value!)))
+            .Where(entry => entry.Value is not null).ToDictionary(entry => entry.Key, entry => entry.Value!));
 
     private static List<ModuleDownload> CheckDownloads(RawDownload?[]? downloads)
     {
@@ -274,9 +308,14 @@ public sealed partial record ModuleManifest
         public string[]? Rights { get; init; } = [];
         public RawRole?[]? Roles { get; init; } = [];
         public RawDownload?[]? Downloads { get; init; } = [];
+        public Dictionary<string, RawTranslation?>? Translations { get; init; }
     }
 
     private sealed record RawRole(string? Id, string? Name, string? Description);
+
+    private sealed record RawTranslation(string? Name, string? Description, Dictionary<string, RawRoleText?>? Roles);
+
+    private sealed record RawRoleText(string? Name, string? Description);
 
     private sealed record RawDownload(string? Name, string? Arch, string? Url, string? Sha256, long? Size);
 }

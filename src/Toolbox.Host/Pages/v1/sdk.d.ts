@@ -41,6 +41,9 @@ export function file(path: string): Promise<ArrayBuffer>;
 /** Ein klassischer Worker aus einer Datei des Pakets. Er darf kein "import" enthalten. */
 export function worker(path: string): Promise<Worker>;
 
+/** In welcher Sprache die Toolbox gerade erscheint. Seit Vertrag 1.1. */
+export const language: "en" | "de";
+
 /** Nur für die Anzeige. Rechte prüft das Backend des Moduls. */
 export const user: Promise<{ name: string; roles: string[] }>;
 

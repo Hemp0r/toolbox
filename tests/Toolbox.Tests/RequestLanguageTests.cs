@@ -1,6 +1,6 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
@@ -107,6 +107,32 @@ public class RequestLanguageTests
             var answer = await agent.CallToolAsync("probe_add", new Dictionary<string, object?>(), cancellationToken: Ct);
             Assert.StartsWith(module, Assert.IsType<TextContentBlock>(Assert.Single(answer.Content)).Text);
         }
+    }
+
+    [Fact]
+    public async Task Name_and_description_follow_the_client()
+    {
+        using var toolbox = new ToolboxFactory
+        {
+            Packages = ["probe", "alt"],
+            Manifest = json =>
+            {
+                if (json["id"]!.GetValue<string>() == "alt")
+                    return;
+                json["contract"] = "1.1";
+                json["name"] = "Weather";
+                json["roles"] = JsonNode.Parse("""[{"id": "editor", "name": "Editor", "description": "May change it"}]""");
+                json["translations"] = JsonNode.Parse(
+                    """{"de": {"name": "Wetter", "roles": {"editor": {"name": "Redaktion", "description": "Darf es bearbeiten"}}}}""");
+            },
+        };
+        var client = await toolbox.CreateAdminClient("anna");
+
+        await Reads(client, "/api/modules", "\"Weather\"", "\"Wetter\"");
+        await Reads(client, "/api/modules/admin", "May change it", "Darf es bearbeiten");
+        // Mit Vertrag 1.0 läuft es weiter und zeigt seine eigenen Texte.
+        Assert.Contains("\"alt\"", await client.GetStringAsync("/api/modules", Ct));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/alt/ping", Ct)).StatusCode);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

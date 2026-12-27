@@ -6,7 +6,7 @@ namespace Toolbox.Texts;
 /// <summary>Welche Sprache jemand bekommt. Dieselbe Regel steht für den Browser in src/Toolbox.Web/wwwroot/start.js.</summary>
 public static partial class Languages
 {
-    private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en");
+    public static readonly CultureInfo English = CultureInfo.GetCultureInfo("en");
 
     /// <param name="preferred">Was der Client möchte, das Liebste zuerst.</param>
     /// <returns>Die erste davon, die es gibt, mit ihrer Region. Sonst Englisch.</returns>

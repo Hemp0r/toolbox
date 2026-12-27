@@ -75,7 +75,7 @@ public sealed class DocsTests(Browsers browsers) : BrowserTest(browsers)
         await SendAsync(page, "post /api/snippets");
 
         Assert.Equal(201, (await answer).Status);
-        Assert.Equal("Hallo Toolbox", await (await Context.APIRequest.GetAsync("/api/snippets/latest/raw")).TextAsync());
+        Assert.Equal("Hello Toolbox", await (await Context.APIRequest.GetAsync("/api/snippets/latest/raw")).TextAsync());
         Assert.NotEmpty(seen);
         Assert.All(seen, line => Assert.Matches($"^(GET|POST) {Origin}/", line));
     }

@@ -3,6 +3,9 @@
 
 const PROTOCOL = 1;
 
+// Dieselbe Regel wie in der Toolbox: die erste Sprache des Browsers, die es gibt, sonst Englisch.
+export const language = navigator.languages.map(tag => /^(en|de)(-|$)/i.exec(tag)?.[1].toLowerCase()).find(Boolean) ?? 'en';
+
 export class ToolboxError extends Error {
     constructor({ status, detail, retryAfter }) {
         super(detail);
@@ -22,7 +25,7 @@ let nextId = 1;
 
 const connected = new Promise((resolve, reject) => {
     if (window.parent === window) {
-        reject(new ToolboxError({ status: 0, detail: 'Diese Seite geht nur innerhalb der Toolbox.' }));
+        reject(new ToolboxError({ status: 0, detail: language === 'de' ? 'Diese Seite geht nur innerhalb der Toolbox.' : 'This page only works inside Toolbox.' }));
         return;
     }
     window.addEventListener('message', function onPort({ source, data, ports }) {
@@ -185,7 +188,7 @@ user.catch(() => { });
 
 export function on(event, handler) {
     if (!Object.hasOwn(handlers, event))
-        throw new TypeError(`Das Ereignis „${event}“ gibt es nicht.`);
+        throw new TypeError(`There is no event “${event}”.`);
     handlers[event].add(handler);
     if (event in last)
         queueMicrotask(() => handlers[event].has(handler) && handler(last[event]));

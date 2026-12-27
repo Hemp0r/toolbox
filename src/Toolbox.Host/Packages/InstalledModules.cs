@@ -40,7 +40,7 @@ public sealed record InstalledModule(
     public string Socket => Path.Combine(TempFolder, "module.sock");
 
     /// <summary>Wie das Modul für Nutzer heißt.</summary>
-    public string Name => Manifest?.Name ?? Id;
+    public Text Name => Manifest?.Name ?? Text.Verbatim(Id);
 
     /// <summary>Im Zweifel fremd.</summary>
     public PackageSource Source => State?.Current?.Source ?? PackageSource.Upload;

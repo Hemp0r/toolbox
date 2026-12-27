@@ -1,0 +1,15 @@
+{
+  "1 to {0} are allowed.": "Erlaubt sind 1 bis {0}.",
+  "A snippet can contain at most 1 MiB of text.": "Ein Snippet darf höchstens 1 MiB Text enthalten.",
+  "Allowed are {0} and {1}, both in UTF-8. Changes only accept {2}.": "Erlaubt sind {0} und {1}, jeweils in UTF-8; zum Ändern nur {2}.",
+  "At most {0} characters are allowed.": "Erlaubt sind höchstens {0} Zeichen.",
+  "Deleted.": "Gelöscht.",
+  "Each user can have at most 1,000 snippets with 100 MiB of text in total. Please delete old snippets first.": "Je Nutzer sind höchstens 1.000 Snippets und zusammen 100 MiB Text möglich. Bitte zuerst alte Snippets löschen.",
+  "Pinned snippets do not expire.": "Angepinnte Snippets laufen nicht ab.",
+  "Pinned snippets do not expire. To set an expiry, also send pinned=false.": "Angepinnte Snippets laufen nicht ab. Zum Befristen pinned=false mitschicken.",
+  "The content must not be empty.": "Der Inhalt darf nicht leer sein.",
+  "The expiry must be in the future.": "Der Ablauf muss in der Zukunft liegen.",
+  "The first page is 1.": "Die erste Seite ist 1.",
+  "The text is not valid UTF-8.": "Der Text ist kein gültiges UTF-8.",
+  "This is not valid JSON with valid Unicode.": "Kein gültiges JSON mit gültigem Unicode."
+}
