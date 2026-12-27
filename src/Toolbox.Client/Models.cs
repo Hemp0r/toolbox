@@ -25,10 +25,21 @@ public enum PackageSource
     Image,
     Upload,
     Catalog,
+
+    /// <summary>Aus einem fremden Repository.</summary>
+    Community,
 }
 
 internal sealed class PackageSourceConverter()
     : JsonStringEnumConverter<PackageSource>(JsonNamingPolicy.CamelCase, allowIntegerValues: false);
+
+/// <param name="Address">Nur bei Community.</param>
+public sealed record PackageOrigin(
+    PackageSource Source, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Address = null);
+
+/// <summary>Daten eines entfernten Moduls, die ein neues mit derselben ID bekäme.</summary>
+/// <param name="From">null: Der Server weiß nicht, von wem.</param>
+public sealed record TakenData(PackageOrigin? From);
 
 public sealed record PackageDownload(string Name, string Host, long Size);
 
@@ -37,16 +48,21 @@ public sealed record PackageDownload(string Name, string Host, long Size);
 /// <param name="Installed">Die Version, die es ersetzt; null, wenn das Modul noch nicht installiert ist.</param>
 /// <param name="NewRights">Davon neu gegenüber dem installierten.</param>
 /// <param name="Error">Warum es sich nicht einspielen lässt.</param>
+/// <param name="Address">Bei Community, von wo.</param>
+/// <param name="TakesOver">Daten von jemand anderem, die es bekäme.</param>
 public sealed record PackagePreview(
     string Id, string Name, string Description, string Version, PackageSource Source, string Content, string? Installed,
     IReadOnlyList<string> Rights, IReadOnlyList<PackageDownload> Downloads, IReadOnlyList<ModuleRole> Roles,
-    IReadOnlyList<string> NewRights, IReadOnlyList<PackageDownload> NewDownloads, string? Error);
+    IReadOnlyList<string> NewRights, IReadOnlyList<PackageDownload> NewDownloads, string? Error,
+    string? Address = null, TakenData? TakesOver = null);
 
 /// <param name="Previous">Dahin geht es zurück; null, wenn das nicht geht.</param>
 /// <param name="Available">Eine neuere Version aus dem Image.</param>
+/// <param name="Address">Bei Community, von wo.</param>
+/// <param name="HasUpdates">false: Seine Adresse ist nicht mehr eingetragen, oder der Betreiber lässt sie nicht zu.</param>
 public sealed record InstalledPackage(
     string Name, string? Version, PackageSource Source, string? Previous, PackagePreview? Available,
-    IReadOnlyList<string> Rights, IReadOnlyList<ModuleRole> Roles);
+    IReadOnlyList<string> Rights, IReadOnlyList<ModuleRole> Roles, string? Address = null, bool HasUpdates = true);
 
 /// <param name="Pending">Neu und noch nicht eingerichtet. KI-Agenten sehen seine Werkzeuge noch nicht.</param>
 /// <param name="Package">null, wenn das Modul fest zur Toolbox gehört.</param>
@@ -85,28 +101,40 @@ public sealed record KnownUser(Guid Id, string Name, bool Disabled);
 /// <param name="AllowUpload">Ob Admins eigene Pakete hochladen dürfen.</param>
 /// <param name="Installable">Pakete im Image, die noch nicht installiert sind.</param>
 /// <param name="Job">Der laufende oder letzte Auftrag seit dem Start der Toolbox.</param>
-/// <param name="Catalog">null, wenn er ausgeschaltet ist.</param>
+/// <param name="Catalog">Der Katalog der Toolbox und die eingetragenen Repositories.</param>
 public sealed record ModuleOverview(
     IReadOnlyList<ManagedModule> Modules, IReadOnlyList<KnownUser> Users, IReadOnlyList<string> Groups, bool GroupsEnabled,
     string Contract, ModuleProtection Protection, bool AllowUpload, IReadOnlyList<PackagePreview> Installable,
-    IReadOnlyList<ModuleLeftover> Leftovers, InstallJob? Job, CatalogView? Catalog = null);
+    IReadOnlyList<ModuleLeftover> Leftovers, InstallJob? Job, CatalogView Catalog);
 
-/// <summary>Was der Katalog der Toolbox gerade anbietet. Alle Texte darin stammen von den Autoren.</summary>
-/// <param name="FetchedAt">Wann er zuletzt geantwortet hat.</param>
-/// <param name="Error">Warum er zuletzt nicht zu erreichen war. Die Angebote sind dann die von davor.</param>
-/// <param name="Problems">Je weggelassenem Eintrag ein Satz mit dem Grund.</param>
+/// <summary>Was die Quellen gerade anbieten. Alle Texte der Angebote stammen von ihren Autoren.</summary>
+/// <param name="AllowCommunity">Ob Admins Adressen eintragen dürfen. Schon eingetragene stehen sonst trotzdem da.</param>
 /// <param name="Offers">Neues und Updates, nach Namen. Was schon aktuell ist oder genauso im Image liegt, fehlt.</param>
 /// <param name="Load">Das Paket, das sich gerade ein Admin ansieht.</param>
+/// <param name="Error">Warum sich die eingetragenen Adressen nicht lesen lassen.</param>
 public sealed record CatalogView(
-    DateTimeOffset? FetchedAt, string? Error, IReadOnlyList<string> Problems, IReadOnlyList<CatalogOffer> Offers, CatalogLoad? Load);
+    bool AllowCommunity, IReadOnlyList<SourceView> Sources, IReadOnlyList<CatalogOffer> Offers, CatalogLoad? Load, string? Error);
 
-/// <param name="Version">null, wenn hier keine davon läuft. Dann sagt <paramref name="Note"/>, warum.</param>
-/// <param name="Installed">Die Version, die es ersetzt; null, wenn das Modul nicht installiert ist.</param>
+/// <param name="Address">null: der Katalog der Toolbox.</param>
+/// <param name="Home">Der Server lag beim Eintragen im Heimnetz.</param>
+/// <param name="FetchedAt">Wann die Quelle zuletzt geantwortet hat.</param>
+/// <param name="Error">Warum sie zuletzt nicht zu erreichen war. Ihre Angebote sind dann die von davor.</param>
+/// <param name="Problems">Je weggelassenem Eintrag ein Satz mit dem Grund.</param>
+/// <param name="Offers">Die Namen aller Module dort.</param>
+public sealed record SourceView(
+    string? Address, bool Home, string Title, DateTimeOffset? FetchedAt, string? Error, IReadOnlyList<string> Problems,
+    IReadOnlyList<string> Offers);
+
+/// <summary>Durch ID und Adresse eindeutig.</summary>
+/// <param name="Address">null: aus dem Katalog der Toolbox.</param>
+/// <param name="Version">null, wenn hier keine davon geht. Dann sagt <paramref name="Note"/>, warum.</param>
+/// <param name="Installed">Die Version, die es ersetzt; null, wenn es keine ersetzt.</param>
 public sealed record CatalogOffer(
-    string Id, string Name, string Description, string? Version, long Size, string? Installed, string? Note);
+    string Id, string Name, string Description, string? Address, string? Version, long Size, string? Installed, string? Note);
 
 /// <param name="Package">Geprüft und bereit zum Bestätigen; null, solange es lädt oder nach einem Fehler.</param>
-public sealed record CatalogLoad(string Id, string Version, long Received, long Size, string? Error, PackagePreview? Package);
+public sealed record CatalogLoad(
+    string Id, string? Address, string Version, long Received, long Size, string? Error, PackagePreview? Package);
 
 /// <summary>Ein angefangenes Paket.</summary>
 public sealed record CreatedPackageUpload(Guid Id);

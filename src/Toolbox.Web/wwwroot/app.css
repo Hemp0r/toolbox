@@ -173,11 +173,16 @@ code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 .zeile-info { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; color: var(--nebentext); font-size: 14px; }
 .zeile-info strong { min-width: 0; color: var(--text); font-size: 16px; }
 .zeile-knoepfe { display: flex; gap: 8px; }
-.herkunft { display: block; margin-top: 4px; font-size: 14px; }
+.herkunft { display: block; margin-top: 4px; font-size: 14px; overflow-wrap: anywhere; }
 .angebot { margin-top: 8px; }
-.quelle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.fuss details { max-width: 60ch; overflow-wrap: anywhere; }
-.fuss summary { cursor: pointer; }
+.quellen-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; padding: 8px 16px; border-bottom: 1px solid #DCE4E1; }
+.kasten .quellen-kopf h2 { padding: 6px 0; border: 0; }
+.quellen-kopf h2:focus { outline: none; }
+.quellen .zeile p { margin: 0; }
+.quellen .zeile > .felder { margin: 0; }
+.quellen .felder + p { margin-top: 10px; overflow-wrap: anywhere; }
+.quellen details { max-width: 60ch; margin-top: 6px; overflow-wrap: anywhere; }
+.quellen summary { cursor: pointer; }
 
 .rueckfrage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 @media (max-width: 600px) {

@@ -40,6 +40,10 @@ public sealed class CatalogSource(
 
     public bool AtHome => atHome;
 
+    /// <summary>Wie sie auf der Seite heißt. Eine Adresse steht dort immer ganz.</summary>
+    public Text Title => origin.Address is { } address ? Text.Verbatim(address["https://".Length..])
+        : list.ToString() == DefaultAddress ? T($"Toolbox catalog") : T($"Catalog of {list.IdnHost}");
+
     /// <summary>Wohin die letzte Abfrage im Heimnetz geführt hätte.</summary>
     internal Uri? RefusedAtHome { get; private set; }
 

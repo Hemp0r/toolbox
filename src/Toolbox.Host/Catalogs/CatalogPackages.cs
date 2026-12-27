@@ -4,10 +4,10 @@ using Toolbox.Host.Packages;
 namespace Toolbox.Host.Catalogs;
 
 /// <param name="Package">Geprüft und bereit; null, solange es lädt oder nach einem Fehler.</param>
-public sealed record LoadedPackage(string Id, CatalogVersion Entry, long Received, Text? Error, PreparedPackage? Package);
+public sealed record LoadedPackage(CatalogSource Source, string Id, CatalogVersion Entry, long Received, Text? Error, PreparedPackage? Package);
 
 /// <summary>
-/// Lädt ein Paket aus dem Katalog, damit der Admin es vor dem Installieren ansehen kann. Immer nur eines zugleich, wie beim
+/// Lädt ein Paket aus einer Quelle, damit der Admin es vor dem Installieren ansehen kann. Immer nur eines zugleich, wie beim
 /// Hochladen. Einen Neustart überlebt keines.
 /// </summary>
 public sealed class CatalogPackages(
@@ -18,6 +18,7 @@ public sealed class CatalogPackages(
 
     private readonly Lock _lock = new();
     private Slot? _current;
+    private bool _listening;
 
     public LoadedPackage? Current
     {
@@ -25,32 +26,40 @@ public sealed class CatalogPackages(
         {
             lock (_lock)
                 return _current is { } slot
-                    ? new LoadedPackage(slot.Id, slot.Entry, Interlocked.Read(ref slot.Received), slot.Error, slot.Package) : null;
+                    ? new LoadedPackage(slot.Source, slot.Id, slot.Entry, Interlocked.Read(ref slot.Received), slot.Error, slot.Package) : null;
         }
     }
 
     /// <summary>Beginnt zu laden. Ein anderes Paket verfällt, dasselbe lädt oder liegt schon bereit.</summary>
-    /// <exception cref="RejectedException">Es ist nicht genug Platz.</exception>
-    public void Load(string id, CatalogVersion entry)
+    /// <exception cref="RejectedException">Es ist nicht genug Platz, oder die Quelle ist nicht mehr eingetragen.</exception>
+    public void Load(CatalogSource source, string id, CatalogVersion entry)
     {
         Slot slot;
         lock (_lock)
         {
-            if (_current is { Error: null } same && same.Id == id && same.Entry == entry)
+            if (!_listening)
+            {
+                sources.Removed += DropFrom;
+                _listening = true;
+            }
+            // Erst danach: Wird sie jetzt entfernt, räumt DropFrom gleich wieder auf.
+            if (!sources.Active.Contains(source))
+                throw NotOffered();
+            if (_current is { Error: null } same && same.Source == source && same.Id == id && same.Entry == entry)
                 return;
             var file = storage.NewStagingPath();
             PackageUploads.RefuseIfFull(storage, entry.Size);
             DropCurrent();
-            _current = slot = new Slot(id, entry, file);
+            _current = slot = new Slot(source, id, entry, file);
         }
         _ = Task.Run(() => LoadAsync(slot), CancellationToken.None);
     }
 
     /// <summary>Bricht das Laden ab oder verwirft das Paket. Ist inzwischen ein anderes da, tut es nichts.</summary>
-    public void Drop(string id, Version version)
+    public void Drop(string id, Version version, string? address)
     {
         lock (_lock)
-            if (_current is { } slot && slot.Id == id && slot.Entry.Version == version)
+            if (_current is { } slot && slot.Id == id && slot.Entry.Version == version && slot.Source.Origin.Address == address)
                 DropCurrent();
     }
 
@@ -66,7 +75,8 @@ public sealed class CatalogPackages(
     {
         lock (_lock)
         {
-            if (_current is not { } slot || slot.Package != package)
+            // Auch wenn sie inzwischen niemand mehr fragt, gilt sie nicht mehr.
+            if (_current is not { } slot || slot.Package != package || !sources.Active.Contains(slot.Source))
                 return false;
             start(package);
             // Ab hier gehört es dem Auftrag.
@@ -91,8 +101,8 @@ public sealed class CatalogPackages(
         {
             var entry = slot.Entry;
             await http.FetchAsync(
-                slot.Id, entry.Url, entry.Sha256, entry.Size, slot.File, sources.Toolbox!.Reach, slot.Stopping, bytes => Interlocked.Exchange(ref slot.Received, bytes));
-            package = await store.PrepareAsync(slot.File, PackageOrigin.Catalog, sources.Toolbox!.Reach, slot.Stopping);
+                slot.Id, entry.Url, entry.Sha256, entry.Size, slot.File, slot.Source.Reach, slot.Stopping, bytes => Interlocked.Exchange(ref slot.Received, bytes));
+            package = await store.PrepareAsync(slot.File, slot.Source.Origin, slot.Source.Reach, slot.Stopping);
             error = FindDifference(slot.Id, entry, package.Manifest);
         }
         catch (Exception) when (slot.Stopping.IsCancellationRequested)
@@ -109,7 +119,7 @@ public sealed class CatalogPackages(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Could not download module {ModuleId} from the catalog", slot.Id);
+            logger.LogError(ex, "Could not download module {ModuleId} from {Address}", slot.Id, slot.Source.Origin.Address ?? "the catalog");
             error = T($"The package could not be downloaded. The log states the reason.");
         }
 
@@ -142,6 +152,17 @@ public sealed class CatalogPackages(
         static Text Same(string text) => Text.Verbatim(text);
 
         static Text Arch(string? arch) => arch is null ? T($"all") : Same(arch);
+    }
+
+    /// <summary>Etwa, weil die Seite schon länger offen ist.</summary>
+    public static RejectedException NotOffered()
+        => new(T($"This version is no longer offered. Reload the page."), StatusCodes.Status409Conflict);
+
+    private void DropFrom(CatalogSource source)
+    {
+        lock (_lock)
+            if (_current?.Source == source)
+                DropCurrent();
     }
 
     private void Expire(Slot slot)
@@ -179,12 +200,13 @@ public sealed class CatalogPackages(
     {
         private readonly CancellationTokenSource _stop = new();
 
-        public Slot(string id, CatalogVersion entry, string file)
+        public Slot(CatalogSource source, string id, CatalogVersion entry, string file)
         {
-            (Id, Entry, File) = (id, entry, file);
+            (Source, Id, Entry, File) = (source, id, entry, file);
             Stopping = _stop.Token;
         }
 
+        public CatalogSource Source { get; }
         public string Id { get; }
         public CatalogVersion Entry { get; }
         public string File { get; }

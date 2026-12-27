@@ -71,7 +71,7 @@
                 {
                     if (offer is not null)
                     {
-                        <li class="zeile" @key="offer.Id">
+                        <li class="zeile" @key="(offer.Id, offer.Address)">
                             <CatalogRow Offer="offer" Overview="_overview" Blocked="Blocked" OnStarted="StartedAsync" Reload="ReloadAsync" FocusElsewhere="FocusMoreAsync" />
                         </li>
                         continue;
@@ -101,7 +101,7 @@
     @if (_overview.Leftovers.Count > 0)
     {
         <section class="kasten" aria-labelledby="reste">
-            <h2 id="reste">@T($"Leftovers of removed modules")</h2>
+            <h2 id="reste">@T($"Data of removed modules")</h2>
             <ul>
                 @foreach (var left in _overview.Leftovers)
                 {
@@ -120,8 +120,8 @@
             }
         </section>
     }
+    <SourceList Overview="_overview" Reload="async () => await ReloadAsync() ? _overview : null" />
     <section class="fuss">
-        <CatalogLine Overview="_overview" Reload="async () => await ReloadAsync() ? _overview : null" />
         <p class="nebentext">@T($"Contract {_overview.Contract}")</p>
         <ProtectionLine Value="_overview.Protection" />
         @if (_overview.AllowUpload)
@@ -138,7 +138,7 @@ else if (_loadError is null && _me is not { Admin: false })
 @code {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
 
-    // Ein Paket aus dem Katalog ist oft in einer Sekunde da, und darauf wartet jemand.
+    // Ein Paket aus einer Quelle ist oft in einer Sekunde da, und darauf wartet jemand.
     private static readonly TimeSpan LoadInterval = TimeSpan.FromSeconds(0.5);
 
     private readonly CancellationTokenSource _left = new();
@@ -160,7 +160,7 @@ else if (_loadError is null && _me is not { Admin: false })
 
     private bool Blocked => _overview?.Job is { Done: false };
 
-    private bool Loading => _overview?.Catalog?.Load is { Error: null, Package: null };
+    private bool Loading => _overview?.Catalog.Load is { Error: null, Package: null };
 
     /// <summary>Ob sich bald etwas ändert, ohne dass hier jemand klickt.</summary>
     private bool Changing => Blocked || Loading || _overview!.Modules.Any(module => module is { Pending: true, Error: null, Rules.Enabled: true });
@@ -291,5 +291,5 @@ else if (_loadError is null && _me is not { Admin: false })
     private static string? FindTitle(ModuleOverview overview, string id)
         => overview.Modules.FirstOrDefault(module => module.Id == id)?.Title()
             ?? overview.Installable.FirstOrDefault(package => package.Id == id)?.Name
-            ?? overview.Catalog?.Offers.FirstOrDefault(offer => offer.Id == id)?.Name;
+            ?? overview.Catalog.Offers.FirstOrDefault(offer => offer.Id == id)?.Name;
 }

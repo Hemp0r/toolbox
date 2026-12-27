@@ -119,6 +119,14 @@ public sealed class ModuleInstaller(
             throw Conflict(T($"There is already a job running for “{other.ModuleId}”. Wait until it is done."));
     }
 
+    /// <param name="installed">null: Unter dieser ID ist nichts installiert.</param>
+    /// <returns>Warum ein Paket dieser Herkunft hier nicht hingehört; null, wenn nichts dagegen spricht.</returns>
+    public Text? FindRefusal(string moduleId, PackageOrigin origin, PackageOrigin? installed)
+        => origin.Source == PackageSource.Community && installed?.IsSameAs(origin) != true && reserved.Contains(moduleId)
+            ? T($"The ID “{moduleId}” belongs to Toolbox.")
+            : installed is not null && !origin.MayReplace(installed)
+                ? T($"Already installed from another source. Remove the module first.") : null;
+
     /// <returns>Warum sich dieses Paket jetzt nicht installieren oder einspielen ließe; null, wenn nichts dagegen spricht.</returns>
     public Text? FindRefusal(ModuleManifest manifest, PackageOrigin origin, string content)
     {
@@ -255,10 +263,8 @@ public sealed class ModuleInstaller(
             throw Conflict(T($"An earlier job was interrupted and has not been undone yet. Restart Toolbox."));
 
         var from = state?.Current?.Origin;
-        if (package.Origin.Source == PackageSource.Community && from?.IsSameAs(package.Origin) != true && reserved.Contains(id))
-            throw Conflict(T($"The ID “{id}” belongs to Toolbox."));
-        if (from is not null && !package.Origin.MayReplace(from))
-            throw Conflict(T($"Already installed from another source. Remove the module first."));
+        if (FindRefusal(id, package.Origin, from) is { } refusal)
+            throw Conflict(refusal);
 
         if (state?.Current is { } current)
         {

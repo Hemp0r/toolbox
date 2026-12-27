@@ -51,7 +51,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         var package = await Load(admin, "wetter", "1.0.0");
         Assert.Equal(("wetter", "1.0.0", PackageSource.Catalog, null, null),
             (package.Id, package.Version, package.Source, package.Installed, package.Error));
-        await admin.InstallModuleAsync("wetter", package.Content, Everyone, Ct);
+        await admin.InstallModuleAsync(package, Everyone, Ct);
         await Finished(admin);
 
         var berta = await factory.CreateSessionClient("berta");
@@ -83,7 +83,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         Assert.Equal(1, (await admin.GetMeAsync(Ct)).Updates);
         var package = await Load(admin, "snippets", "1.2.0");
         Assert.Equal(("1.1.0", null), (package.Installed, package.Error));
-        await admin.UpdateModuleAsync("snippets", package.Content, Ct);
+        await admin.UpdateModuleAsync(package, Ct);
         await Finished(admin);
         Assert.Equal(("1.2.0", "1.1.0"), (State(factory, "snippets").Current!.Version, State(factory, "snippets").Previous!.Version));
         Assert.Contains("bleibt", await berta.GetStringAsync("/api/snippets", Ct));
@@ -96,7 +96,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         // Wählbar bleibt sie, aber daran erinnert niemand: Der Admin wollte sie gerade nicht.
         Assert.Equal(("1.2.0", "1.1.0"), Assert.Single((await Catalog(admin)).Offers) is var offer ? (offer.Version, offer.Installed) : default);
         Assert.Equal(0, (await admin.GetMeAsync(Ct)).Updates);
-        await admin.UpdateModuleAsync("snippets", (await Load(admin, "snippets", "1.2.0")).Content, Ct);
+        await admin.UpdateModuleAsync(await Load(admin, "snippets", "1.2.0"), Ct);
         await Finished(admin);
         Assert.Equal("1.2.0", State(factory, "snippets").Current!.Version);
     }
@@ -161,14 +161,14 @@ public sealed class CatalogInstallTests : IAsyncLifetime
                 return Task.CompletedTask;
             };
         var (factory, admin) = await Start();
-        await admin.LoadCatalogPackageAsync("wetter", "1.0.0", Ct);
+        await admin.LoadCatalogPackageAsync("wetter", "1.0.0", null, Ct);
         var load = await Loaded(admin);
         Assert.Null(load.Package);
         Assert.Contains(reason, load.Error);
         AssertNothingLeft(factory);
 
         // Der Grund bleibt stehen, bis es der Admin wegräumt oder noch einmal versucht.
-        await admin.DropCatalogPackageAsync("wetter", "1.0.0", Ct);
+        await admin.DropCatalogPackageAsync("wetter", "1.0.0", null, Ct);
         Assert.Null((await Catalog(admin)).Load);
     }
 
@@ -181,11 +181,11 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         var first = await Load(admin, "wetter", "1.0.0");
         var second = await Load(admin, "ping", "1.0.0");
         var refused = await Assert.ThrowsAsync<ToolboxException>(
-            () => admin.InstallModuleAsync("wetter", first.Content, Everyone, Ct));
+            () => admin.InstallModuleAsync(first, Everyone, Ct));
         Assert.Contains("liegt nicht mehr bereit", refused.Message);
         Assert.Null((await admin.GetModuleOverviewAsync(Ct)).Job);
 
-        await admin.InstallModuleAsync("ping", second.Content, Everyone, Ct);
+        await admin.InstallModuleAsync(second, Everyone, Ct);
         await Finished(admin);
         AssertNothingLeft(factory);
     }
@@ -202,7 +202,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
             await http.Response.Body.FlushAsync(Ct);
             await Task.Delay(Timeout.Infinite, http.RequestAborted).ContinueWith(_ => aborted.SetResult(), TaskScheduler.Default);
         };
-        await admin.LoadCatalogPackageAsync("wetter", "1.0.0", Ct);
+        await admin.LoadCatalogPackageAsync("wetter", "1.0.0", null, Ct);
         CatalogLoad? load = null;
         for (var i = 0; i < 500 && load is not { Received: 100 }; i++)
         {
@@ -211,15 +211,15 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         }
         Assert.Equal((100, null, null), (load!.Received, load.Error, load.Package));
         // Ein zweiter Klick beginnt nicht von vorn.
-        await admin.LoadCatalogPackageAsync("wetter", "1.0.0", Ct);
+        await admin.LoadCatalogPackageAsync("wetter", "1.0.0", null, Ct);
         Assert.Equal(1, _server.Requests.Count(request => request.Path.StartsWith("/pakete/")));
 
-        await admin.DropCatalogPackageAsync("wetter", "1.0.0", Ct);
+        await admin.DropCatalogPackageAsync("wetter", "1.0.0", null, Ct);
         await aborted.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Assert.Null((await Catalog(admin)).Load);
         AssertNothingLeft(factory);
         // Noch einmal: Es gibt nichts mehr zu verwerfen, und das ist kein Fehler.
-        await admin.DropCatalogPackageAsync("wetter", "1.0.0", Ct);
+        await admin.DropCatalogPackageAsync("wetter", "1.0.0", null, Ct);
 
         _server.AnswerPackage = null;
         await Load(admin, "wetter", "1.0.0");
@@ -234,10 +234,10 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         await Load(admin, "wetter", "1.0.0");
         var other = await Load(admin, "ping", "1.0.0");
 
-        await admin.DropCatalogPackageAsync("wetter", "1.0.0", Ct);
-        await admin.DropCatalogPackageAsync("ping", "0.9.0", Ct);
+        await admin.DropCatalogPackageAsync("wetter", "1.0.0", null, Ct);
+        await admin.DropCatalogPackageAsync("ping", "0.9.0", null, Ct);
         Assert.Equal(other.Content, (await Catalog(admin)).Load!.Package!.Content);
-        await admin.DropCatalogPackageAsync("ping", "1.0.0", Ct);
+        await admin.DropCatalogPackageAsync("ping", "1.0.0", null, Ct);
         Assert.Null((await Catalog(admin)).Load);
         AssertNothingLeft(factory);
 
@@ -263,7 +263,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         }, Ct);
         var found = new HashSet<bool>();
         while (!changing.IsCompleted)
-            found.Add(views.Find("wetter", "1.0.0") is not null);
+            found.Add(views.Find("wetter", "1.0.0", null) is not null);
         await changing;
         Assert.Equal(2, found.Count);
     }
@@ -291,11 +291,11 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         Assert.Equal("1.1.0", Assert.Single((await Catalog(admin)).Offers).Version);
 
         // Neu laden lässt sich die alte nicht mehr, das gezeigte Paket gilt.
-        await Assert.ThrowsAsync<ToolboxException>(() => admin.LoadCatalogPackageAsync("wetter", "1.2.0", Ct));
-        await admin.InstallModuleAsync("wetter", package.Content, Everyone, Ct);
+        await Assert.ThrowsAsync<ToolboxException>(() => admin.LoadCatalogPackageAsync("wetter", "1.2.0", null, Ct));
+        await admin.InstallModuleAsync(package, Everyone, Ct);
         await Finished(admin);
         Assert.Equal("1.0.0", State(factory, "wetter").Current!.Version);
-        await Assert.ThrowsAsync<ToolboxException>(() => admin.LoadCatalogPackageAsync("wetter", "1.0.0", Ct));
+        await Assert.ThrowsAsync<ToolboxException>(() => admin.LoadCatalogPackageAsync("wetter", "1.0.0", null, Ct));
     }
 
     [Fact]
@@ -307,7 +307,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         factory.Clock.Advance(TimeSpan.FromMinutes(61));
         Assert.Null((await Catalog(admin)).Load);
         AssertNothingLeft(factory);
-        await Assert.ThrowsAsync<ToolboxException>(() => admin.InstallModuleAsync("wetter", package.Content, Everyone, Ct));
+        await Assert.ThrowsAsync<ToolboxException>(() => admin.InstallModuleAsync(package, Everyone, Ct));
     }
 
     [Fact]
@@ -353,7 +353,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         Assert.Equal([("probe", null, "1.0.0", "1.1.0 braucht Vertrag 1.7"), ("wetter", null, null, "2.0.0 braucht Vertrag 2.0")],
             offers.Select(offer => (offer.Id, offer.Version, offer.Installed, offer.Note)));
         Assert.Equal(0, (await admin.GetMeAsync(Ct)).Updates);
-        await Assert.ThrowsAsync<ToolboxException>(() => admin.LoadCatalogPackageAsync("probe", "1.1.0", Ct));
+        await Assert.ThrowsAsync<ToolboxException>(() => admin.LoadCatalogPackageAsync("probe", "1.1.0", null, Ct));
     }
 
     [Fact]
@@ -364,7 +364,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         Assert.False(factory.Services.GetRequiredService<ModuleStorage>().Protection.Files);
         var package = await Load(admin, "wetter", "1.0.0");
         Assert.Null(package.Error);
-        await admin.InstallModuleAsync("wetter", package.Content, Everyone, Ct);
+        await admin.InstallModuleAsync(package, Everyone, Ct);
         await Finished(admin);
         Assert.True((await admin.GetModuleOverviewAsync(Ct)).Modules.Single(module => module.Id == "wetter").Active);
     }
@@ -376,8 +376,8 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         _server.Offer("kaputt", "1.0.0", Zip("kaputt", "1.0.0"), entry => entry["size"] = 0);
         var (factory, admin) = await Start();
         var before = await Catalog(admin);
-        Assert.Equal(factory.Clock.GetUtcNow(), before.FetchedAt);
-        Assert.Contains("kaputt", Assert.Single(before.Problems));
+        Assert.Equal(factory.Clock.GetUtcNow(), before.Sources[0].FetchedAt);
+        Assert.Contains("kaputt", Assert.Single(before.Sources[0].Problems));
 
         _server.Answer = http =>
         {
@@ -386,8 +386,8 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         };
         await admin.RefreshCatalogAsync(Ct);
         var after = await Catalog(admin);
-        Assert.Contains("503", after.Error);
-        Assert.Equal(before.FetchedAt, after.FetchedAt);
+        Assert.Contains("503", after.Sources[0].Error);
+        Assert.Equal(before.Sources[0].FetchedAt, after.Sources[0].FetchedAt);
         Assert.Single(after.Offers);
     }
 
@@ -414,8 +414,11 @@ public sealed class CatalogInstallTests : IAsyncLifetime
     {
         using var factory = new ToolboxFactory { Packages = ["probe"] };
         var admin = new ToolboxClient(await factory.CreateAdminClient("anna"));
-        Assert.Null((await admin.GetModuleOverviewAsync(Ct)).Catalog);
-        await Assert.ThrowsAsync<ToolboxException>(() => admin.LoadCatalogPackageAsync("probe", "1.1.0", Ct));
+        var view = await Catalog(admin);
+        Assert.Empty(view.Sources);
+        Assert.Empty(view.Offers);
+        Assert.False(view.AllowCommunity);
+        await Assert.ThrowsAsync<ToolboxException>(() => admin.LoadCatalogPackageAsync("probe", "1.1.0", null, Ct));
         await admin.RefreshCatalogAsync(Ct);
     }
 
@@ -434,7 +437,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         _server.Use(factory);
         var admin = new ToolboxClient(await factory.CreateAdminClient("anna"));
         await admin.RefreshCatalogAsync(Ct);
-        Assert.Null((await Catalog(admin)).Error);
+        Assert.Null(Assert.Single((await Catalog(admin)).Sources).Error);
         return (factory, admin);
     }
 
@@ -443,11 +446,11 @@ public sealed class CatalogInstallTests : IAsyncLifetime
     private static PackageState State(ToolboxFactory factory, string id)
         => PackageState.Read(Path.Combine(factory.ModulesDirectory, id))!;
 
-    private static async Task<CatalogView> Catalog(ToolboxClient admin) => (await admin.GetModuleOverviewAsync(Ct)).Catalog!;
+    private static async Task<CatalogView> Catalog(ToolboxClient admin) => (await admin.GetModuleOverviewAsync(Ct)).Catalog;
 
     private static async Task<PackagePreview> Load(ToolboxClient admin, string id, string version)
     {
-        await admin.LoadCatalogPackageAsync(id, version, Ct);
+        await admin.LoadCatalogPackageAsync(id, version, null, Ct);
         var load = await Loaded(admin);
         Assert.Null(load.Error);
         Assert.Equal((id, version), (load.Id, load.Version));

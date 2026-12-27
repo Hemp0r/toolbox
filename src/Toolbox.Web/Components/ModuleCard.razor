@@ -9,6 +9,10 @@
     <span>· @Module.State()</span>
     <span>@Rich($"· Access: {Bdi(Module.Rules.Everyone ? T($"Everyone") : Overview.Summary(Module.Rules.Users, Module.Rules.Groups))}")</span>
 </div>
+@if (Module.Package is { Address: { } address } community)
+{
+    <span class="nebentext umbrechen">@Rich($"from {Bdi(ModuleTexts.Short(address))}")@(community.HasUpdates ? null : $" · {T($"without updates")}")</span>
+}
 @if (Module.Error is { } error)
 {
     <p class="fehler"><bdi>@error</bdi></p>
@@ -148,7 +152,7 @@
 
     private string NameId => $"modul-{Module.Id}";
 
-    /// <summary>Aus dem Image. Eine höhere Version im Katalog geht vor, solange sie zu haben ist.</summary>
+    /// <summary>Aus dem Image. Eine höhere Version aus einer Quelle geht vor, solange sie zu haben ist.</summary>
     private PackagePreview? Available
         => Overview.OfferFor(Module.Id) is { } offer && Overview.Replaces(offer) ? null : Module.Package?.Available;
 
@@ -203,7 +207,7 @@
         if (Available is not { } update)
             return Task.CompletedTask;
         if (update.NewRights.Count == 0 && update.NewDownloads.Count == 0)
-            return StartAsync(() => Toolbox.UpdateModuleAsync(Module.Id, update.Content, CancellationToken.None));
+            return StartAsync(() => Toolbox.UpdateModuleAsync(update, CancellationToken.None));
         Toggle(Panel.Update);
         return Task.CompletedTask;
     }

@@ -30,11 +30,11 @@ public sealed record KnownUser(Guid Id, string Name, bool Disabled);
 /// <param name="Contract">Diese Version des Vertrags versteht der Kern.</param>
 /// <param name="Installable">Pakete im Image, die noch nicht installiert sind.</param>
 /// <param name="Job">Der laufende oder letzte Auftrag seit dem Start.</param>
-/// <param name="Catalog">null, wenn er ausgeschaltet ist.</param>
+/// <param name="Catalog">Der Katalog der Toolbox und die eingetragenen Repositories.</param>
 public sealed record ModuleOverview(
     IReadOnlyList<ManagedModule> Modules, IReadOnlyList<KnownUser> Users, IReadOnlyList<string> Groups, bool GroupsEnabled,
     string Contract, Protection Protection, bool AllowUpload, IReadOnlyList<PackagePreview> Installable,
-    IReadOnlyList<ModuleLeftover> Leftovers, InstallJob? Job, CatalogView? Catalog);
+    IReadOnlyList<ModuleLeftover> Leftovers, InstallJob? Job, CatalogView Catalog);
 
 /// <summary>Liest und ändert, welche Module laufen und wer sie benutzen darf. Wer das darf, prüfen die Routen.</summary>
 public sealed class ModuleAdministration(

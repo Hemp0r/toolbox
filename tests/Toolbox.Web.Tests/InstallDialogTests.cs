@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using Bunit;
 using Microsoft.AspNetCore.Components.Forms;
@@ -16,6 +17,11 @@ public sealed class InstallDialogTests : WebTest
         ["network"], [new("qpdf", "github.com", 8_000_000)], [new("bearbeiten", "Bearbeiten", "Darf ändern.")],
         ["network"], [new("qpdf", "github.com", 8_000_000)], null);
 
+    private static readonly PackagePreview Foreign = Package with
+    {
+        Source = PackageSource.Community, Address = "https://example.com/berta/wetter",
+    };
+
     private int _started;
     private int _cancelled;
 
@@ -30,6 +36,9 @@ public sealed class InstallDialogTests : WebTest
         .Add(u => u.Overview, Api.Overview).Add(u => u.OnStarted, () => _started++));
 
     private static string Flat(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static void Speak(string language)
+        => CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(language);
 
     private IEnumerable<string> Writes => Api.Requests.Where(r => !r.StartsWith("GET", StringComparison.Ordinal));
 
@@ -64,6 +73,63 @@ public sealed class InstallDialogTests : WebTest
         Assert.Contains("Dieser Server kann Module nicht abschotten.", Open(Package).Markup);
         // Dem Image vertraut die Toolbox ohnehin.
         Assert.DoesNotContain("vertraust", Open(Package with { Source = PackageSource.Image }).Markup);
+    }
+
+    [Theory]
+    [InlineData("de", "Diesen Code hat niemand von der Toolbox geprüft. Installiere nur, wem du vertraust.")]
+    [InlineData("en", "Nobody from Toolbox has reviewed this code. Only install it if you trust the source.")]
+    public void Community_package_is_marked_in_the_language_of_the_client(string language, string warning)
+    {
+        Speak(language);
+        Api.Overview = Api.Overview with { Protection = new(false, false, false) };
+        var text = Flat(Open(Foreign).Find(".paket").TextContent);
+        // Erst von wem, dann die Warnung, dann dass nichts schützt.
+        var places = new[] { "Community · example.com/berta/wetter", warning, language == "de" ? "nicht abschotten" : "cannot isolate modules" }
+            .Select(part => text.IndexOf(part, StringComparison.Ordinal)).ToList();
+        Assert.DoesNotContain(-1, places);
+        Assert.Equal(places.Order(), places);
+    }
+
+    [Theory]
+    [InlineData("de", null, null, "Übernimmt die Daten von „Dokumente“ aus unbekannter Quelle.")]
+    [InlineData("de", PackageSource.Image, null, "Übernimmt die Daten von „Dokumente“ aus der Toolbox.")]
+    [InlineData("de", PackageSource.Catalog, null, "Übernimmt die Daten von „Dokumente“ aus der Toolbox.")]
+    [InlineData("de", PackageSource.Upload, null, "Übernimmt die Daten von „Dokumente“ aus einem hochgeladenen Paket.")]
+    [InlineData("de", PackageSource.Community, "https://example.com/carl/x", "Übernimmt die Daten von „Dokumente“ aus example.com/carl/x.")]
+    [InlineData("en", null, null, "Takes over the data of “Documents” from an unknown source.")]
+    [InlineData("en", PackageSource.Community, "https://example.com/carl/x", "Takes over the data of “Documents” from example.com/carl/x.")]
+    public void Data_of_someone_else_is_named(string language, PackageSource? source, string? address, string sentence)
+    {
+        Speak(language);
+        foreach (var package in new[] { Foreign, Package })
+        {
+            var text = Flat(Open(package with { TakesOver = new(source is { } known ? new(known, address) : null) }).Find(".paket").TextContent);
+            Assert.Contains(sentence, text);
+            Assert.Contains(language == "de"
+                ? "Willst du das nicht, brich ab und lösche sie zuerst unter „Reste entfernter Module“."
+                : "If you don’t want that, cancel and delete it first under “Data of removed modules”.", text);
+        }
+        Assert.DoesNotContain("Übernimmt", Open(Foreign).Markup);
+        Assert.DoesNotContain("Takes over", Open(Foreign).Markup);
+    }
+
+    [Fact]
+    public void Confirming_sends_address_and_taken_data()
+    {
+        var dialog = Open(Foreign with { TakesOver = new(new(PackageSource.Image)) });
+        Button(dialog, "Installieren").Click();
+        dialog.WaitForAssertion(() => Assert.Equal(1, _started));
+        Assert.EndsWith(""","address":"https://example.com/berta/wetter","takesOver":{"from":{"source":"image"}}}""", Assert.Single(Writes));
+
+        dialog = Open(Foreign with { TakesOver = new(null) });
+        Button(dialog, "Installieren").Click();
+        dialog.WaitForAssertion(() => Assert.Equal(2, _started));
+        Assert.EndsWith(""","takesOver":{"from":null}}""", Writes.Last());
+
+        dialog = Open(Foreign with { Installed = "1.0.0" });
+        Button(dialog, "Aktualisieren").Click();
+        dialog.WaitForAssertion(() => Assert.Equal(3, _started));
+        Assert.EndsWith("""/update {"content":"inhalt","address":"https://example.com/berta/wetter"}""", Writes.Last());
     }
 
     [Fact]

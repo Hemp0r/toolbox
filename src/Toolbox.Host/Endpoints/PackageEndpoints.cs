@@ -19,10 +19,11 @@ public sealed record UpdateRequest(string? Content, string? Address = null);
 
 public sealed record RemoveRequest(bool DeleteData);
 
-public sealed record LoadRequest(string? Id, string? Version);
+/// <param name="Address">null: aus dem Katalog der Toolbox.</param>
+public sealed record LoadRequest(string? Id, string? Version, string? Address = null);
 
 /// <summary>
-/// Pakete hochladen, aus dem Katalog laden, installieren und entfernen, nur für Admins im Browser. Was dauert, läuft als Auftrag weiter, und wie es
+/// Pakete hochladen, aus Katalog und Repositories laden, installieren und entfernen, nur für Admins im Browser. Was dauert, läuft als Auftrag weiter, und wie es
 /// steht, sagt <c>GET /api/modules/admin</c>: Cloudflare bricht Anfragen nach 100 Sekunden ab.
 /// </summary>
 public static class PackageEndpoints
@@ -51,14 +52,14 @@ public static class PackageEndpoints
         });
         admin.MapPost("/catalog/load", (LoadRequest request, CatalogViews views, CatalogPackages packages) =>
         {
-            var entry = request is { Id: { } id, Version: { } version } ? views.Find(id, version) : null;
-            packages.Load(request.Id!, entry ?? throw new RejectedException(
-                T($"The catalog no longer offers this version. Reload the page."), StatusCodes.Status409Conflict));
+            var found = request is { Id: { } id, Version: { } version } ? views.Find(id, version, request.Address) : null;
+            var (source, entry) = found ?? throw CatalogPackages.NotOffered();
+            packages.Load(source, request.Id!, entry);
             return Results.Accepted();
         });
-        admin.MapDelete("/catalog/load", (string id, Version version, CatalogPackages packages) =>
+        admin.MapDelete("/catalog/load", (string id, Version version, string? address, CatalogPackages packages) =>
         {
-            packages.Drop(id, version);
+            packages.Drop(id, version, address);
             return Results.NoContent();
         });
 

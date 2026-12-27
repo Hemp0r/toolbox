@@ -109,7 +109,7 @@ public sealed class SetupPageTests : WebTest
     {
         Api.Overview = Api.Overview with
         {
-            Catalog = new(null, null, [], [new("wetter", "Wetter", "Wetter", version, 1, null, version is null ? "Läuft hier nicht" : null)], null),
+            Catalog = new(false, [], [new("wetter", "Wetter", "Wetter", null, version, 1, null, version is null ? "Läuft hier nicht" : null)], null, null),
         };
         var page = OpenPage();
         Button(page, "Einrichtung abschließen").Click();

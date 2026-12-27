@@ -1,5 +1,7 @@
 using System.Globalization;
+using Microsoft.AspNetCore.Components;
 using Toolbox.Client;
+using static Toolbox.Web.Markup;
 
 namespace Toolbox.Web;
 
@@ -39,34 +41,56 @@ public static class ModuleTexts
     {
         PackageSource.Image => T($"shipped with Toolbox"),
         PackageSource.Catalog => T($"Toolbox catalog"),
+        PackageSource.Community => T($"Community"),
         _ => T($"uploaded"),
     };
 
-    /// <summary>Was sich installieren lässt, nach Namen. Je Modul nur die höchste Version, solange der Katalog erreichbar ist.</summary>
-    /// <returns>Entweder ein Paket aus dem Image oder ein Angebot aus dem Katalog.</returns>
+    /// <summary>Ohne https://, denn etwas anderes gibt es nicht. Nie gekürzt: Daran erkennt der Admin, wem er vertraut.</summary>
+    public static string Short(string address) => address.StartsWith("https://", StringComparison.Ordinal) ? address[8..] : address;
+
+    public static RenderFragment Origin(PackageSource source, string? address)
+        => address is null ? builder => builder.AddContent(0, source.Text()) : Rich($"Community · {Bdi(Short(address))}");
+
+    /// <summary>Von wem die Daten sind, passend zu „Takes over the data of … from“.</summary>
+    public static RenderFragment Taken(PackageOrigin? from) => from switch
+    {
+        null => Rich($"an unknown source"),
+        { Address: { } address } => Bdi(Short(address)),
+        { Source: PackageSource.Upload } => Rich($"an uploaded package"),
+        _ => Rich($"Toolbox itself"),
+    };
+
+    /// <summary>Was sich installieren lässt, nach Namen. Aus Image und Katalog je Modul nur die höchste Version,
+    /// solange der Katalog erreichbar ist. Fremde Repositories stehen immer für sich.</summary>
+    /// <returns>Entweder ein Paket aus dem Image oder ein Angebot aus einer Quelle.</returns>
     public static IReadOnlyList<(PackagePreview? Image, CatalogOffer? Offer)> More(this ModuleOverview overview)
     {
         // Der Server nennt nur Angebote, die neuer sind als das Paket im Image.
-        var offers = overview.Catalog?.Offers.Where(offer => offer.Installed is null).ToList() ?? [];
-        var image = overview.Installable.Where(package => !offers.Any(offer => offer.Id == package.Id && overview.Replaces(offer))).ToList();
-        offers.RemoveAll(offer => offer.Version is null && image.Any(package => package.Id == offer.Id));
+        var offers = overview.Catalog.Offers.Where(offer => offer.Installed is null).ToList();
+        var image = overview.Installable.Where(package => !offers.Any(offer => offer.Address is null && offer.Id == package.Id && overview.Replaces(offer))).ToList();
+        offers.RemoveAll(offer => offer is { Address: null, Version: null } && image.Any(package => package.Id == offer.Id));
         return [.. image.Select(package => (Name: package.Name, Row: ((PackagePreview?)package, (CatalogOffer?)null)))
             .Concat(offers.Select(offer => (offer.Name, Row: ((PackagePreview?)null, (CatalogOffer?)offer))))
             .OrderBy(entry => entry.Name, StringComparer.Create(CultureInfo.CurrentCulture, ignoreCase: true))
             .Select(entry => entry.Row)];
     }
 
-    /// <summary>Was der Katalog zu einem installierten Modul sagt.</summary>
+    /// <summary>Was seine Quelle zu einem installierten Modul sagt.</summary>
     public static CatalogOffer? OfferFor(this ModuleOverview overview, string id)
-        => overview.Catalog?.Offers.FirstOrDefault(offer => offer.Id == id && offer.Installed is not null);
+        => overview.Catalog.Offers.FirstOrDefault(offer => offer.Id == id && offer.Installed is not null);
 
     /// <summary>Ob dieses Angebot das Paket aus dem Image ersetzt. Das liegt schon auf dem Server, also nicht, wenn der Katalog
     /// oder das neuere Paket gerade nicht zu haben ist.</summary>
     public static bool Replaces(this ModuleOverview overview, CatalogOffer offer)
     {
-        var load = overview.Catalog?.Load is { } found && found.Id == offer.Id ? found : null;
-        return offer.Version is not null && (load?.Package is not null || (overview.Catalog?.Error is null && load?.Error is null));
+        var load = overview.LoadOf(offer);
+        var error = overview.Catalog.Sources.FirstOrDefault(source => source.Address == offer.Address)?.Error ?? load?.Error;
+        return offer.Version is not null && (load?.Package is not null || error is null);
     }
+
+    /// <summary>Was gerade zu genau diesem Angebot geladen wird. Dieselbe ID kann es aus mehreren Quellen geben.</summary>
+    public static CatalogLoad? LoadOf(this ModuleOverview overview, CatalogOffer offer)
+        => overview.Catalog.Load is { } load && load.Id == offer.Id && load.Address == offer.Address ? load : null;
 
     /// <param name="right">Aus module.json.</param>
     public static string Right(string right) => right == "network" ? T($"Network connections") : right;

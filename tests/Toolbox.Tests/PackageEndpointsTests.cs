@@ -26,7 +26,7 @@ public sealed class PackageEndpointsTests : IDisposable
     {
         Settings =
         {
-            ["Modules:AllowUpload"] = "true", ["Modules:AllowUnprotected"] = "true",
+            ["Modules:AllowUpload"] = "true", ["Modules:AllowUnprotected"] = "true", ["Modules:AllowCommunity"] = "true",
             ["Modules:Packages"] = Path.Combine(_zips, "image"),
         },
         ReplaceServices = services => services.AddSingleton(new HttpsDownload(new NoNetwork(), new NoNetwork(), TimeProvider.System)),
@@ -71,6 +71,8 @@ public sealed class PackageEndpointsTests : IDisposable
         { "POST", "/api/modules/catalog/refresh" },
         { "POST", "/api/modules/catalog/load" },
         { "DELETE", "/api/modules/catalog/load" },
+        { "POST", "/api/modules/sources" },
+        { "POST", "/api/modules/sources/remove" },
         { "POST", "/api/modules/uploads" },
         { "PUT", "/api/modules/uploads/{id:guid}" },
         { "POST", "/api/modules/uploads/{id:guid}/check" },
@@ -209,7 +211,7 @@ public sealed class PackageEndpointsTests : IDisposable
         Assert.Equal(300, await client.UploadPackagePartAsync(upload.Id, 0, zip.AsMemory(0, 300), Ct));
         Assert.Equal(zip.Length, await client.UploadPackagePartAsync(upload.Id, 300, zip.AsMemory(300), Ct));
         var package = await client.CheckPackageAsync(upload.Id, Ct);
-        await client.InstallModuleAsync("neu", package.Content, new(true, false, [user], [],
+        await client.InstallModuleAsync(package, new(true, false, [user], [],
             new Dictionary<string, Toolbox.Client.RoleRules> { ["editor"] = new([user], []) }), Ct);
         await Done();
 

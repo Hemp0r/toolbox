@@ -49,7 +49,8 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 
     /// <summary>Nur für Admins und in der Einrichtung.</summary>
     public ModuleOverview Overview { get; set; } = new(
-        [], [], [], GroupsEnabled: true, "1.0", new(true, true, true), AllowUpload: false, [], [], Job: null);
+        [], [], [], GroupsEnabled: true, "1.0", new(true, true, true), AllowUpload: false, [], [], Job: null,
+        new(AllowCommunity: true, [new(null, false, "Katalog der Toolbox", null, null, [], [])], [], null, null));
 
     /// <summary>Was die Prüfung eines hochgeladenen Pakets ergibt.</summary>
     public PackagePreview? Checked { get; set; }
@@ -62,6 +63,9 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 
     /// <summary>Was der Server beim Abbrechen tut.</summary>
     public Func<CatalogView, CatalogView> OnDrop { get; set; } = catalog => catalog with { Load = null };
+
+    /// <summary>Was der Server unter einer eingetragenen Adresse findet.</summary>
+    public Func<string, SourceView> OnAdd { get; set; } = address => new(address, false, address[8..], null, null, [], []);
 
     /// <summary>So viele Bytes des Pakets sind da.</summary>
     public long PackageReceived { get; set; }
@@ -94,7 +98,7 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 
     private HttpResponseMessage ChangeCatalog(Func<CatalogView, CatalogView> change, HttpStatusCode status = HttpStatusCode.NoContent)
     {
-        Overview = Overview with { Catalog = change(Overview.Catalog!) };
+        Overview = Overview with { Catalog = change(Overview.Catalog) };
         return new HttpResponseMessage(status);
     }
 
@@ -138,6 +142,8 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("POST", ["api", "modules", "catalog", "refresh"]) => ChangeCatalog(OnRefresh),
             ("POST", ["api", "modules", "catalog", "load"]) => ChangeCatalog(OnLoad, HttpStatusCode.Accepted),
             ("DELETE", ["api", "modules", "catalog", "load"]) => ChangeCatalog(OnDrop),
+            ("POST", ["api", "modules", "sources"]) => AddSource(body),
+            ("POST", ["api", "modules", "sources", "remove"]) => RemoveSource(body),
             ("PUT", ["api", "modules", var module, "access"]) => SetRules(module, body),
             ("POST", ["api", "modules", "uploads"]) => Json(new CreatedPackageUpload(PackageId), HttpStatusCode.Created),
             ("PUT", ["api", "modules", "uploads", _]) => ReceivePackage(request, body),
@@ -164,6 +170,18 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     }
 
     public static readonly Guid PackageId = Guid.Parse("0190a000-0000-7000-8000-0000000000ff");
+
+    private HttpResponseMessage AddSource(string body)
+    {
+        var source = OnAdd(AddressIn(body));
+        ChangeCatalog(catalog => catalog with { Sources = [.. catalog.Sources, source] });
+        return Json(source);
+    }
+
+    private HttpResponseMessage RemoveSource(string body)
+        => ChangeCatalog(catalog => catalog with { Sources = [.. catalog.Sources.Where(source => source.Address != AddressIn(body))] });
+
+    private static string AddressIn(string body) => JsonDocument.Parse(body).RootElement.GetProperty("address").GetString()!;
 
     private HttpResponseMessage SetRules(string id, string body)
     {

@@ -1,3 +1,4 @@
+using Toolbox.Host.Catalogs;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Processes;
 
@@ -22,14 +23,16 @@ public sealed record PackagePreview(
 /// <param name="Version">null, wenn state.json nicht lesbar ist.</param>
 /// <param name="Previous">Dahin geht es zurück.</param>
 /// <param name="Available">Eine neuere aus dem Image, die nicht von selbst kommt oder noch nicht dran war.</param>
+/// <param name="Address">Bei Community, von wo.</param>
+/// <param name="HasUpdates">false: Seine Adresse ist nicht mehr eingetragen, oder niemand fragt sie.</param>
 public sealed record PackageView(
     Text Name, string? Version, PackageSource Source, string? Previous, PackagePreview? Available,
-    IReadOnlyList<string> Rights, IReadOnlyList<ModuleRole> Roles);
+    IReadOnlyList<string> Rights, IReadOnlyList<ModuleRole> Roles, string? Address, bool HasUpdates);
 
 /// <summary>Was die Seite „Module“ über Pakete zeigt.</summary>
 public sealed class PackageViews(
     ModuleStorage storage, ModuleCatalog catalog, PackageStore store, PackageUploads uploads, ModuleInstaller installer,
-    ModuleBackups backups)
+    ModuleBackups backups, CatalogSources sources)
 {
     // Ein Modul kann in seinem Ordner Verknüpfungen anlegen, und ihnen folgt der Kern nie.
     private static readonly EnumerationOptions OwnFiles = new()
@@ -49,7 +52,8 @@ public sealed class PackageViews(
         return new PackageView(
             module.Name, current?.Version, module.Source, installer.FindPrevious(module),
             FindNews(module) is { } image ? Preview(image) : null,
-            module.Manifest?.Rights ?? [], module.Manifest?.Roles ?? []);
+            module.Manifest?.Rights ?? [], module.Manifest?.Roles ?? [],
+            module.Origin.Address, module.Origin.Address is null || sources.Active.Any(source => source.Origin == module.Origin));
     }
 
     /// <returns>Das Paket im Image, wenn es das installierte ersetzen könnte.</returns>

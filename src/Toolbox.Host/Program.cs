@@ -121,6 +121,7 @@ app.UseAuthorization();
 app.MapCoreEndpoints();
 app.MapModuleEndpoints();
 app.MapPackageEndpoints();
+app.MapSourceEndpoints();
 app.MapPageEndpoints();
 app.MapTokenEndpoints();
 app.MapConnectEndpoints();
