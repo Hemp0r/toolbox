@@ -90,19 +90,34 @@ public sealed partial class LanguageTests(Browsers browsers) : BrowserTest(brows
             await frame.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth") ? [] : ["zu breit"]));
     }
 
-    /// <summary>Vier Seiten gleichzeitig, sonst dauert es eine halbe Minute.</summary>
+    /// <summary>
+    /// In zwei Fenstern zugleich, und jedes startet die Webseite nur einmal. Zwanzig Starts brauchten im CI, neben allen anderen
+    /// Tests, länger als jede vernünftige Frist.
+    /// </summary>
     /// <returns>Was die Prüfung in einem der Fenster gefunden hat, mit der Adresse.</returns>
     private async Task<IEnumerable<string>> OnEveryPageAsync(Func<IFrame, Task<IEnumerable<string>>> check)
     {
         var found = new ConcurrentQueue<string>();
         var paths = new ConcurrentQueue<string>(Pages());
         Assert.True(paths.Count > 15);
-        await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
+        await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
         {
             var page = await Context.NewPageAsync();
+            var errors = new ConcurrentQueue<string>();
+            page.Console += (_, message) =>
+            {
+                if (message.Type == "error")
+                    errors.Enqueue(message.Text);
+            };
+            await page.GotoAsync("/generatoren");
+            await page.Locator("h1").First.WaitForAsync(new() { Timeout = 40_000 });
             while (paths.TryDequeue(out var path))
             {
-                await LoadAsync(page, path);
+                // Dazwischen immer eine andere Seite, sonst wäre bei zwei Modulen nicht zu erkennen, ab wann die neue da ist.
+                var between = path == "/tokens" ? "/generatoren" : "/tokens";
+                if (!page.Url.EndsWith(between, StringComparison.Ordinal))
+                    await ShowAsync(page, between, errors);
+                await ShowAsync(page, path, errors);
                 foreach (var frame in page.Frames)
                     foreach (var text in await check(frame))
                         found.Enqueue($"{path}: {text}");
@@ -111,32 +126,31 @@ public sealed partial class LanguageTests(Browsers browsers) : BrowserTest(brows
         return found;
     }
 
-    private static async Task LoadAsync(IPage page, string path)
+    /// <summary>Wechselt innerhalb der Webseite und wartet, bis die neue Seite fertig ist.</summary>
+    private static async Task ShowAsync(IPage page, string path, IEnumerable<string> errors)
     {
-        if (path == "/not-found")
-        {
-            // Der Server kennt diese Adresse nicht, dorthin geht es nur in der Webseite.
-            await page.GotoAsync("/tokens");
-            await page.Locator("h1").First.WaitForAsync();
-            await page.EvaluateAsync("() => Blazor.navigateTo('not-found')");
-        }
-        else
-            await page.GotoAsync(path);
+        await page.EvaluateAsync("""
+            path => {
+                document.querySelectorAll('main h1, main iframe').forEach(element => element.toggleAttribute('data-vorher', true));
+                Blazor.navigateTo(path);
+            }
+            """, path);
         // Eine Seite, die nicht fertig wird, soll mit ihrem Namen scheitern.
         try
         {
             await page.WaitForFunctionAsync("""
-            () => document.querySelector('main')?.innerText.trim() && !document.querySelector('.laden')
-                || document.querySelector('iframe[title]')
-            """, null, new() { Timeout = 10_000 });
+                () => !document.querySelector('main [data-vorher]')
+                    && (document.querySelector('main')?.innerText.trim() && !document.querySelector('.laden') || document.querySelector('iframe[title]'))
+                """);
+            foreach (var frame in page.Frames.Where(frame => frame != page.MainFrame))
+                await frame.WaitForFunctionAsync("() => document.readyState === 'complete' && document.body?.innerText.trim() && !document.querySelector('.laden')");
         }
         catch (TimeoutException)
         {
             Assert.Fail($"{path} wird nicht fertig: {await page.ContentAsync()}");
         }
-        await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
         // Hier stünde die leere Seite, wenn Blazor nicht startet.
-        Assert.False(await page.Locator("#blazor-error-ui").IsVisibleAsync(), path);
+        Assert.False(await page.Locator("#blazor-error-ui").IsVisibleAsync(), $"Fehler vor {path}: {string.Join('\n', errors)}");
     }
 
     [GeneratedRegex("""^@page "([^"]+)""", RegexOptions.Multiline)]

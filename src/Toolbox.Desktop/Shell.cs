@@ -157,7 +157,7 @@ public sealed class Shell : IDisposable
             if (!_stopping.IsCancellationRequested)
                 // Bleibt, denn es kann nötig sein, ein übriges Token zu widerrufen.
                 ShowSignIn(new Notice(
-                    "Nicht verbunden", message, IsError: true, Stays: true, IsSignIn: true,
+                    T($"Not connected"), message, IsError: true, Stays: true, IsSignIn: true,
                     Remains: message.Contains(Connection.RevokeHint) && Settings.ParseAddress(model.Address) is { } address
                         ? OldToken(address)
                         : null));

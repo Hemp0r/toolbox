@@ -160,7 +160,7 @@ public partial class TranslationTests
     [GeneratedRegex(@"@\*.*?\*@|\bclass=""[^""]*""|<!--.*?-->|/\*.*?\*/", RegexOptions.Singleline)]
     private static partial Regex Comment();
 
-    // "Dateien:" ist der Name einer Einstellung, "Datei))" steht in einem Muster für Meldungen des Servers, und „… steht in der Zeichentabelle für PDF.
-    [GeneratedRegex(@"[äöüÄÖÜß]|„(?!…)|\b(der|die|das|den|dem|ist|sind|nicht|kein|keine|und|oder|ein|eine|einen|mit|von|zum|zur|auf|aus|beim|nur|noch|schon|gibt|sich|wird|wurde|werden|ohne|nach|Datei(?!\)\) )|Dateien(?!:)|Modul|Seite|Seiten|Fehler|fehlt|bitte|Bitte|wie|dass|wenn|dein|deine|abgebrochen|fertig|unbekannt|niemand|alle|heute|gestern)\b")]
+    // "Dateien:" ist der Name einer Einstellung, "Das|Die" und "Datei))" stehen in einem Muster für Meldungen des Servers, und „… steht in der Zeichentabelle für PDF.
+    [GeneratedRegex(@"[äöüÄÖÜß]|„(?!…)|\b((?<![:|])(?i:der|die|das|den|dem|ist|sind|nicht|kein|keine|und|oder|ein|eine|einen|mit|von|zum|zur|auf|aus|beim|nur|noch|schon|gibt|sich|wird|wurde|werden|ohne|nach|fehlt|bitte|wie|dass|wenn|dein|deine|abgebrochen|fertig|unbekannt|niemand|alle|heute|gestern)|Datei(?!\)\) )|Dateien(?!:)|Modul|Seite|Seiten|Fehler)\b")]
     private static partial Regex German();
 }
