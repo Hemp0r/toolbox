@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Catalogs;
 using Toolbox.Host.Data;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
@@ -29,15 +30,16 @@ public sealed record KnownUser(Guid Id, string Name, bool Disabled);
 /// <param name="Contract">Diese Version des Vertrags versteht der Kern.</param>
 /// <param name="Installable">Pakete im Image, die noch nicht installiert sind.</param>
 /// <param name="Job">Der laufende oder letzte Auftrag seit dem Start.</param>
+/// <param name="Catalog">null, wenn er ausgeschaltet ist.</param>
 public sealed record ModuleOverview(
     IReadOnlyList<ManagedModule> Modules, IReadOnlyList<KnownUser> Users, IReadOnlyList<string> Groups, bool GroupsEnabled,
     string Contract, Protection Protection, bool AllowUpload, IReadOnlyList<PackagePreview> Installable,
-    IReadOnlyList<ModuleLeftover> Leftovers, InstallJob? Job);
+    IReadOnlyList<ModuleLeftover> Leftovers, InstallJob? Job, CatalogView? Catalog);
 
 /// <summary>Liest und ändert, welche Module laufen und wer sie benutzen darf. Wer das darf, prüfen die Routen.</summary>
 public sealed class ModuleAdministration(
     CoreDbContext db, ModuleCatalog catalog, GroupSettings settings, ICurrentUser user, ModuleProcesses processes,
-    ModuleIntroducer introducer, PackageViews packages, ILogger<ModuleAdministration> logger)
+    ModuleIntroducer introducer, PackageViews packages, CatalogViews offers, ILogger<ModuleAdministration> logger)
 {
     // Ein nicht lesbarer Modulpfad steht auch im Katalog, ist aber kein Modul.
     private IEnumerable<ModuleEntry> Modules => catalog.Entries.Where(e => !Path.IsPathRooted(e.Id));
@@ -74,7 +76,7 @@ public sealed class ModuleAdministration(
             ContractVersion.Current.ToString(), packages.Protection, packages.AllowUpload, packages.Installable(),
             [.. packages.Leftovers().Select(left => new ModuleLeftover(left.Id, left.Size, RulesOf(
                 left.Id, withoutEntry: false, [.. roles.Where(g => g.ModuleId == left.Id).Select(g => g.Role).Distinct()])))],
-            packages.Job);
+            packages.Job, offers.Describe());
 
         ModuleRules RulesOf(string id, bool withoutEntry, IReadOnlyList<string> roleIds)
         {

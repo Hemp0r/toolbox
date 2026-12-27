@@ -11,6 +11,9 @@ public enum PackageSource
     /// <summary>Kam mit dem Image und ist so vertrauenswürdig wie der Kern.</summary>
     Image,
     Upload,
+
+    /// <summary>Aus dem Katalog der Toolbox, gebaut aus demselben Quellcode wie das Image. Der Kern vertraut ihm genauso.</summary>
+    Catalog,
 }
 
 /// <summary>Ein Modul, das als Paket installiert ist und im eigenen Prozess läuft.</summary>

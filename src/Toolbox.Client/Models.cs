@@ -5,7 +5,8 @@ namespace Toolbox.Client;
 
 /// <param name="Admin">Darf Module und Rechte verwalten.</param>
 /// <param name="Setup">Darf die Einrichtung abschließen, die noch aussteht.</param>
-public sealed record Me(Guid Id, string Name, bool Admin = false, bool Setup = false);
+/// <param name="Updates">Für wie viele Module es ein Update gibt. Nur für Admins im Browser, sonst 0.</param>
+public sealed record Me(Guid Id, string Name, bool Admin = false, bool Setup = false, int Updates = 0);
 
 /// <param name="Everyone">Alle dürfen es benutzen; die Listen bleiben für später gespeichert.</param>
 /// <param name="Roles">Wer welche Rolle hat, je ID. null, wenn das Modul keine kennt; beim Speichern: unverändert.</param>
@@ -23,6 +24,7 @@ public enum PackageSource
 {
     Image,
     Upload,
+    Catalog,
 }
 
 internal sealed class PackageSourceConverter()
@@ -83,10 +85,28 @@ public sealed record KnownUser(Guid Id, string Name, bool Disabled);
 /// <param name="AllowUpload">Ob Admins eigene Pakete hochladen dürfen.</param>
 /// <param name="Installable">Pakete im Image, die noch nicht installiert sind.</param>
 /// <param name="Job">Der laufende oder letzte Auftrag seit dem Start der Toolbox.</param>
+/// <param name="Catalog">null, wenn er ausgeschaltet ist.</param>
 public sealed record ModuleOverview(
     IReadOnlyList<ManagedModule> Modules, IReadOnlyList<KnownUser> Users, IReadOnlyList<string> Groups, bool GroupsEnabled,
     string Contract, ModuleProtection Protection, bool AllowUpload, IReadOnlyList<PackagePreview> Installable,
-    IReadOnlyList<ModuleLeftover> Leftovers, InstallJob? Job);
+    IReadOnlyList<ModuleLeftover> Leftovers, InstallJob? Job, CatalogView? Catalog = null);
+
+/// <summary>Was der Katalog der Toolbox gerade anbietet. Alle Texte darin stammen von den Autoren.</summary>
+/// <param name="FetchedAt">Wann er zuletzt geantwortet hat.</param>
+/// <param name="Error">Warum er zuletzt nicht zu erreichen war. Die Angebote sind dann die von davor.</param>
+/// <param name="Problems">Je weggelassenem Eintrag ein Satz mit dem Grund.</param>
+/// <param name="Offers">Neues und Updates, nach Namen. Was schon aktuell ist oder genauso im Image liegt, fehlt.</param>
+/// <param name="Load">Das Paket, das sich gerade ein Admin ansieht.</param>
+public sealed record CatalogView(
+    DateTimeOffset? FetchedAt, string? Error, IReadOnlyList<string> Problems, IReadOnlyList<CatalogOffer> Offers, CatalogLoad? Load);
+
+/// <param name="Version">null, wenn hier keine davon läuft. Dann sagt <paramref name="Note"/>, warum.</param>
+/// <param name="Installed">Die Version, die es ersetzt; null, wenn das Modul nicht installiert ist.</param>
+public sealed record CatalogOffer(
+    string Id, string Name, string Description, string? Version, long Size, string? Installed, string? Note);
+
+/// <param name="Package">Geprüft und bereit zum Bestätigen; null, solange es lädt oder nach einem Fehler.</param>
+public sealed record CatalogLoad(string Id, string Version, long Received, long Size, string? Error, PackagePreview? Package);
 
 /// <summary>Ein angefangenes Paket.</summary>
 public sealed record CreatedPackageUpload(Guid Id);

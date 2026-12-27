@@ -427,7 +427,7 @@ public sealed class ModuleInstallerTests : IDisposable
         var server = new ProgramServer();
         using var factory = new ToolboxFactory
         {
-            ReplaceServices = services => services.AddSingleton(new PackageDownloads(server, TimeProvider.System)),
+            ReplaceServices = services => services.AddSingleton(new HttpsDownload(server, TimeProvider.System)),
         };
         var client = await factory.CreateSessionClient("anna");
         var installer = factory.Services.GetRequiredService<ModuleInstaller>();

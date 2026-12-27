@@ -50,11 +50,14 @@ internal static class PackageModules
     }
 
     /// <summary>Das Paket, wie es im Image liegt, ohne lauffähige Programmdateien.</summary>
-    public static string Zip(string folder, string id)
+    /// <param name="version">Statt der aus module.json.</param>
+    public static string Zip(string folder, string id, string? version = null)
     {
         Directory.CreateDirectory(folder);
         var manifest = Manifest(id);
         manifest.Remove("cleanupHours");
+        if (version is not null)
+            manifest["version"] = version;
         var file = Path.Combine(folder, $"{id}.zip");
         using var zip = ZipFile.Open(file, ZipArchiveMode.Create);
         foreach (var page in Directory.GetFiles(Path.Combine(Source(id), "web"), "*", SearchOption.AllDirectories))

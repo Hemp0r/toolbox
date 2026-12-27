@@ -62,13 +62,21 @@
             }
         </ul>
     </section>
-    @if (_overview.Installable.Count > 0)
+    @if (_overview.More() is { Count: > 0 } more)
     {
-        <section class="kasten" aria-labelledby="installierbar">
-            <h2 id="installierbar">Installierbar</h2>
+        <section class="kasten" aria-labelledby="weitere">
+            <h2 id="weitere">Weitere Module</h2>
             <ul>
-                @foreach (var package in _overview.Installable)
+                @foreach (var (image, offer) in more)
                 {
+                    if (offer is not null)
+                    {
+                        <li class="zeile" @key="offer.Id">
+                            <CatalogRow Offer="offer" Overview="_overview" Blocked="Blocked" OnStarted="StartedAsync" Reload="ReloadAsync" />
+                        </li>
+                        continue;
+                    }
+                    var package = image!;
                     <li class="zeile" @key="package.Content">
                         @if (_chosen == package.Content)
                         {
@@ -80,6 +88,7 @@
                                 <div class="zeile-text">
                                     <div class="zeile-info"><strong id="@($"neu-{package.Id}")"><bdi>@package.Name</bdi></strong><span>@package.Version</span></div>
                                     <span class="nebentext"><bdi>@package.Description</bdi></span>
+                                    <span class="nebentext herkunft">@package.Source.Text()</span>
                                 </div>
                                 <button type="button" class="knopf-rand" aria-describedby="@($"neu-{package.Id}")" @onclick="() => _chosen = package.Content">Installieren</button>
                             </div>
@@ -112,6 +121,7 @@
         </section>
     }
     <section class="fuss">
+        <CatalogLine Overview="_overview" Reload="async () => await ReloadAsync() ? _overview : null" />
         <p class="nebentext">Vertrag @_overview.Contract</p>
         <ProtectionLine Value="_overview.Protection" />
         @if (_overview.AllowUpload)
@@ -127,6 +137,9 @@ else if (_loadError is null && _me is not { Admin: false })
 
 @code {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
+
+    // Ein Paket aus dem Katalog ist oft in einer Sekunde da, und darauf wartet jemand.
+    private static readonly TimeSpan LoadInterval = TimeSpan.FromSeconds(0.5);
 
     private readonly CancellationTokenSource _left = new();
     private Me? _me;
@@ -145,8 +158,10 @@ else if (_loadError is null && _me is not { Admin: false })
 
     private bool Blocked => _overview?.Job is { Done: false };
 
+    private bool Loading => _overview?.Catalog?.Load is { Error: null, Package: null };
+
     /// <summary>Ob sich bald etwas ändert, ohne dass hier jemand klickt.</summary>
-    private bool Changing => Blocked || _overview!.Modules.Any(module => module is { Pending: true, Error: null, Rules.Enabled: true });
+    private bool Changing => Blocked || Loading || _overview!.Modules.Any(module => module is { Pending: true, Error: null, Rules.Enabled: true });
 
     public void Dispose() => _left.Cancel();
 
@@ -225,7 +240,7 @@ else if (_loadError is null && _me is not { Admin: false })
         {
             while (Changing)
             {
-                await Task.Delay(Interval, Time, _left.Token);
+                await Task.Delay(Loading ? LoadInterval : Interval, Time, _left.Token);
                 try
                 {
                     await LoadAsync();
@@ -269,5 +284,6 @@ else if (_loadError is null && _me is not { Admin: false })
 
     private static string? FindTitle(ModuleOverview overview, string id)
         => overview.Modules.FirstOrDefault(module => module.Id == id)?.Title()
-            ?? overview.Installable.FirstOrDefault(package => package.Id == id)?.Name;
+            ?? overview.Installable.FirstOrDefault(package => package.Id == id)?.Name
+            ?? overview.Catalog?.Offers.FirstOrDefault(offer => offer.Id == id)?.Name;
 }

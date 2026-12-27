@@ -102,6 +102,20 @@ public sealed class SetupPageTests : WebTest
         Assert.True(Services.GetRequiredService<Rights>().Me!.Admin);
     }
 
+    [Theory]
+    [InlineData("1.0.0", "http://localhost/module")]
+    [InlineData(null, "http://localhost/")]
+    public void Afterwards_the_admin_sees_what_else_there_is(string? version, string address)
+    {
+        Api.Overview = Api.Overview with
+        {
+            Catalog = new(null, null, [], [new("wetter", "Wetter", "Wetter", version, 1, null, version is null ? "Läuft hier nicht" : null)], null),
+        };
+        var page = OpenPage();
+        Button(page, "Einrichtung abschließen").Click();
+        page.WaitForAssertion(() => Assert.Equal(address, Address));
+    }
+
     [Fact]
     public void Selecting_nobody_asks_first()
     {

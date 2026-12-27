@@ -39,6 +39,10 @@ Unten in der Leiste unter „Module“, nur für Admins. Wie man Admin wird, ste
 - **Installieren, aktualisieren, entfernen:** geht mit Modulen, die nicht fest zur Toolbox gehören. Vorher steht da, was ein
   Paket will. Den Fortschritt zeigt die Seite oben; sie darf man dabei schließen. Scheitert ein Update, läuft die alte Version
   mit ihren Daten weiter, und der Grund steht da.
+- **Weitere Module** zeigt, was es im Katalog der Toolbox noch gibt. „Ansehen“ lädt das Paket und zeigt, was es will. Installiert
+  wird erst, wenn du danach zustimmst.
+- **Updates:** Die Zahl neben „Module“ in der Leiste sagt, wie viele Module eine neuere Version haben. Die Toolbox fragt einmal
+  am Tag, „Nach Updates suchen“ unten auf der Seite fragt sofort.
 - **Entfernen** lässt Daten, Sicherungen und Rechte für eine spätere Installation liegen, außer mit dem Haken „Auch alle Daten
   löschen“. Was liegen blieb, steht unter „Reste entfernter Module“.
 - **Ausgabe** zeigt die letzten 50 Zeilen, die ein Modul seit dem Start der Toolbox ausgegeben hat.

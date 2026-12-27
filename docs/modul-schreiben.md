@@ -143,9 +143,12 @@ ist für jeden lesbar, der das Modul benutzen darf. Eine größere Seite als Vor
 
 **Mit dem Image:** Wer es selbst baut, muss nichts weiter tun. Die Toolbox installiert jedes Modul aus `src/Packages` beim
 Start selbst und gibt es für alle frei. Nur wenn in `module.json` `rights` oder `downloads` stehen, wartet sie auf einen Admin,
-der es auf der Seite „Module“ installiert. Ein neueres Image bringt das Modul auf den neuen Stand. Erhöhe
-dabei `version` in `module.json`: Wer es als Paket hochgeladen hat,
-bekommt sonst nichts Neues.
+der es auf der Seite „Module“ installiert. Ein neueres Image bringt das Modul auf den neuen Stand.
+
+**Über den Katalog:** Sobald auf `main` in `module.json` eine höhere `version` steht, veröffentlicht das CI das Modul aus
+`src/Packages`, und jede Toolbox bietet es ihren Admins an, auch ohne neues Image. Ohne höhere `version` bekommen sie nichts
+Neues. **Das gilt auch für Lücken in Bibliotheken:** Steckt der Fehler in EF Core oder SQLite, braucht jedes Modul, das sie
+mitbringt, eine höhere `version`. Eine veröffentlichte Version ändert sich nie mehr, eine kleinere lehnt das CI ab.
 
 **Als Paket:** Der Befehl legt `pakete/hallo-1.0.0.zip` an. Ein Admin lädt es auf der Seite „Module“ hoch, wenn der Betreiber
 das [erlaubt hat](authelia.md#module-installieren).

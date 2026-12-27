@@ -25,6 +25,12 @@
         <p class="fehler"><bdi>@update.Error</bdi></p>
     }
 }
+@if (Overview.OfferFor(Module.Id) is { } offer)
+{
+    <div class="angebot">
+        <CatalogRow Offer="offer" Overview="Overview" Blocked="Blocked" DescribedBy="@NameId" OnStarted="StartedAsync" Reload="Reload" />
+    </div>
+}
 <div class="knoepfe speichern">
     @if (Available is { Error: null } && _open != Panel.Update)
     {
@@ -141,7 +147,9 @@
 
     private string NameId => $"modul-{Module.Id}";
 
-    private PackagePreview? Available => Module.Package?.Available;
+    /// <summary>Aus dem Image. Eine höhere Version im Katalog geht vor, solange sie zu haben ist.</summary>
+    private PackagePreview? Available
+        => Overview.OfferFor(Module.Id) is { } offer && Overview.Replaces(offer) ? null : Module.Package?.Available;
 
     /// <summary>Was noch nicht gespeichert ist, bleibt beim Nachladen stehen.</summary>
     private ModuleRules Rules => _draft ?? Module.Rules;

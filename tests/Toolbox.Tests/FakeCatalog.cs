@@ -1,0 +1,157 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Toolbox.Host.Packages;
+
+namespace Toolbox.Tests;
+
+/// <summary>Ein Katalog auf einem echten Server mit https, wie ihn GitHub ausliefert: mit ETag und Weiterleitung.</summary>
+internal sealed class FakeCatalog : IAsyncDisposable
+{
+    private readonly WebApplication _server;
+    private readonly JsonArray _modules = [];
+    private readonly ConcurrentDictionary<string, string> _files = new();
+    private readonly Lock _changing = new();
+    private readonly string _origin;
+
+    private FakeCatalog(WebApplication server)
+    {
+        _server = server;
+        _origin = server.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()
+            .Replace("127.0.0.1", "localhost");
+        Address = new Uri(_origin + "/raw/katalog/toolbox.json");
+    }
+
+    public static async Task<FakeCatalog> StartAsync()
+    {
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+        builder.WebHost.UseKestrelCore().UseKestrelHttpsConfiguration().ConfigureKestrel(kestrel => kestrel.Listen(
+            IPAddress.Loopback, 0, listen => listen.UseHttps(CreateCertificate())));
+        var server = builder.Build();
+        FakeCatalog? catalog = null;
+        server.Run(http => catalog!.AnswerAsync(http));
+        await server.StartAsync(TestContext.Current.CancellationToken);
+        return catalog = new FakeCatalog(server);
+    }
+
+    public Uri Address { get; }
+
+    /// <summary>Alle Anfragen, auch die nach einer Weiterleitung.</summary>
+    public ConcurrentQueue<(string Path, IHeaderDictionary Headers)> Requests { get; } = new();
+
+    public int ListRequests => Requests.Count(request => request.Path == "/liste");
+
+    /// <summary>Statt der Liste.</summary>
+    public Func<HttpContext, Task>? Answer { get; set; }
+
+    /// <summary>Statt der Pakete.</summary>
+    public Func<HttpContext, Task>? AnswerPackage { get; set; }
+
+    /// <summary>Nimmt das Paket in die Liste auf. Ohne eigene Angaben stimmen alle mit dem Paket überein.</summary>
+    /// <param name="change">Ändert den Eintrag dieser Version.</param>
+    public void Offer(
+        string id, string version, string zipFile, Action<JsonObject>? change = null, string? name = null, string description = "Zum Testen")
+    {
+        var content = File.ReadAllBytes(zipFile);
+        var path = $"/pakete/{Guid.NewGuid():n}.zip";
+        _files[path] = zipFile;
+        var entry = new JsonObject
+        {
+            ["version"] = version,
+            ["contract"] = ContractVersion.Current.ToString(),
+            ["url"] = _origin + path,
+            ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(content)),
+            ["size"] = content.Length,
+        };
+        change?.Invoke(entry);
+        lock (_changing)
+        {
+            if (_modules.FirstOrDefault(module => (string?)module!["id"] == id) is not { } module)
+                _modules.Add(module = new JsonObject
+                {
+                    ["id"] = id, ["name"] = name ?? id, ["description"] = description, ["versions"] = new JsonArray(),
+                });
+            module["versions"]!.AsArray().Add(entry);
+        }
+    }
+
+    public void Clear()
+    {
+        lock (_changing)
+            _modules.Clear();
+    }
+
+    /// <summary>Lädt wie im Betrieb, nimmt aber das Zertifikat dieses Servers an.</summary>
+    public static HttpsDownload CreateDownload(TimeProvider time)
+    {
+        var handler = HttpsDownload.CreateHandler();
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+        return new HttpsDownload(handler, time);
+    }
+
+    internal static X509Certificate2 CreateCertificate()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null);
+    }
+
+    /// <summary>Ein Kern, der diesen Katalog benutzt.</summary>
+    public void Use(ToolboxFactory factory) => factory.Settings["Modules:Catalog"] = Address.ToString();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _server.StopAsync(new CancellationToken(canceled: true));
+        await _server.DisposeAsync();
+    }
+
+    private async Task AnswerAsync(HttpContext http)
+    {
+        Requests.Enqueue((http.Request.Path, new HeaderDictionary(http.Request.Headers.ToDictionary())));
+        if (http.Request.Path == Address.AbsolutePath)
+        {
+            http.Response.StatusCode = 302;
+            http.Response.Headers.Location = "/liste";
+        }
+        else if (http.Request.Path == "/liste")
+        {
+            if (Answer is { } answer)
+            {
+                await answer(http);
+                return;
+            }
+            byte[] list;
+            lock (_changing)
+                list = System.Text.Encoding.UTF8.GetBytes(new JsonObject
+                {
+                    ["format"] = 1, ["name"] = "Testkatalog", ["modules"] = _modules.DeepClone(),
+                }.ToJsonString());
+            var etag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(list))[..16]}\"";
+            http.Response.Headers.ETag = etag;
+            if (http.Request.Headers.IfNoneMatch == etag)
+                http.Response.StatusCode = 304;
+            else
+                await http.Response.Body.WriteAsync(list, http.RequestAborted);
+        }
+        else if (_files.TryGetValue(http.Request.Path!, out var file))
+        {
+            if (AnswerPackage is { } answer)
+                await answer(http);
+            else
+                await http.Response.Body.WriteAsync(await File.ReadAllBytesAsync(file, http.RequestAborted), http.RequestAborted);
+        }
+        else
+        {
+            http.Response.StatusCode = 404;
+        }
+    }
+}

@@ -1,3 +1,4 @@
+using Toolbox.Host.Catalogs;
 using Toolbox.Host.Data;
 using Toolbox.Host.Maintenance;
 using Toolbox.Host.Modules;
@@ -26,6 +27,19 @@ public static class ProcessSetup
         return services;
     }
 
+    /// <summary>Der Katalog der Toolbox. Braucht <see cref="AddModulePackages"/>.</summary>
+    /// <param name="address">null: ausgeschaltet.</param>
+    public static IServiceCollection AddCatalog(this IServiceCollection services, Uri? address)
+    {
+        services.AddSingleton(provider => new CatalogSource(
+            address, provider.GetRequiredService<ModuleStorage>(), provider.GetRequiredService<HttpsDownload>(),
+            provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<CatalogSource>>()));
+        services.AddSingleton<CatalogPackages>();
+        services.AddSingleton<CatalogViews>();
+        services.AddHostedService<CatalogRefresh>();
+        return services;
+    }
+
     /// <summary>Alles, um Module im Betrieb zu installieren und zu entfernen.</summary>
     /// <param name="imageDirectory">Wo die Pakete liegen, die mit dem Image kamen.</param>
     /// <param name="allowUpload">Ob Admins eigene Pakete hochladen dürfen, also eigenen Code auf den Server bringen.</param>
@@ -33,8 +47,9 @@ public static class ProcessSetup
         this IServiceCollection services, ModuleStorage storage, string? imageDirectory, bool allowUpload)
     {
         services.AddSingleton(storage);
-        services.AddSingleton(provider => new PackageDownloads(
-            PackageDownloads.CreateHandler(), provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(provider => new HttpsDownload(
+            HttpsDownload.CreateHandler(), provider.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<PackageDownloads>();
         services.AddSingleton(provider => new PackageStore(
             storage, imageDirectory, provider.GetRequiredService<ILogger<PackageStore>>()));
         services.AddSingleton(provider => new PackageUploads(

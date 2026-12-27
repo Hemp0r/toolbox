@@ -54,6 +54,12 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     /// <summary>Was die Prüfung eines hochgeladenen Pakets ergibt.</summary>
     public PackagePreview? Checked { get; set; }
 
+    /// <summary>Was sich ändert, wenn die Seite nach Updates sucht.</summary>
+    public Func<CatalogView, CatalogView> OnRefresh { get; set; } = catalog => catalog;
+
+    /// <summary>Was sich ändert, wenn die Seite ein Paket ansehen will.</summary>
+    public Func<CatalogView, CatalogView> OnLoad { get; set; } = catalog => catalog;
+
     /// <summary>So viele Bytes des Pakets sind da.</summary>
     public long PackageReceived { get; set; }
 
@@ -81,6 +87,12 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             Guid.NewGuid(), name, ["snippets"], Now.AddDays(-1), Now + left, access);
         Tokens.Add(token);
         return token;
+    }
+
+    private HttpResponseMessage ChangeCatalog(Func<CatalogView, CatalogView> change, HttpStatusCode status = HttpStatusCode.NoContent)
+    {
+        Overview = Overview with { Catalog = change(Overview.Catalog!) };
+        return new HttpResponseMessage(status);
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -120,6 +132,9 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("GET", ["api", "modules", var module, "page"])
                 => ModulePages.TryGetValue(module, out var page) ? Json(page) : Problem(NoPage),
             ("POST", ["api", "modules", "setup"]) => CompleteSetup(),
+            ("POST", ["api", "modules", "catalog", "refresh"]) => ChangeCatalog(OnRefresh),
+            ("POST", ["api", "modules", "catalog", "load"]) => ChangeCatalog(OnLoad, HttpStatusCode.Accepted),
+            ("DELETE", ["api", "modules", "catalog", "load"]) => ChangeCatalog(catalog => catalog with { Load = null }),
             ("PUT", ["api", "modules", var module, "access"]) => SetRules(module, body),
             ("POST", ["api", "modules", "uploads"]) => Json(new CreatedPackageUpload(PackageId), HttpStatusCode.Created),
             ("PUT", ["api", "modules", "uploads", _]) => ReceivePackage(request, body),

@@ -3,7 +3,6 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -24,6 +23,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
     private readonly ConcurrentQueue<string> _requests = new();
     private readonly Dictionary<string, RequestDelegate> _answers = [];
     private WebApplication _server = null!;
+    private HttpsDownload _http = null!;
     private PackageDownloads _downloads = null!;
     private string _url = "";
 
@@ -38,7 +38,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         Directory.CreateDirectory(Package);
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.WebHost.UseKestrelCore().UseKestrelHttpsConfiguration()
-            .ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(CreateCertificate())));
+            .ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(FakeCatalog.CreateCertificate())));
         _server = builder.Build();
         _server.Run(http =>
         {
@@ -51,14 +51,15 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         await _server.StartAsync(Ct);
         _url = _server.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()
             .Replace("127.0.0.1", "localhost");
-        var handler = PackageDownloads.CreateHandler();
+        var handler = HttpsDownload.CreateHandler();
         handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
-        _downloads = new PackageDownloads(handler, _clock);
+        _http = new HttpsDownload(handler, _clock);
+        _downloads = new PackageDownloads(_http);
     }
 
     public async ValueTask DisposeAsync()
     {
-        _downloads.Dispose();
+        _http.Dispose();
         await _server.StopAsync(new CancellationToken(canceled: true));
         await _server.DisposeAsync();
         Directory.Delete(_temp, recursive: true);
@@ -104,6 +105,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
     [InlineData("loop", "Weiterleitungen")]
     [InlineData("slow", "10 Minuten")]
     [InlineData("broken", "nicht laden")]
+    [InlineData("cut", "brach ab")]
     public async Task Bad_answer_is_refused(string what, string error)
     {
         var good = Offer("tool", "hallo"u8.ToArray());
@@ -126,6 +128,13 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         {
             http.Abort();
             return Task.CompletedTask;
+        };
+        _answers["/cut"] = async http =>
+        {
+            http.Response.ContentLength = 5;
+            await http.Response.Body.WriteAsync("ha"u8.ToArray(), Ct);
+            await http.Response.Body.FlushAsync(Ct);
+            http.Abort();
         };
         _answers["/slow"] = async http =>
         {
@@ -354,13 +363,5 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
                 writer.Write(content);
             }
         return result.ToArray();
-    }
-
-    private static X509Certificate2 CreateCertificate()
-    {
-        using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), null);
     }
 }

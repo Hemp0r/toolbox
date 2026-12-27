@@ -29,7 +29,7 @@ public sealed class PackageEndpointsTests : IDisposable
             ["Modules:AllowUpload"] = "true", ["Modules:AllowUnprotected"] = "true",
             ["Modules:Packages"] = Path.Combine(_zips, "image"),
         },
-        ReplaceServices = services => services.AddSingleton(new PackageDownloads(new NoNetwork(), TimeProvider.System)),
+        ReplaceServices = services => services.AddSingleton(new HttpsDownload(new NoNetwork(), TimeProvider.System)),
     };
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -68,6 +68,9 @@ public sealed class PackageEndpointsTests : IDisposable
     public static TheoryData<string, string> Routes => new()
     {
         { "PUT", "/api/modules/{id}/access" },
+        { "POST", "/api/modules/catalog/refresh" },
+        { "POST", "/api/modules/catalog/load" },
+        { "DELETE", "/api/modules/catalog/load" },
         { "POST", "/api/modules/uploads" },
         { "PUT", "/api/modules/uploads/{id:guid}" },
         { "POST", "/api/modules/uploads/{id:guid}/check" },

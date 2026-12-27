@@ -1,3 +1,4 @@
+using System.Globalization;
 using Toolbox.Client;
 
 namespace Toolbox.Web;
@@ -31,6 +32,39 @@ public static class ModuleTexts
         List<string> names = [.. groups, .. overview.Users.Where(user => users.Contains(user.Id)).Select(user => user.Name)];
         return names.Count == 0 ? "niemand"
             : string.Join(", ", names.Take(shown)) + (names.Count > shown ? $" und {names.Count - shown} weitere" : "");
+    }
+
+    public static string Text(this PackageSource source) => source switch
+    {
+        PackageSource.Image => "mit der Toolbox geliefert",
+        PackageSource.Catalog => "Katalog der Toolbox",
+        _ => "hochgeladen",
+    };
+
+    /// <summary>Was sich installieren lässt, nach Namen. Je Modul nur die höchste Version, solange der Katalog erreichbar ist.</summary>
+    /// <returns>Entweder ein Paket aus dem Image oder ein Angebot aus dem Katalog.</returns>
+    public static IReadOnlyList<(PackagePreview? Image, CatalogOffer? Offer)> More(this ModuleOverview overview)
+    {
+        // Der Server nennt nur Angebote, die neuer sind als das Paket im Image.
+        var offers = overview.Catalog?.Offers.Where(offer => offer.Installed is null).ToList() ?? [];
+        var image = overview.Installable.Where(package => !offers.Any(offer => offer.Id == package.Id && overview.Replaces(offer))).ToList();
+        offers.RemoveAll(offer => offer.Version is null && image.Any(package => package.Id == offer.Id));
+        return [.. image.Select(package => (Name: package.Name, Row: ((PackagePreview?)package, (CatalogOffer?)null)))
+            .Concat(offers.Select(offer => (offer.Name, Row: ((PackagePreview?)null, (CatalogOffer?)offer))))
+            .OrderBy(entry => entry.Name, StringComparer.Create(CultureInfo.GetCultureInfo("de"), ignoreCase: true))
+            .Select(entry => entry.Row)];
+    }
+
+    /// <summary>Was der Katalog zu einem installierten Modul sagt.</summary>
+    public static CatalogOffer? OfferFor(this ModuleOverview overview, string id)
+        => overview.Catalog?.Offers.FirstOrDefault(offer => offer.Id == id && offer.Installed is not null);
+
+    /// <summary>Ob dieses Angebot das Paket aus dem Image ersetzt. Das liegt schon auf dem Server, also nicht, wenn der Katalog
+    /// oder das neuere Paket gerade nicht zu haben ist.</summary>
+    public static bool Replaces(this ModuleOverview overview, CatalogOffer offer)
+    {
+        var load = overview.Catalog?.Load is { } found && found.Id == offer.Id ? found : null;
+        return offer.Version is not null && (load?.Package is not null || (overview.Catalog?.Error is null && load?.Error is null));
     }
 
     /// <param name="right">Aus module.json.</param>

@@ -1,30 +1,13 @@
-using System.Net;
-using System.Security.Cryptography;
-
 namespace Toolbox.Host.Packages;
 
 /// <summary>
 /// Lädt Programme nach, die ein Modul in seinem Manifest nennt. Es gibt dafür kein Skript des Moduls: Was geladen wird, sieht
 /// der Admin vorher, und gelten lässt der Kern nur genau diese Datei.
 /// </summary>
-/// <param name="handler">Siehe <see cref="CreateHandler"/>. Weiterleitungen darf er nicht selbst folgen.</param>
-public sealed class PackageDownloads(HttpMessageHandler handler, TimeProvider time) : IDisposable
+public sealed class PackageDownloads(HttpsDownload http)
 {
     /// <summary>Neben dem Programm, damit das nächste Update weiß, was schon da ist.</summary>
     private const string HashFile = ".sha256";
-
-    private const int MaxRedirects = 5;
-    private static readonly TimeSpan Within = TimeSpan.FromMinutes(10);
-
-    private readonly HttpClient _http = new(handler) { Timeout = Timeout.InfiniteTimeSpan };
-
-    public static SocketsHttpHandler CreateHandler() => new()
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseProxy = false,
-        ConnectTimeout = TimeSpan.FromSeconds(30),
-    };
 
     /// <returns>Für welches Programm es auf dieser Architektur keine Datei gibt; null, wenn alles da ist.</returns>
     public static string? FindMissing(IReadOnlyList<ModuleDownload> downloads, string arch)
@@ -74,8 +57,6 @@ public sealed class PackageDownloads(HttpMessageHandler handler, TimeProvider ti
 
     public static PackageException Missing(string name, string arch) => new($"„{name}“ gibt es nicht für {arch}.");
 
-    public void Dispose() => _http.Dispose();
-
     /// <returns>false, wenn dort etwas anderes liegt oder jemand daran war.</returns>
     private static async Task<bool> CopyAsync(string from, ModuleDownload download, PackageWriter writer, CancellationToken ct)
     {
@@ -96,7 +77,7 @@ public sealed class PackageDownloads(HttpMessageHandler handler, TimeProvider ti
     {
         try
         {
-            await FetchAsync(download, temporary, ct);
+            await http.FetchAsync(download.Name, download.Url, download.Sha256, download.Size, temporary, ct);
             // Nach der Adresse im Manifest, denn nur die hat der Admin gesehen.
             var path = download.Url.AbsolutePath;
             if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -116,74 +97,6 @@ public sealed class PackageDownloads(HttpMessageHandler handler, TimeProvider ti
         finally
         {
             File.Delete(temporary);
-        }
-    }
-
-    /// <summary>Danach liegt dort genau die Datei aus dem Manifest. Meldungen nennen nur den Host, in der Adresse kann ein Schlüssel stehen.</summary>
-    private async Task FetchAsync(ModuleDownload download, string file, CancellationToken ct)
-    {
-        using var limit = new CancellationTokenSource(Within, time);
-        using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, ct);
-        var host = download.Url.Host;
-        try
-        {
-            using var response = await FollowAsync(download, either.Token);
-            host = response.RequestMessage?.RequestUri?.Host ?? host;
-            await using var content = await response.Content.ReadAsStreamAsync(either.Token);
-            await using var target = File.Create(file);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            var buffer = new byte[81920];
-            long total = 0;
-            int read;
-            while ((read = await content.ReadAsync(buffer, either.Token)) > 0)
-            {
-                if ((total += read) > download.Size)
-                    throw new PackageException($"„{download.Name}“ von {host} ist größer als angegeben.");
-                hash.AppendData(buffer, 0, read);
-                await target.WriteAsync(buffer.AsMemory(0, read), either.Token);
-            }
-            if (total < download.Size)
-                throw new PackageException($"„{download.Name}“ von {host} ist kleiner als angegeben.");
-            if (Convert.ToHexStringLower(hash.GetHashAndReset()) != download.Sha256)
-                throw new PackageException($"„{download.Name}“ von {host} hat eine andere Prüfsumme als angegeben.");
-        }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-        {
-            throw new PackageException($"„{download.Name}“ von {host} zu laden dauerte länger als 10 Minuten.", ex);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or HttpIOException)
-        {
-            var reason = (ex as HttpRequestException)?.HttpRequestError switch
-            {
-                HttpRequestError.NameResolutionError => "Der Name ist nicht bekannt.",
-                HttpRequestError.ConnectionError => "Keine Verbindung.",
-                HttpRequestError.SecureConnectionError => "Die Verbindung ist nicht sicher, etwa wegen des Zertifikats.",
-                _ => "Die Verbindung brach ab.",
-            };
-            throw new PackageException($"„{download.Name}“ ließ sich von {host} nicht laden: {reason}", ex);
-        }
-    }
-
-    private async Task<HttpResponseMessage> FollowAsync(ModuleDownload download, CancellationToken ct)
-    {
-        var url = download.Url;
-        for (var redirects = 0; ; redirects++)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.UserAgent.ParseAdd("Toolbox");
-            var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (response.StatusCode == HttpStatusCode.OK)
-                return response;
-            using (response)
-            {
-                if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) || response.Headers.Location is not { } location)
-                    throw new PackageException($"„{download.Name}“: {url.Host} antwortet mit {(int)response.StatusCode}.");
-                if (redirects == MaxRedirects)
-                    throw new PackageException($"„{download.Name}“: {download.Url.Host} schickt über mehr als {MaxRedirects} Weiterleitungen.");
-                url = new Uri(url, location);
-                if (url.Scheme != Uri.UriSchemeHttps)
-                    throw new PackageException($"„{download.Name}“: {download.Url.Host} leitet zu {url.Host} ohne https weiter.");
-            }
         }
     }
 }

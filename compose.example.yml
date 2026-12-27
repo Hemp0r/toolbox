@@ -48,6 +48,9 @@ services:
       Proxy__KnownNetworks__0: "<subnetz-dieses-netzes>"
       # Nur diese der Module im Kern laden; ohne Eintrag alle. Snippets schaltet ein Admin auf der Seite „Module“ ab.
       # Modules__Enabled__0: "bilder"
+      # Den Katalog abschalten. Sonst fragt der Server einmal am Tag bei GitHub nach neuen Modulen und Updates
+      # (docs/authelia.md).
+      # Modules__Catalog: "false"
       # Admins dürfen eigene Module hochladen. Damit führt der Server Programme aus, die ein Admin hochlädt
       # (docs/authelia.md).
       # Modules__AllowUpload: "true"

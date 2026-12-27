@@ -15,7 +15,21 @@
       <_ModuleVersion>$([System.Text.RegularExpressions.Regex]::Match($(_ModuleJson), `"version"\s*:\s*"([0-9.]+)"`).Groups[1].Value)</_ModuleVersion>
     </PropertyGroup>
     <Error Condition="'$(_ModuleId)' == '' or '$(_ModuleVersion)' == ''" Text="In module.json fehlt &quot;id&quot; oder &quot;version&quot;." />
+    <!-- Ohne die Bibliotheken für Windows, macOS und Telefone, sonst wäre ein Paket für alle Architekturen siebenmal so groß. -->
+    <PropertyGroup>
+      <_ModuleFolder>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/$(IntermediateOutputPath)paket/'))</_ModuleFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ModuleFile Remove="@(_ModuleFile)" />
+      <_ModuleFile Include="$(PublishDir)**" Exclude="$(PublishDir)runtimes/**" />
+      <_ModuleFile Include="$(PublishDir)runtimes/unix/**" Folder="runtimes/unix/" />
+      <_ModuleFile Include="$(PublishDir)runtimes/linux/**" Folder="runtimes/linux/" />
+      <_ModuleFile Include="$(PublishDir)runtimes/linux-x64/**" Folder="runtimes/linux-x64/" />
+      <_ModuleFile Include="$(PublishDir)runtimes/linux-arm64/**" Folder="runtimes/linux-arm64/" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_ModuleFolder)" />
+    <Copy SourceFiles="@(_ModuleFile)" DestinationFiles="@(_ModuleFile->'$(_ModuleFolder)%(Folder)%(RecursiveDir)%(Filename)%(Extension)')" />
     <MakeDir Directories="$(ModulePackageDir)" />
-    <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(ModulePackageDir)/$(_ModuleId)-$(_ModuleVersion).zip" Overwrite="true" />
+    <ZipDirectory SourceDirectory="$(_ModuleFolder)" DestinationFile="$(ModulePackageDir)/$(_ModuleId)-$(_ModuleVersion).zip" Overwrite="true" />
   </Target>
 </Project>

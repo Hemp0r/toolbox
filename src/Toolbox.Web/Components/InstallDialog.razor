@@ -25,6 +25,8 @@
                     <div><bdi>@download.Name</bdi> von <bdi>@download.Host</bdi>, @FileSize.Text(download.Size)</div>
                 }
             </dd>
+            <dt>Herkunft</dt>
+            <dd>@Package.Source.Text()</dd>
             @if (Package.Roles.Count > 0 && !IsUpdate)
             {
                 <dt>Rollen</dt>
@@ -85,6 +87,10 @@
     [Parameter]
     public bool Blocked { get; set; }
 
+    /// <summary>Ob jemand gerade darum gebeten hat. Sonst spränge der Fokus beim Öffnen der Seite hierher.</summary>
+    [Parameter]
+    public bool MoveFocus { get; set; } = true;
+
     /// <summary>Der Auftrag hat begonnen.</summary>
     [Parameter]
     public EventCallback OnStarted { get; set; }
@@ -114,7 +120,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        if (firstRender && MoveFocus)
             await _title.FocusAsync();
     }
 
