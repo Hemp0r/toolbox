@@ -3,6 +3,7 @@ using System.Text;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
+using Toolbox.Generatoren;
 using Toolbox.Web.Pages;
 
 namespace Toolbox.Web.Tests;

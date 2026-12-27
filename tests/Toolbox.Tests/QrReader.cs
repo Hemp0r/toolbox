@@ -1,9 +1,10 @@
+using ImageMagick;
 using Net.Codecrete.QrCodeGenerator;
 using ZXing;
 using ZXing.Common;
 using ZXing.QrCode;
 
-namespace Toolbox.Web.Tests;
+namespace Toolbox.Tests;
 
 /// <summary>Liest einen QR-Code mit ZXing, also mit anderem Code als dem, der ihn schreibt.</summary>
 internal static class QrReader
@@ -20,7 +21,23 @@ internal static class QrReader
             for (var x = 0; x < width; x++)
                 pixels[y * width + x] = code.GetModule(x / Scale - Border, y / Scale - Border) ? (byte)0 : (byte)255;
         }
-        var source = new RGBLuminanceSource(pixels, width, width, RGBLuminanceSource.BitmapFormat.Gray8);
+        return Read(pixels, width, width);
+    }
+
+    /// <summary>Liest ein fertiges Bild, PNG oder SVG.</summary>
+    public static string Read(byte[] image)
+    {
+        using var picture = new MagickImage(image);
+        picture.ColorSpace = ColorSpace.Gray;
+        // Ein SVG ist sonst ein Pixel je Feld groß.
+        if (picture.Width < 1000)
+            picture.Scale(new Percentage(400));
+        return Read(picture.GetPixels().ToByteArray("R")!, (int)picture.Width, (int)picture.Height);
+    }
+
+    private static string Read(byte[] pixels, int width, int height)
+    {
+        var source = new RGBLuminanceSource(pixels, width, height, RGBLuminanceSource.BitmapFormat.Gray8);
         return new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(source)))?.Text ?? "(nicht lesbar)";
     }
 }
