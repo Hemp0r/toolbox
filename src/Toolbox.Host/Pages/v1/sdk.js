@@ -140,7 +140,7 @@ export const api = {
 
     async upload(path, file, options = {}) {
         const encoded = await encode(file ?? '', options.headers);
-        return respond(await call('upload', { path, ...encoded }, { signal: options.signal, progress: options.onProgress }));
+        return respond(await call('upload', { method: options.method, path, ...encoded }, { signal: options.signal, progress: options.onProgress }));
     },
 
     async stream(path, options = {}) {
@@ -230,6 +230,8 @@ export async function copy(text) {
 export async function save(name, data) {
     await call('save', { name, data: (await encode(data)).body ?? '' });
 }
+
+export const download = (path, name) => call('download', { path, name });
 
 export function announce(text) {
     const short = String(text).replace(/\s+/g, ' ').trim().slice(0, 200);

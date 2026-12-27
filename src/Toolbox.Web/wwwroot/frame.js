@@ -11,6 +11,8 @@ const MAX_STORAGE = 64 * 1024;
 const MAX_DRAFT = 1024 * 1024;
 const MAX_ACTIONS = 10;
 const ACTION_TIME = 30_000;
+// Bis die Antwort beginnt, vergehen höchstens 90 Sekunden, dazu kommt das Wecken des Moduls.
+const DOWNLOAD_STARTS = 180_000;
 const DRAFTS = 'toolbox-modul-entwuerfe';
 const ANSWER_HEADERS = ['Content-Type', 'Content-Disposition', 'Content-Language', 'ETag', 'Last-Modified', 'Retry-After'];
 
@@ -243,7 +245,7 @@ export function attach(iframe, blazor, page) {
                 }
             };
             signal.addEventListener('abort', () => request.abort());
-            request.open('POST', target);
+            request.open(args.method ?? 'POST', target);
             request.responseType = 'arraybuffer';
             for (const [name, value] of Object.entries(headers))
                 request.setRequestHeader(name, value);
@@ -367,6 +369,33 @@ export function attach(iframe, blazor, page) {
         setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     }
 
+    /**
+     * Der Browser lädt selbst, so liegt auch 1 GB nie im Speicher. Kopfzeilen kann er dabei nicht mitgeben, deshalb wird hier vorher
+     * gefragt, wer angemeldet ist.
+     */
+    async function download({ path: file, name }, signal) {
+        const target = resolve(api, file);
+        const me = await fetch('/api/me', { signal, cache: 'no-store' });
+        if (me.status === 401)
+            await checkSession();
+        if (!me.ok)
+            throw failure(me.status, header => me.headers.get(header), await me.text());
+        if ((await me.json()).id !== page.userId)
+            throw new Refusal(409, toolbox.say('Someone else is signed in to this browser now. Reload the page.', 'In diesem Browser ist jetzt jemand anderes angemeldet. Lade die Seite neu.'));
+        signal.throwIfAborted();
+        // Aus einem eigenen iframe: Leitet das Modul zu einer fremden Adresse um, zeigt der Browser sie dort, wo der Link steht. In der
+        // Toolbox selbst wäre sie damit verlassen, einem iframe verbietet es die CSP ("frame-src").
+        const start = document.createElement('iframe');
+        start.hidden = true;
+        document.body.append(start);
+        const link = start.contentDocument.createElement('a');
+        link.href = location.origin + target;
+        link.download = name ?? '';
+        start.contentDocument.body.append(link);
+        link.click();
+        setTimeout(() => start.remove(), DOWNLOAD_STARTS);
+    }
+
     const showActions = () => blazor.invokeMethodAsync('ShowActions', [...actions].map(([id, name]) => ({ id, name })));
 
     async function register({ id, name }) {
@@ -388,7 +417,7 @@ export function attach(iframe, blazor, page) {
             const response = await send(args, signal);
             return answer(response.status, name => response.headers.get(name), await response.arrayBuffer());
         })],
-        upload: [{ path: isText(2000), headers: optional(isHeaders), body: isBody },
+        upload: [{ method: optional(value => value === 'POST' || value === 'PUT'), path: isText(2000), headers: optional(isHeaders), body: isBody },
             (args, signal, progress) => withSlot(signal, () => upload(args, signal, progress))],
         stream: [{ path: isText(2000), headers: optional(isHeaders) }, stream],
         read: [{ call: isNumber }, read],
@@ -409,6 +438,7 @@ export function attach(iframe, blazor, page) {
         }],
         copy: [{ text: value => typeof value === 'string' }, copy],
         save: [{ name: isName(200), data: isBody }, save],
+        download: [{ path: isText(2000), name: optional(isName(200)) }, download],
         announce: [{ text: isName(200) }, ({ text }) => blazor.invokeMethodAsync('Announce', text)],
         register: [{ id: isName(40), name: isName(40) }, register],
         unregister: [{ id: isName(40) }, async ({ id }) => {

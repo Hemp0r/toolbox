@@ -266,7 +266,7 @@ Verbindung.
 | Funktion | |
 |---|---|
 | `api.get(pfad)`, `delete`, `post(pfad, inhalt)`, `put`, `patch` | die eigene API, ab `/api/<id>/`, Pfade ohne Schrägstrich am Anfang. Ergibt eine `Response`; ein Status ab 300 wird zum Fehler. Ein gewöhnliches Objekt geht als JSON hinaus. Höchstens 30 MB, 32 Anfragen zugleich, weitere warten |
-| `api.upload(pfad, datei, { onProgress })` | mit `POST` und Fortschritt |
+| `api.upload(pfad, datei, { method, onProgress })` | mit Fortschritt. `method` ist `POST`, wenn nichts dasteht, oder `PUT` |
 | `api.stream(pfad)` | die Antwort kommt Stück für Stück, höchstens 4 zugleich, höchstens 10 Minuten |
 | `file(pfad)` | eine Datei des Pakets als `ArrayBuffer`, etwa WebAssembly |
 | `worker(pfad)` | ein klassischer Worker aus einer Datei ohne `import` |
@@ -279,12 +279,13 @@ Verbindung.
 | `draft.get()`, `draft.set(text)` | ein ungespeicherter Text bis 1 MB. Übersteht Seitenwechsel und neue Anmeldung |
 | `copy(text)` | siehe unten |
 | `save(name, inhalt)` | speichert eine Datei beim Nutzer |
+| `download(pfad, name)` | der Browser lädt eine Datei der eigenen API, siehe [Herunterladen](#herunterladen) |
 | `announce(text)` | Meldung für Vorleser, höchstens 200 Zeichen |
 | `actions.register(id, name, lauf)` | ein Knopf über der Seite, höchstens 10. Zurück kommt das Entfernen |
 
 - Alle Anfragen nehmen `headers` (nur `Content-Type` und `Accept`) und `signal` zum Abbrechen. Verlässt der Nutzer die Seite,
   bricht die Toolbox laufende Anfragen ab.
-- Weiterleitungen gehen nicht, sie werden zu einem Fehler 502. Von den Kopfzeilen der Antwort kommen `Content-Type`,
+- Weiterleitungen gehen nicht, sie werden bei `api` zu einem Fehler 502. Von den Kopfzeilen der Antwort kommen `Content-Type`,
   `Content-Disposition`, `Content-Language`, `ETag`, `Last-Modified` und `Retry-After` an.
 - Meldet sich im selben Browser jemand anderes an, bekommt die offene Seite 409, und die Toolbox lädt sie für ihn neu.
 - Ist die Sitzung zu Ende, führt die Toolbox zur Anmeldung und zurück auf dieselbe Unterseite. Der Aufruf bleibt solange offen.
@@ -294,7 +295,30 @@ Verbindung.
 
 ### Herunterladen
 
-<!-- Füllt Paket E. -->
+`download(pfad, name)` lässt den Browser eine Datei der eigenen API laden. Sie liegt dabei nie im Speicher, auch 1 GB nicht:
+
+```js
+import { download, ToolboxError } from './_toolbox/v1/sdk.js';
+
+try {
+  await download('files/7/content', 'Urlaub.zip');
+} catch (error) {
+  if (error instanceof ToolboxError)
+    show(error.detail);
+}
+```
+
+- Der Pfad gilt wie bei `api.get` ab `/api/<id>/`. Gefragt wird mit `GET`.
+- **Der Name** aus der Antwort geht vor: `Content-Disposition: attachment; filename=…`. `name` gilt, wenn sie keinen nennt. Schick immer
+  `attachment`, bei `inline` nimmt jeder Browser einen anderen der beiden Namen.
+- **Fertig** ist das Versprechen, sobald der Browser beginnt. Was danach schiefgeht, erfährt die Seite nicht. Antwortet das Modul mit
+  einem Fehler, zeigt Chromium einen gescheiterten Download, Safari speichert die Fehlermeldung als Datei. Ob es die Datei noch gibt,
+  fragst du deshalb besser vorher.
+- Mit `Content-Length` zeigt der Browser, wie weit er ist, und es gibt keine Grenze. Ohne endet die Antwort nach 10 Minuten.
+- Ist die Sitzung zu Ende, führt die Toolbox zur Anmeldung. Ist inzwischen jemand anderes angemeldet, kommt 409. Geladen wird dann nichts.
+- Leite nicht um. Zu einer fremden Adresse folgt der Browser nicht, der Download bleibt dann einfach aus.
+
+Was die Seite selbst erzeugt hat, speichert `save()`.
 
 ### Beschäftigte Seiten
 

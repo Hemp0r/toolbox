@@ -272,7 +272,7 @@ der Entwurf geändert und nicht umgangen.
 - **Antwortet das Modul mit einem Fehler,** meldet Chromium einen gescheiterten Download. WebKit speichert die Fehlermeldung als Datei.
 - **Versteckter iframe: hält.** Fünf Minuten mit `display: none`, Teile zu 1 MB nacheinander: Chromium 6595 Teile, längste Lücke 0,5 s, WebKit 7058 Teile, längste Lücke 0,8 s, kein
   Fehler. Uhren laufen weiter wie sichtbar (10 je Sekunde), nur `requestAnimationFrame` steht in Chromium still.
-- **Tab im Hintergrund, Chromium: hält.** 300 s lang 38 MB/s, längste Lücke 1,3 s, kein Fehler. `setInterval` feuert dort aber nur noch einmal je Sekunde und später einmal je Minute. Ein Upload darf
+- **Tab im Hintergrund, Chromium: hält.** 300 s lang 38 MB/s, längste Lücke 1,3 s; in den 120 s danach 3,8 MB/s, längste Lücke 6,2 s. Kein Fehler. Ob das Drosselung oder die Last auf dem Rechner war, ist offen. `setInterval` feuert dort aber nur noch einmal je Sekunde und später einmal je Minute. Ein Upload darf
   seinen Takt also nicht aus Uhren nehmen. In WebKit nicht geprüft, Playwright kennt dort keine Tabs im Hintergrund.
 
 ## Fertig, wenn
