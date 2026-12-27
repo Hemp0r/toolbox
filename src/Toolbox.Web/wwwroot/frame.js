@@ -591,9 +591,20 @@ export function attach(iframe, blazor, page) {
             blazor.invokeMethodAsync('CheckAsync');
     }
 
+    // Neben dem iframe losgelassen, öffnete der Browser die Datei, Chromium in einem neuen Tab, andere im selben. Unsichtbar mischt sich
+    // der Rahmen nicht ein, denn die Seite davor nimmt vielleicht selbst Dateien an.
+    function stopDrop(event) {
+        if (hidden || !event.dataTransfer?.types.includes('Files'))
+            return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'none';
+    }
+
     iframe.addEventListener('load', takeFocus, { once: true });
     window.addEventListener('message', onHello);
     document.addEventListener('visibilitychange', onVisible);
+    document.addEventListener('dragover', stopDrop);
+    document.addEventListener('drop', stopDrop);
     iframe.src = page.url;
 
     return {
@@ -625,6 +636,8 @@ export function attach(iframe, blazor, page) {
         close() {
             window.removeEventListener('message', onHello);
             document.removeEventListener('visibilitychange', onVisible);
+            document.removeEventListener('dragover', stopDrop);
+            document.removeEventListener('drop', stopDrop);
             // Blazor hört ab hier nicht mehr zu.
             actions.clear();
             busy.clear();
