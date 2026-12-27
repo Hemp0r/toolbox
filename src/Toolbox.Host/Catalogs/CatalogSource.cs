@@ -8,10 +8,16 @@ namespace Toolbox.Host.Catalogs;
 /// <param name="Error">Warum der letzte Versuch scheiterte; null, wenn er klappte. Die Liste ist dann die von davor.</param>
 public sealed record CatalogState(CatalogIndex? Index, DateTimeOffset? FetchedAt, Text? Error);
 
-/// <summary>Holt die Liste des Katalogs und merkt sie sich, damit sie auch ohne Netz und nach einem Neustart da ist.</summary>
-/// <param name="address">null: Der Katalog ist ausgeschaltet.</param>
+/// <summary>Holt die Liste einer Quelle und merkt sie sich, damit sie auch ohne Netz und nach einem Neustart da ist.</summary>
+/// <param name="origin">Der Katalog oder ein eingetragenes Repository.</param>
+/// <param name="list">Wo die toolbox.json liegt.</param>
+/// <param name="file">Darin merkt sie sich der Kern.</param>
+/// <param name="reach">Wohin die Quelle ihn schicken darf.</param>
+/// <param name="atHome">Die Adresse lag beim Eintragen im Heimnetz.</param>
+/// <param name="kept">false: Erst nach <see cref="Keep"/> schreibt sie auf die Platte.</param>
 public sealed class CatalogSource(
-    Uri? address, ModuleStorage storage, HttpsDownload http, TimeProvider time, ILogger<CatalogSource> logger) : IDisposable
+    PackageOrigin origin, Uri list, string file, NetworkReach reach, HttpsDownload http, TimeProvider time, ILogger<CatalogSource> logger,
+    bool atHome = false, bool kept = true) : IDisposable
 {
     public const string DefaultAddress = "https://github.com/Hemp0r/toolbox/raw/katalog/toolbox.json";
 
@@ -20,17 +26,22 @@ public sealed class CatalogSource(
 
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lock _asking = new();
-    private readonly string _file = Path.Combine(storage.Root, ".katalog", "liste.json");
+    private readonly Lock _writing = new();
+    private bool _kept = kept;
     private Task? _running;
     private string? _etag;
     private Remembered? _remembered;
     private volatile CatalogState _state = new(null, null, null);
     private bool _loaded;
 
-    public bool Enabled => address is not null;
+    public PackageOrigin Origin => origin;
 
-    /// <summary>Die eigene Adresse legt der Betreiber fest, also darf sie auch im Heimnetz liegen.</summary>
-    internal NetworkReach Reach { get; } = address is null ? NetworkReach.Internet : NetworkReach.InternetAnd(address);
+    public NetworkReach Reach => reach;
+
+    public bool AtHome => atHome;
+
+    /// <summary>Wohin die letzte Abfrage im Heimnetz geführt hätte.</summary>
+    internal Uri? RefusedAtHome { get; private set; }
 
     /// <summary>Fragt nie das Netz.</summary>
     public CatalogState State
@@ -67,30 +78,56 @@ public sealed class CatalogSource(
     /// <summary>Fragt jetzt. Scheitert es, steht der Grund in <see cref="State"/>. Läuft schon eine Abfrage, wartet es auf diese.</summary>
     public Task RefreshAsync(CancellationToken ct)
     {
-        if (address is null)
-            return Task.CompletedTask;
         lock (_asking)
         {
+            // Der erste, der wartet, hat schon gefragt; auch der tägliche Dienst sieht das sofort.
             if (_running is not { IsCompleted: false })
-                _running = Task.Run(() => AskAsync(address), CancellationToken.None);
+            {
+                AskedAt = time.GetUtcNow();
+                _running = Task.Run(() => AskAsync(list), CancellationToken.None);
+            }
             return _running.WaitAsync(ct);
         }
     }
 
-    public void Dispose()
+    /// <summary>Die Adresse ist eingetragen: Ab jetzt überlebt die Liste einen Neustart.</summary>
+    public void Keep()
     {
-        _stopping.Cancel();
-        _stopping.Dispose();
+        lock (_writing)
+            _kept = true;
+        Remember();
     }
+
+    /// <summary>Beendet die Quelle und löscht ihre Liste. Eine Abfrage, die noch läuft, schreibt danach nichts mehr.</summary>
+    public void Forget()
+    {
+        Dispose();
+        lock (_writing)
+        {
+            _kept = false;
+            try
+            {
+                File.Delete(file + ".tmp");
+                File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("The remembered list {File} cannot be deleted: {Error}", file, ex.Message);
+            }
+        }
+    }
+
+    // Abgebrochen, aber nicht freigegeben: Eine Abfrage kann gerade erst danach greifen.
+    public void Dispose() => _stopping.Cancel();
 
     private async Task AskAsync(Uri url)
     {
         Load();
-        AskedAt = time.GetUtcNow();
         Languages.UseEnglish();
+        RefusedAtHome = null;
         try
         {
-            var answer = await http.ReadAsync(CatalogIndex.FileName, url, _etag, CatalogIndex.MaxBytes, Within, Reach, _stopping.Token);
+            var answer = await http.ReadAsync(CatalogIndex.FileName, url, _etag, CatalogIndex.MaxBytes, Within, reach, _stopping.Token);
             var now = time.GetUtcNow();
             if (answer is null)
             {
@@ -103,7 +140,7 @@ public sealed class CatalogSource(
                 _etag = answer.ETag;
                 _remembered = new Remembered(url.ToString(), now, answer.ETag, Encoding.UTF8.GetString(answer.Content));
             }
-            Remember(_remembered);
+            Remember();
         }
         catch (Exception) when (_stopping.IsCancellationRequested)
         {
@@ -111,12 +148,13 @@ public sealed class CatalogSource(
         }
         catch (Exception ex)
         {
+            RefusedAtHome = (ex as PackageException)?.AtHome;
             var error = ex is PackageException { NotFound: true } ? T($"There is no {CatalogIndex.FileName} there.")
                 : ex is PackageException ? Text.From(ex)
                 : T($"The request failed. The log states the reason.");
             // Ohne Internet stünde es sonst jede Stunde da.
             if (error != _state.Error)
-                logger.LogWarning(ex is PackageException ? null : ex, "The catalog at {Host} is not reachable: {Error}", url.Host, error);
+                logger.LogWarning(ex is PackageException ? null : ex, "The source {Address} is not reachable: {Error}", origin.Address ?? url.Host, error);
             _state = _state with { Error = error };
         }
     }
@@ -125,14 +163,14 @@ public sealed class CatalogSource(
     {
         lock (_stopping)
         {
-            if (_loaded || address is null)
+            if (_loaded)
                 return;
             _loaded = true;
             try
             {
-                if (!File.Exists(_file)
-                    || JsonSerializer.Deserialize<Remembered>(File.ReadAllBytes(_file), JsonSerializerOptions.Web) is not { Content: not null } saved
-                    || saved.Address != address.ToString())
+                if (!File.Exists(file)
+                    || JsonSerializer.Deserialize<Remembered>(File.ReadAllBytes(file), JsonSerializerOptions.Web) is not { Content: not null } saved
+                    || saved.Address != list.ToString())
                     return;
                 _state = new CatalogState(CatalogIndex.Parse(Encoding.UTF8.GetBytes(saved.Content)), saved.FetchedAt, null);
                 (_remembered, _etag) = (saved, saved.ETag);
@@ -144,13 +182,20 @@ public sealed class CatalogSource(
         }
     }
 
-    private void Remember(Remembered content)
+    private void Remember()
+    {
+        lock (_writing)
+            if (_kept && _remembered is { } content)
+                Write(content);
+    }
+
+    private void Write(Remembered content)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            File.WriteAllBytes(_file + ".tmp", JsonSerializer.SerializeToUtf8Bytes(content, JsonSerializerOptions.Web));
-            File.Move(_file + ".tmp", _file, overwrite: true);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllBytes(file + ".tmp", JsonSerializer.SerializeToUtf8Bytes(content, JsonSerializerOptions.Web));
+            File.Move(file + ".tmp", file, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

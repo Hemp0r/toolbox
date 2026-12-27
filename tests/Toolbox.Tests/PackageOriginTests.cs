@@ -113,7 +113,7 @@ public sealed class PackageOriginTests : IAsyncLifetime
         await Start();
         var store = new PackageStore(_factory.Services.GetRequiredService<ModuleStorage>(), Image, _factory.Services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PackageStore>>());
         Assert.Empty(store.Image);
-        var ids = new ReservedIds(store, _factory.Services.GetRequiredService<CatalogSource>());
+        var ids = new ReservedIds(store, _factory.Services.GetRequiredService<CatalogSources>());
         Assert.True(ids.Contains("neu"));
         Assert.False(ids.Contains("wetter"));
     }
@@ -126,13 +126,13 @@ public sealed class PackageOriginTests : IAsyncLifetime
         _factory.ReplaceServices = services => services.AddSingleton(FakeCatalog.CreateDownload(TimeProvider.System));
         server.Offer("neu", "3.0.0", TestPackages.Zip(_zips, "neu", "3.0.0"), entry => entry["contract"] = "9.0");
         await Start();
-        await _factory.Services.GetRequiredService<CatalogSource>().RefreshAsync(Ct);
+        await _factory.Services.GetRequiredService<CatalogSources>().RefreshAsync(Ct);
         server.Answer = http =>
         {
             http.Response.StatusCode = 503;
             return Task.CompletedTask;
         };
-        await _factory.Services.GetRequiredService<CatalogSource>().RefreshAsync(Ct);
+        await _factory.Services.GetRequiredService<CatalogSources>().RefreshAsync(Ct);
         var package = await Prepare("1.0.0", A);
         Assert.Contains(Reserved, Assert.Throws<RejectedException>(() => { _ = Installer.Install(package, Everyone, Anna); }).Message);
     }

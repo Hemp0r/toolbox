@@ -36,7 +36,7 @@ public sealed class CatalogTests(Browsers browsers) : BrowserTest(browsers)
         var page = await OpenAsync(browser, "/module", width, prepare: async () =>
         {
             await Toolbox.CompleteSetup("anna");
-            await Toolbox.Services.GetRequiredService<CatalogSource>().RefreshAsync(Ct);
+            await Toolbox.Services.GetRequiredService<CatalogSources>().RefreshAsync(Ct);
         });
         await page.GetByText("Weitere Module").WaitForAsync();
         await FitsAsync(page);

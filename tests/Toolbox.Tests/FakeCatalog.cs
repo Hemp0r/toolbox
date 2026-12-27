@@ -18,7 +18,7 @@ namespace Toolbox.Tests;
 internal sealed class FakeCatalog : IAsyncDisposable
 {
     private readonly WebApplication _server;
-    private readonly JsonArray _modules = [];
+    private readonly ConcurrentDictionary<string, JsonArray> _modules = new();
     private readonly ConcurrentDictionary<string, string> _files = new();
     private readonly Lock _changing = new();
     private readonly string _origin;
@@ -62,16 +62,31 @@ internal sealed class FakeCatalog : IAsyncDisposable
 
     public int ListRequests => Requests.Count(request => request.Path == "/liste");
 
-    /// <summary>Statt der Liste.</summary>
+    /// <summary>Statt der Liste des Katalogs.</summary>
     public Func<HttpContext, Task>? Answer { get; set; }
+
+    /// <summary>Statt der Liste eines Repositorys, nach dessen Namen.</summary>
+    public ConcurrentDictionary<string, Func<HttpContext, Task>> RepositoryAnswers { get; } = new();
+
+    /// <summary>Adresse eines weiteren Repositorys auf diesem Server, wie ein Admin sie einträgt.</summary>
+    /// <param name="name">Etwa "berta/wetter" oder "berta/wetter#dev".</param>
+    public string Repository(string name)
+    {
+        _modules.GetOrAdd(name, _ => []);
+        return $"{_origin}/{name}";
+    }
+
+    public int RequestsOf(string repository) => Requests.Count(request => request.Path == "/roh/" + repository.Replace('#', '/'));
 
     /// <summary>Statt der Pakete.</summary>
     public Func<HttpContext, Task>? AnswerPackage { get; set; }
 
     /// <summary>Nimmt das Paket in die Liste auf. Ohne eigene Angaben stimmen alle mit dem Paket überein.</summary>
     /// <param name="change">Ändert den Eintrag dieser Version.</param>
+    /// <param name="repository">null: im Katalog der Toolbox.</param>
     public void Offer(
-        string id, string version, string zipFile, Action<JsonObject>? change = null, string? name = null, string description = "Zum Testen")
+        string id, string version, string zipFile, Action<JsonObject>? change = null, string? name = null, string description = "Zum Testen",
+        string? repository = null)
     {
         var content = File.ReadAllBytes(zipFile);
         var path = $"/pakete/{Guid.NewGuid():n}.zip";
@@ -87,8 +102,9 @@ internal sealed class FakeCatalog : IAsyncDisposable
         change?.Invoke(entry);
         lock (_changing)
         {
-            if (_modules.FirstOrDefault(module => (string?)module!["id"] == id) is not { } module)
-                _modules.Add(module = new JsonObject
+            var modules = _modules.GetOrAdd(repository ?? "", _ => []);
+            if (modules.FirstOrDefault(module => (string?)module!["id"] == id) is not { } module)
+                modules.Add(module = new JsonObject
                 {
                     ["id"] = id, ["name"] = name ?? id, ["description"] = description, ["versions"] = new JsonArray(),
                 });
@@ -113,10 +129,10 @@ internal sealed class FakeCatalog : IAsyncDisposable
         }
     }
 
-    public void Clear()
+    public void Clear(string repository = "")
     {
         lock (_changing)
-            _modules.Clear();
+            _modules.GetOrAdd(repository, _ => []).Clear();
     }
 
     /// <summary>Lädt wie im Betrieb, nimmt aber das Zertifikat dieses Servers an.</summary>
@@ -154,6 +170,25 @@ internal sealed class FakeCatalog : IAsyncDisposable
         await _server.DisposeAsync();
     }
 
+    private static string PathOf(string repository)
+        => repository.Split('#') is [var name, var branch] ? $"/{name}/raw/{branch}/toolbox.json" : $"/{repository}/raw/HEAD/toolbox.json";
+
+    private async Task SendListAsync(HttpContext http, string repository)
+    {
+        byte[] list;
+        lock (_changing)
+            list = System.Text.Encoding.UTF8.GetBytes(new JsonObject
+            {
+                ["format"] = 1, ["name"] = "Testkatalog", ["modules"] = _modules.GetOrAdd(repository, _ => []).DeepClone(),
+            }.ToJsonString());
+        var etag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(list))[..16]}\"";
+        http.Response.Headers.ETag = etag;
+        if (http.Request.Headers.IfNoneMatch == etag)
+            http.Response.StatusCode = 304;
+        else
+            await http.Response.Body.WriteAsync(list, http.RequestAborted);
+    }
+
     private async Task AnswerAsync(HttpContext http)
     {
         Requests.Enqueue((http.Request.Path, new HeaderDictionary(http.Request.Headers.ToDictionary())));
@@ -169,18 +204,19 @@ internal sealed class FakeCatalog : IAsyncDisposable
                 await answer(http);
                 return;
             }
-            byte[] list;
-            lock (_changing)
-                list = System.Text.Encoding.UTF8.GetBytes(new JsonObject
-                {
-                    ["format"] = 1, ["name"] = "Testkatalog", ["modules"] = _modules.DeepClone(),
-                }.ToJsonString());
-            var etag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(list))[..16]}\"";
-            http.Response.Headers.ETag = etag;
-            if (http.Request.Headers.IfNoneMatch == etag)
-                http.Response.StatusCode = 304;
+            await SendListAsync(http, "");
+        }
+        else if (_modules.Keys.FirstOrDefault(name => name.Length > 0 && http.Request.Path == PathOf(name)) is { } asked)
+        {
+            http.Response.StatusCode = 302;
+            http.Response.Headers.Location = "/roh/" + asked.Replace('#', '/');
+        }
+        else if (_modules.Keys.FirstOrDefault(name => name.Length > 0 && http.Request.Path == "/roh/" + name.Replace('#', '/')) is { } repository)
+        {
+            if (RepositoryAnswers.TryGetValue(repository, out var answer))
+                await answer(http);
             else
-                await http.Response.Body.WriteAsync(list, http.RequestAborted);
+                await SendListAsync(http, repository);
         }
         else if (_files.TryGetValue(http.Request.Path!, out var file))
         {

@@ -208,17 +208,6 @@ public sealed class CatalogSourceTests : IAsyncLifetime
         });
     }
 
-    [Fact]
-    public async Task Disabled_catalog_asks_nobody()
-    {
-        var source = Create((Uri?)null);
-        Assert.False(source.Enabled);
-        await source.RefreshAsync(Ct);
-        Assert.Equal(new CatalogState(null, null, null), source.State);
-        Assert.Empty(_server.Requests);
-        Assert.False(Directory.Exists(Root));
-    }
-
     [Theory]
     [InlineData(null, CatalogSource.DefaultAddress)]
     [InlineData("", CatalogSource.DefaultAddress)]
@@ -240,7 +229,7 @@ public sealed class CatalogSourceTests : IAsyncLifetime
     public async Task First_question_comes_at_once_then_daily()
     {
         var source = Create();
-        using var refresh = new CatalogRefresh(source, _clock);
+        using var refresh = Refresh(source, _clock);
         await refresh.StartAsync(Ct);
         await Asked(1);
         Assert.NotNull(source.State.Index);
@@ -255,7 +244,7 @@ public sealed class CatalogSourceTests : IAsyncLifetime
         await Create().RefreshAsync(Ct);
         _clock.Advance(TimeSpan.FromHours(20));
         var source = Create();
-        using (var refresh = new CatalogRefresh(source, _clock))
+        using (var refresh = Refresh(source, _clock))
         {
             await refresh.StartAsync(Ct);
             await Quiet(TimeSpan.FromHours(3.9), 1);
@@ -265,7 +254,7 @@ public sealed class CatalogSourceTests : IAsyncLifetime
 
         // Längst fällig: Trotzdem hat erst der Start Vorrang.
         _clock.Advance(TimeSpan.FromDays(5));
-        using var late = new CatalogRefresh(Create(), _clock);
+        using var late = Refresh(Create(), _clock);
         await late.StartAsync(Ct);
         await Quiet(TimeSpan.FromMinutes(1.9), 2);
         await Quiet(TimeSpan.FromMinutes(0.2), 3);
@@ -277,7 +266,7 @@ public sealed class CatalogSourceTests : IAsyncLifetime
     {
         _server.Answer = http => Bad(http, "500");
         var source = Create();
-        using var refresh = new CatalogRefresh(source, _clock);
+        using var refresh = Refresh(source, _clock);
         await refresh.StartAsync(Ct);
         await Asked(1);
         await Quiet(TimeSpan.FromMinutes(59), 1);
@@ -296,7 +285,7 @@ public sealed class CatalogSourceTests : IAsyncLifetime
     public async Task Error_after_asking_by_hand_is_retried_within_the_hour()
     {
         var source = Create();
-        using var refresh = new CatalogRefresh(source, _clock);
+        using var refresh = Refresh(source, _clock);
         await refresh.StartAsync(Ct);
         await Asked(1);
         await Quiet(TimeSpan.FromMinutes(30), 1);
@@ -312,7 +301,7 @@ public sealed class CatalogSourceTests : IAsyncLifetime
     {
         await Create().RefreshAsync(Ct);
         var back = new FakeTimeProvider(_clock.GetUtcNow().AddYears(-1));
-        using var refresh = new CatalogRefresh(Create(clock: back), back);
+        using var refresh = Refresh(Create(clock: back), back);
         await refresh.StartAsync(Ct);
         await Quiet(TimeSpan.FromMinutes(3), 2, back);
         await refresh.StopAsync(Ct);
@@ -337,16 +326,18 @@ public sealed class CatalogSourceTests : IAsyncLifetime
 
     private CatalogSource Create(FakeTimeProvider clock) => Create(_server.Address, clock);
 
-    private CatalogSource Create(Uri? address, FakeTimeProvider? clock = null)
+    private CatalogSource Create(Uri address, FakeTimeProvider? clock = null)
     {
         var http = FakeCatalog.CreateDownload(clock ?? _clock);
         var source = new CatalogSource(
-            address, new ModuleStorage(Root, _temp, new Protection(false, false, false), false), http, clock ?? _clock,
+            PackageOrigin.Catalog, address, Remembered, NetworkReach.InternetAnd(address), http, clock ?? _clock,
             _logs.CreateLogger<CatalogSource>());
         _open.Add(source);
         _open.Add(http);
         return source;
     }
+
+    private static CatalogRefresh Refresh(CatalogSource source, TimeProvider time) => new(() => [source], time);
 
     private Task Bad(HttpContext http, string what)
     {

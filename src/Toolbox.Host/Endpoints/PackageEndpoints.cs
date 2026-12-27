@@ -44,9 +44,9 @@ public static class PackageEndpoints
             return Results.NoContent();
         });
 
-        admin.MapPost("/catalog/refresh", async (CatalogSource source, CancellationToken ct) =>
+        admin.MapPost("/catalog/refresh", async (CatalogSources sources, CancellationToken ct) =>
         {
-            await source.RefreshAsync(ct);
+            await sources.RefreshAsync(ct);
             return Results.NoContent();
         });
         admin.MapPost("/catalog/load", (LoadRequest request, CatalogViews views, CatalogPackages packages) =>

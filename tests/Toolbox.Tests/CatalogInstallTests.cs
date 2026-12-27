@@ -255,7 +255,7 @@ public sealed class CatalogInstallTests : IAsyncLifetime
         var list = $$"""{"format":1,"modules":[{"id":"wetter","name":"W","description":"W","versions":[{"version":"1.0.0","contract":"1.0","url":"{{_server.Address}}","sha256":"{{new string('a', 64)}}","size":1}]}]}""";
         _server.Answer = http => http.Response.WriteAsync((full = !full) ? list : """{"format":1,"modules":[]}""", Ct);
         var views = factory.Services.GetRequiredService<CatalogViews>();
-        var source = factory.Services.GetRequiredService<CatalogSource>();
+        var source = factory.Services.GetRequiredService<CatalogSources>();
         var changing = Task.Run(async () =>
         {
             for (var i = 0; i < 200; i++)

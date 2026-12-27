@@ -20,12 +20,12 @@ public sealed record CatalogView(
 
 /// <summary>Was die Seite „Module“ vom Katalog zeigt.</summary>
 public sealed class CatalogViews(
-    CatalogSource source, CatalogPackages packages, PackageStore store, ModuleCatalog modules, PackageViews views)
+    CatalogSources sources, CatalogPackages packages, PackageStore store, ModuleCatalog modules, PackageViews views)
 {
     /// <returns>null, wenn der Katalog ausgeschaltet ist.</returns>
     public CatalogView? Describe()
     {
-        if (!source.Enabled)
+        if (sources.Toolbox is not { } source)
             return null;
         var state = source.State;
         return new CatalogView(
@@ -41,7 +41,7 @@ public sealed class CatalogViews(
     public CatalogVersion? Find(string id, string version)
     {
         // Einmal lesen: Eine Abfrage kann die Liste jederzeit austauschen.
-        var index = source.State.Index;
+        var index = sources.Toolbox?.State.Index;
         return Offers(index).Any(offer => offer.Id == id && offer.Version == version)
             ? BestOf(index!.Modules.First(module => module.Id == id)) : null;
     }
@@ -52,7 +52,7 @@ public sealed class CatalogViews(
     /// </summary>
     public int CountUpdates()
     {
-        var offers = source.Enabled ? Offers(source.State.Index).Where(offer => offer is { Installed: not null, Version: not null })
+        var offers = sources.Toolbox is { } source ? Offers(source.State.Index).Where(offer => offer is { Installed: not null, Version: not null })
             .ToDictionary(offer => offer.Id, offer => Version.Parse(offer.Version!)) : [];
         return modules.Entries.Count(entry => entry.Installed is { } installed
             && (views.FindNews(installed)?.Manifest.Version, offers.GetValueOrDefault(entry.Id)) is var (image, listed)

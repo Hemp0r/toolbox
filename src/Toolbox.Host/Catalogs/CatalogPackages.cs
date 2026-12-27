@@ -11,7 +11,7 @@ public sealed record LoadedPackage(string Id, CatalogVersion Entry, long Receive
 /// Hochladen. Einen Neustart überlebt keines.
 /// </summary>
 public sealed class CatalogPackages(
-    PackageStore store, ModuleStorage storage, HttpsDownload http, CatalogSource source, TimeProvider time,
+    PackageStore store, ModuleStorage storage, HttpsDownload http, CatalogSources sources, TimeProvider time,
     ILogger<CatalogPackages> logger) : IDisposable
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromHours(1);
@@ -91,8 +91,8 @@ public sealed class CatalogPackages(
         {
             var entry = slot.Entry;
             await http.FetchAsync(
-                slot.Id, entry.Url, entry.Sha256, entry.Size, slot.File, source.Reach, slot.Stopping, bytes => Interlocked.Exchange(ref slot.Received, bytes));
-            package = await store.PrepareAsync(slot.File, PackageOrigin.Catalog, source.Reach, slot.Stopping);
+                slot.Id, entry.Url, entry.Sha256, entry.Size, slot.File, sources.Toolbox!.Reach, slot.Stopping, bytes => Interlocked.Exchange(ref slot.Received, bytes));
+            package = await store.PrepareAsync(slot.File, PackageOrigin.Catalog, sources.Toolbox!.Reach, slot.Stopping);
             error = FindDifference(slot.Id, entry, package.Manifest);
         }
         catch (Exception) when (slot.Stopping.IsCancellationRequested)

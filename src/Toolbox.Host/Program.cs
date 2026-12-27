@@ -66,7 +66,8 @@ builder.Services.AddSingleton<PageTickets>();
 builder.Services.AddModuleProcesses(new ProcessStarter(File.Exists(starter) ? starter : null, protection));
 builder.Services.AddModulePackages(
     storage, config["Modules:Packages"], config.GetValue("Modules:AllowUpload", false));
-builder.Services.AddCatalog(CatalogSource.ParseAddress(config["Modules:Catalog"]));
+builder.Services.AddCatalog(
+    CatalogSource.ParseAddress(config["Modules:Catalog"]), config.GetValue("Modules:AllowCommunity", false));
 // Zuletzt, damit TryAdd in einem Modul die Registrierungen des Kerns sieht.
 catalog.ConfigureServices(builder.Services, config);
 
