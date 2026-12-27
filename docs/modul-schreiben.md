@@ -26,8 +26,10 @@ Von Hand gehört außer den Schritten unten nur das Projekt in `Toolbox.slnx` da
   Datenbank. Ein `IHostedService` läuft nur, solange das Modul wach ist; für regelmäßige Arbeit gibt es
   [`ICleanupTask`](#regelmäßig-aufräumen).
 - **Verbindungen nach außen** gehen nur mit `"rights": ["network"]` in `module.json`.
-- **Einstellungen des Betreibers** gibt es für Module nicht, `config` ist immer leer. Grenzen sind Konstanten, und was
-  Nutzer einstellen, speichert das Modul.
+- **Einstellungen des Betreibers** sind ganze Zahlen und stehen mit Grenzen und Vorgabe unter
+  [`settings`](modul-vertrag.md#einstellungen) in `module.json`. In `ConfigureServices` liest du sie mit
+  `config.GetValue<long>("days")`, der Wert ist immer da und schon geprüft. Sonst ist `config` leer. Alle anderen Grenzen sind
+  Konstanten, und was Nutzer einstellen, speichert das Modul.
 - Wer im Modul was darf, regeln [Rollen](modul-vertrag.md#rollen).
 - Module rufen sich nicht gegenseitig auf.
 
@@ -321,45 +323,18 @@ In `ConfigureServices` eintragen:
 services.AddScoped<ICleanupTask, HalloCleanup>();
 ```
 
-## Eigene Pakete und schwere Aufgaben
+## Öffentliche Routen
 
-Eigene NuGet-Pakete kommen in die Projektdatei, ihre Version in `Directory.Packages.props`. ASP.NET Core, EF Core und SQLite
-bringt das SDK schon mit.
+Nur für Einträge, die der Nutzer ausdrücklich ohne Anmeldung erreichbar macht. Diese Routen gibt es nur unter einer eigenen
+Adresse, und nur, wenn der Betreiber sie mit `Share__Url` [eingerichtet](authelia.md#öffentliche-links) hat. Jeder Weg steht in
+`module.json`, sonst gibt es ihn nicht:
 
-Ein Absturz trifft nur das eigene Modul. Der Speicher gehört aber allen: Der Container hat 768 MB, davon bekommt ein Modul
-höchstens 256 MB für den Heap von .NET. Wer viel davon braucht, rechnet am besten nur eine Sache auf einmal, mit einem
-`SemaphoreSlim`. Nach 90 Sekunden ohne Antwort gibt der Kern eine Anfrage auf.
+```json
+"rights": ["public"],
+"public": [{ "method": "GET", "path": "/hallo/{id}" }]
+```
 
-## Testen
-
-`tests/Toolbox.Tests` startet mit `new ToolboxFactory(["hallo"])` den ganzen Kern samt Modul, im selben Prozess und mit
-gestellter Uhr. Das Skript legt passende Tests an, `SnippetTests` ist das große Vorbild, für Seiten
-`SnippetsPageTests` in `tests/Toolbox.Browser.Tests`.
-
-## Module im Kern
-
-Bilder, Dateien und Dokumente liegen noch unter `src/Modules` und laufen im Prozess des Kerns. Sie ziehen nach und nach um,
-neue entstehen dort nicht mehr. **Einzige Ausnahme:** Ein Modul braucht [öffentliche Routen](#öffentliche-routen), denn die
-kennt der Vertrag noch nicht. Vorbild für Projektdatei und Aufbau ist `src/Modules/Toolbox.Dateien`.
-
-**Diese Module haben die vollen Rechte der Toolbox** und können alle Daten lesen. Die Modulklasse sieht gleich aus, sonst gilt:
-
-- Die ID ist gleich dem **Ordnernamen** neben dem Kern. Fertige Module lassen sich auch unter `/modules` einbinden, je eins in
-  einem Unterordner mit genau einer `*.deps.json`. Liegt dieselbe ID in zwei Ordnern, startet die Toolbox nicht.
-- Alle teilen sich die Datenbank des Kerns. Tabellen bekommen das Präfix `<id>_`, Migrationen laufen bei jedem Start, eine
-  `dataVersion` gibt es nicht.
-- Kein `IHostedService` und kein `AllowAnonymous`, sonst wird das Modul abgelehnt. Aufgeräumt wird stündlich.
-- Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein: `hallo-gruss`.
-- Pakete dürfen keine neueren Versionen von ASP.NET Core, `Microsoft.Extensions.*`, `Microsoft.OpenApi`, EF Core und SQLite
-  verlangen als der Kern.
-- `Modules__Enabled` wählt aus, welche geladen werden, und Einstellungen kommen über `config`.
-- Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund, aber nur mit Browser-Sitzung.
-
-### Öffentliche Routen
-
-Nur für Einträge, die der Nutzer ausdrücklich ohne Anmeldung erreichbar macht. Dafür implementiert das Modul zusätzlich
-`IPublicModule`. Diese Routen gibt es nur am öffentlichen Port, unter einer eigenen Adresse, und nur, wenn der Betreiber
-sie mit `Share__Url` [eingerichtet](authelia.md#öffentliche-links) hat. Am normalen Port gibt es sie nicht.
+Das Modul implementiert dazu `IPublicModule`:
 
 ```csharp
 public sealed class HalloModule : IModule, IPublicModule
@@ -379,24 +354,57 @@ public sealed class HalloModule : IModule, IPublicModule
 ```
 
 Öffentlich machen darf nur eine Browser-Sitzung, kein API-Token und kein KI-Agent. Das prüft `RequireAllowed`, im
-Dienst und **bevor** etwas gespeichert wird:
+Dienst und **bevor** etwas gespeichert wird. `Address` ist der Anfang des fertigen Links:
 
 ```csharp
 if (request.Public)
     access.RequireAllowed();
+// …
+var link = $"{access.Address}/hallo/{gruss.Id}";
 ```
 
 - **Voreingestellt ist nicht öffentlich.**
-- Die Adresse beginnt bei `/`, ohne die Modul-ID. Meldet ein anderes Modul denselben Weg schon an, wird dieses nicht
-  eingehängt. Die Namen von Parametern, ihre Regeln und die Methode zählen dabei nicht: `/{id}` und `/{name}` sind
-  derselbe Weg.
+- Die Adresse beginnt bei `/`, ohne die Modul-ID, und gehört nur einem Modul. Was alles gilt, steht im
+  [Vertrag](modul-vertrag.md#öffentliche-routen).
 - Weder `AllowAnonymous` noch `RequireAuthorization` verwenden, und nicht selbst nach Port, Sitzung oder Token sehen.
-  `ICurrentUser` gibt es hier nicht, Cookie und Token entfernt der Kern vorher.
+  `ICurrentUser` gibt es hier nicht, und `IsActiveAsync` nur hier.
 - Gesperrt, abgelaufen, nicht öffentlich und unbekannt gleich beantworten, mit `Results.NotFound()` oder
-  `RejectedException.NotFound()`. Der Kern macht aus jedem 404 dieselbe Seite. Wer die Antwort stattdessen selbst in
-  `HttpResponse` schreibt, umgeht das.
-- Der Kern begrenzt auf 60 Anfragen je Absender und Minute und auf 4 KB Inhalt. `no-store`, `noindex` und die Content
-  Security Policy setzt er bei jeder Antwort; eigene Angaben dazu ersetzt er.
+  `RejectedException.NotFound()`. Der Kern macht aus jedem 404 dieselbe Seite.
+- `no-store`, `noindex` und die Content Security Policy setzt der Kern bei jeder Antwort; eigene Angaben dazu ersetzt er.
+
+## Eigene Pakete und schwere Aufgaben
+
+Eigene NuGet-Pakete kommen in die Projektdatei, ihre Version in `Directory.Packages.props`. ASP.NET Core, EF Core und SQLite
+bringt das SDK schon mit.
+
+Ein Absturz trifft nur das eigene Modul. Der Speicher gehört aber allen: Der Container hat 768 MB, davon bekommt ein Modul
+höchstens 256 MB für den Heap von .NET. Wer viel davon braucht, rechnet am besten nur eine Sache auf einmal, mit einem
+`SemaphoreSlim`. Nach 90 Sekunden ohne Antwort gibt der Kern eine Anfrage auf.
+
+## Testen
+
+`tests/Toolbox.Tests` startet mit `new ToolboxFactory(["hallo"])` den ganzen Kern samt Modul, im selben Prozess und mit
+gestellter Uhr. Das Skript legt passende Tests an, `SnippetTests` ist das große Vorbild, für Seiten
+`SnippetsPageTests` in `tests/Toolbox.Browser.Tests`.
+
+## Module im Kern
+
+Bilder, Dateien und Dokumente liegen noch unter `src/Modules` und laufen im Prozess des Kerns. Sie ziehen nach und nach um,
+neue entstehen dort nicht mehr. Vorbild für Projektdatei und Aufbau ist `src/Modules/Toolbox.Dateien`.
+
+**Diese Module haben die vollen Rechte der Toolbox** und können alle Daten lesen. Die Modulklasse sieht gleich aus, sonst gilt:
+
+- Die ID ist gleich dem **Ordnernamen** neben dem Kern. Fertige Module lassen sich auch unter `/modules` einbinden, je eins in
+  einem Unterordner mit genau einer `*.deps.json`. Liegt dieselbe ID in zwei Ordnern, startet die Toolbox nicht.
+- Alle teilen sich die Datenbank des Kerns. Tabellen bekommen das Präfix `<id>_`, Migrationen laufen bei jedem Start, eine
+  `dataVersion` gibt es nicht.
+- [Öffentliche Routen](#öffentliche-routen) stehen nicht in `module.json`. Der Body hat höchstens 4 KB.
+- Kein `IHostedService` und kein `AllowAnonymous`, sonst wird das Modul abgelehnt. Aufgeräumt wird stündlich.
+- Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein: `hallo-gruss`.
+- Pakete dürfen keine neueren Versionen von ASP.NET Core, `Microsoft.Extensions.*`, `Microsoft.OpenApi`, EF Core und SQLite
+  verlangen als der Kern.
+- `Modules__Enabled` wählt aus, welche geladen werden, und Einstellungen kommen über `config`.
+- Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund, aber nur mit Browser-Sitzung.
 
 ### Schwere Aufgaben
 

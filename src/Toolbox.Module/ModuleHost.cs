@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
@@ -38,6 +39,8 @@ public static class ModuleHost
         {
             kestrel.AddServerHeader = false;
             kestrel.Limits.MaxRequestBodySize = ModuleProtocol.MaxBodyBytes;
+            // Toolbox-Blocked-Users nennt alle gesperrten Nutzer, je 37 Zeichen. Das reicht für über 6.000.
+            kestrel.Limits.MaxRequestHeadersTotalSize = 256 * 1024;
             kestrel.ListenUnixSocket(settings.Socket);
         });
         // Der Kern wartet 10 Sekunden, dann beendet er das Modul hart.
@@ -57,12 +60,15 @@ public static class ModuleHost
         services.AddHttpContextAccessor();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<ICurrentUser, ModuleUser>();
+        services.AddSingleton<IPublicAccess>(provider => new ModulePublicAccess(provider.GetRequiredService<IHttpContextAccessor>(), settings));
         services.AddSingleton(new ToolboxDatabase(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(settings.DataFolder, ModuleProtocol.DatabaseFile),
         }.ToString()));
         services.AddSingleton(new ModulePaths(settings.DataFolder, settings.TempFolder));
-        module.ConfigureServices(services, new ConfigurationBuilder().Build());
+        // Sonst nichts, auch keine Umgebungsvariablen.
+        module.ConfigureServices(services, new ConfigurationBuilder().AddInMemoryCollection(settings.Settings.Select(setting =>
+            KeyValuePair.Create(setting.Key, (string?)setting.Value.ToString(CultureInfo.InvariantCulture)))).Build());
         configure?.Invoke(services);
 
         var tools = new ModuleTools();
@@ -80,6 +86,8 @@ public static class ModuleHost
         app.UseRouting();
         MapProtocol(app, settings, cleanups);
         module.MapEndpoints(app.MapGroup($"/api/{settings.Id}").AnswerRejections());
+        if (module is IPublicModule open)
+            open.MapPublicEndpoints(app.MapGroup(ModuleProtocol.PublicPath).ExcludeFromDescription().AnswerRejections());
         return app;
     }
 
@@ -119,7 +127,10 @@ public static class ModuleHost
             // Zweite Sicherung: Der Kern reicht nie die Anfrage eines Nutzers an diese Adressen weiter.
             var misled = request.Path.StartsWithSegments(ModuleProtocol.InternalPath)
                 && request.Headers[ModuleProtocol.Caller].ToString() is not ("" or ModuleProtocol.CallerAgent);
-            if (!known || misled)
+            // Besucher ohne Anmeldung erreichen nur öffentliche Wege, und die erreicht sonst niemand.
+            var misplaced = request.Path.StartsWithSegments(ModuleProtocol.PublicPath)
+                != (request.Headers[ModuleProtocol.Caller].ToString() == ModuleProtocol.CallerPublic);
+            if (!known || misled || misplaced)
             {
                 context.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;

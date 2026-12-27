@@ -35,7 +35,8 @@ Module im Ordner der Toolbox packt schon der [Build](modul-schreiben.md#4-auslie
 
 Admins laden sie auf der Seite „Module“ hoch, wenn der Betreiber das
 [erlaubt hat](authelia.md#module-installieren). Vor dem Installieren sehen sie Name, Beschreibung, Rechte, Downloads und
-Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte oder Downloads mit, fragt die Toolbox erneut.
+Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte, öffentliche Wege oder Downloads mit, fragt die Toolbox
+erneut.
 
 ### module.json
 
@@ -91,6 +92,8 @@ Der Kern startet `dotnet <run>`. Im Arbeitsordner und in der Umgebung ist nichts
 | `TOOLBOX_SECRET` | bei jedem Start neu |
 | `TOOLBOX_DATA` | Ordner für Daten, bleibt erhalten |
 | `TOOLBOX_TEMP` | Ordner für Zwischendateien, bei jedem Start leer, klein und im Arbeitsspeicher |
+| `TOOLBOX_SETTINGS` | die [Einstellungen](#einstellungen) als JSON; fehlt, wenn das Modul keine hat |
+| `TOOLBOX_PUBLIC_URL` | Adresse für [öffentliche Routen](#öffentliche-routen), etwa `https://link.example.com`, ohne `/` am Ende. Fehlt ohne das Recht `public` und ohne `Share__Url` |
 
 Dazu `PATH`, `HOME`, `TMPDIR`, `SQLITE_TMPDIR`, gegebenenfalls `TZ` und Einstellungen für .NET. Der Heap ist auf 256 MB
 begrenzt.
@@ -127,7 +130,7 @@ Socket auch.
 | `Toolbox-Secret` | wie `TOOLBOX_SECRET`; in gleichbleibender Zeit vergleichen |
 | `Toolbox-User` | ID des Nutzers (GUID). Danach trennst du die Daten der Nutzer |
 | `Toolbox-User-Name` | sein Name in Prozentschreibweise, nur zum Anzeigen |
-| `Toolbox-Caller` | `session` (Browser), `token` (API) oder `agent` (KI-Agent) |
+| `Toolbox-Caller` | `session` (Browser), `token` (API) oder `agent` (KI-Agent), bei [öffentlichen Routen](#öffentliche-routen) `public` |
 | `Toolbox-Roles` | IDs seiner [Rollen](#rollen), mit Komma getrennt; leer, wenn er keine hat |
 | `Accept-Language` | wie vom Client, bei Werkzeugen von KI-Agenten schon `en` oder `de`, siehe [Sprachen](#sprachen) |
 
@@ -154,11 +157,69 @@ Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `A
 
 ## Einstellungen
 
-<!-- Füllt Paket C. -->
+Mit `settings` in `module.json` nennt ein Modul Zahlen, die der Betreiber des Servers ändern darf:
+
+```json
+"settings": [
+  { "id": "days", "type": "number", "min": 1, "max": 3650, "default": 7 }
+]
+```
+
+Der Betreiber setzt sie als [Umgebungsvariable der Toolbox](authelia.md#einstellungen-der-module), etwa
+`Modules__Settings__wetter__days: "30"`. Groß und Klein zählt dabei nicht.
+
+- **Geprüft hat der Kern:** Das Modul startet nur, wenn jeder Wert eine ganze Zahl von `min` bis `max` ist. Sonst nennt die Seite
+  „Module“ den Grund, und alle anderen laufen weiter. Bringt ein Update eine Einstellung mit, zu der ein gesetzter Wert nicht passt,
+  lehnt der Kern es ab, und die alte Version läuft weiter.
+- **Das Modul bekommt** in `TOOLBOX_SETTINGS` immer alle seine Einstellungen mit dem geltenden Wert, als JSON: `{"days":30}`. Das gilt
+  auch für `migrate`. Hat es keine, fehlt die Variable.
+- Ein Wert ändert sich nur mit einem Neustart der Toolbox.
+- Andere Einstellungen der Toolbox bekommt ein Modul nie, auch nicht, wenn es so heißt wie eine davon.
 
 ## Öffentliche Routen
 
-<!-- Füllt Paket D. -->
+Damit macht ein Modul einzelne Einträge ohne Anmeldung erreichbar, etwa einen Kurzlink. Es nennt dafür das Recht `public` und
+jeden Weg:
+
+```json
+"rights": ["public"],
+"public": [
+  { "method": "GET", "path": "/s/{key}" },
+  { "method": "POST", "path": "/hook/{key}", "maxBytes": 262144 }
+]
+```
+
+Diese Wege gibt es nur unter der Adresse aus [`Share__Url`](authelia.md#öffentliche-links), ohne die ID des Moduls, also
+`https://link.example.com/s/abc`. Unter der normalen Adresse der Toolbox gibt es sie nicht. Vor dem Installieren sieht der Admin jeden Weg, und
+bringt ein Update einen neuen oder ein höheres `maxBytes` mit, fragt die Toolbox erneut.
+
+- **Jeder Weg gehört einem Modul.** Namen von Platzhaltern und die Methode zählen dabei nicht: `/s/{key}` und `/s/{id}` sind
+  derselbe. Hat ihn schon ein anderes Modul, lässt sich dieses nicht installieren. Feste Teile gehen vor Platzhalter, `/s` und
+  `/{name}` dürfen also verschiedenen Modulen gehören.
+- **Adresse:** Aus `/s/abc?x=1` wird beim Modul `/public/s/abc?x=1`. Im Pfad kommen nur `A-Z`, `a-z`, `0-9`, `.`, `_`, `~`, `-` und
+  `/` an, ohne leere Teile, ohne `.` und `..` als Teil und ohne `/` am Ende. Alles andere ist 404. Die Abfrage geht unverändert mit.
+- **Kopfzeilen:** vom Kern `Toolbox-Secret`, `Toolbox-Caller: public` und `Toolbox-Blocked-Users`, die IDs aller gesperrten Nutzer
+  mit Komma getrennt, leer ohne gesperrte. Vom Besucher nur `Accept`, `Accept-Language`, `Content-Type`, `If-None-Match`,
+  `If-Modified-Since`, `Range` und `User-Agent`. Einen Nutzer gibt es nicht.
+- **Lange Kopfzeile:** `Toolbox-Blocked-Users` braucht 37 Zeichen je gesperrtem Nutzer. Ein Modul muss 5.000 aushalten, also
+  Kopfzeilen von zusammen mindestens 200 KB. Viele Webserver nehmen von sich aus nur 8 bis 32 KB an. Das SDK für C# ist auf 256 KB eingestellt.
+- **Prüfen:** Unter `/public/` nimmt das Modul nur `Toolbox-Caller: public` an und `public` nur dort, sonst antwortet es mit 403.
+  Gehört ein Eintrag jemandem aus `Toolbox-Blocked-Users`, gibt es ihn nicht. Das SDK für C# erledigt das erste selbst, das zweite
+  beantwortet `IsActiveAsync`.
+- **Body:** nur bei `POST`, höchstens `maxBytes`. Der Kern liest ihn ganz, bevor er das Modul fragt. Ist er nach 30
+  Sekunden nicht da, antwortet er mit 408. Alle Bodys, die er gerade hält, belegen zusammen höchstens 16 MB, die eines Absenders 4 MB.
+  Hat das Modul einen ganz bekommen, zählt er nicht mehr. Ist kein Platz mehr, bekommt der Besucher sofort 503 mit `Retry-After`. Wer an so einen Weg meldet, sollte es also später noch einmal versuchen.
+- **Antwort:** Das Modul hat 30 Sekunden bis zum Anfang. Es gelten dieselben Kopfzeilen wie bei [Anfragen](#anfragen). `no-store`,
+  `noindex` und die Content Security Policy setzt der Kern: Eine Seite darf nur Skripte, Stile und Daten von derselben Adresse
+  laden, keine Bilder und Formulare.
+- **Fehler:** Aus 404 und 405 macht der Kern immer dieselbe Seite. Sie sieht genauso aus, wenn das Modul abgeschaltet oder entfernt
+  ist. Startet es nicht, stürzt es ab oder antwortet es zu spät, sieht der Besucher eine schlichte Seite mit 503. Andere Antworten
+  gehen durch, auch Weiterleitungen: Schreib dort nichts hinein, was Fremde nicht lesen sollen.
+- **Grenze:** 60 Anfragen je Absender und Minute, über alle Module zusammen.
+
+**Öffentlich machen** darf nur, wer mit einer Sitzung im Browser da ist, nie ein Token oder ein KI-Agent. Das prüft das Modul selbst, bevor
+es etwas speichert: `Toolbox-Caller` ist `session`, und `TOOLBOX_PUBLIC_URL` ist gesetzt. Mit dem SDK ist das `RequireAllowed()`, siehe
+[Ein Modul schreiben](modul-schreiben.md#öffentliche-routen).
 
 ## Sprachen
 
@@ -364,10 +425,103 @@ Seite liegen:
 <None Include="…/Toolbox.Kit/*" Link="web/kit/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
 ```
 
-`kit.css` bringt die Klassen mit, `kit.js` vier Funktionen: `el` baut Elemente, und Text darin bleibt immer Text. `copyButton`
-kopiert und zeigt sonst den Text mit einem zweiten Knopf. `confirmButton` fragt vorher nach. `message` zeigt eine Meldung und
-liest sie vor. Heißen mehrere Knöpfe gleich, etwa in jeder Zeile einer Liste, nehmen `copyButton` und `confirmButton` als
-`describedBy` die `id` des Textes, der sagt, worum es geht. Wie das zusammenspielt, zeigt `tests/Toolbox.TestPackage/web`.
+`kit.css` bringt die Klassen mit, `kit.js` die Funktionen:
+
+| Funktion | |
+|---|---|
+| `el(name, attribute, …inhalt)` | baut ein Element. Text darin bleibt immer Text, `on…` nimmt nur Funktionen |
+| `message(text, { error })` | eine Meldung, die auch vorgelesen wird |
+| `copyButton(lesen, { label, describedBy })` | kopiert. Klappt es nicht, zeigt er den Text mit einem zweiten Knopf |
+| `confirmButton(name, frage, lauf, { describedBy })` | fragt vorher nach |
+| `tabs([{ path, label }], { label })` | Reiter für die Unterseiten. Der aktive folgt `navigate` |
+| `dropZone({ label, hint, accept, multiple, paste, onFiles })` | Dateien auswählen, hineinziehen oder einfügen |
+| `progress(label)` | ein Fortschrittsbalken: `{ element, set(fertig, gesamt), wait(), finish(text, { error }) }` |
+| `size(bytes)` | `1.5 KB`, auf Deutsch `1,5 KB` |
+
+| Klasse | |
+|---|---|
+| `kit-button`, dazu `primary` oder `danger` | Knopf. `disabled` und `aria-disabled="true"` sehen gleich aus |
+| `kit-buttons` | mehrere Knöpfe nebeneinander |
+| `kit-form`, `kit-field` | Formular, und darin ein `<label>` mit Eingabefeld |
+| `kit-choice` | `<fieldset>` mit Radioknöpfen oder Haken, jeder in seinem `<label>` |
+| `kit-list`, `kit-text` | Liste, und darin der Text, der den Platz bekommt |
+| `kit-note` | kleiner grauer Text, in `kit-choice` als Erklärung darunter |
+| `kit-reader` | nur für Vorleser, etwa ein `<legend>`, den man nicht zu sehen braucht |
+
+```html
+<fieldset class="kit-choice">
+  <legend>Target format</legend>
+  <label><input type="radio" name="format" checked aria-describedby="keep">As before</label>
+  <label><input type="radio" name="format">JPEG</label>
+  <span class="kit-note" id="keep">“As before” leaves JPEG, PNG and WebP as they are.</span>
+</fieldset>
+```
+
+Reiter, Ablage, Fortschritt und Größe zusammen:
+
+```js
+import { api, on } from './_toolbox/v1/sdk.js';
+import { dropZone, el, progress, size, tabs } from './kit/kit.js';
+
+const list = el('ul', { class: 'kit-list' });
+const zone = dropZone({
+  label: 'Choose PDFs',
+  hint: 'or drag them here, up to 30 MB each',
+  accept: '.pdf,application/pdf',
+  onFiles: files => files.forEach(upload),
+});
+document.body.prepend(
+  tabs([{ path: '', label: 'Upload' }, { path: 'settings', label: 'Settings' }], { label: 'Tools' }), zone, list);
+on('navigate', path => { zone.hidden = path === 'settings'; });
+
+async function upload(file) {
+  const bar = progress(file.name);
+  list.append(el('li', null, el('div', { class: 'kit-text' }, bar.element)));
+  try {
+    await api.upload('files', file, { onProgress: bar.set });
+    bar.finish(`${file.name}, ${size(file.size)}`);
+  } catch (error) {
+    bar.finish(error.detail, { error: true });
+  }
+}
+```
+
+- **Ausblenden:** `hidden` wirkt bei jeder Klasse.
+- **Mehrere gleiche Knöpfe,** etwa in jeder Zeile einer Liste: `describedBy` ist die `id` des Textes, der sagt, worum es geht.
+- **`tabs`** wechselt nur die Adresse. Was darunter steht, tauscht die Seite in `on('navigate', …)` aus. Bau die Reiter einmal und lass sie stehen: Einmal
+  entfernt, folgen sie der Adresse nicht mehr.
+- **`onFiles`** bekommt immer ein Array mit mindestens einer Datei. Ordner und falsche Typen lehnt die Ablage selbst ab und sagt es. `accept` nennt am
+  besten Endungen **und** MIME-Typen. Kennt der Browser den Typ einer Datei nicht, geht sie durch: Prüfen muss das Backend ohnehin.
+- **`multiple: false`** gilt nur für den Dialog. Hineingezogen oder eingefügt kommen auch mehrere an, damit die Seite sagen kann, ob die erste gilt oder
+  keine.
+- **Einfügen** gilt für die ganze Seite und geht an die erste sichtbare Ablage. Text in einem Textfeld bleibt, was er ist. `paste: false` schaltet es ab.
+- **`hint`** darf auch ein Element sein, dessen Text sich später ändert. Den Knopf der Ablage gibt `zone.querySelector('button')`, etwa für den Fokus.
+- **Arbeitet ein Knopf gerade,** nimm `aria-disabled="true"` und übergeh weitere Klicks im Skript. Mit `disabled` verlöre er den Fokus.
+- **`wait()`** zeigt „Wartet, eine andere Aufgabe läuft gerade“, für 503 mit `retryAfter`. Vorgelesen wird es je Balken nur einmal, `set` beendet die Anzeige.
+  Warten und wiederholen muss die Seite selbst, und zwar **ohne** `onProgress`: Der Kern hält auch den nächsten Versuch bis zu 30 Sekunden fest, und
+  mit Prozenten vom Hochladen wäre „Wartet“ so lange weg. Wann sie dran ist, erfährt die Seite nicht, „Wartet“ bleibt deshalb bis zur Antwort stehen:
+
+  ```js
+  async function convert(file, bar, signal) {
+    for (;;) {
+      try {
+        return await api.post('convert', file, { signal });
+      } catch (error) {
+        if (error.status !== 503 || !error.retryAfter)
+          throw error;
+        bar.wait();
+        await new Promise(done => setTimeout(done, error.retryAfter * 1000));
+      }
+    }
+  }
+  ```
+
+  Bricht der Nutzer mit `signal` ab, endet die Schleife beim nächsten Versuch. `bar.finish('Cancelled')` darf die Seite sofort zeigen.
+- **`set`** geht auch rückwärts, `gesamt` ist `null`, solange es unbekannt ist. Vorgelesen wird in Schritten von 25 %. **`finish`** gehört
+  immer ans Ende, auch nach Fehler und Abbruch: Es ersetzt den Balken durch den Text und liest ihn vor. Danach ändert sich nichts mehr, ein neuer Versuch nimmt
+  einen neuen Balken.
+
+Meldungen, Kopieren und Rückfragen auf einer ganzen Seite zeigt `tests/Toolbox.TestPackage/web`.
 
 ### Was offen bleibt
 

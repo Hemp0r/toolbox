@@ -7,6 +7,8 @@ namespace Toolbox.Host.Share;
 
 internal sealed class PublicAccess(ShareSettings settings, IHttpContextAccessor accessor, CoreDbContext db) : IPublicAccess
 {
+    public string? Address => settings.Address;
+
     public void RequireAllowed()
     {
         // Ein Token oder ein KI-Agent soll nichts nach außen geben können, auch nicht aus Versehen.

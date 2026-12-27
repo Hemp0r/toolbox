@@ -18,6 +18,9 @@ public sealed record WhoAmI(Guid Id, string Name, bool Editor, Dictionary<string
 public sealed record ProcessView(
     string[] Variables, string[] Arguments, string? SettingsVariable, IReadOnlyDictionary<string, long> Settings, string? PublicUrl);
 
+/// <summary>Was bei einem Besucher ohne Anmeldung ankam.</summary>
+public sealed record PublicView(string Method, string Path, string Query, int Length, Dictionary<string, string> Headers);
+
 public sealed record ToolAnswer(string Text, int Count);
 
 /// <summary>Was ein Test im selben Prozess über laufende Anfragen erfährt.</summary>
@@ -28,12 +31,16 @@ public sealed class ProbeCounts
 
     /// <summary>Wie viele gerade warten.</summary>
     public int Waiting;
+
+    /// <summary>Wie viele Anfragen von Besuchern ohne Anmeldung ankamen.</summary>
+    public int Public;
 }
 
 /// <summary>Ein Modul im eigenen Prozess, das für die Tests allerlei tut, auch Verbotenes.</summary>
-public sealed class ProbeModule(string id, ProbeCounts? counts = null, string version = "") : IModule
+public sealed class ProbeModule(string id, ProbeCounts? counts = null, string version = "") : IModule, IPublicModule
 {
     private readonly ProbeCounts _counts = counts ?? new ProbeCounts();
+    private IConfiguration? _config;
 
     /// <summary>Länger wartet auch ein vergessener Aufruf nicht.</summary>
     private static readonly TimeSpan Forever = TimeSpan.FromMinutes(30);
@@ -42,6 +49,7 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
 
     public void ConfigureServices(IServiceCollection services, IConfiguration config)
     {
+        _config = config;
         services.AddModuleDbContext<NotesDbContext>("probe");
         services.AddScoped<ICleanupTask, CleanupNote>();
     }
@@ -66,6 +74,7 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
             [.. Environment.GetEnvironmentVariables().Keys.Cast<string>().Order(StringComparer.Ordinal)],
             Environment.GetCommandLineArgs(), Environment.GetEnvironmentVariable(ModuleProtocol.SettingsVariable),
             ModuleSettings.Read().Settings, ModuleSettings.Read().PublicUrl));
+        group.MapGet("/settings", () => _config!.AsEnumerable().ToDictionary());
         group.MapGet("/attempts", (string modules, string other) => Attempts.RunAsync(
             Environment.GetEnvironmentVariable(ModuleProtocol.DataVariable)!,
             Environment.GetEnvironmentVariable(ModuleProtocol.TempVariable)!, modules, other));
@@ -151,6 +160,15 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
             http.Abort();
         });
 
+        group.MapPost("/public-allow", (HttpContext http) =>
+        {
+            var access = http.RequestServices.GetRequiredService<IPublicAccess>();
+            access.RequireAllowed();
+            return access.Address;
+        });
+        group.MapGet("/public-active", async (HttpContext http) => Results.Json(
+            await http.RequestServices.GetRequiredService<IPublicAccess>().IsActiveAsync(Guid.Empty, http.RequestAborted)));
+
         group.MapGet("/notes", (NotesDbContext db, CancellationToken ct) => db.Notes.OrderBy(n => n.Id).ToListAsync(ct));
         group.MapDelete("/notes/{note:guid}", (Guid note, NotesDbContext db, CancellationToken ct)
             => db.Notes.Where(n => n.Id == note).ExecuteDeleteAsync(ct));
@@ -161,8 +179,62 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
         });
     }
 
+    /// <summary>Meldet mehr an, als je in module.json steht: Nur was dort steht, darf erreichbar sein.</summary>
+    public void MapPublicEndpoints(RouteGroupBuilder group)
+    {
+        group.MapGet("/zaehler", () => _counts.Public);
+        group.Map("/s/{key}", async (string key, HttpContext http) =>
+        {
+            Interlocked.Increment(ref _counts.Public);
+            var headers = http.Response.Headers;
+            switch (key)
+            {
+                case "fehlt":
+                    headers["Retry-After"] = "7";
+                    return Results.Problem(detail: "Vom Modul", statusCode: StatusCodes.Status404NotFound);
+                case "falsch":
+                    headers.Allow = "PATCH";
+                    return Results.Text("Vom Modul", statusCode: StatusCodes.Status405MethodNotAllowed);
+                case "wartet":
+                    await HoldAsync(null, http.RequestAborted);
+                    break;
+                case "absturz":
+                    http.Abort();
+                    break;
+                case "ziel":
+                    return Results.Redirect("https://example.com/weit?a=b");
+                case "kopf":
+                    headers.SetCookie = "sitzung=falsch";
+                    headers.CacheControl = "public, max-age=3600";
+                    headers.ContentSecurityPolicy = "default-src *";
+                    headers["X-Robots-Tag"] = "all";
+                    headers["X-Accel-Redirect"] = "/intern";
+                    headers.ETag = "\"abc\"";
+                    break;
+            }
+            using var body = new MemoryStream();
+            await http.Request.Body.CopyToAsync(body, http.RequestAborted);
+            return Results.Json(new PublicView(
+                http.Request.Method, http.Request.Path, http.Request.QueryString.Value ?? "", (int)body.Length,
+                http.Request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase)));
+        });
+        group.MapGet("/von/{user:guid}", async (Guid user, HttpContext http) =>
+        {
+            Interlocked.Increment(ref _counts.Public);
+            return await http.RequestServices.GetRequiredService<IPublicAccess>().IsActiveAsync(user, http.RequestAborted)
+                ? Results.Text("da") : Results.NotFound();
+        });
+        group.Map("/{**rest}", () =>
+        {
+            Interlocked.Increment(ref _counts.Public);
+            return version;
+        });
+    }
+
     public void MapTools(ModuleTools tools)
     {
+        tools.Write($"{id}_publish", "Macht etwas öffentlich.",
+            (IHttpContextAccessor http) => http.HttpContext!.RequestServices.GetRequiredService<IPublicAccess>().RequireAllowed());
         tools.Read($"{id}_list", "Listet die Notizen.",
             async (NotesDbContext db, CancellationToken ct, [Description("Höchstens so viele")] int max = 10)
                 => await db.Notes.OrderBy(n => n.Id).Select(n => n.Text).Take(max).ToListAsync(ct));

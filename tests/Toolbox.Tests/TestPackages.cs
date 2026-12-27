@@ -74,9 +74,9 @@ internal static class TestPackages
     }
 
     /// <summary>Installiert das ganze Paket und beschreibt es, wie es der Kern täte.</summary>
-    public static InstalledModule InstallComplete(string root, string temp, string id)
+    public static InstalledModule InstallComplete(string root, string temp, string id, Action<JsonObject>? manifest = null)
     {
-        Install(root, id, complete: true);
+        Install(root, id, manifest: manifest, complete: true);
         var folder = Path.Combine(root, id);
         return new InstalledModule(
             id, folder, Path.Combine(temp, id),
