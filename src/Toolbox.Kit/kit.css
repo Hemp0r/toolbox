@@ -70,3 +70,14 @@ a { color: var(--kit-accent); }
 }
 /* Im Kontrastmodus von Windows fallen eigene Hintergründe weg. */
 @media (forced-colors: active) { .kit-progress > [role=progressbar] > span { background: Highlight; } }
+
+.kit-drop {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 20px 16px;
+    border: 1px dashed color-mix(in srgb, var(--kit-muted) 65%, var(--kit-surface)); border-radius: 10px; background: var(--kit-surface);
+}
+.kit-drop[hidden] { display: none; }
+.kit-drop.over { border-color: var(--kit-accent); background: color-mix(in srgb, var(--kit-accent) 12%, var(--kit-surface)); }
+.kit-drop-hint { flex: 1 1 240px; min-width: 0; color: var(--kit-muted); font-size: 14px; }
+.kit-drop-problem { flex-basis: 100%; min-width: 0; }
+.kit-drop-problem:empty { display: none; }
+.kit-drop-problem > .kit-message { margin: 0; }

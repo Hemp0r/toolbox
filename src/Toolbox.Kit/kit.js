@@ -6,9 +6,11 @@ const texts = sdk.language === 'de' ? {
     failed: 'Das hat nicht geklappt.', copy: 'Kopieren', copied: 'Kopiert', copyAgain: 'Noch einmal kopieren',
     textToCopy: 'Text zum Kopieren', cancel: 'Abbrechen',
     byte: 'Byte', bytes: 'Byte', percent: value => `${value} %`,
+    noFolders: 'Ordner gehen hier nicht. Nimm stattdessen die Dateien darin.', wrongType: 'Das passt hier nicht:',
 } : {
     failed: 'That did not work.', copy: 'Copy', copied: 'Copied', copyAgain: 'Copy again', textToCopy: 'Text to copy', cancel: 'Cancel',
     byte: 'byte', bytes: 'bytes', percent: value => `${value}%`,
+    noFolders: 'Folders do not work here. Choose the files in them instead.', wrongType: 'This does not fit here:',
 };
 
 /** Baut ein Element. Text bleibt immer Text, "on…" ist eine Funktion, null und false fallen weg. */
@@ -225,3 +227,97 @@ export function progress(label) {
         sdk.announce(text);
     }
 }
+
+// Je Ablage, was sie mit Dateien macht. Eine Ablage, die nicht mehr in der Seite steht, bekommt so nichts mehr und bleibt nicht liegen.
+const zones = new WeakMap();
+let nextZone = 1;
+
+/**
+ * Dateien auswählen, hineinziehen oder einfügen. "onFiles" bekommt immer ein Array, nie ein leeres. Ordner und was nicht zu "accept" passt,
+ * lehnt die Ablage selbst ab. Bei multiple: false erlaubt nur der Dialog eine einzige; hineingezogen kommen auch mehrere an, damit die Seite
+ * sagen kann, was dann gilt. "hint" darf ein Element sein, dessen Text sich später ändert.
+ */
+export function dropZone({ label, hint, accept, multiple = true, paste = true, onFiles }) {
+    const id = `kit-drop-${nextZone++}`;
+    const input = el('input', { type: 'file', hidden: true, accept, multiple, onchange: () => {
+        const files = [...input.files];
+        // Sonst meldet der Browser dieselbe Datei beim nächsten Mal nicht mehr.
+        input.value = '';
+        take(files.map(file => ({ file })));
+    } });
+    const problem = el('div', { class: 'kit-drop-problem' });
+    const zone = el('div', { class: 'kit-drop' },
+        // Direkt im Klick, sonst öffnet Safari den Dialog nicht.
+        el('button', { type: 'button', class: 'kit-button', 'aria-describedby': id, onclick: () => input.click() }, label),
+        input, el('span', { class: 'kit-drop-hint', id }, hint), problem);
+    if (nextZone === 2)
+        listen();
+    zones.set(zone, { take, paste });
+    return zone;
+
+    function take(entries) {
+        if (entries.length === 0)
+            return;
+        const files = entries.filter(({ folder }) => !folder).map(({ file }) => file);
+        const good = files.filter(file => fits(file, accept));
+        const wrong = files.filter(file => !good.includes(file)).map(({ name }) => name);
+        const problems = [
+            files.length < entries.length && texts.noFolders,
+            wrong.length > 0 && `${texts.wrongType} ${wrong.slice(0, 3).join(', ')}${wrong.length > 3 ? ` (+${wrong.length - 3})` : ''}`,
+        ].filter(Boolean);
+        problem.replaceChildren(...problems.length > 0 ? [message(problems.join(' '), { error: true })] : []);
+        if (good.length > 0)
+            onFiles(good);
+    }
+}
+
+/** Kennt der Browser den Typ nicht, geht die Datei durch: Über den Inhalt urteilt das Modul. */
+function fits({ name, type }, accept) {
+    const allowed = (accept ?? '').toLowerCase().split(',').map(part => part.trim()).filter(Boolean);
+    return allowed.length === 0 || type === '' || allowed.some(part => part.startsWith('.') ? name.toLowerCase().endsWith(part)
+        : part.endsWith('/*') ? type.startsWith(part.slice(0, -1)) : type === part);
+}
+
+/** Die Dateien aus Ziehen oder Einfügen. Ein Ordner sieht dort aus wie eine Datei, lässt sich aber nicht lesen. */
+const entriesOf = data => [...data.items].filter(item => item.kind === 'file')
+    .map(item => ({ file: item.getAsFile(), folder: item.webkitGetAsEntry?.()?.isDirectory })).filter(({ file, folder }) => file || folder);
+
+// Auf der ganzen Seite: Neben die Ablage gezogen, öffnete der Browser die Datei sonst, und die Seite wäre weg.
+function listen() {
+    const mark = zone => document.querySelectorAll('.kit-drop').forEach(other => other.classList.toggle('over', other === zone));
+    const zoneAt = ({ target }) => (target instanceof Element ? target : target.parentElement)?.closest('.kit-drop');
+    const hasFiles = event => event.dataTransfer?.types.includes('Files');
+
+    document.addEventListener('dragover', event => {
+        if (!hasFiles(event))
+            return;
+        event.preventDefault();
+        mark(zoneAt(event));
+    });
+    document.addEventListener('dragleave', event => {
+        if (!event.relatedTarget)
+            mark(null);
+    });
+    document.addEventListener('drop', event => {
+        if (!hasFiles(event))
+            return;
+        event.preventDefault();
+        mark(null);
+        zones.get(zoneAt(event))?.take(entriesOf(event.dataTransfer));
+    });
+    document.addEventListener('paste', event => {
+        const data = event.clipboardData;
+        // Word und Excel legen zum Text noch ein Bild davon. In einem Textfeld ist dann der Text gemeint.
+        if (event.defaultPrevented || !data || isTextField(event.target) && data.types.includes('text/plain'))
+            return;
+        const entries = entriesOf(data);
+        const zone = [...document.querySelectorAll('.kit-drop')].find(zone => zones.get(zone)?.paste && zone.getClientRects().length > 0);
+        if (entries.length === 0 || !zone)
+            return;
+        event.preventDefault();
+        zones.get(zone).take(entries);
+    });
+}
+
+const isTextField = target => target.isContentEditable || target instanceof HTMLTextAreaElement
+    || target instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(target.type);

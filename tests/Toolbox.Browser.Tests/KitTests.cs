@@ -378,4 +378,223 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         await FitsAsync(frame, ".kit-progress");
         Assert.True(await frame.EvaluateAsync<bool>("() => [...document.querySelectorAll('[role=progressbar]')].every(b => b.offsetHeight >= 8 && b.offsetWidth > 200)"));
     }
+
+    /// <summary>
+    /// Eine Ablage in "zone", was sie liefert, steht in "got". Dazu "drop" und "paste", die wie der Browser melden, ob die Seite das Ereignis
+    /// übernommen hat. "Ordner" heißt darin ein Ordner.
+    /// </summary>
+    private static Task ShowZoneAsync(IFrame frame, string options = "{}") => frame.EvaluateAsync($$"""
+        () => {
+            window.got = [];
+            window.zone = kit.dropZone({ label: 'Dateien auswählen', hint: 'oder hierher ziehen', onFiles: files => got.push(files.map(f => f.name).join()), ...{{options}} });
+            document.body.prepend(zone);
+            const fill = (names, text) => {
+                const data = new DataTransfer();
+                for (const name of names) {
+                    const type = { jpg: 'image/jpeg', png: 'image/png', txt: 'text/plain', pdf: 'application/pdf' }[name.split('.')[1]?.toLowerCase()] ?? '';
+                    data.items.add(new File(['x'], name, { type }));
+                }
+                if (text)
+                    data.setData('text/plain', text);
+                return data;
+            };
+            DataTransferItem.prototype.webkitGetAsEntry = function () {
+                return this.kind === 'file' ? { isDirectory: this.getAsFile().name === 'Ordner' } : null;
+            };
+            const send = (target, event) => !target.dispatchEvent(event);
+            window.drag = (type, target, names, text, relatedTarget = null) =>
+                send(target, new DragEvent(type, { bubbles: true, cancelable: true, relatedTarget, dataTransfer: fill(names, text) }));
+            window.drop = (target, names, text) => drag('dragover', target, names, text) & drag('drop', target, names, text) ? 'genommen' : 'gelassen';
+            window.paste = (target, names, text) =>
+                send(target, new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: fill(names, text) })) ? 'genommen' : 'gelassen';
+        }
+        """);
+
+    private static Task<string[]> GotAsync(IFrame frame) => frame.EvaluateAsync<string[]>("got.splice(0)");
+
+    private static FilePayload Payload(string name) => new() { Name = name, MimeType = "text/plain", Buffer = "x"u8.ToArray() };
+
+    [Theory, InBoth]
+    public async Task Drop_zone_takes_chosen_files(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowZoneAsync(frame);
+        var button = frame.GetByRole(AriaRole.Button, new() { Name = "Dateien auswählen" });
+        Assert.Equal("oder hierher ziehen", await button.EvaluateAsync<string>("b => document.getElementById(b.getAttribute('aria-describedby')).textContent"));
+
+        var chooser = await frame.Page.RunAndWaitForFileChooserAsync(() => button.ClickAsync());
+        Assert.True(chooser.IsMultiple);
+        await chooser.SetFilesAsync([Payload("a.txt"), Payload("b.txt")]);
+        await frame.WaitForFunctionAsync("() => got.length === 1");
+        // Dieselbe Datei noch einmal, diesmal mit der Tastatur.
+        chooser = await frame.Page.RunAndWaitForFileChooserAsync(() => button.PressAsync("Enter"));
+        await chooser.SetFilesAsync([Payload("a.txt"), Payload("b.txt")]);
+        await frame.WaitForFunctionAsync("() => got.length === 2");
+
+        Assert.Equal(["a.txt,b.txt", "a.txt,b.txt"], await GotAsync(frame));
+        Assert.Equal("Dateien auswählen", await frame.EvaluateAsync<string>("document.activeElement.textContent"));
+    }
+
+    [Theory, InBoth]
+    public async Task Drop_zone_takes_dragged_files(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowZoneAsync(frame);
+        const string Marked = "zone.classList.contains('over')";
+
+        Assert.True(await frame.EvaluateAsync<bool>("drag('dragover', zone.querySelector('button'), ['a.txt'])"));
+        Assert.True(await frame.EvaluateAsync<bool>(Marked));
+        await frame.EvaluateAsync("drag('dragover', document.body, ['a.txt'])");
+        Assert.False(await frame.EvaluateAsync<bool>(Marked));
+        // Aus dem Fenster hinaus.
+        await frame.EvaluateAsync("drag('dragover', zone, ['a.txt'])");
+        await frame.EvaluateAsync("drag('dragleave', zone, ['a.txt'])");
+        Assert.False(await frame.EvaluateAsync<bool>(Marked));
+
+        Assert.Equal("genommen", await frame.EvaluateAsync<string>("drop(zone.querySelector('button').firstChild, ['a.txt', 'b.txt'])"));
+        Assert.False(await frame.EvaluateAsync<bool>(Marked));
+        Assert.Equal(["a.txt,b.txt"], await GotAsync(frame));
+        // Daneben: Der Browser öffnete die Datei sonst, und die Seite wäre weg.
+        Assert.Equal("genommen", await frame.EvaluateAsync<string>("drop(document.body, ['a.txt'])"));
+        // Text und Zeilen einer Liste zieht die Seite selbst.
+        Assert.Equal("gelassen", await frame.EvaluateAsync<string>("drop(zone, [], 'nur Text')"));
+        Assert.Empty(await GotAsync(frame));
+    }
+
+    /// <summary>Der echte Weg durch den Browser, mit einem echten Ordner. WebKit lässt sich so nicht steuern.</summary>
+    [Fact]
+    public async Task Dragged_folder_is_recognized_by_the_browser()
+    {
+        var page = await OpenAsync(Browsers.Chromium);
+        var frame = await ModuleAsync(page);
+        await frame.WaitForFunctionAsync("() => window.kit");
+        await frame.EvaluateAsync("""
+            () => {
+                window.got = [];
+                document.body.prepend(kit.dropZone({ label: 'Dateien auswählen', hint: '', onFiles: files => got.push(files.map(f => f.name).join()) }));
+            }
+            """);
+        var folder = Directory.CreateDirectory(Path.Combine(Toolbox.TempDirectory, "Urlaub")).FullName;
+        var file = Path.Combine(Toolbox.TempDirectory, "a.txt");
+        await File.WriteAllTextAsync(file, "x", Ct);
+        var box = (await frame.Locator(".kit-drop").BoundingBoxAsync())!;
+        var session = await Context.NewCDPSessionAsync(page);
+        foreach (var type in new[] { "dragEnter", "dragOver", "drop" })
+            await session.SendAsync("Input.dispatchDragEvent", new()
+            {
+                ["type"] = type, ["x"] = box.X + box.Width - 8, ["y"] = box.Y + 8,
+                ["data"] = new { items = Array.Empty<object>(), files = new[] { folder, file }, dragOperationsMask = 1 },
+            });
+
+        await frame.WaitForFunctionAsync("() => got.length === 1");
+        Assert.Equal(["a.txt"], await GotAsync(frame));
+        await frame.GetByText("Ordner gehen hier nicht.").WaitForAsync();
+    }
+
+    [Theory, InBoth]
+    public async Task Drop_zone_refuses_folders_and_other_types(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ListenAsync(frame);
+        await ShowZoneAsync(frame, "{ accept: '.jpg, .PDF,image/png' }");
+        var error = frame.Locator(".kit-drop .kit-message.error");
+
+        await frame.EvaluateAsync("drop(zone, ['Ordner'])");
+        Assert.Empty(await GotAsync(frame));
+        Assert.Equal("Ordner gehen hier nicht. Nimm stattdessen die Dateien darin.", await error.TextContentAsync());
+
+        // Endung und Typ zählen, Groß und Klein nicht. Kennt der Browser den Typ nicht, urteilt das Modul nach dem Inhalt.
+        await frame.EvaluateAsync("drop(zone, ['a.JPG', 'b.pdf', 'c.png', 'ohne-endung'])");
+        Assert.Equal(["a.JPG,b.pdf,c.png,ohne-endung"], await GotAsync(frame));
+        Assert.Equal(0, await error.CountAsync());
+
+        await frame.EvaluateAsync("drop(zone, ['a.txt', 'gut.jpg', 'Ordner'])");
+        Assert.Equal(["gut.jpg"], await GotAsync(frame));
+        Assert.Equal("Ordner gehen hier nicht. Nimm stattdessen die Dateien darin. Das passt hier nicht: a.txt", await error.TextContentAsync());
+        await frame.EvaluateAsync("paste(document.body, ['1.txt', '2.txt', '3.txt', '4.txt', '5.txt'])");
+        Assert.Equal("Das passt hier nicht: 1.txt, 2.txt, 3.txt (+2)", await error.TextContentAsync());
+        Assert.Empty(await GotAsync(frame));
+        Assert.Equal("Das passt hier nicht: 1.txt, 2.txt, 3.txt (+2)", (await frame.EvaluateAsync<string[]>("said"))[^1]);
+
+        // Im Dialog lässt sich "Alle Dateien" einstellen.
+        await frame.Locator(".kit-drop input").SetInputFilesAsync(Payload("a.txt"));
+        await frame.WaitForFunctionAsync("() => zone.querySelector('.error').textContent.endsWith(': a.txt')");
+        Assert.Empty(await GotAsync(frame));
+    }
+
+    [Theory, InBoth]
+    public async Task Drop_zone_for_one_file_still_gives_a_list(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowZoneAsync(frame, "{ multiple: false }");
+
+        var chooser = await frame.Page.RunAndWaitForFileChooserAsync(() => frame.GetByRole(AriaRole.Button, new() { Name = "Dateien auswählen" }).ClickAsync());
+        Assert.False(chooser.IsMultiple);
+        await chooser.SetFilesAsync(Payload("a.txt"));
+        await frame.WaitForFunctionAsync("() => got.length === 1");
+        // Hineinziehen lassen sich trotzdem mehrere. Ob die erste gilt oder keine, sagt die Seite.
+        await frame.EvaluateAsync("drop(zone, ['b.txt', 'c.txt'])");
+        Assert.Equal(["a.txt", "b.txt,c.txt"], await GotAsync(frame));
+    }
+
+    [Theory, InBoth]
+    public async Task Drop_zone_takes_pasted_files_but_no_text(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowZoneAsync(frame);
+        await frame.EvaluateAsync("""
+            () => {
+                document.body.append(kit.el('textarea', { id: 'text' }), kit.el('input', { id: 'haken', type: 'checkbox' }), kit.el('p', { id: 'frei', contenteditable: 'true' }, 'x'));
+            }
+            """);
+
+        Assert.Equal("genommen", await frame.EvaluateAsync<string>("paste(document.body, ['a.png'])"));
+        Assert.Equal("genommen", await frame.EvaluateAsync<string>("paste(document.getElementById('haken'), ['b.png'], 'b.png')"));
+        // Ein Bild allein kann das Feld nicht aufnehmen.
+        Assert.Equal("genommen", await frame.EvaluateAsync<string>("paste(document.getElementById('text'), ['c.png'])"));
+        Assert.Equal(["a.png", "b.png", "c.png"], await GotAsync(frame));
+
+        // Word und Excel legen zum Text noch ein Bild davon.
+        foreach (var field in new[] { "document.getElementById('text')", "document.querySelector('#neu input')", "document.getElementById('frei')" })
+            Assert.Equal("gelassen", await frame.EvaluateAsync<string>($"paste({field}, ['bild.png'], 'Text')"));
+        Assert.Equal("gelassen", await frame.EvaluateAsync<string>("paste(document.body, [], 'Text')"));
+        Assert.Empty(await GotAsync(frame));
+    }
+
+    [Theory, InBoth]
+    public async Task Only_a_visible_drop_zone_takes_pasted_files(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowZoneAsync(frame);
+        await frame.EvaluateAsync("""
+            () => {
+                window.first = zone;
+                window.second = kit.dropZone({ label: 'Zweite', hint: '', onFiles: files => got.push(`2:${files[0].name}`) });
+                zone.after(second);
+            }
+            """);
+
+        // Jede Datei nur einmal, auch bei zwei Ablagen.
+        await frame.EvaluateAsync("paste(document.body, ['a.png'])");
+        Assert.Equal(["a.png"], await GotAsync(frame));
+        await frame.EvaluateAsync("() => { first.hidden = true; paste(document.body, ['b.png']); }");
+        Assert.Equal(["2:b.png"], await GotAsync(frame));
+        await frame.EvaluateAsync("() => { first.remove(); second.remove(); }");
+        Assert.Equal("gelassen", await frame.EvaluateAsync<string>("paste(document.body, ['c.png'])"));
+
+        await ShowZoneAsync(frame, "{ paste: false }");
+        Assert.Equal("gelassen", await frame.EvaluateAsync<string>("paste(document.body, ['d.png'])"));
+        Assert.Empty(await GotAsync(frame));
+    }
+
+    [Theory, InBoth]
+    public async Task Drop_zone_fits_on_a_phone(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowZoneAsync(frame, "{ accept: '.jpg', hint: 'oder hierher ziehen. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF und BMP, je bis 30 MB' }");
+        await frame.EvaluateAsync("name => { drop(zone, [name]); drag('dragover', zone, ['a.jpg']); }", $"{new string('x', 200)}.txt");
+        Assert.Equal(1, await frame.Locator(".kit-drop.over .error").CountAsync());
+        await FitsAsync(frame, ".kit-drop");
+        Assert.True(await frame.EvaluateAsync<bool>("zone.querySelector('button').offsetHeight >= 44"));
+    }
 }
