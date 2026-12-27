@@ -313,7 +313,17 @@ Das `detail` liest der Agent. Bei jeder anderen Antwort erfährt er nur, dass et
 Modul erst nach dem Einrichten. Antwort 204, nach
 höchstens 10 Minuten.
 
-**`GET /_toolbox/openapi.json`** ist freiwillig und beschreibt die API. Der Kern benutzt es noch nicht.
+**`GET /_toolbox/openapi.json`** ist freiwillig und beschreibt die API als OpenAPI 3, höchstens 1 MB. Der Kern holt sie einmal
+zusammen mit `/_toolbox/info` und zeigt sie unter `/docs`, für alle, die das Modul benutzen dürfen. Dort läuft sie mit der Anmeldung des
+Nutzers, deshalb bleibt nur:
+
+- Routen unter `/api/<id>`, mit Text, Parametern, Body und Antworten
+- Schemas aus `components`. `$ref` zeigt nur auf diese, überall sonst fällt es weg
+- Texte ohne HTML und Links: `<` und `>` werden zu `‹` und `›`
+- bei Teilen der Adresse nur Name, Text und Typ, keine Beispiele und Vorgaben
+
+Titel und Version kommen aus `module.json`. Server, Anmeldung, Callbacks und Erweiterungen (`x-…`) übernimmt der Kern nie. Ist die
+Beschreibung kaputt, fehlt sie in `/docs`, und der Grund steht im Log. Das Modul läuft trotzdem.
 
 ## Schutz
 

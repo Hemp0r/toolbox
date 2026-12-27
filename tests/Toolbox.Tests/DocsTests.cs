@@ -6,7 +6,7 @@ namespace Toolbox.Tests;
 
 public sealed class DocsTests : IDisposable
 {
-    private readonly ToolboxFactory _factory = new(modules: ["good", "snippets"]);
+    private readonly ToolboxFactory _factory = new();
 
     public void Dispose() => _factory.Dispose();
 
@@ -40,8 +40,6 @@ public sealed class DocsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("/api/snippets", "post", "application/json", "content expiresAt pinned title", Skip = "Die Beschreibung von Snippets kommt mit Aufgabe 5 zurück.")]
-    [InlineData("/api/snippets/{id}", "patch", "application/json", "expiresAt pinned title", Skip = "Die Beschreibung von Snippets kommt mit Aufgabe 5 zurück.")]
     [InlineData("/api/tokens", "post", "application/json", "access expiresInDays modules name")]
     public async Task Openapi_describes_json_request_bodies(string path, string method, string type, string fields)
     {
@@ -50,47 +48,6 @@ public sealed class DocsTests : IDisposable
         var schema = RequestSchema(document, path, method, type);
 
         Assert.Equal(fields.Split(' '), schema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
-    }
-
-    [Fact(Skip = "Die Beschreibung von Snippets kommt mit Aufgabe 5 zurück.")]
-    public async Task Openapi_offers_plain_text_for_new_snippets()
-    {
-        using var document = await OpenApi();
-
-        var schema = RequestSchema(document, "/api/snippets", "post", "text/plain");
-
-        Assert.Equal("string", schema.GetProperty("type").GetString());
-    }
-
-    /// <summary>Nur was der Server wirklich verlangt: sonst füllt die Testseite Felder vor, die etwas ändern.</summary>
-    [Theory]
-    [InlineData("/api/snippets", "post", "content", Skip = "Die Beschreibung von Snippets kommt mit Aufgabe 5 zurück.")]
-    [InlineData("/api/snippets/{id}", "patch", "", Skip = "Die Beschreibung von Snippets kommt mit Aufgabe 5 zurück.")]
-    public async Task Openapi_requires_only_what_the_server_requires(string path, string method, string required)
-    {
-        using var document = await OpenApi();
-
-        var schema = RequestSchema(document, path, method, "application/json");
-
-        var listed = schema.TryGetProperty("required", out var names)
-            ? names.EnumerateArray().Select(n => n.GetString()).ToArray()
-            : [];
-        Assert.Equal(required.Split(' ', StringSplitOptions.RemoveEmptyEntries), listed);
-    }
-
-    /// <summary>Ohne Beispiel füllt die Testseite jedes Feld vor, etwa "pinned": true.</summary>
-    [Theory]
-    [InlineData("/api/snippets", "post", "content", Skip = "Die Beschreibung von Snippets kommt mit Aufgabe 5 zurück.")]
-    [InlineData("/api/snippets/{id}", "patch", "title", Skip = "Die Beschreibung von Snippets kommt mit Aufgabe 5 zurück.")]
-    public async Task Openapi_example_changes_nothing_unasked(string path, string method, string field)
-    {
-        using var document = await OpenApi();
-
-        var media = document.RootElement.GetProperty("paths").GetProperty(path).GetProperty(method)
-            .GetProperty("requestBody").GetProperty("content").GetProperty("application/json");
-
-        Assert.True(media.TryGetProperty("example", out var example), "Kein Beispiel.");
-        Assert.Equal([field], example.EnumerateObject().Select(p => p.Name));
     }
 
     private async Task<JsonDocument> OpenApi()

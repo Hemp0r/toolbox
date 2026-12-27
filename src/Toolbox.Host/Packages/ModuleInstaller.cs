@@ -392,10 +392,10 @@ public sealed class ModuleInstaller(
         AfterStep?.Invoke("migrated");
 
         Step(JobStep.Starting);
-        var info = await hold.TryAsync(module, ct);
+        var (info, api) = await hold.TryAsync(module, ct);
         if (introducer.FindError(module, info) is { } error)
             throw new ModuleStartException(error);
-        await ModuleCalls.WriteDescriptionAsync(module, info, ct);
+        await ModuleCalls.WriteDescriptionAsync(module, info, api, ct);
         AfterStep?.Invoke("tried");
         return info;
     }

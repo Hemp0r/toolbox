@@ -1,32 +1,45 @@
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authorization;
 using Scalar.AspNetCore;
+using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Modules;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Endpoints;
 
-/// <summary>OpenAPI-Beschreibung und Testseite unter /docs, nur mit Browser-Sitzung.</summary>
+/// <summary>
+/// OpenAPI-Beschreibungen und Testseite unter /docs, nur mit Browser-Sitzung. Die Module haben eigene, siehe
+/// <see cref="ModuleDocs"/>.
+/// </summary>
 public static class ApiDocs
 {
     // Der Name, unter dem AddOpenApi die Beschreibung anlegt.
     private const string DocumentName = "v1";
 
+    private const string NonceKey = "docs-nonce";
+
     // Der Browser lädt für diese Seite nichts von fremden Hosts, auch wenn das Skript es versucht,
-    // und zeigt sie nicht eingebettet in anderen Seiten.
-    private const string ContentSecurityPolicy =
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+    // und zeigt sie nicht eingebettet in anderen Seiten. Skripte in der Seite selbst brauchen die Nonce dieser Antwort:
+    // Käme aus der Beschreibung eines Moduls doch HTML durch, liefe es nicht.
+    private static string ContentSecurityPolicy(string nonce) =>
+        $"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
         + "img-src 'self' data:; font-src 'self' data:; "
         + "frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
     public static void MapApiDocs(this IEndpointRouteBuilder app)
     {
         app.MapOpenApi().RequireAuthorization(AuthSetup.SessionPolicy);
+        app.MapModuleDocs();
 
         var docs = app.MapGroup("")
             .RequireAuthorization(AuthSetup.SessionPolicy)
             .AddEndpointFilter((context, next) =>
             {
                 var http = context.HttpContext;
-                http.Response.Headers.ContentSecurityPolicy = ContentSecurityPolicy;
+                var nonce = RandomNumberGenerator.GetHexString(32, lowercase: true);
+                http.Items[NonceKey] = nonce;
+                http.Response.Headers.ContentSecurityPolicy = ContentSecurityPolicy(nonce);
                 http.Response.Headers.XFrameOptions = "DENY";
                 // Scalar setzt den Namen ungeprüft in die Adresse der Beschreibung ein. Mit ".." darin
                 // läse die Seite ein Snippet als Beschreibung.
@@ -40,14 +53,28 @@ public static class ApiDocs
             foreach (var anonymous in endpoint.Metadata.OfType<IAllowAnonymous>().ToList())
                 endpoint.Metadata.Remove(anonymous);
         });
-        docs.MapScalarApiReference("/docs", options => options
+        docs.MapScalarApiReference("/docs", async (options, http) =>
+        {
+            var services = http.RequestServices;
+            var modules = await ModuleDocs.DescribedAsync(
+                services.GetRequiredService<ICurrentUser>(), services.GetRequiredService<ModuleAccess>(),
+                services.GetRequiredService<ModuleCatalog>(), http.RequestAborted);
+            http.Response.Headers.CacheControl = "no-store";
+            Configure(options, (string)http.Items[NonceKey]!).AddDocument(DocumentName, "Toolbox", isDefault: true);
+            foreach (var module in modules)
+                options.AddDocument($"modul-{module.Id}", ApiDescription.Prose(module.Name), ModuleDocs.AddressOf(module));
+        });
+    }
+
+    private static ScalarOptions Configure(ScalarOptions options, string nonce)
+        => options
             .WithTitle("Toolbox API")
+            .WithNonce(nonce)
             // Sonst lädt die Seite Schriften von fonts.scalar.com.
             .DisableDefaultFonts()
             // Alles, was auf die Dienste von Scalar zeigt.
             .DisableAgent()
             .DisableMcp()
             .DisableTelemetry()
-            .HideDeveloperTools());
-    }
+            .HideDeveloperTools();
 }

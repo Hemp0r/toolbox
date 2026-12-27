@@ -41,6 +41,7 @@ public sealed class FirstInstallTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Created, (await Send(client)).StatusCode);
         Assert.Equal("hallo", await client.GetStringAsync("/api/snippets/latest/raw", Ct));
+        Assert.Contains("/api/snippets/{id}", await client.GetStringAsync("/openapi/modules/snippets.json", Ct));
         var state = PackageState.Read(Folder)!;
         Assert.Equal(("1.0.0", PackageSource.Image), (state.Current!.Version, state.Current.Source));
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(Modules, ".neu")));

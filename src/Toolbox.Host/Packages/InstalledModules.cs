@@ -27,6 +27,11 @@ public sealed record InstalledModule(
     /// <summary>Was das Modul über sich sagt, vom Kern aufgehoben, damit er es dafür nicht wecken muss.</summary>
     public string DescriptionFile => Path.Combine(Folder, "packages", $"{Current.FolderName}.json");
 
+    /// <summary>Was es über seine API sagt, schon geprüft. Fehlt, wenn es nichts Brauchbares sagt.</summary>
+    public string ApiFile => Path.Combine(Folder, "packages", $"{Current.FolderName}{ApiEnding}");
+
+    internal const string ApiEnding = ".api.json";
+
     public string DataFolder => Path.Combine(Folder, "data");
 
     public string Socket => Path.Combine(TempFolder, "module.sock");

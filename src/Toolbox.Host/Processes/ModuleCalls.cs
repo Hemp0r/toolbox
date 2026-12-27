@@ -43,7 +43,8 @@ public sealed class ModuleCalls(ModuleProcesses processes, ModuleRoles roles, Ti
             var info = await response.Content.ReadFromJsonAsync<ModuleInfo>(Json, ct);
             if (!Fits(info, module))
                 throw new ModuleStartException($"Die Antwort auf {ModuleProtocol.InfoPath} ist ungültig.");
-            await WriteDescriptionAsync(module, info!, ct);
+            var api = await ApiDescription.FetchAsync(lease.Http, module, time, logger, ct);
+            await WriteDescriptionAsync(module, info!, api, ct);
             return info!;
         }
         finally
@@ -155,12 +156,23 @@ public sealed class ModuleCalls(ModuleProcesses processes, ModuleRoles roles, Ti
     }
 
     /// <summary>Hebt auf, was das Modul über sich sagt.</summary>
-    public static async Task WriteDescriptionAsync(InstalledModule module, ModuleInfo info, CancellationToken ct)
+    /// <param name="api">Schon geprüft, siehe <see cref="ApiDescription"/>.</param>
+    public static async Task WriteDescriptionAsync(InstalledModule module, ModuleInfo info, byte[]? api, CancellationToken ct)
+    {
+        // Zuerst: Nach einem Absturz dazwischen fehlt die andere noch, und der Kern fragt nach beidem noch einmal.
+        if (api is null)
+            File.Delete(module.ApiFile);
+        else
+            await WriteAsync(module.ApiFile, api, ct);
+        await WriteAsync(module.DescriptionFile, JsonSerializer.SerializeToUtf8Bytes(info, Json), ct);
+    }
+
+    private static async Task WriteAsync(string file, byte[] content, CancellationToken ct)
     {
         // Erst daneben, damit nach einem Absturz keine halbe Datei gilt.
-        var temporary = module.DescriptionFile + ".tmp";
-        await File.WriteAllBytesAsync(temporary, JsonSerializer.SerializeToUtf8Bytes(info, Json), ct);
-        File.Move(temporary, module.DescriptionFile, overwrite: true);
+        var temporary = file + ".tmp";
+        await File.WriteAllBytesAsync(temporary, content, ct);
+        File.Move(temporary, file, overwrite: true);
     }
 
     // Beim Lesen von JSON bleiben fehlende Felder null, trotz der Typen.
