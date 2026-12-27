@@ -64,7 +64,7 @@ public sealed class GeneratorenPasswordTests(Browsers browsers) : GeneratorenTes
         Assert.Equal(["-", " ", ".", "_"], await frame.Locator("option").EvaluateAllAsync<string[]>("all => all.map(o => o.value)"));
         Assert.Equal((0, 0), (await Field(frame, "Länge").CountAsync(), await Field(frame, "Ziffern").CountAsync()));
 
-        await Field(frame, "Trennzeichen").SelectOptionAsync(" ");
+        await frame.GetByRole(AriaRole.Combobox, new() { Name = "Trennzeichen", Exact = true }).SelectOptionAsync(" ");
         Assert.Equal(6, (await ShownAsync(frame)).Split(' ').Length);
         await EnterAsync(frame, "Wörter", "4");
         Assert.Equal(4, (await ShownAsync(frame)).Split(' ').Length);
@@ -230,7 +230,7 @@ public sealed class GeneratorenPasswordTests(Browsers browsers) : GeneratorenTes
 
         Assert.Empty(ApiRequests);
         Assert.All(sent, request => Assert.StartsWith($"GET {Origin}/", request));
-        var kept = await KeptAsync(page);
+        var kept = await KeptAsync(frame);
         var heard = string.Join('\n', await HeardAsync(page));
         Assert.All(secrets, secret => Assert.DoesNotContain(secret, string.Join('\n', sent) + kept + heard));
 

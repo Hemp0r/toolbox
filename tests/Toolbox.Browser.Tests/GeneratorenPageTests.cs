@@ -8,6 +8,9 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
 {
     private static Task ChooseAsync(IFrame frame, string label) => Field(frame, label).CheckAsync();
 
+    /// <summary>So heißt auch die Auswahl darüber.</summary>
+    private static ILocator Address(IFrame frame) => frame.GetByRole(AriaRole.Textbox, new() { Name = "Adresse", Exact = true });
+
     private static Task<string[]> FieldsAsync(IFrame frame) => frame.EvaluateAsync<string[]>(
         "() => [...document.querySelectorAll('label.kit-field')].filter(label => label.checkVisibility()).map(label => label.innerText.trim())");
 
@@ -28,7 +31,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
 
     private static async Task MissingAsync(IFrame frame, string expected)
     {
-        await frame.Locator(".fehlt").GetByText(expected, new() { Exact = true }).WaitForAsync();
+        await frame.Locator(".hinweis").GetByText(expected, new() { Exact = true }).WaitForAsync();
         await NoCodeAsync(frame);
     }
 
@@ -46,7 +49,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
 
         Assert.Equal("QR-Code", await frame.Locator("h1:visible").TextContentAsync());
         Assert.Equal(["Adresse"], await FieldsAsync(frame));
-        await Field(frame, "Adresse").FillAsync("a.de");
+        await Address(frame).FillAsync("a.de");
         await ChooseAsync(frame, "WLAN");
         Assert.Equal(["Name des WLANs", "Passwort"], await FieldsAsync(frame));
         await ChooseAsync(frame, "Kontakt");
@@ -105,7 +108,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
         // Ein Code verschwindet sofort, wenn die Eingabe weg ist.
         await frame.Locator("textarea").FillAsync("da");
         await ShowsAsync(frame, "da");
-        Assert.False(await frame.Locator(".fehlt").IsVisibleAsync());
+        Assert.False(await frame.Locator(".hinweis").IsVisibleAsync());
         await frame.Locator("textarea").FillAsync("");
         await MissingAsync(frame, "Gib einen Text ein.");
     }
@@ -116,11 +119,13 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
         var frame = await OpenGeneratorsAsync(browser, QrPath);
 
         await frame.EvaluateAsync("""
-            () => {
+            async () => {
                 const field = document.querySelector('[name=address]');
                 for (const character of 'nas.local:8080') {
                     field.value += character;
                     field.dispatchEvent(new Event('input', { bubbles: true }));
+                    // Lange genug für eine Anfrage, die nicht wartet. Hängt der Rechner, hängt auch die Pause der Seite.
+                    await new Promise(done => setTimeout(done, 20));
                 }
             }
             """);
@@ -128,7 +133,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
         await ShowsAsync(frame, "https://nas.local:8080", "https://nas.local:8080");
         // Die zweite kommt vom Test selbst.
         Assert.Equal(2, ApiRequests.Count());
-        await Field(frame, "Adresse").FillAsync("nas.local:8081");
+        await Address(frame).FillAsync("nas.local:8081");
         await ShowsAsync(frame, "https://nas.local:8081", "https://nas.local:8081");
     }
 
@@ -198,7 +203,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
     public async Task Code_is_white_with_a_name_and_the_note_tells_the_truth(string browser)
     {
         var frame = await OpenGeneratorsAsync(browser, QrPath);
-        await Field(frame, "Adresse").FillAsync("a.de");
+        await Address(frame).FillAsync("a.de");
         await ShowsAsync(frame, "https://a.de");
 
         await frame.GetByRole(AriaRole.Img, new() { Name = "Vorschau des QR-Codes", Exact = true }).WaitForAsync();
@@ -218,7 +223,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
     public async Task Saved_files_are_the_code_that_is_shown(string browser)
     {
         var frame = await OpenGeneratorsAsync(browser, QrPath);
-        await Field(frame, "Adresse").FillAsync("a.de");
+        await Address(frame).FillAsync("a.de");
         await ShowsAsync(frame, "https://a.de");
         var (svg, png) = await CodeAsync("https://a.de");
 
@@ -232,7 +237,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
     public async Task Saving_right_after_typing_takes_the_new_code(string browser)
     {
         var frame = await OpenGeneratorsAsync(browser, QrPath);
-        await Field(frame, "Adresse").FillAsync("alt.de");
+        await Address(frame).FillAsync("alt.de");
         await ShowsAsync(frame, "https://alt.de");
         // Die nächste Antwort, die auf "mitte", kommt erst nach der auf "neu".
         var gate = new TaskCompletionSource();
@@ -246,7 +251,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
             }
             await route.ContinueAsync();
         });
-        await Field(frame, "Adresse").FillAsync("mitte.de");
+        await Address(frame).FillAsync("mitte.de");
         await EventuallyAsync(() => Volatile.Read(ref held) == 1, "Es wurde nicht gefragt.");
         Assert.True(await frame.Locator(".veraltet").IsVisibleAsync());
 
@@ -276,7 +281,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
     public async Task Failed_saving_is_explained(string browser)
     {
         var frame = await OpenGeneratorsAsync(browser, QrPath);
-        await Field(frame, "Adresse").FillAsync("a.de");
+        await Address(frame).FillAsync("a.de");
         await ShowsAsync(frame, "https://a.de");
         await frame.Page.EvaluateAsync("() => { URL.createObjectURL = () => { throw new Error('nein'); }; }");
 
@@ -285,7 +290,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
         await frame.GetByText("Das Speichern hat nicht geklappt. Lade die Seite neu und versuch es noch einmal.").WaitForAsync();
         // Der Code bleibt, und die Meldung gehört zu ihm.
         Assert.True(await frame.Locator("img.code").IsVisibleAsync());
-        await Field(frame, "Adresse").FillAsync("b.de");
+        await Address(frame).FillAsync("b.de");
         await ShowsAsync(frame, "https://b.de");
         Assert.Equal(0, await frame.Locator(".kit-message").CountAsync());
     }
@@ -298,7 +303,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
         {
             Status = 503, ContentType = "application/problem+json", Body = """{"status":503,"detail":"Gerade nicht."}""",
         }));
-        await Field(frame, "Adresse").FillAsync("a.de");
+        await Address(frame).FillAsync("a.de");
         await frame.GetByText("Gerade nicht.").WaitForAsync();
         await NoCodeAsync(frame);
 
@@ -322,7 +327,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
         await Field(frame, "Name des WLANs").FillAsync("netzgeheim");
         await Field(frame, "Passwort").FillAsync("wortgeheim");
         await ShowsAsync(frame, "WIFI:T:WPA;S:netzgeheim;P:wortgeheim;;");
-        Assert.DoesNotContain("geheim", await KeptAsync(page));
+        Assert.DoesNotContain("geheim", await KeptAsync(frame));
         Assert.DoesNotContain(Requests, request => request.Contains("geheim"));
 
         // Auf die andere Unterseite und zurück
@@ -341,7 +346,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
         await MissingAsync(frame, "Gib eine Adresse ein.");
         await ChooseAsync(frame, "WLAN");
         Assert.Equal("", await Field(frame, "Name des WLANs").InputValueAsync());
-        Assert.DoesNotContain("geheim", await KeptAsync(page));
+        Assert.DoesNotContain("geheim", await KeptAsync(frame));
     }
 
     [Theory, InBoth]
@@ -354,7 +359,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
         Assert.Equal("Passwort", await frame.Locator("[aria-current]").TextContentAsync());
 
         await Button(frame, "QR-Code").ClickAsync();
-        await page.WaitForURLAsync($"{Origin}{QrPath}");
+        await page.WaitForURLAsync($"{Origin}{QrPath}/");
         await frame.Locator("#qr").WaitForAsync();
         Assert.False(await frame.Locator("#passwort").IsVisibleAsync());
 
@@ -364,7 +369,7 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
 
         await page.GotoAsync("/m/generatoren/gibtsnicht");
         frame = await GeneratorsAsync(page);
-        await page.WaitForURLAsync($"{Origin}{QrPath}");
+        await page.WaitForURLAsync($"{Origin}{QrPath}/");
         Assert.Equal("QR-Code", await frame.Locator("[aria-current]").TextContentAsync());
     }
 
@@ -411,7 +416,9 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
         await frame.Locator("[name=art][value=passphrase]").CheckAsync();
         await FitsAsync();
 
-        async Task FitsAsync() => Assert.True(await frame.EvaluateAsync<bool>(
-            "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+        // Der Text unter dem Code versteckt, was nicht passt. Zu breit wäre er also nur für sich.
+        async Task FitsAsync() => Assert.True(await frame.EvaluateAsync<bool>("""
+            () => [document.documentElement, document.querySelector('.inhalt')].every(element => element.scrollWidth <= element.clientWidth)
+            """));
     }
 }

@@ -19,7 +19,7 @@ textarea { font: 15px/1.5 ui-monospace, monospace; }
     display: -webkit-box; max-width: 60ch; margin: 12px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
     white-space: pre-line; overflow-wrap: anywhere;
 }
-.fehlt { margin: 0; color: var(--kit-muted); font-size: 14px; }
+.hinweis { margin: 0; color: var(--kit-muted); font-size: 14px; }
 .fehler { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .fehler:empty { display: none; }
 

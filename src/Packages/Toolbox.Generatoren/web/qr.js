@@ -34,7 +34,7 @@ function summaryOf({ kind, network, open, hidden, name, phone, email, company },
 export function createQrPage(form) {
     const find = selector => form.querySelector(selector);
     const [result, image, summary, missing, problem, buttons] =
-        ['.ergebnis', '.code', '.inhalt', '.fehlt', '.fehler', '.kit-buttons'].map(find);
+        ['.ergebnis', '.code', '.inhalt', '.hinweis', '.fehler', '.kit-buttons'].map(find);
     const fields = form.elements;
     image.alt = t('Preview of the QR code');
 

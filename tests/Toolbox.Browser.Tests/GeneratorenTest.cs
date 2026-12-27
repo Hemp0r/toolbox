@@ -44,8 +44,16 @@ public abstract class GeneratorenTest(Browsers browsers) : BrowserTest(browsers)
     protected static Task<string[]> HeardAsync(IPage page) => page.EvaluateAsync<string[]>("window.heard");
 
     /// <summary>Was der Browser an der Seite behält, auch der Entwurf und die Einstellungen aller Module.</summary>
-    protected static Task<string> KeptAsync(IPage page) => page.EvaluateAsync<string>(
-        "() => JSON.stringify([location.href, document.title, { ...localStorage }, { ...sessionStorage }, history.state])");
+    protected static async Task<string> KeptAsync(IFrame frame)
+        => await frame.Page.EvaluateAsync<string>(
+            "() => JSON.stringify([location.href, document.title, { ...localStorage }, { ...sessionStorage }, history.state])")
+            // Der Entwurf steht nur im Speicher des Rahmens.
+            + await frame.EvaluateAsync<string>("""
+                async () => {
+                    const { draft } = await import(new URL('_toolbox/v1/sdk.js', document.baseURI));
+                    return `Entwurf: ${await draft.get()}`;
+                }
+                """);
 
     /// <summary>Was die API für diesen Text liefert. Wie ein Code aussieht, hängt nur von seinem Inhalt ab.</summary>
     protected async Task<(string Svg, byte[] Png)> CodeAsync(string content)

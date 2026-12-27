@@ -38,12 +38,14 @@ function numberIn(field, [min, max], changed) {
         if (now !== null && now >= min && now <= max)
             set(Math.trunc(now));
     });
-    field.addEventListener('change', () => {
+    field.addEventListener('change', settle);
+    return { get value() { return value; }, settle, reset: () => value = Number(field.defaultValue) };
+
+    function settle() {
         const next = Math.trunc(Math.min(max, Math.max(min, typed() ?? value)));
         field.value = next;
         set(next);
-    });
-    return { get value() { return value; }, reset: () => value = Number(field.defaultValue) };
+    }
 }
 
 export function createPasswordPage(form) {
@@ -59,6 +61,16 @@ export function createPasswordPage(form) {
     let number = 0;
     buttons.append(copy);
 
+    // Verließe schon das Drücken das Zahlenfeld, würde das Passwort länger oder kürzer, der Knopf rutschte weg, und das Loslassen
+    // träfe ihn nicht mehr. Deshalb zählt die Zahl hier erst mit dem Klick, aber vor dem Knopf selbst.
+    buttons.addEventListener('mousedown', event => {
+        if (event.target.closest('button') && document.activeElement?.type === 'number')
+            event.preventDefault();
+    });
+    buttons.addEventListener('click', () => {
+        if (document.activeElement?.type === 'number')
+            (document.activeElement === fields.words ? count : length).settle();
+    }, true);
     find('#neu').addEventListener('click', renew);
     form.addEventListener('change', ({ target }) => {
         if (target.type !== 'number')

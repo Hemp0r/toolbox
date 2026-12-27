@@ -47,7 +47,7 @@ public sealed class StartPageTests : WebTest
 
         LeadsTo("m/snippets");
         Assert.Equal(
-            ["m/snippets", "dateien", "generatoren", "m/a1"],
+            ["m/snippets", "dateien", "m/a1"],
             Services.GetRequiredService<Rights>().Entries(Services.GetRequiredService<Navigation>()).Select(e => e.Address));
     }
 

@@ -4,10 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
-    <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
     <ProjectReference Include="..\Toolbox.Client\Toolbox.Client.csproj" />
-    <!-- Bis die alte Seite weg ist. -->
-    <Compile Include="..\Packages\Toolbox.Generatoren\QrContent.cs" />
-    <EmbeddedResource Include="Words\de-7776-v1.txt" LogicalName="de-7776-v1.txt" />
   </ItemGroup>
 </Project>

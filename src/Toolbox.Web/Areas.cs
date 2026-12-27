@@ -17,7 +17,6 @@ public static class Areas
         new("bilder", "bilder"),
         new("dokumente", "dokumente"),
         new("teilen"),
-        new("generatoren"),
         new("tokens", Below: true),
         new("module", AdminOnly: true, Below: true),
     ];
