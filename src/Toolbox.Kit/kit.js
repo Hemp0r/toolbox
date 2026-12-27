@@ -157,3 +157,26 @@ export function size(bytes) {
     const [unit, name] = bytes < 999_950 ? [1e3, 'KB'] : bytes < 999_950_000 ? [1e6, 'MB'] : [1e9, 'GB'];
     return `${new Intl.NumberFormat(sdk.language, { maximumFractionDigits: 1, useGrouping: false }).format(bytes / unit)} ${name}`;
 }
+
+/**
+ * Reiter für die Unterseiten eines Moduls: entries = [{ path, label }]. Der aktive folgt "navigate", auch bei "Zurück" und beim Öffnen.
+ * Den Inhalt darunter wechselt die Seite selbst, mit on('navigate', …).
+ */
+export function tabs(entries, { label }) {
+    const plain = path => path.replace(/[?#].*$/s, '').replace(/^\/+|\/+$/g, '');
+    // Knöpfe, denn ein Link führte im Rahmen auf eine Datei des Pakets und nicht auf die Unterseite.
+    const buttons = entries.map(({ path, label }) => el('button', {
+        type: 'button', onclick: () => sdk.navigate(plain(path)).catch(console.error),
+    }, label));
+    let before = null;
+    sdk.on('navigate', now => {
+        const active = entries.findIndex(({ path }) => encodeURI(plain(path)) === plain(now));
+        buttons.forEach((button, index) => index === active
+            ? button.setAttribute('aria-current', 'page') : button.removeAttribute('aria-current'));
+        // Der Fokus bleibt auf dem Reiter, also hört man den Wechsel nur so. Beim Öffnen liest der Vorleser ohnehin die Seite.
+        if (before !== null && before !== active && active >= 0)
+            sdk.announce(entries[active].label);
+        before = active;
+    });
+    return el('nav', { class: 'kit-tabs', 'aria-label': label }, buttons);
+}

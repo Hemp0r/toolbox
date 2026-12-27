@@ -51,3 +51,10 @@ a { color: var(--kit-accent); }
 .kit-copy.open { flex-basis: 100%; }
 /* Sonst rutscht nur "Abbrechen" in die nächste Zeile. */
 @media (max-width: 600px) { .kit-confirm > span:not(.kit-confirm) { flex-basis: 100%; } }
+
+.kit-tabs { display: flex; flex-wrap: wrap; gap: 0 clamp(2px, 1.2vw, 16px); margin: 0 0 20px; border-bottom: 1px solid var(--kit-line); }
+.kit-tabs > button {
+    min-height: 44px; margin: 0 0 -1px; padding: 3px 6px 0; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--kit-muted);
+    font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+}
+.kit-tabs > [aria-current] { border-bottom-color: var(--kit-accent); color: var(--kit-accent); font-weight: 600; }

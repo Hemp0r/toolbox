@@ -145,4 +145,139 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
             () => [0, 1, 999, 1000, 1536, 1150, 999_949, 999_950, 20_000_000, 999_949_999, 999_950_000, 2 ** 30, 1.234e12].map(kit.size).join('|')
             """));
     }
+
+    private const string Dark = """
+        () => {
+            const colors = { background: '#101816', surface: '#1B2522', text: '#E6EEEB', muted: '#A9BAB5', accent: '#5CC9B8', danger: '#FF9C8F' };
+            for (const [name, color] of Object.entries(colors))
+                document.documentElement.style.setProperty(`--toolbox-${name}`, color);
+        }
+        """;
+
+    /// <summary>Hält fest, was die Seite für Vorleser meldet. Danach in "said".</summary>
+    private static Task ListenAsync(IFrame frame) => frame.EvaluateAsync("""
+        () => {
+            window.said = [];
+            const post = MessagePort.prototype.postMessage;
+            MessagePort.prototype.postMessage = function (data, ...rest) {
+                if (data?.f === 'announce')
+                    said.push(data.args.text);
+                return post.call(this, data, ...rest);
+            };
+        }
+        """);
+
+    /// <summary>
+    /// Der Kontrast jedes sichtbaren Textes zum Grund dahinter, gerechnet wie in der WCAG. Zurück kommt, was unter 4,5 liegt.
+    /// </summary>
+    private static Task<string[]> FaintAsync(IFrame frame, string selector) => frame.EvaluateAsync<string[]>("""
+        selector => {
+            // Der Browser rechnet auch "color-mix" in Zahlen um.
+            const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+            const paint = colors => {
+                context.clearRect(0, 0, 1, 1);
+                for (const color of colors) {
+                    context.fillStyle = color;
+                    context.fillRect(0, 0, 1, 1);
+                }
+                return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+            };
+            const light = rgb => rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+                .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+            const elements = [...document.querySelectorAll(`${selector}, ${selector} *`)]
+                .filter(e => [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && e.getClientRects().length);
+            if (elements.length === 0)
+                return ['kein Text gefunden'];
+            return elements.flatMap(element => {
+                const grounds = [];
+                for (let e = element; e; e = e.parentElement)
+                    grounds.unshift(getComputedStyle(e).backgroundColor);
+                const [a, b] = [light(paint(grounds)), light(paint([...grounds, getComputedStyle(element).color]))].sort((x, y) => y - x);
+                const contrast = (a + .05) / (b + .05);
+                return contrast >= 4.5 ? [] : [`${element.textContent}: ${contrast.toFixed(2)}`];
+            });
+        }
+        """, selector);
+
+    /// <summary>In 390 Pixeln Breite, hell und dunkel: nichts ragt hinaus, und jeder Text ist zu lesen.</summary>
+    private static async Task FitsAsync(IFrame frame, string selector)
+    {
+        await frame.Page.SetViewportSizeAsync(390, 800);
+        await frame.WaitForFunctionAsync("() => innerWidth <= 390");
+        Assert.True(await frame.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "zu breit");
+        Assert.Empty(await FaintAsync(frame, selector));
+        await frame.EvaluateAsync(Dark);
+        Assert.Empty(await FaintAsync(frame, selector));
+    }
+
+    private static Task ShowTabsAsync(IFrame frame) => frame.EvaluateAsync("""
+        () => document.body.prepend(kit.tabs([
+            { path: '', label: 'Umwandeln' }, { path: '/groesse', label: 'Größe' }, { path: 'verpixeln', label: 'Verpixeln' }, { path: 'metadaten', label: 'Metadaten' },
+        ], { label: 'Werkzeuge' }))
+        """);
+
+    private static Task CurrentTabAsync(IFrame frame, string labels) => frame.WaitForFunctionAsync(
+        "labels => [...document.querySelectorAll('nav [aria-current=page]')].map(e => e.textContent).join() === labels", labels);
+
+    [Theory, InBoth]
+    public async Task Tabs_follow_the_address(string browser)
+    {
+        var page = await OpenAsync(browser);
+        var frame = await ModuleAsync(page);
+        await ShowTabsAsync(frame);
+        var tabs = frame.GetByRole(AriaRole.Navigation, new() { Name = "Werkzeuge" });
+        await CurrentTabAsync(frame, "Umwandeln");
+
+        await tabs.GetByRole(AriaRole.Button, new() { Name = "Größe" }).ClickAsync();
+        await page.WaitForURLAsync("**/m/probe/groesse");
+        await CurrentTabAsync(frame, "Größe");
+        // Die Abfrage gehört nicht zur Unterseite.
+        await frame.EvaluateAsync("sdk.navigate('metadaten/?von=1')");
+        await CurrentTabAsync(frame, "Metadaten");
+        await page.GoBackAsync();
+        await CurrentTabAsync(frame, "Größe");
+        await frame.EvaluateAsync("sdk.navigate('gibt-es-nicht')");
+        await CurrentTabAsync(frame, "");
+        await tabs.GetByRole(AriaRole.Button, new() { Name = "Umwandeln" }).ClickAsync();
+        await CurrentTabAsync(frame, "Umwandeln");
+        Assert.Equal($"{Origin}/m/probe", page.Url.TrimEnd('/'));
+    }
+
+    [Theory, InBoth]
+    public async Task Tabs_open_at_the_right_one(string browser)
+    {
+        var frame = await ModuleAsync(await OpenAsync(browser, "/m/probe/verpixeln"));
+        await ShowTabsAsync(frame);
+        await CurrentTabAsync(frame, "Verpixeln");
+    }
+
+    [Theory, InBoth]
+    public async Task Tabs_work_with_the_keyboard(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ListenAsync(frame);
+        await ShowTabsAsync(frame);
+        await CurrentTabAsync(frame, "Umwandeln");
+        // Beim Öffnen liest der Vorleser ohnehin die Seite.
+        Assert.Empty(await frame.EvaluateAsync<string[]>("said"));
+
+        await frame.GetByRole(AriaRole.Button, new() { Name = "Größe" }).PressAsync("Enter");
+        await CurrentTabAsync(frame, "Größe");
+        // Der Fokus bleibt, so geht es mit den Reitern weiter. Dass sich etwas getan hat, hört man deshalb nur so.
+        Assert.Equal("Größe", await frame.EvaluateAsync<string>("document.activeElement.textContent"));
+        Assert.NotEqual("none", await frame.EvaluateAsync<string>("getComputedStyle(document.activeElement).outlineStyle"));
+        await frame.GetByRole(AriaRole.Button, new() { Name = "Metadaten" }).PressAsync("Space");
+        await CurrentTabAsync(frame, "Metadaten");
+        Assert.Equal(["Größe", "Metadaten"], await frame.EvaluateAsync<string[]>("said"));
+    }
+
+    [Theory, InBoth]
+    public async Task Tabs_fit_on_a_phone(string browser)
+    {
+        var frame = await OpenKitAsync(browser);
+        await ShowTabsAsync(frame);
+        await CurrentTabAsync(frame, "Umwandeln");
+        await FitsAsync(frame, ".kit-tabs");
+        Assert.True(await frame.EvaluateAsync<bool>("() => [...document.querySelectorAll('.kit-tabs button')].every(b => b.offsetHeight >= 44)"));
+    }
 }
