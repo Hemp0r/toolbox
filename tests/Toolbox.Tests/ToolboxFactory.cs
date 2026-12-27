@@ -319,6 +319,8 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
             ["Modules:Paths:0"] = ModuleFolders.CreateRoot(_temp, [.. _modules.Where(id => !PackageModules.Contains(id))]),
             ["Modules:Directory"] = ModulesDirectory,
             ["Modules:TempDirectory"] = _sockets,
+            // Tests fragen nie nach außen.
+            ["Modules:Catalog"] = "false",
             ["Auth:Authority"] = FakeAuthelia.Issuer,
             ["Auth:ClientId"] = FakeAuthelia.ClientId,
             ["Auth:ClientSecret"] = FakeAuthelia.ClientSecret,

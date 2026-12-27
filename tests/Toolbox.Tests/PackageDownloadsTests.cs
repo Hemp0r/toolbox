@@ -24,6 +24,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
     private readonly ConcurrentQueue<string> _requests = new();
     private readonly Dictionary<string, RequestDelegate> _answers = [];
     private WebApplication _server = null!;
+    private HttpsDownload _http = null!;
     private PackageDownloads _downloads = null!;
     private string _url = "";
 
@@ -51,14 +52,15 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         await _server.StartAsync(Ct);
         _url = _server.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()
             .Replace("127.0.0.1", "localhost");
-        var handler = PackageDownloads.CreateHandler();
+        var handler = HttpsDownload.CreateHandler();
         handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
-        _downloads = new PackageDownloads(handler, _clock);
+        _http = new HttpsDownload(handler, _clock);
+        _downloads = new PackageDownloads(_http);
     }
 
     public async ValueTask DisposeAsync()
     {
-        _downloads.Dispose();
+        _http.Dispose();
         await _server.StopAsync(new CancellationToken(canceled: true));
         await _server.DisposeAsync();
         Directory.Delete(_temp, recursive: true);
@@ -104,6 +106,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
     [InlineData("loop", "Weiterleitungen")]
     [InlineData("slow", "10 Minuten")]
     [InlineData("broken", "nicht laden")]
+    [InlineData("cut", "brach ab")]
     public async Task Bad_answer_is_refused(string what, string error)
     {
         var good = Offer("tool", "hallo"u8.ToArray());
@@ -126,6 +129,13 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         {
             http.Abort();
             return Task.CompletedTask;
+        };
+        _answers["/cut"] = async http =>
+        {
+            http.Response.ContentLength = 5;
+            await http.Response.Body.WriteAsync("ha"u8.ToArray(), Ct);
+            await http.Response.Body.FlushAsync(Ct);
+            http.Abort();
         };
         _answers["/slow"] = async http =>
         {
@@ -356,7 +366,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         return result.ToArray();
     }
 
-    private static X509Certificate2 CreateCertificate()
+    internal static X509Certificate2 CreateCertificate()
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

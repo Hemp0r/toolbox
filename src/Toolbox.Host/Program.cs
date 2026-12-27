@@ -1,5 +1,6 @@
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Catalogs;
 using Toolbox.Host.Cli;
 using Toolbox.Host.Data;
 using Toolbox.Host.Endpoints;
@@ -65,6 +66,7 @@ builder.Services.AddSingleton<PageTickets>();
 builder.Services.AddModuleProcesses(new ProcessStarter(File.Exists(starter) ? starter : null, protection));
 builder.Services.AddModulePackages(
     storage, config["Modules:Packages"], config.GetValue("Modules:AllowUpload", false));
+builder.Services.AddCatalog(CatalogSource.ParseAddress(config["Modules:Catalog"]));
 // Zuletzt, damit TryAdd in einem Modul die Registrierungen des Kerns sieht.
 catalog.ConfigureServices(builder.Services, config);
 
