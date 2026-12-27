@@ -115,6 +115,8 @@ public sealed class ModuleHostTests : IAsyncLifetime
             Assert.Equal(
                 new Dictionary<string, string?> { ["days"] = "-7", ["maxFileMegabytes"] = "9007199254740991" },
                 config!.AsEnumerable().ToDictionary());
+        // So steht es in der Anleitung.
+        Assert.Equal(-7, config!.GetValue<long>("days"));
 
         await using (ModuleHost.Build(new ConfigModule(read => config = read), Settings with { Mode = mode, Socket = settings.Socket }))
             Assert.Empty(config!.AsEnumerable());

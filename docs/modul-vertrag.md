@@ -91,6 +91,7 @@ Der Kern startet `dotnet <run>`. Im Arbeitsordner und in der Umgebung ist nichts
 | `TOOLBOX_SECRET` | bei jedem Start neu |
 | `TOOLBOX_DATA` | Ordner für Daten, bleibt erhalten |
 | `TOOLBOX_TEMP` | Ordner für Zwischendateien, bei jedem Start leer, klein und im Arbeitsspeicher |
+| `TOOLBOX_SETTINGS` | die [Einstellungen](#einstellungen) als JSON; fehlt, wenn das Modul keine hat |
 
 Dazu `PATH`, `HOME`, `TMPDIR`, `SQLITE_TMPDIR`, gegebenenfalls `TZ` und Einstellungen für .NET. Der Heap ist auf 256 MB
 begrenzt.
@@ -153,7 +154,24 @@ Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `A
 
 ## Einstellungen
 
-<!-- Füllt Paket C. -->
+Mit `settings` in `module.json` nennt ein Modul Zahlen, die der Betreiber des Servers ändern darf:
+
+```json
+"settings": [
+  { "id": "days", "type": "number", "min": 1, "max": 3650, "default": 7 }
+]
+```
+
+Der Betreiber setzt sie als [Umgebungsvariable der Toolbox](authelia.md#einstellungen-der-module), etwa
+`Modules__Settings__wetter__days: "30"`. Groß und Klein zählt dabei nicht.
+
+- **Geprüft hat der Kern:** Das Modul startet nur, wenn jeder Wert eine ganze Zahl von `min` bis `max` ist. Sonst nennt die Seite
+  „Module“ den Grund, und alle anderen laufen weiter. Bringt ein Update eine Einstellung mit, zu der ein gesetzter Wert nicht passt,
+  lehnt der Kern es ab, und die alte Version läuft weiter.
+- **Das Modul bekommt** in `TOOLBOX_SETTINGS` immer alle seine Einstellungen mit dem geltenden Wert, als JSON: `{"days":30}`. Das gilt
+  auch für `migrate`. Hat es keine, fehlt die Variable.
+- Ein Wert ändert sich nur mit einem Neustart der Toolbox.
+- Andere Einstellungen der Toolbox bekommt ein Modul nie, auch nicht, wenn es so heißt wie eine davon.
 
 ## Öffentliche Routen
 
