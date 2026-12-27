@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "name": "Toolbox",
+  "modules": [
+    {
+      "id": "snippets",
+      "name": "Snippets",
+      "description": "Text von einem Gerät senden und auf einem anderen holen.",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "contract": "1.0",
+          "url": "https://github.com/Hemp0r/toolbox/releases/download/modul-snippets-1.0.0/snippets-1.0.0.zip",
+          "sha256": "a0c8abc3aae6bd81121aed6fe94d558fe94a7ab91dde292d4f349f5babdeea35",
+          "size": 4256796
+        }
+      ]
+    }
+  ]
+}
