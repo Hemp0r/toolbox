@@ -221,7 +221,7 @@ Gehört nicht zum Vertrag, wird aber von allen Umzügen gebraucht: `tabs`, `drop
 
 Für alle vier gilt:
 
-- **ID, Routen, Antworten, Fehlertexte und MCP-Werkzeuge bleiben gleich.** Tokens und Skripte laufen weiter. Die vorhandenen Backend-Tests behalten ihre Erwartungen.
+- **ID, Routen, Antworten, Fehlertexte und MCP-Werkzeuge bleiben gleich.** Tokens und Skripte laufen weiter. Neu ist nur, was unter [QR-Codes](#qr-codes) steht. Die vorhandenen Backend-Tests behalten ihre Erwartungen.
 - `version` ist `1.0.0`, `contract` `1.0`. Keine Rechte, keine Downloads: So installiert die Toolbox sie beim Start von selbst. Wer sie benutzen darf, bleibt, wie der Admin es
   eingestellt hat.
 - Die Adresse der Seite wird `/m/<id>/…` mit denselben Unterseiten wie heute. `/bilder/groesse` leitet auf `/m/bilder/groesse` weiter, damit Lesezeichen gelten.
@@ -232,10 +232,21 @@ Für alle vier gilt:
 
 | Modul | Heute | Besonderes |
 |---|---|---|
-| `generatoren` | QR-Codes und Passwörter, nur Blazor, kein Backend | Seite ohne `run`. Bibliothek für QR-Codes und Wortliste liegen im Paket. Passwörter entstehen nur im Browser mit `crypto.getRandomValues`, ohne Schieflage durch `%`. `os` fehlt |
+| `generatoren` | QR-Codes und Passwörter, nur Blazor, kein Backend | QR-Codes entstehen im Backend mit `Net.Codecrete.QrCodeGenerator`, für die Seite (`POST /qr`) und für Agenten (`generatoren_qr`) mit demselben Code, siehe [QR-Codes](#qr-codes). Passwörter entstehen nur im Browser mit `crypto.getRandomValues`, ohne Schieflage durch `%`. Die Wortliste liegt im Paket |
 | `bilder` | `src/Modules/Toolbox.Bilder`, vier Seiten | `heavy`: `POST /convert`, `POST /redact`, `POST /metadata`. Magick.NET samt `Notice.txt` im Paket |
 | `dokumente` | `src/Modules/Toolbox.Dokumente`, zwei Seiten | `heavy`: alle sieben Routen (`/metadata`, `/metadata/remove`, `/pdf/merge`, `/pdf/pages`, `/pdf/split`, `/pdf/rotate`, `/pdf/compress`). `qpdf` bleibt im Image |
 | `dateien` | `src/Modules/Toolbox.Dateien`, eine Seite | `dataVersion` 1, `cleanupHours` 1. Einstellungen `maxFileMegabytes` (1 bis 1048576, Vorgabe 1024), `maxUserMegabytes` (1 bis 1073741824, Vorgabe 10240), `days` (1 bis 3650, Vorgabe 7). Inhalte in `<Datenordner>/dateien`. Lädt mit `download` herunter |
+
+### QR-Codes
+
+Geändert am 27.12.2026 auf Wunsch des Nutzers: Agenten sollen QR-Codes erzeugen können. Damit es dafür **eine** Logik gibt und nicht zwei, nimmt auch die Seite das
+Backend. Verworfen: eine JavaScript-Bibliothek für die Seite, daneben .NET für MCP.
+
+- `POST /api/generatoren/qr` nimmt `kind` (`address`, `wifi`, `contact`, `text`) und die Felder dazu und antwortet mit JSON: `content` (Text im Code), `svg` und `png` (Base64). Eine Antwort reicht
+  so für Vorschau und beide Downloads. Ungültige oder zu lange Eingaben ergeben 400 mit den Texten von heute.
+- Das Werkzeug `generatoren_qr` nimmt dieselben Angaben, dazu `format` (`svg` als Vorgabe oder `png` als Base64). Es ändert nichts, ist also ein Lesewerkzeug.
+- Inhalte, auch WLAN-Passwörter, gehen damit an den Server. Sie stehen nur im Body, nie in Adresse, Log oder Entwurf, und werden nirgends gespeichert. Der Hinweis „Created in the browser, nothing is transmitted.“ gilt
+  für QR-Codes nicht mehr und wird ersetzt. Bei Passwörtern gilt er weiter.
 
 Sind noch alte Einstellungen `Dateien__…` gesetzt, wirken sie nicht mehr. Der Kern nennt sie beim Start als Warnung mit dem neuen Namen.
 
@@ -246,7 +257,7 @@ der Entwurf geändert und nicht umgangen.
 
 | Annahme | Falls nicht |
 |---|---|
-| Core, vier wache Module und eine schwere Aufgabe passen in 768 MB. Vermutung: knapp oder zu viel, denn jeder .NET-Prozess braucht Speicher für sich | Vor jeder schweren Aufgabe legt der Kern die Module schlafen, die gerade nichts tun, außer dem gefragten |
+| Core, fünf wache Module und eine schwere Aufgabe passen in 768 MB. Vermutung: knapp oder zu viel, denn jeder .NET-Prozess braucht Speicher für sich | Vor jeder schweren Aufgabe legt der Kern die Module schlafen, die gerade nichts tun, außer dem gefragten |
 | `Toolbox.Worker` mit Magick.NET und mit `qpdf` läuft unter Landlock, als Kind eines Moduls und mit `TOOLBOX_TEMP` als Zwischenordner | Starter oder Umgebung des Kindprozesses anpassen, nie die Abschottung lockern |
 | Ein Download aus dem Rahmen klappt in Chromium und WebKit trotz der Kopfzeile `Content-Security-Policy: sandbox`, die der Kern Antworten von Modulen gibt | bei Antworten mit `Content-Disposition: attachment` zusätzlich `allow-downloads` |
 | Ein versteckter iframe lädt in Chromium und WebKit weiter hoch und runter | aus dem Bild schieben statt `display: none` |
