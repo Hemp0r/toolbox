@@ -278,7 +278,7 @@ public sealed partial record ModuleManifest
                 throw Invalid("settings", T($"\"{setting.Id}\" is listed twice"));
             if (setting is not { Min: { } min, Max: { } max, Default: { } value }
                 || min < -MaxNumber || min > value || value > max || max > MaxNumber)
-                throw Invalid("settings", T($"\"{setting.Id}\" needs whole numbers for \"min\", \"max\" and \"default\", with \"default\" between the other two and none above {MaxNumber}"));
+                throw Invalid("settings", T($"\"{setting.Id}\" needs whole numbers from {-MaxNumber} to {MaxNumber} for \"min\", \"max\" and \"default\", with \"default\" between the other two"));
             result.Add(new ManifestSetting(setting.Id, min, max, value));
         }
         return result;

@@ -370,6 +370,17 @@ public sealed class ModuleManifestTests
     public void Settings(string value, bool valid) => Check("settings", value, valid);
 
     [Theory]
+    [InlineData("-9007199254740992", "9")]
+    [InlineData("1", "9007199254740992")]
+    public void Settings_name_both_limits(string min, string max)
+    {
+        var error = Assert.Throws<PackageException>(() => Parse(With(
+            $$"""{"settings": [{"id": "a", "type": "number", "min": {{min}}, "max": {{max}}, "default": 5}]}""")));
+        Assert.Contains("zwischen -9007199254740991 und 9007199254740991", error.Message);
+        Assert.Contains("from -9007199254740991 to 9007199254740991", error.Explanation.In(English));
+    }
+
+    [Theory]
     [InlineData("""{"method": "GET", "path": "/{name}"}""", true)]
     [InlineData("""{"method": "GET", "path": "/robots.txt"}""", true)]
     [InlineData("""{"method": "GET", "path": "/a/b-1/{c}/d/{e}"}""", true)]
