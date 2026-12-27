@@ -72,7 +72,9 @@ public sealed class SnippetsPageTests(Browsers browsers) : SnippetsTest(browsers
             new("neu", AgeMinutes: 2.5), new(Evil, "<i>schräg</i>\u202Egnp.exe", 60 * 26), new("fest", "WLAN Gäste", 60 * 24 * 30, true));
 
         await ShowsAsync(frame, "fest", "neu", Evil);
-        Assert.Equal(["angepinnt", "vor 2 Min., noch 7 Tage", "gestern, noch 6 Tage"], await frame.Locator(".wann").AllTextContentsAsync());
+        // Gezählt werden Kalendertage: Zwischen 0 und 2 Uhr liegen 26 Stunden zwei Tage zurück.
+        var day = DateTime.Now.Hour < 2 ? "vor 2 Tagen" : "gestern";
+        Assert.Equal(["angepinnt", "vor 2 Min., noch 7 Tage", $"{day}, noch 6 Tage"], await frame.Locator(".wann").AllTextContentsAsync());
         Assert.Equal(["WLAN Gäste", "<i>schräg</i>\u202Egnp.exe"], await frame.Locator(".zeile bdi").AllTextContentsAsync());
         Assert.Equal(1, await frame.Locator("svg.nadel").CountAsync());
         Assert.Equal(0, await frame.Locator("img, b, i").CountAsync());
