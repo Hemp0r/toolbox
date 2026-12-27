@@ -284,8 +284,9 @@ der Entwurf geändert und nicht umgangen.
 2. entfällt, noch nichts deployed
 3. Alle Backend-Tests der drei Module laufen gegen die Pakete, ohne geänderte Erwartungen an Routen, Texte und Werkzeuge.
 4. Zwei gleichzeitige Umwandlungen, eine in Bilder und eine in Dokumente, rechnen nachweislich nacheinander.
-5. Im Container mit der Vorgabe aus `compose.example.yml` läuft das größte erlaubte Bild durch, während alle fünf Module arbeiten und eine Datei hochlädt. Kein Prozess stirbt am Speicher. Mit 768 MB gilt dasselbe,
-   wenn die übrigen Module nichts tun.
+5. Im Container mit der Vorgabe aus `compose.example.yml` läuft das größte erlaubte Bild durch, während alle fünf Module arbeiten und eine Datei hochlädt. Kein Prozess stirbt am Speicher. 1536 MB sind das
+   empfohlene Minimum. Mit 768 MB gehen große Bilder noch, solange die übrigen Module nichts tun und nichts hochlädt, das größte Bild mit Transparenz nach WebP aber nicht
+   (entschieden vom Nutzer nach den Messungen, 27.12.2026).
 6. Eine Datei mit 1 GB lädt hoch, während der Nutzer zu einer anderen Seite und zurück wechselt, und danach wieder herunter, ohne dass der Speicher des Tabs mitwächst.
 7. Ein Testmodul mit öffentlichen Routen: An Port 8082 antwortet nur, was im Manifest steht; am normalen Port nichts davon.
 8. `docs/modul-vertrag.md` beschreibt genau Vertrag 1.0, jedes Beispiel darin läuft. Die ganze Suite ist grün.
