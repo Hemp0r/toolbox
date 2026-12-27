@@ -12,16 +12,16 @@ else
     <section class="neu">
         <h1>@Title</h1>
         <div class="ablage" @ref="_zone">
-            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">Bilder auswählen</button>
+            <button type="button" class="knopf-rand" aria-describedby="erlaubt" @ref="_pick">@T($"Choose pictures")</button>
             <input type="file" multiple hidden accept=".heic,.heif,.jpg,.jpeg,.png,.webp,.avif,.tif,.tiff,.gif,.bmp" @ref="_input" />
-            <span class="nebentext" id="erlaubt">oder hierher ziehen. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF und BMP, je bis 30 MB</span>
+            <span class="nebentext" id="erlaubt">@T($"or drag them here. HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF and BMP, up to 30 MB each")</span>
         </div>
         @Settings
         <fieldset class="auswahl" disabled="@Queue.Running">
-            <legend>Zielformat</legend>
+            <legend>@T($"Target format")</legend>
             @if (Queue.Resizes)
             {
-                <label><input type="radio" name="format" aria-describedby="bisher" checked="@(Queue.Format == ResizeQueue.Keep)" @onchange="() => Queue.SetFormatAsync(ResizeQueue.Keep)" />Wie bisher</label>
+                <label><input type="radio" name="format" aria-describedby="bisher" checked="@(Queue.Format == ResizeQueue.Keep)" @onchange="() => Queue.SetFormatAsync(ResizeQueue.Keep)" />@T($"As before")</label>
             }
             @foreach (var (value, title) in Formats)
             {
@@ -29,13 +29,13 @@ else
             }
             @if (Queue.Resizes)
             {
-                <span class="nebentext erklaerung" id="bisher">„Wie bisher“ lässt JPEG, PNG und WebP, wie sie sind, alles andere wird JPEG.</span>
+                <span class="nebentext erklaerung" id="bisher">@T($"“As before” leaves JPEG, PNG and WebP as they are; everything else becomes JPEG.")</span>
             }
         </fieldset>
         <fieldset class="auswahl" disabled="@Queue.Running">
-            <legend class="nur-vorleser">Metadaten</legend>
-            <label><input type="checkbox" checked="@Queue.StripMetadata" aria-describedby="metadaten" @onchange="e => Queue.SetStripMetadataAsync(e.Value is true)" />Metadaten entfernen?</label>
-            <span class="nebentext erklaerung" id="metadaten">Ohne Haken bleiben Aufnahmedatum, Kamera und GPS-Ort in den Bildern.</span>
+            <legend class="nur-vorleser">@T($"Metadata")</legend>
+            <label><input type="checkbox" checked="@Queue.StripMetadata" aria-describedby="metadaten" @onchange="e => Queue.SetStripMetadataAsync(e.Value is true)" />@T($"Remove metadata?")</label>
+            <span class="nebentext erklaerung" id="metadaten">@T($"If unchecked, the date taken, camera and GPS location stay in the pictures.")</span>
         </fieldset>
         @if ((_error ?? Queue.Error) is { } error)
         {
@@ -46,21 +46,21 @@ else
             <div class="knoepfe">
                 @if (Queue.Running)
                 {
-                    <button type="button" class="knopf-rand" @onclick="Queue.AbortAsync">Abbrechen</button>
+                    <button type="button" class="knopf-rand" @onclick="Queue.AbortAsync">@T($"Cancel")</button>
                 }
                 else
                 {
                     @if (Queue.Items.Count > 0)
                     {
-                        <button type="button" class="knopf-rand" @onclick="Queue.ClearAsync">Liste leeren</button>
+                        <button type="button" class="knopf-rand" @onclick="Queue.ClearAsync">@T($"Clear list")</button>
                     }
                     @if (Queue.DoneCount > 0)
                     {
-                        <button type="button" class="@(Queue.CanStart ? "knopf-rand" : "knopf")" disabled="@_zipping" @onclick="ZipAsync">Alle als ZIP herunterladen</button>
+                        <button type="button" class="@(Queue.CanStart ? "knopf-rand" : "knopf")" disabled="@_zipping" @onclick="ZipAsync">@T($"Download all as ZIP")</button>
                     }
                     @if (Queue.CanStart || Queue.Items.Count == 0)
                     {
-                        <button type="button" class="knopf" @onclick="StartAsync">Start</button>
+                        <button type="button" class="knopf" @onclick="StartAsync">@T($"Start")</button>
                     }
                 }
             </div>
@@ -68,7 +68,7 @@ else
     </section>
     @if (Queue.Items.Count > 0)
     {
-        <section class="kasten" aria-label="Gewählte Bilder" tabindex="-1" @ref="_list">
+        <section class="kasten" aria-label="@T($"Chosen pictures")" tabindex="-1" @ref="_list">
             <ul>
                 @foreach (var item in Queue.Items)
                 {
@@ -80,11 +80,11 @@ else
                             </div>
                             @if (item.State == ImageState.Done)
                             {
-                                <button type="button" class="knopf-rand" aria-describedby="@($"bild-{item.Id}")" @onclick="() => Queue.DownloadAsync(item)">Herunterladen</button>
+                                <button type="button" class="knopf-rand" aria-describedby="@($"bild-{item.Id}")" @onclick="() => Queue.DownloadAsync(item)">@T($"Download")</button>
                             }
                             else if (!Queue.Running)
                             {
-                                <button type="button" class="knopf-rand" aria-describedby="@($"bild-{item.Id}")" @onclick="() => RemoveAsync(item)">Entfernen</button>
+                                <button type="button" class="knopf-rand" aria-describedby="@($"bild-{item.Id}")" @onclick="() => RemoveAsync(item)">@T($"Remove")</button>
                             }
                         </div>
                     </li>
@@ -139,7 +139,7 @@ else
         }
         catch (JSException)
         {
-            _error = "Der Browser hat das nicht erlaubt.";
+            _error = T($"The browser did not allow this.");
             StateHasChanged();
         }
     }
@@ -170,7 +170,7 @@ else
     {
         if (Queue.Items.Count == 0)
         {
-            _error = "Wähl zuerst mindestens ein Bild aus.";
+            _error = T($"Choose at least one picture first.");
             return;
         }
         if (Queue.Problem is { } problem)
@@ -201,25 +201,25 @@ else
             await _pick.FocusAsync();
     }
 
-    private string Verb => Queue.Resizes ? "verkleinert" : "konvertiert";
-
     private string Status()
     {
         var count = Queue.Items.Count;
         if (count == 0)
-            return "Die Toolbox speichert keine Bilder.";
+            return T($"Toolbox does not store pictures.");
         if (Queue.Running)
-            return $"{Queue.Items.Count(i => i.State is ImageState.Done or ImageState.Failed)} von {count} bearbeitet …";
+            return T($"{Queue.Items.Count(i => i.State is ImageState.Done or ImageState.Failed)} of {count} processed …");
         var failed = Queue.Items.Count(i => i.State == ImageState.Failed);
         if (Queue.DoneCount == 0 && failed == 0)
-            return count == 1 ? "1 Bild ausgewählt" : $"{count} Bilder ausgewählt";
-        return $"{Queue.DoneCount} von {count} fertig" + (failed > 0 ? $", {failed} nicht {Verb}" : "");
+            return count == 1 ? T($"1 picture chosen") : T($"{count} pictures chosen");
+        return failed == 0 ? T($"{Queue.DoneCount} of {count} done")
+            : Queue.Resizes ? T($"{Queue.DoneCount} of {count} done, {failed} not resized")
+            : T($"{Queue.DoneCount} of {count} done, {failed} not converted");
     }
 
     private string Describe(ImageItem item) => item.State switch
     {
-        ImageState.Waiting => "Wartet",
-        ImageState.Converting => $"Wird {Verb} …",
+        ImageState.Waiting => T($"Waiting"),
+        ImageState.Converting => Queue.Resizes ? T($"Resizing …") : T($"Converting …"),
         ImageState.Done => $"{ImageQueue.Megabytes(item.Size)} → {Formats.First(f => f.Value == item.ResultFormat).Title}, "
             + (Queue.Resizes && item.Width > 0 ? $"{item.Width} × {item.Height}, " : "")
             + ImageQueue.Megabytes(item.ResultSize),

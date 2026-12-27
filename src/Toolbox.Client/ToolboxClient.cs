@@ -66,7 +66,7 @@ public sealed class ToolboxClient(HttpClient http)
             return wrong.Offset;
         if (response.StatusCode == HttpStatusCode.RequestEntityTooLarge && MediaType(response) != ProblemJson)
             throw new ToolboxException(
-                ToolboxError.Rejected, "Der Reverse Proxy lässt keine Teile von 20 MB durch (client_max_body_size).");
+                ToolboxError.Rejected, T($"The reverse proxy does not let parts of 20 MB through (client_max_body_size)."));
         await EnsureAsync(response, response.StatusCode == HttpStatusCode.NoContent, ct);
         return offset + part.Length;
     }
@@ -137,7 +137,7 @@ public sealed class ToolboxClient(HttpClient http)
         catch (EncoderFallbackException)
         {
             return Task.FromException<Snippet>(new ToolboxException(
-                ToolboxError.Rejected, "Der Text enthält ungültige Zeichen, zum Beispiel ein halbes Emoji."));
+                ToolboxError.Rejected, T($"The text contains invalid characters, for example half an emoji.")));
         }
 
         return ReadAsync(HttpMethod.Post, Snippets, Body(bytes, PlainText), Default.Snippet, ct);
@@ -256,13 +256,13 @@ public sealed class ToolboxClient(HttpClient http)
         catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
             throw new ToolboxException(
-                ToolboxError.Unreachable, "Die Toolbox antwortet nicht rechtzeitig.", ex);
+                ToolboxError.Unreachable, T($"Toolbox does not answer in time."), ex);
         }
         catch (HttpRequestException ex)
         {
             ct.ThrowIfCancellationRequested();
             throw new ToolboxException(
-                ToolboxError.Unreachable, "Die Toolbox ist nicht erreichbar.", ex);
+                ToolboxError.Unreachable, T($"Toolbox cannot be reached."), ex);
         }
     }
 
@@ -273,18 +273,18 @@ public sealed class ToolboxClient(HttpClient http)
 
         var (error, fallback) = response.StatusCode switch
         {
-            HttpStatusCode.Unauthorized => (ToolboxError.NotSignedIn, "Die Anmeldung fehlt oder ist abgelaufen."),
-            HttpStatusCode.Forbidden => (ToolboxError.Forbidden, "Dafür fehlt die Berechtigung."),
-            HttpStatusCode.NotFound => (ToolboxError.NotFound, "Das gibt es nicht oder nicht mehr."),
-            HttpStatusCode.RequestEntityTooLarge => (ToolboxError.Rejected, "Der Text ist zu groß."),
+            HttpStatusCode.Unauthorized => (ToolboxError.NotSignedIn, T($"The sign-in is missing or has expired.")),
+            HttpStatusCode.Forbidden => (ToolboxError.Forbidden, T($"You do not have permission for this.")),
+            HttpStatusCode.NotFound => (ToolboxError.NotFound, T($"This does not exist, or no longer exists.")),
+            HttpStatusCode.RequestEntityTooLarge => (ToolboxError.Rejected, T($"The text is too large.")),
             HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.UnsupportedMediaType
                 or HttpStatusCode.InsufficientStorage
-                => (ToolboxError.Rejected, "Die Toolbox hat die Eingabe abgelehnt."),
+                => (ToolboxError.Rejected, T($"Toolbox rejected the input.")),
             HttpStatusCode.TooManyRequests
-                => (ToolboxError.TooManyRequests, "Zu viele Versuche. Bitte eine Minute warten."),
+                => (ToolboxError.TooManyRequests, T($"Too many attempts. Please wait a minute.")),
             // So antwortet ein Proxy, solange die Toolbox dahinter nicht läuft.
             HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout
-                => (ToolboxError.Unreachable, "Die Toolbox ist gerade nicht erreichbar."),
+                => (ToolboxError.Unreachable, T($"Toolbox cannot be reached right now.")),
             _ => throw Unexpected(response),
         };
         throw new ToolboxException(error, await ProblemTextAsync(response, ct) ?? fallback);
@@ -307,8 +307,8 @@ public sealed class ToolboxClient(HttpClient http)
     private static ToolboxException Unexpected(HttpResponseMessage response) => new(
         ToolboxError.Unexpected,
         (int)response.StatusCode is >= 300 and < 400
-            ? "Statt der Toolbox antwortet eine Weiterleitung. Stimmt die Adresse?"
-            : $"Unerwartete Antwort (Status {(int)response.StatusCode}). Stimmt die Adresse der Toolbox?");
+            ? T($"A redirect answers instead of Toolbox. Is the address correct?")
+            : T($"Unexpected answer (status {(int)response.StatusCode}). Is the Toolbox address correct?"));
 
     /// <returns>null, wenn es kein passendes JSON ist.</returns>
     private static T? Parse<T>(byte[] json, JsonTypeInfo<T> type)

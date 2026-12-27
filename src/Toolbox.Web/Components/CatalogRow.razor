@@ -18,7 +18,7 @@ else
             }
             else if (Offer.Version is not null)
             {
-                <span class="nebentext">Update @Offer.Version verfügbar, @FileSize.Text(Offer.Size)</span>
+                <span class="nebentext">@T($"Update {Offer.Version} available, {FileSize.Text(Offer.Size)}")</span>
             }
             @if (Offer.Note is not null)
             {
@@ -26,8 +26,8 @@ else
             }
             @if (Loading)
             {
-                <span class="herkunft">@(Load!.Received < Load.Size ? $"Wird geladen … {Load.Received * 100 / Load.Size} %" : "Wird geprüft …")</span>
-                <progress max="@Load.Size" value="@Load.Received" aria-label="Fortschritt"></progress>
+                <span class="herkunft">@(Load!.Received < Load.Size ? T($"Loading … {Load.Received * 100 / Load.Size}%") : T($"Checking …"))</span>
+                <progress max="@Load.Size" value="@Load.Received" aria-label="@T($"Progress")"></progress>
             }
             else if ((_error ?? Load?.Error) is { } error)
             {
@@ -38,7 +38,7 @@ else
         {
             @* Ein einziger Knopf, damit der Fokus bleibt, wo er ist. *@
             <button type="button" class="knopf-rand" disabled="@(Blocked && !Loading)" aria-describedby="@(DescribedBy ?? NameId)" @ref="_button" @onclick="ClickAsync">
-                @(Loading ? "Abbrechen" : (_error ?? Load?.Error) is not null ? "Noch einmal versuchen" : "Ansehen")
+                @(Loading ? T($"Cancel") : (_error ?? Load?.Error) is not null ? T($"Try again") : T($"View"))
             </button>
         }
     </div>
@@ -92,7 +92,7 @@ else
     {
         _asked = true;
         await Toolbox.LoadCatalogPackageAsync(Offer.Id, Offer.Version!, CancellationToken.None);
-        Session.Announce("Wird geladen");
+        Session.Announce(T($"Loading"));
     });
 
     private Task DropAsync() => SendAsync(async () =>

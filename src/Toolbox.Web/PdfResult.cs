@@ -13,25 +13,25 @@ public sealed partial record PdfResult(int Status, long Size, string? Detail)
     /// <returns>Was der Nutzer lesen soll; null, wenn er selbst abgebrochen hat.</returns>
     public string? Explain(IReadOnlyList<string> names) => Detail is { } detail
         ? Numbered().Match(detail) is { Success: true } match
-            && int.TryParse(match.Groups[1].Value, CultureInfo.InvariantCulture, out var number)
+            && int.TryParse(match.Groups["number"].Value, CultureInfo.InvariantCulture, out var number)
             && number >= 1 && number <= names.Count
             ? $"{names[number - 1]} {detail[match.Length..]}"
             : detail
         : Status switch
         {
             -1 => null,
-            -2 => "Das Ergebnis kam nicht vollständig an. „Start“ versucht es noch einmal.",
-            -3 => "Eine der Dateien lässt sich nicht mehr lesen. Entferne sie und wähl sie neu aus.",
+            -2 => T($"The result did not arrive completely. “Start” tries again."),
+            -3 => T($"One of the files can no longer be read. Remove it and choose it again."),
             // So antworten nginx und Cloudflare, wenn die Toolbox dahinter nicht rechtzeitig antwortet.
             0 or 502 or 503 or 504 or (>= 520 and <= 530)
-                => "Die Toolbox ist gerade nicht erreichbar. „Start“ versucht es noch einmal.",
-            401 => "Die Anmeldung ist abgelaufen. Melde dich in einem neuen Tab an und klicke dann hier wieder auf „Start“.",
-            403 => "Dafür fehlt die Berechtigung.",
-            404 => "Das Modul „dokumente“ ist nicht aktiv.",
-            413 => "Der Reverse Proxy lässt so große Dateien nicht durch (client_max_body_size).",
-            _ => $"Unerwartete Antwort (Status {Status}).",
+                => T($"Toolbox cannot be reached right now. “Start” tries again."),
+            401 => T($"Your sign-in has expired. Sign in in a new tab, then click “Start” here again."),
+            403 => T($"You do not have permission for this."),
+            404 => T($"The module “dokumente” is not active."),
+            413 => T($"The reverse proxy does not let files this large through (client_max_body_size)."),
+            _ => T($"Unexpected answer (status {Status})."),
         };
 
-    [GeneratedRegex(@"^(?:Das|Die) ([0-9]+)\. (?:PDF|Datei) ")]
+    [GeneratedRegex(@"^(?:(?:PDF|File) (?<number>[0-9]+)|(?:Das|Die) (?<number>[0-9]+)\. (?:PDF|Datei)) ")]
     private static partial Regex Numbered();
 }

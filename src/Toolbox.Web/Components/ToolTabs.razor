@@ -2,10 +2,10 @@
 
 @if (Navigation.Tabs(Path) is { Count: > 0 } tabs)
 {
-    <nav aria-label="Werkzeuge">
+    <nav aria-label="@T($"Tools")">
         @foreach (var tab in tabs)
         {
-            <NavLink @key="tab.Path" href="@tab.Path" Match="NavLinkMatch.All">@tab.Tab</NavLink>
+            <NavLink @key="tab.Path" href="@tab.Path" Match="NavLinkMatch.All">@tab.Title</NavLink>
         }
     </nav>
 }

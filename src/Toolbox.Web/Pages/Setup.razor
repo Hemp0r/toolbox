@@ -4,30 +4,32 @@
 @inject Session Session
 @inject ToolboxClient Toolbox
 
-<PageTitle>Einrichtung – Toolbox</PageTitle>
+<PageTitle>@T($"Setup") – Toolbox</PageTitle>
 @if (_closed)
 {
     <section class="neu">
-        <h1>Einrichtung</h1>
+        <h1>@T($"Setup")</h1>
         <div class="hinweis">
-            <strong>Die Einrichtung ist schon abgeschlossen oder steht einem anderen Konto zu.</strong>
-            <span><a href="">Zur Startseite</a></span>
+            <strong>@T($"The setup is already complete or belongs to another account.")</strong>
+            <span><a href="">@T($"To the start page")</a></span>
         </div>
     </section>
 }
 else
 {
     <section class="neu">
-        <h1>Richte die Toolbox ein</h1>
+        <h1>@T($"Set up Toolbox")</h1>
         @if (_me is not null)
         {
-            <p class="einleitung">Du @(_me.Admin ? "bist" : "wirst") Admin (<bdi>@_me.Name</bdi>). Admins verwalten Module und Rechte.</p>
+            <p class="einleitung">@(_me.Admin
+                ? Rich($"You are an admin ({Bdi(_me.Name)}). Admins manage modules and permissions.")
+                : Rich($"You will be an admin ({Bdi(_me.Name)}). Admins manage modules and permissions."))</p>
         }
     </section>
     @if (_overview is not null)
     {
         <section class="kasten" aria-labelledby="wer">
-            <h2 id="wer">Wer darf was benutzen?</h2>
+            <h2 id="wer">@T($"Who may use what?")</h2>
             <ul>
                 @foreach (var module in _overview.Modules)
                 {
@@ -39,20 +41,20 @@ else
         </section>
         <section class="fuss"><ProtectionLine Value="_overview.Protection" /></section>
         <div class="knoepfe abschluss">
-            <button type="button" class="knopf-rand" @onclick="PostponeAsync">Später</button>
+            <button type="button" class="knopf-rand" @onclick="PostponeAsync">@T($"Later")</button>
             @if (ForNobody is { Length: > 0 } names)
             {
-                <ConfirmButton Label="Einrichtung abschließen" Question="@($"Dann kann niemand {names} benutzen.")" OnConfirm="CompleteAsync" />
+                <ConfirmButton Label="@T($"Complete setup")" Question="@(T($"Nobody can use {names} then."))" OnConfirm="CompleteAsync" />
             }
             else
             {
-                <button type="button" class="knopf" disabled="@_busy" @onclick="CompleteAsync">Einrichtung abschließen</button>
+                <button type="button" class="knopf" disabled="@_busy" @onclick="CompleteAsync">@T($"Complete setup")</button>
             }
         </div>
     }
     else if (_error is null)
     {
-        <p class="laden">Wird geladen …</p>
+        <p class="laden">@T($"Loading …")</p>
     }
     @if (_error is not null)
     {
@@ -136,7 +138,7 @@ else
             // Auch wenn das Laden der Rechte gleich scheitert, soll die Startseite nicht wieder hierher führen.
             await Session.PostponeSetupAsync();
             await Rights.LoadAsync();
-            Session.Announce("Einrichtung abgeschlossen");
+            Session.Announce(T($"Setup complete"));
             Navigation.NavigateTo(await HasMoreAsync() ? "module" : "");
         });
         _busy = false;

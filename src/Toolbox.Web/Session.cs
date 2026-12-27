@@ -35,15 +35,14 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation, ModuleF
         }
         catch (JSException)
         {
-            return "Der Browser hat das nicht erlaubt.";
+            return T($"The browser did not allow this.");
         }
     }
 
     /// <summary>Führt zur Anmeldung und danach zurück auf diese Seite. Entwürfe bleiben erhalten.</summary>
     /// <returns>Warum das nicht geht; null, wenn der Browser die Seite schon verlässt.</returns>
     public async Task<string?> SignInAgainAsync()
-        => await SignInAsync() ? null : "Die Anmeldung ist abgelaufen, und der Text lässt sich "
-            + "beim Neuanmelden hier nicht behalten. Melde dich in einem neuen Tab an und speichere dann hier.";
+        => await SignInAsync() ? null : T($"Your sign-in has expired, and the text cannot be kept here while you sign in again. Sign in in a new tab and then save here.");
 
     /// <summary>"Später": bis zum Abmelden oder Schließen des Tabs führt die Startseite nicht zur Einrichtung.</summary>
     public async Task PostponeSetupAsync()

@@ -71,7 +71,7 @@
             const response = await fetch(url, {
                 method: 'POST',
                 body: file,
-                headers: { 'Content-Type': 'application/octet-stream' },
+                headers: { 'Accept-Language': toolbox.language, 'Content-Type': 'application/octet-stream' },
                 // Eine Weiterleitung zum Login ist keine Antwort auf das Bild.
                 redirect: 'manual',
                 signal,

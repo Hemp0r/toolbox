@@ -1,7 +1,7 @@
 @* Ein Modul in der Einrichtung. *@
 <div class="zeile-kopf">
     <div class="zeile-text"><strong id="@NameId"><bdi>@Module.Title()</bdi></strong></div>
-    <label class="schalter"><input type="checkbox" checked="@Value.Enabled" aria-describedby="@NameId" @onchange="e => ValueChanged.InvokeAsync(Value with { Enabled = e.Value is true })" />An</label>
+    <label class="schalter"><input type="checkbox" checked="@Value.Enabled" aria-describedby="@NameId" @onchange="e => ValueChanged.InvokeAsync(Value with { Enabled = e.Value is true })" />@T($"On")</label>
 </div>
 @if (Module.Error is { } error)
 {

@@ -7,8 +7,8 @@
 @if (Overview.Catalog is { } catalog)
 {
     <div class="quelle">
-        <span class="nebentext">Katalog der Toolbox: @(catalog.FetchedAt is { } fetched ? $"zuletzt gefragt {RelativeTime.Ago(fetched, Time.GetLocalNow())}" : "noch nicht gefragt")</span>
-        <button type="button" class="knopf-rand" aria-busy="@(_busy ? "true" : "false")" @onclick="RefreshAsync">@(_busy ? "Sucht …" : "Nach Updates suchen")</button>
+        <span class="nebentext">@(catalog.FetchedAt is { } fetched ? T($"Toolbox catalog: last checked {RelativeTime.Ago(fetched, Time.GetLocalNow())}") : T($"Toolbox catalog: not checked yet"))</span>
+        <button type="button" class="knopf-rand" aria-busy="@(_busy ? "true" : "false")" @onclick="RefreshAsync">@(_busy ? T($"Searching …") : T($"Check for updates"))</button>
     </div>
     @if ((_error ?? catalog.Error) is { } error)
     {
@@ -17,7 +17,7 @@
     @if (catalog.Problems.Count > 0)
     {
         <details class="nebentext">
-            <summary>@(catalog.Problems.Count == 1 ? "1 Eintrag im Katalog ist fehlerhaft" : $"{catalog.Problems.Count} Einträge im Katalog sind fehlerhaft")</summary>
+            <summary>@(catalog.Problems.Count == 1 ? T($"1 entry in the catalog is faulty") : T($"{catalog.Problems.Count} entries in the catalog are faulty"))</summary>
             <ul>
                 @foreach (var problem in catalog.Problems)
                 {
@@ -29,7 +29,7 @@
 }
 else
 {
-    <p class="nebentext">Der Katalog der Toolbox ist ausgeschaltet. <code>Modules__Catalog=true</code> schaltet ihn ein.</p>
+    <p class="nebentext">@Rich($"The Toolbox catalog is turned off. {Code("Modules__Catalog=true")} turns it on.")</p>
 }
 
 @code {
@@ -56,9 +56,9 @@ else
             var count = catalog.Offers.Count(offer => offer.Version is not null);
             Session.Announce(catalog.Error ?? count switch
             {
-                0 => "Nichts Neues",
-                1 => "1 Angebot im Katalog",
-                _ => $"{count} Angebote im Katalog",
+                0 => T($"Nothing new"),
+                1 => T($"1 offer in the catalog"),
+                _ => T($"{count} offers in the catalog"),
             });
         }
         _busy = false;

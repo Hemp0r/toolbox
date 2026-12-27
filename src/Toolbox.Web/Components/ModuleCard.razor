@@ -5,21 +5,21 @@
 
 <div class="zeile-info">
     <strong id="@NameId"><bdi>@Module.Title()</bdi></strong>
-    <span>@(Module.Package is null ? "im Kern" : Module.Package.Version)</span>
+    <span>@(Module.Package is null ? T($"in the core") : Module.Package.Version)</span>
     <span>· @Module.State()</span>
-    <span>· Zugriff: <bdi>@(Module.Rules.Everyone ? "Alle" : Overview.Summary(Module.Rules.Users, Module.Rules.Groups))</bdi></span>
+    <span>@Rich($"· Access: {Bdi(Module.Rules.Everyone ? T($"Everyone") : Overview.Summary(Module.Rules.Users, Module.Rules.Groups))}")</span>
 </div>
 @if (Module.Error is { } error)
 {
     <p class="fehler"><bdi>@error</bdi></p>
     @if (Module.Pending && Module.Rules.Enabled)
     {
-        <p class="nebentext">Der letzte Versuch ist gescheitert, die Toolbox versucht es später wieder.</p>
+        <p class="nebentext">@T($"The last attempt failed. Toolbox tries again later.")</p>
     }
 }
 @if (Available is { } update)
 {
-    <p class="nebentext">Update @update.Version verfügbar</p>
+    <p class="nebentext">@T($"Update {update.Version} available")</p>
     @if (update.Error is not null)
     {
         <p class="fehler"><bdi>@update.Error</bdi></p>
@@ -34,27 +34,27 @@
 <div class="knoepfe speichern">
     @if (Available is { Error: null } && _open != Panel.Update)
     {
-        <button type="button" class="knopf" disabled="@Blocked" aria-describedby="@NameId" @onclick="UpdateAsync">Aktualisieren</button>
+        <button type="button" class="knopf" disabled="@Blocked" aria-describedby="@NameId" @onclick="UpdateAsync">@T($"Update")</button>
     }
-    <button type="button" class="knopf-rand" aria-expanded="@(_open == Panel.Rules ? "true" : "false")" aria-describedby="@NameId" @onclick="() => Toggle(Panel.Rules)">Rechte</button>
+    <button type="button" class="knopf-rand" aria-expanded="@(_open == Panel.Rules ? "true" : "false")" aria-describedby="@NameId" @onclick="() => Toggle(Panel.Rules)">@T($"Permissions")</button>
     @if (Module.Rules.Enabled)
     {
-        <ConfirmButton Label="Abschalten" Question="@ModuleTexts.SwitchedOff" Danger="false" DescribedBy="@NameId" OnConfirm="() => SwitchAsync(false)" />
+        <ConfirmButton Label="@T($"Turn off")" Question="@ModuleTexts.SwitchedOff" Danger="false" DescribedBy="@NameId" OnConfirm="() => SwitchAsync(false)" />
     }
     else
     {
-        <button type="button" class="knopf-rand" disabled="@_saving" aria-describedby="@NameId" @onclick="() => SwitchAsync(true)">Einschalten</button>
+        <button type="button" class="knopf-rand" disabled="@_saving" aria-describedby="@NameId" @onclick="() => SwitchAsync(true)">@T($"Turn on")</button>
     }
     @if (Module.Package is { } package)
     {
-        <button type="button" class="knopf-rand" aria-expanded="@(_open == Panel.Output ? "true" : "false")" aria-describedby="@NameId" @onclick="ShowOutputAsync">Ausgabe</button>
+        <button type="button" class="knopf-rand" aria-expanded="@(_open == Panel.Output ? "true" : "false")" aria-describedby="@NameId" @onclick="ShowOutputAsync">@T($"Output")</button>
         @if (!Blocked)
         {
             @if (package.Previous is { } previous)
             {
-                <ConfirmButton Label="@($"Zurück auf {previous}")" Question="@($"{package.Version} kommt danach nicht von selbst wieder.")" DescribedBy="@NameId" OnConfirm="() => StartAsync(() => Toolbox.GoBackAsync(Module.Id, CancellationToken.None))" />
+                <ConfirmButton Label="@(T($"Back to {previous}"))" Question="@(T($"{package.Version} does not come back by itself afterwards."))" DescribedBy="@NameId" OnConfirm="() => StartAsync(() => Toolbox.GoBackAsync(Module.Id, CancellationToken.None))" />
             }
-            <button type="button" class="knopf-rand gefahr" aria-expanded="@(_open == Panel.Remove ? "true" : "false")" aria-describedby="@NameId" @onclick="() => Toggle(Panel.Remove)">Entfernen</button>
+            <button type="button" class="knopf-rand gefahr" aria-expanded="@(_open == Panel.Remove ? "true" : "false")" aria-describedby="@NameId" @onclick="() => Toggle(Panel.Remove)">@T($"Remove")</button>
         }
     }
 </div>
@@ -69,27 +69,27 @@
         <div class="knoepfe speichern">
             @if (Rules.IsForNobody(Overview))
             {
-                <ConfirmButton Label="Speichern" Question="Dann kann niemand das Modul benutzen." DescribedBy="@NameId" OnConfirm="SaveAsync" />
+                <ConfirmButton Label="@T($"Save")" Question="@T($"Nobody can use the module then.")" DescribedBy="@NameId" OnConfirm="SaveAsync" />
             }
             else
             {
-                <button type="button" class="knopf-rand" disabled="@_saving" aria-describedby="@NameId" @onclick="SaveAsync">Speichern</button>
+                <button type="button" class="knopf-rand" disabled="@_saving" aria-describedby="@NameId" @onclick="SaveAsync">@T($"Save")</button>
             }
             @if (_saved)
             {
-                <span class="nebentext">Gespeichert</span>
+                <span class="nebentext">@T($"Saved")</span>
             }
         </div>
     </div>
 }
 @if (_open == Panel.Remove && !Blocked)
 {
-    <div class="paket" role="group" aria-label="Entfernen">
-        <p>@(_deleteData ? "Daten, Sicherungen und Rechte werden gelöscht. Das lässt sich nicht zurücknehmen." : "Daten, Sicherungen und Rechte bleiben für eine spätere Installation da.")</p>
-        <label class="schalter"><input type="checkbox" @bind="_deleteData" />Auch alle Daten löschen</label>
+    <div class="paket" role="group" aria-label="@T($"Remove")">
+        <p>@(_deleteData ? T($"Data, backups and permissions are deleted. This cannot be undone.") : T($"Data, backups and permissions stay for a later installation."))</p>
+        <label class="schalter"><input type="checkbox" @bind="_deleteData" />@T($"Delete all data too")</label>
         <div class="knoepfe">
-            <button type="button" class="knopf-rand" @onclick="() => Toggle(Panel.Remove)">Abbrechen</button>
-            <button type="button" class="knopf-rand gefahr" aria-describedby="@NameId" @onclick="RemoveAsync">@(_deleteData ? "Mit allen Daten entfernen" : "Jetzt entfernen")</button>
+            <button type="button" class="knopf-rand" @onclick="() => Toggle(Panel.Remove)">@T($"Cancel")</button>
+            <button type="button" class="knopf-rand gefahr" aria-describedby="@NameId" @onclick="RemoveAsync">@(_deleteData ? T($"Remove with all data") : T($"Remove now"))</button>
         </div>
     </div>
 }
@@ -97,11 +97,11 @@
 {
     @if (_output is { Count: > 0 })
     {
-        <pre class="ausgabe" tabindex="0" aria-label="Die letzten Zeilen"><bdi>@string.Join('\n', _output)</bdi></pre>
+        <pre class="ausgabe" tabindex="0" aria-label="@T($"The last lines")"><bdi>@string.Join('\n', _output)</bdi></pre>
     }
     else
     {
-        <p class="nebentext">Seit dem Start der Toolbox hat das Modul nichts ausgegeben.</p>
+        <p class="nebentext">@T($"The module has not output anything since Toolbox started.")</p>
     }
 }
 @if (_error is not null)
@@ -172,13 +172,13 @@
             _saved = ReferenceEquals(rules, Rules);
             if (_saved)
                 _draft = null;
-            Session.Announce("Gespeichert");
+            Session.Announce(T($"Saved"));
         });
     }
 
     // Rollen und Ungespeichertes bleiben dabei, wie sie sind.
     private Task SwitchAsync(bool enabled) => SendAsync(
-        Module.Rules with { Enabled = enabled, Roles = null }, () => Session.Announce(enabled ? "Eingeschaltet" : "Abgeschaltet"));
+        Module.Rules with { Enabled = enabled, Roles = null }, () => Session.Announce(enabled ? T($"Turned on") : T($"Turned off")));
 
     private async Task SendAsync(ModuleRules rules, Action onSaved)
     {

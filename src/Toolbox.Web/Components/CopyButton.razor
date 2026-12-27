@@ -4,7 +4,7 @@
 @inject TimeProvider Time
 
 <button type="button" class="knopf-rand kopieren @(_copied ? "kopiert" : null)" aria-describedby="@DescribedBy" @onclick="CopyAsync">
-    @(_copied ? "Kopiert" : "Kopieren")
+    @(_copied ? T($"Copied") : T($"Copy"))
 </button>
 
 @code {
@@ -50,7 +50,7 @@
         if (!_copied)
             return;
 
-        Session.Announce("Kopiert");
+        Session.Announce(T($"Copied"));
         StateHasChanged();
         try
         {

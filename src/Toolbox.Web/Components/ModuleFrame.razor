@@ -8,17 +8,17 @@
     @if (_outdated || Updated)
     {
         <div class="hinweis" role="status">
-            <strong>@(_outdated ? "Die Toolbox wurde aktualisiert. Lade die Seite neu." : "Dieses Modul wurde aktualisiert.")</strong>
-            <button type="button" class="knopf-rand" @onclick="ReloadAsync">Neu laden</button>
+            <strong>@(_outdated ? T($"Toolbox was updated. Reload the page.") : T($"This module was updated."))</strong>
+            <button type="button" class="knopf-rand" @onclick="ReloadAsync">@T($"Reload")</button>
         </div>
     }
     @if (_failed)
     {
-        <p class="fehler" role="alert">Die Seite des Moduls ließ sich nicht laden. Lade die Seite neu.</p>
+        <p class="fehler" role="alert">@T($"The page of the module could not be loaded. Reload the page.")</p>
     }
     @if (_actions.Count > 0)
     {
-        <div class="modul-aktionen" role="group" aria-label="Aktionen">
+        <div class="modul-aktionen" role="group" aria-label="@T($"Actions")">
             @foreach (var action in _actions)
             {
                 <button @key="action.Id" type="button" class="knopf-rand" disabled="@_running.Contains(action.Id)" @onclick="() => RunAsync(action.Id)"><bdi>@action.Name</bdi></button>

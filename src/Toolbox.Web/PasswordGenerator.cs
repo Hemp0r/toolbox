@@ -42,7 +42,7 @@ public static class PasswordGenerator
                 .Select(g => avoidAmbiguous ? string.Concat(g.Characters.Except(Ambiguous)) : g.Characters),
         ];
         if (chosen.Length == 0)
-            throw new ArgumentOutOfRangeException(nameof(groups), groups, "Mindestens eine Zeichengruppe ist nötig.");
+            throw new ArgumentOutOfRangeException(nameof(groups), groups, "At least one group of characters is needed.");
 
         var characters = string.Concat(chosen);
         string password;

@@ -297,6 +297,8 @@ public sealed class PdfPageTests : WebTest
     [Theory]
     [InlineData("Das 2. PDF ist geschützt.", "rechnung.pdf ist geschützt.")]
     [InlineData("Die 1. Datei ist kein PDF.", "a.pdf ist kein PDF.")]
+    [InlineData("PDF 2 is protected.", "rechnung.pdf is protected.")]
+    [InlineData("File 1 is not a PDF.", "a.pdf is not a PDF.")]
     [InlineData("Das PDF ist geschützt.", "Das PDF ist geschützt.")]
     [InlineData("Das 7. PDF ist geschützt.", "Das 7. PDF ist geschützt.")]
     public void Error_names_the_file_and_keeps_the_list(string detail, string expected)

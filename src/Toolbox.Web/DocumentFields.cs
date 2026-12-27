@@ -4,42 +4,42 @@ namespace Toolbox.Web;
 /// <param name="IsKnown">Ob die Toolbox das Feld kennt oder sein Name wie im Dokument dasteht.</param>
 public sealed record DocumentField(string Name, string Text, bool IsKnown);
 
-/// <summary>Deutsche Namen für Metadaten von PDF und DOCX.</summary>
+/// <summary>Lesbare Namen für Metadaten von PDF und DOCX.</summary>
 public static class DocumentFields
 {
     // In dieser Reihenfolge stehen sie auf der Seite. Vieles steht im PDF doppelt, einmal davon als XMP.
-    private static readonly (string Title, string[] Names, bool IsDate)[] Known =
+    private static readonly (Text Title, string[] Names, bool IsDate)[] Known =
     [
-        ("Titel", ["Title", "dc:title"], false),
-        ("Autor", ["Author", "dc:creator"], false),
-        ("Zuletzt geändert von", ["cp:lastModifiedBy"], false),
-        ("Firma", ["Company"], false),
-        ("Manager", ["Manager"], false),
-        ("Thema", ["Subject", "pdf/dc:description", "docx/dc:subject"], false),
-        ("Stichwörter", ["Keywords", "pdf:Keywords", "cp:keywords", "pdf/dc:subject"], false),
-        ("Kategorie", ["cp:category"], false),
-        ("Kommentar", ["docx/dc:description"], false),
-        ("Status", ["cp:contentStatus"], false),
-        ("Erstellt", ["CreationDate", "xmp:CreateDate", "dcterms:created"], true),
-        ("Geändert", ["ModDate", "xmp:ModifyDate", "dcterms:modified"], true),
-        ("Metadaten geändert", ["xmp:MetadataDate"], true),
-        ("Zuletzt gedruckt", ["cp:lastPrinted"], true),
-        ("Überarbeitung", ["cp:revision"], false),
-        ("Bearbeitungszeit in Minuten", ["TotalTime"], false),
-        ("Programm", ["Creator", "xmp:CreatorTool", "Application"], false),
-        ("Programmversion", ["AppVersion"], false),
-        ("PDF erzeugt mit", ["Producer", "pdf:Producer"], false),
-        ("Vorlage", ["Template"], false),
-        ("Vorschaubild", ["Thumbnail", "Thumb"], false),
-        ("Frühere Speicherstände", ["EarlierVersions"], false),
-        ("Reste gelöschter Inhalte", ["Leftovers"], false),
-        ("Daten einzelner Programme", ["PieceInfo"], false),
-        ("Seite oder Element geändert", ["LastModified", "M"], true),
-        ("Unlesbare Metadaten (XMP)", ["XMP"], false),
-        ("Kennung der Firma (Microsoft 365)", ["clbl:siteId"], false),
-        ("Kennung der Vertraulichkeitsstufe", ["clbl:id"], false),
-        ("Dateien im DOCX geändert", ["zip:modified"], true),
-        ("Kommentar im DOCX", ["zip:comment"], false),
+        (Later.T($"Title"), ["Title", "dc:title"], false),
+        (Later.T($"Author"), ["Author", "dc:creator"], false),
+        (Later.T($"Last modified by"), ["cp:lastModifiedBy"], false),
+        (Later.T($"Company"), ["Company"], false),
+        (Later.T($"Manager"), ["Manager"], false),
+        (Later.T($"Subject"), ["Subject", "pdf/dc:description", "docx/dc:subject"], false),
+        (Later.T($"Keywords"), ["Keywords", "pdf:Keywords", "cp:keywords", "pdf/dc:subject"], false),
+        (Later.T($"Category"), ["cp:category"], false),
+        (Later.T($"Comment"), ["docx/dc:description"], false),
+        (Later.T($"Status"), ["cp:contentStatus"], false),
+        (Later.T($"Created"), ["CreationDate", "xmp:CreateDate", "dcterms:created"], true),
+        (Later.T($"Modified"), ["ModDate", "xmp:ModifyDate", "dcterms:modified"], true),
+        (Later.T($"Metadata modified"), ["xmp:MetadataDate"], true),
+        (Later.T($"Last printed"), ["cp:lastPrinted"], true),
+        (Later.T($"Revision"), ["cp:revision"], false),
+        (Later.T($"Editing time in minutes"), ["TotalTime"], false),
+        (Later.T($"Program"), ["Creator", "xmp:CreatorTool", "Application"], false),
+        (Later.T($"Program version"), ["AppVersion"], false),
+        (Later.T($"PDF created with"), ["Producer", "pdf:Producer"], false),
+        (Later.T($"Template"), ["Template"], false),
+        (Later.T($"Preview picture"), ["Thumbnail", "Thumb"], false),
+        (Later.T($"Earlier saved versions"), ["EarlierVersions"], false),
+        (Later.T($"Leftovers of deleted content"), ["Leftovers"], false),
+        (Later.T($"Data of single programs"), ["PieceInfo"], false),
+        (Later.T($"Page or element modified"), ["LastModified", "M"], true),
+        (Later.T($"Unreadable metadata (XMP)"), ["XMP"], false),
+        (Later.T($"Company ID (Microsoft 365)"), ["clbl:siteId"], false),
+        (Later.T($"Sensitivity label ID"), ["clbl:id"], false),
+        (Later.T($"Files in the DOCX modified"), ["zip:modified"], true),
+        (Later.T($"Comment in the DOCX"), ["zip:comment"], false),
     ];
 
     private static readonly Dictionary<string, int> Places = Known
@@ -50,50 +50,50 @@ public static class DocumentFields
         => [.. info.Values.Select(value => (Value: value, Place: Place(info.Type, value.Name)))
             .OrderBy(v => v.Place ?? int.MaxValue)
             .Select(v => v.Place is { } place
-                ? new DocumentField(Known[place].Title, Text(v.Value.Value, Known[place].IsDate), true)
-                : new DocumentField(v.Value.Name, Text(v.Value.Value, false), false))
+                ? new DocumentField(Known[place].Title.ToString(), Shown(v.Value.Value, Known[place].IsDate), true)
+                : new DocumentField(v.Value.Name, Shown(v.Value.Value, false), false))
             .Distinct()];
 
     private static int? Place(string type, string name)
         => Places.TryGetValue($"{type}/{name}", out var place) || Places.TryGetValue(name, out place) ? place : null;
 
-    private static string Text(string value, bool isDate) => value.Length == 0 ? "vorhanden" : isDate ? DocumentDate.Text(value) : value;
+    private static string Shown(string value, bool isDate) => value.Length == 0 ? T($"present") : isDate ? DocumentDate.Text(value) : value;
 
     /// <summary>"3 Kommentare, 1 Änderung"</summary>
     public static string Remaining(IEnumerable<DocumentRest> rest)
         => string.Join(", ", rest.Select(r => (r.Kind, r.Count == 1) switch
         {
-            ("comments", true) => "1 Kommentar",
-            ("comments", _) => $"{r.Count} Kommentare",
-            ("changes", true) => "1 Änderung",
-            ("changes", _) => $"{r.Count} Änderungen",
-            ("people", true) => "1 Eintrag im Personenverzeichnis",
-            ("people", _) => $"{r.Count} Einträge im Personenverzeichnis",
-            ("annotations", true) => "1 Anmerkung",
-            ("annotations", _) => $"{r.Count} Anmerkungen",
-            ("attachments", true) => "1 Anhang",
-            ("attachments", _) => $"{r.Count} Anhänge",
-            ("signatures", true) => "1 Unterschrift",
-            ("signatures", _) => $"{r.Count} Unterschriften",
-            ("variables", true) => "1 Dokumentvariable",
-            ("variables", _) => $"{r.Count} Dokumentvariablen",
-            ("templates", true) => "1 Pfad zur Vorlage",
-            ("templates", _) => $"{r.Count} Pfade zu Vorlagen",
-            ("customData", true) => "1 Zusatzdatei (customXml)",
-            ("customData", _) => $"{r.Count} Zusatzdateien (customXml)",
-            ("paths", true) => "1 Pfad zu einer anderen Datei",
-            ("paths", _) => $"{r.Count} Pfade zu anderen Dateien",
-            ("mailMerge", true) => "1 Datenquelle für Serienbriefe",
-            ("mailMerge", _) => $"{r.Count} Datenquellen für Serienbriefe",
-            ("editors", true) => "1 Bearbeitungsrecht",
-            ("editors", _) => $"{r.Count} Bearbeitungsrechte",
-            ("tasks", true) => "1 Aufgabe",
-            ("tasks", _) => $"{r.Count} Aufgaben",
-            ("printers", true) => "1 Druckereinstellung",
-            ("printers", _) => $"{r.Count} Druckereinstellungen",
+            ("comments", true) => T($"1 comment"),
+            ("comments", _) => T($"{r.Count} comments"),
+            ("changes", true) => T($"1 change"),
+            ("changes", _) => T($"{r.Count} changes"),
+            ("people", true) => T($"1 entry in the list of people"),
+            ("people", _) => T($"{r.Count} entries in the list of people"),
+            ("annotations", true) => T($"1 annotation"),
+            ("annotations", _) => T($"{r.Count} annotations"),
+            ("attachments", true) => T($"1 attachment"),
+            ("attachments", _) => T($"{r.Count} attachments"),
+            ("signatures", true) => T($"1 signature"),
+            ("signatures", _) => T($"{r.Count} signatures"),
+            ("variables", true) => T($"1 document variable"),
+            ("variables", _) => T($"{r.Count} document variables"),
+            ("templates", true) => T($"1 path to the template"),
+            ("templates", _) => T($"{r.Count} paths to templates"),
+            ("customData", true) => T($"1 additional file (customXml)"),
+            ("customData", _) => T($"{r.Count} additional files (customXml)"),
+            ("paths", true) => T($"1 path to another file"),
+            ("paths", _) => T($"{r.Count} paths to other files"),
+            ("mailMerge", true) => T($"1 data source for mail merge"),
+            ("mailMerge", _) => T($"{r.Count} data sources for mail merge"),
+            ("editors", true) => T($"1 editing permission"),
+            ("editors", _) => T($"{r.Count} editing permissions"),
+            ("tasks", true) => T($"1 task"),
+            ("tasks", _) => T($"{r.Count} tasks"),
+            ("printers", true) => T($"1 printer setting"),
+            ("printers", _) => T($"{r.Count} printer settings"),
             // Gefundene Namen, wo die Toolbox nichts entfernt, und Teile, die sie nicht kennt.
-            ("other", true) => "1 weitere Stelle",
-            ("other", _) => $"{r.Count} weitere Stellen",
+            ("other", true) => T($"1 other place"),
+            ("other", _) => T($"{r.Count} other places"),
             _ => $"{r.Count} × {r.Kind}",
         }));
 }

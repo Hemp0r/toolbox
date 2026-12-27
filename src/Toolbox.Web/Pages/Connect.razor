@@ -5,27 +5,27 @@
 @inject Session Session
 @inject ToolboxClient Toolbox
 
-<PageTitle>Desktop-App verbinden – Toolbox</PageTitle>
+<PageTitle>@T($"Connect desktop app") – Toolbox</PageTitle>
 <section class="neu">
     @if (_port is null)
     {
-        <h1>Dieser Link ist unvollständig</h1>
-        <p class="nebentext einleitung">Klicke in der Desktop-App noch einmal auf „Im Browser anmelden“.</p>
+        <h1>@T($"This link is incomplete")</h1>
+        <p class="nebentext einleitung">@T($"Click “Sign in with browser” in the desktop app again.")</p>
     }
     else
     {
-        <h1 class="umbrechen">Desktop-App auf <bdi>@_name</bdi> verbinden?</h1>
+        <h1 class="umbrechen">@Rich($"Connect the desktop app on {Bdi(_name)}?")</h1>
         @if (_sent)
         {
-            <p class="nebentext einleitung" role="status">Weiter in der Desktop-App …</p>
+            <p class="nebentext einleitung" role="status">@T($"Continue in the desktop app …")</p>
         }
         else
         {
-            <p class="einleitung"><strong>Bestätige nur, wenn du das gerade eben in der Desktop-App auf diesem Rechner gestartet hast.</strong></p>
-            <p class="nebentext einleitung">Die App kann dann 90 Tage lang deine Snippets lesen, anlegen und löschen. Unter „Tokens“ kannst du das jederzeit widerrufen.</p>
+            <p class="einleitung"><strong>@T($"Only confirm if you just started this in the desktop app on this computer.")</strong></p>
+            <p class="nebentext einleitung">@T($"The app can then read, create and delete your snippets for 90 days. You can revoke this at any time under “Tokens”.")</p>
             <div class="knoepfe">
-                <button type="button" class="knopf" disabled="@_busy" @onclick="ConnectAsync">Verbinden</button>
-                <a class="knopf-rand" href="">Abbrechen</a>
+                <button type="button" class="knopf" disabled="@_busy" @onclick="ConnectAsync">@T($"Connect")</button>
+                <a class="knopf-rand" href="">@T($"Cancel")</a>
             </div>
             @if (_error is not null)
             {

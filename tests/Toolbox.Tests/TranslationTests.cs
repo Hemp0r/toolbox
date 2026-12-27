@@ -84,7 +84,7 @@ public partial class TranslationTests
             yield return (Place(file, code, match.Index), Format(text.DescendantNodesAndSelf().OfType<InterpolatedStringExpressionSyntax>().First()));
         }
         foreach (Match match in Markup().Matches(code))
-            yield return (Place(file, code, match.Index), match.Groups[1].Value);
+            yield return (Place(file, code, match.Index), match.Groups["text"].Value);
     }
 
     private static string Format(InterpolatedStringExpressionSyntax text)
@@ -103,7 +103,7 @@ public partial class TranslationTests
                 .Where(token => token.Kind() is SyntaxKind.StringLiteralToken or SyntaxKind.InterpolatedStringTextToken
                     or SyntaxKind.SingleLineRawStringLiteralToken or SyntaxKind.MultiLineRawStringLiteralToken)
                 .Select(token => (Place(file, code, token.SpanStart), token.ValueText));
-        // In Razor und XAML ist alles Text, was kein Kommentar ist.
+        // In Razor und XAML ist alles Text, was kein Kommentar und keine CSS-Klasse ist.
         return Comment().Replace(code, match => new string('\n', match.Value.Count(c => c == '\n'))).Split('\n').Index()
             .Where(line => !line.Item.TrimStart().StartsWith("//", StringComparison.Ordinal))
             .Select(line => ($"{Path.GetFileName(file)}:{line.Index + 1}", line.Item));
@@ -122,7 +122,7 @@ public partial class TranslationTests
         return folder;
     }
 
-    [GeneratedRegex(@"(?<![\w.])(T|Text\.Of)\(\$""")]
+    [GeneratedRegex(@"(?<![\w.])((?:Later\.)?T|Text\.Of|Rich)\(\$""")]
     private static partial Regex Call();
 
     [GeneratedRegex("^    '([^']+)': '([^']+)',", RegexOptions.Multiline)]
@@ -131,16 +131,16 @@ public partial class TranslationTests
     [GeneratedRegex(@"\bt\('([^']+)'|data-t>([^<]+)<|(?:placeholder|aria-label)=""([^""]+)""")]
     private static partial Regex PageText();
 
-    [GeneratedRegex(@"\{l:T '([^']*)'\}")]
+    [GeneratedRegex(@"\{l:T '(?<text>[^']*)'\}|^@attribute \[ToolPage\(""\w*"", ""(?<text>[^""]*)""", RegexOptions.Multiline)]
     private static partial Regex Markup();
 
     [GeneratedRegex(@"\{(\d+)")]
     private static partial Regex Placeholder();
 
-    [GeneratedRegex(@"@\*.*?\*@|<!--.*?-->|/\*.*?\*/", RegexOptions.Singleline)]
+    [GeneratedRegex(@"@\*.*?\*@|\bclass=""[^""]*""|<!--.*?-->|/\*.*?\*/", RegexOptions.Singleline)]
     private static partial Regex Comment();
 
-    // "Dateien:" ist der Name einer Einstellung, und „… steht in der Zeichentabelle für PDF.
-    [GeneratedRegex(@"[äöüÄÖÜß]|„(?!…)|\b(der|die|das|den|dem|ist|sind|nicht|kein|keine|und|oder|ein|eine|einen|mit|von|zum|zur|auf|aus|beim|nur|noch|schon|gibt|sich|wird|wurde|werden|ohne|nach|Datei|Dateien(?!:)|Modul|Seite|Seiten|Fehler|fehlt|bitte|Bitte|wie|dass|wenn|dein|deine|abgebrochen|fertig|unbekannt|niemand|alle|heute|gestern)\b")]
+    // "Dateien:" ist der Name einer Einstellung, "Datei))" steht in einem Muster für Meldungen des Servers, und „… steht in der Zeichentabelle für PDF.
+    [GeneratedRegex(@"[äöüÄÖÜß]|„(?!…)|\b(der|die|das|den|dem|ist|sind|nicht|kein|keine|und|oder|ein|eine|einen|mit|von|zum|zur|auf|aus|beim|nur|noch|schon|gibt|sich|wird|wurde|werden|ohne|nach|Datei(?!\)\) )|Dateien(?!:)|Modul|Seite|Seiten|Fehler|fehlt|bitte|Bitte|wie|dass|wenn|dein|deine|abgebrochen|fertig|unbekannt|niemand|alle|heute|gestern)\b")]
     private static partial Regex German();
 }

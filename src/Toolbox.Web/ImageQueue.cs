@@ -109,7 +109,7 @@ public class ImageQueue(IJSRuntime js) : IPageState
             });
         }
         Error = files.Length > free
-            ? $"Mehr als {MaxImages} Bilder gehen nicht auf einmal. {files.Length - free} sind nicht dabei."
+            ? T($"More than {MaxImages} pictures at once are not possible. {files.Length - free} are left out.")
             : null;
         Changed?.Invoke();
         foreach (var file in files.Skip(free))
@@ -178,20 +178,20 @@ public class ImageQueue(IJSRuntime js) : IPageState
         var saved = false;
         try
         {
-            saved = await js.InvokeAsync<bool>("toolbox.images.zip", entries, "bilder.zip");
+            saved = await js.InvokeAsync<bool>("toolbox.images.zip", entries, T($"pictures.zip"));
             if (!saved)
-                Error = "Zusammen sind die Bilder zu groß für ein ZIP. Lade sie einzeln herunter.";
+                Error = T($"Together the pictures are too large for a ZIP. Download them one by one.");
         }
         catch (JSException)
         {
-            Error = "Das ZIP ließ sich nicht erstellen. Lade die Bilder einzeln herunter.";
+            Error = T($"The ZIP could not be created. Download the pictures one by one.");
         }
         Changed?.Invoke();
     }
 
-    /// <summary>Größen wie in Finder und Explorer mit Komma, unabhängig von der Sprache des Browsers.</summary>
+    /// <summary>Größen wie in Finder und Explorer, immer in MB.</summary>
     public static string Megabytes(long bytes)
-        => (Math.Max(bytes, 50_000) / 1_000_000d).ToString("0.0", CultureInfo.InvariantCulture).Replace('.', ',') + " MB";
+        => (Math.Max(bytes, 50_000) / 1_000_000d).ToString("0.0", CultureInfo.CurrentCulture) + " MB";
 
     private static bool IsOpen(ImageItem item)
         => item.State == ImageState.Ready || item is { State: ImageState.Failed, CanRetry: true };

@@ -1,21 +1,21 @@
 @page "/bilder/groesse"
-@attribute [ToolPage("bilder", "Größe", 1)]
+@attribute [ToolPage("bilder", "Size", 1)]
 @inject ResizeQueue Queue
 
-<PageTitle>Bildgröße – Toolbox</PageTitle>
-<ImageBatch Queue="Queue" Title="Bildgröße ändern">
+<PageTitle>@T($"Picture size") – Toolbox</PageTitle>
+<ImageBatch Queue="Queue" Title="@T($"Resize pictures")">
     <Settings>
         <div class="felder">
-            <label class="feld">Breite in Pixel<input type="text" inputmode="numeric" placeholder="z. B. 1920" autocomplete="off" disabled="@Queue.Running" value="@Queue.Width" @oninput="e => Queue.SetWidthAsync((string)e.Value!)" /></label>
-            <label class="feld">Höhe in Pixel<input type="text" inputmode="numeric" placeholder="z. B. 1080" autocomplete="off" disabled="@Queue.Running" value="@Queue.Height" @oninput="e => Queue.SetHeightAsync((string)e.Value!)" /></label>
+            <label class="feld">@T($"Width in pixels")<input type="text" inputmode="numeric" placeholder="@T($"e.g. 1920")" autocomplete="off" disabled="@Queue.Running" value="@Queue.Width" @oninput="e => Queue.SetWidthAsync((string)e.Value!)" /></label>
+            <label class="feld">@T($"Height in pixels")<input type="text" inputmode="numeric" placeholder="@T($"e.g. 1080")" autocomplete="off" disabled="@Queue.Running" value="@Queue.Height" @oninput="e => Queue.SetHeightAsync((string)e.Value!)" /></label>
         </div>
         <fieldset class="auswahl" disabled="@Queue.Running">
-            <legend>Anpassen</legend>
-            <label><input type="radio" name="anpassen" aria-describedby="anpassen" checked="@(Queue.Fit == "inside")" @onchange="@(() => Queue.SetFitAsync("inside"))" />Einpassen</label>
-            <label><input type="radio" name="anpassen" aria-describedby="anpassen" checked="@(Queue.Fit == "cover")" @onchange="@(() => Queue.SetFitAsync("cover"))" />Zuschneiden</label>
+            <legend>@T($"Fit")</legend>
+            <label><input type="radio" name="anpassen" aria-describedby="anpassen" checked="@(Queue.Fit == "inside")" @onchange="@(() => Queue.SetFitAsync("inside"))" />@T($"Fit inside")</label>
+            <label><input type="radio" name="anpassen" aria-describedby="anpassen" checked="@(Queue.Fit == "cover")" @onchange="@(() => Queue.SetFitAsync("cover"))" />@T($"Crop")</label>
             <span class="nebentext erklaerung" id="anpassen">@(Queue.Fit == "inside"
-                ? "Das ganze Bild bleibt, eine der beiden Angaben genügt. Vergrößert wird nie."
-                : "Füllt Breite und Höhe aus und schneidet ringsum ab, was übersteht. Vergrößert wird nie.")</span>
+                ? T($"The whole picture stays; one of the two values is enough. Pictures are never enlarged.")
+                : T($"Fills the width and height and cuts off what sticks out. Pictures are never enlarged."))</span>
         </fieldset>
     </Settings>
 </ImageBatch>

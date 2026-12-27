@@ -12,14 +12,14 @@
 else if (_file is { } file)
 {
     <div class="zeile-text">
-        <span><bdi>@file.Name</bdi>: @(_sent < file.Size ? $"{FileSize.Text(_sent)} von {FileSize.Text(file.Size)}" : "wird geprüft …")</span>
-        <progress max="@file.Size" value="@_sent" aria-label="Fortschritt"></progress>
+        <span>@(_sent < file.Size ? Rich($"{Bdi(file.Name)}: {FileSize.Text(_sent)} of {FileSize.Text(file.Size)}") : Rich($"{Bdi(file.Name)}: being checked …"))</span>
+        <progress max="@file.Size" value="@_sent" aria-label="@T($"Progress")"></progress>
     </div>
-    <button type="button" class="knopf-rand" @onclick="DiscardAsync">Abbrechen</button>
+    <button type="button" class="knopf-rand" @onclick="DiscardAsync">@T($"Cancel")</button>
 }
 @* Bleibt auch während des Uploads stehen, denn daraus liest der Browser die Datei. *@
 <div hidden="@(_file is not null || _checked is not null)">
-    <label class="knopf-rand datei">Paket hochladen<InputFile @key="_choice" class="nur-vorleser" accept=".zip" OnChange="e => UploadAsync(e.File)" /></label>
+    <label class="knopf-rand datei">@T($"Upload package")<InputFile @key="_choice" class="nur-vorleser" accept=".zip" OnChange="e => UploadAsync(e.File)" /></label>
 </div>
 @if (_error is not null)
 {
@@ -79,7 +79,7 @@ else if (_file is { } file)
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
-            _error = "Die Datei lässt sich nicht lesen. Wurde sie inzwischen geändert?";
+            _error = T($"The file cannot be read. Has it changed in the meantime?");
         }
         _file = null;
         _choice++;
@@ -101,7 +101,7 @@ else if (_file is { } file)
                     return Toolbox.UploadPackagePartAsync(upload.Id, _sent, part, ct);
                 }, ct, () => upload.PartBytes = Math.Max(MinPartBytes, upload.PartBytes / 2));
                 if (next < start || next > end)
-                    throw new ToolboxException(ToolboxError.Rejected, "Der Upload passt nicht mehr zu dieser Datei. Fang noch einmal an.");
+                    throw new ToolboxException(ToolboxError.Rejected, T($"The upload no longer matches this file. Start again."));
                 _sent = next;
                 StateHasChanged();
             }

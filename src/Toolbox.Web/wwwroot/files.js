@@ -56,6 +56,7 @@
                 resolve({ status: request.status, detail });
             };
             request.open('PUT', url);
+            request.setRequestHeader('Accept-Language', toolbox.language);
             request.setRequestHeader('Content-Type', 'application/octet-stream');
             request.send(part);
         }).finally(() => { running = null; });

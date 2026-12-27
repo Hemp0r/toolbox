@@ -29,12 +29,12 @@ public sealed class ResizeQueue : ImageQueue
         {
             var (width, height) = (Width.Trim(), Height.Trim());
             if (Fit == "cover" && (width.Length == 0 || height.Length == 0))
-                return "Zum Zuschneiden braucht es Breite und Höhe.";
+                return T($"Cropping needs a width and a height.");
             if (width.Length == 0 && height.Length == 0)
-                return "Gib Breite oder Höhe an.";
+                return T($"Enter a width or a height.");
             return IsSide(width) && IsSide(height)
                 ? null
-                : "Breite und Höhe müssen zwischen 1 und 50.000 Pixel liegen.";
+                : T($"Width and height must be between 1 and 50,000 pixels.");
         }
     }
 

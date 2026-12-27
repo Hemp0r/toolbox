@@ -1,5 +1,5 @@
 @* Was dieser Server bei installierten Modulen absperren kann. *@
-<p class="nebentext">Schutz: Dateien @Text(Value.Files) · Netz @Text(Value.Network) · Signale @Text(Value.Signals)</p>
+<p class="nebentext">@T($"Protection: files {Text(Value.Files)} · network {Text(Value.Network)} · signals {Text(Value.Signals)}")</p>
 @if (!Value.Files)
 {
     <p class="nebentext">@ModuleTexts.Unprotected</p>
@@ -9,5 +9,5 @@
     [Parameter, EditorRequired]
     public required ModuleProtection Value { get; set; }
 
-    private static string Text(bool works) => works ? "ja" : "nein";
+    private static string Text(bool works) => works ? T($"yes") : T($"no");
 }

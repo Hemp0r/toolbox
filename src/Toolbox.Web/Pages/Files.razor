@@ -1,5 +1,5 @@
 @page "/dateien"
-@attribute [ToolPage("dateien", "Ablegen")]
+@attribute [ToolPage("dateien", "Store")]
 @implements IAsyncDisposable
 @inject BrowserPage Browser
 @inject Session Session
@@ -7,7 +7,7 @@
 @inject ToolboxClient Toolbox
 @inject UploadQueue Uploads
 
-<PageTitle>Dateien – Toolbox</PageTitle>
+<PageTitle>@T($"Files") – Toolbox</PageTitle>
 @if (_inactive)
 {
     <ModuleHint Id="dateien" Module="_module" />
@@ -15,11 +15,11 @@
 else
 {
     <section class="neu">
-        <h1>Dateien ablegen</h1>
+        <h1>@T($"Store files")</h1>
         <div class="ablage" @ref="_zone">
-            <button type="button" class="knopf" aria-describedby="erlaubt" @ref="_pick">Dateien auswählen</button>
+            <button type="button" class="knopf" aria-describedby="erlaubt" @ref="_pick">@T($"Choose files")</button>
             <input type="file" multiple hidden @ref="_input" />
-            <span class="nebentext" id="erlaubt">oder hierher ziehen.@(Limits())</span>
+            <span class="nebentext" id="erlaubt">@T($"or drag them here.")@(Limits())</span>
         </div>
         @if (_attachError is not null)
         {
@@ -28,7 +28,7 @@ else
     </section>
     @if (Uploads.Items.Count > 0)
     {
-        <section class="kasten" aria-label="Uploads">
+        <section class="kasten" aria-label="@T($"Uploads")">
             <ul>
                 @foreach (var item in Uploads.Items)
                 {
@@ -45,9 +45,9 @@ else
                             <div class="zeile-knoepfe">
                                 @if (item.State == UploadState.Failed)
                                 {
-                                    <button type="button" class="knopf-rand" aria-describedby="@($"upload-{item.Id}")" @onclick="() => Uploads.RetryAsync(item)">Erneut versuchen</button>
+                                    <button type="button" class="knopf-rand" aria-describedby="@($"upload-{item.Id}")" @onclick="() => Uploads.RetryAsync(item)">@T($"Retry")</button>
                                 }
-                                <button type="button" class="knopf-rand" aria-describedby="@($"upload-{item.Id}")" @onclick="() => CancelAsync(item)">@(item.State == UploadState.Failed ? "Entfernen" : "Abbrechen")</button>
+                                <button type="button" class="knopf-rand" aria-describedby="@($"upload-{item.Id}")" @onclick="() => CancelAsync(item)">@(item.State == UploadState.Failed ? T($"Remove") : T($"Cancel"))</button>
                             </div>
                         </div>
                     </li>
@@ -55,7 +55,7 @@ else
             </ul>
         </section>
     }
-    <section class="kasten" aria-label="Abgelegte Dateien" tabindex="-1" @ref="_list">
+    <section class="kasten" aria-label="@T($"Stored files")" tabindex="-1" @ref="_list">
         @if (_error is not null)
         {
             <p class="fehler" role="alert">@_error</p>
@@ -64,12 +64,12 @@ else
         {
             if (_error is null)
             {
-                <p class="laden">Wird geladen …</p>
+                <p class="laden">@T($"Loading …")</p>
             }
         }
         else if (_files.Items.Count == 0)
         {
-            <p class="leer">Noch keine Dateien.</p>
+            <p class="leer">@T($"No files yet.")</p>
         }
         else
         {
@@ -84,8 +84,8 @@ else
                             </div>
                             <div class="zeile-knoepfe">
                                 @* Mit "download" überlässt der Router den Link dem Browser. *@
-                                <a class="knopf-rand" href="@($"api/dateien/{file.Id}/content")" download="@file.Name" aria-describedby="@($"datei-{file.Id}")">Herunterladen</a>
-                                <ConfirmButton Label="Löschen" Question="Wirklich löschen?" DescribedBy="@($"datei-{file.Id}")" OnConfirm="() => DeleteAsync(file.Id)" />
+                                <a class="knopf-rand" href="@($"api/dateien/{file.Id}/content")" download="@file.Name" aria-describedby="@($"datei-{file.Id}")">@T($"Download")</a>
+                                <ConfirmButton Label="@T($"Delete")" Question="@T($"Really delete?")" DescribedBy="@($"datei-{file.Id}")" OnConfirm="() => DeleteAsync(file.Id)" />
                             </div>
                         </div>
                     </li>
@@ -138,7 +138,7 @@ else
         await Browser.WatchAsync(_self);
         if (!await Uploads.AttachAsync(_zone, _input, _pick))
         {
-            _attachError = "Der Browser hat das nicht erlaubt.";
+            _attachError = T($"The browser did not allow this.");
             StateHasChanged();
         }
     }
@@ -184,7 +184,7 @@ else
 
     private void OnCompleted(UploadItem item)
     {
-        Session.Announce($"{item.Name} hochgeladen");
+        Session.Announce(T($"{item.Name} uploaded"));
         _ = ReloadAsync();
     }
 
@@ -208,7 +208,7 @@ else
                 // Abgelaufen oder anderswo gelöscht: weg ist weg.
             }
             await LoadAsync();
-            Session.Announce("Gelöscht");
+            Session.Announce(T($"Deleted"));
             await _list.FocusAsync(preventScroll: true);
         });
     }
@@ -217,8 +217,9 @@ else
 
     private string Limits() => _files is null
         ? ""
-        : $" Bis {Limit(_files.MaxFileBytes)} je Datei, nach {(_files.Days == 1 ? "einem Tag" : $"{_files.Days} Tagen")} gelöscht. "
-            + $"Belegt: {FileSize.Text(_files.UsedBytes)} von {Limit(_files.MaxUserBytes)}.";
+        : " " + (_files.Days == 1
+            ? T($"Up to {Limit(_files.MaxFileBytes)} per file, deleted after one day. Used: {FileSize.Text(_files.UsedBytes)} of {Limit(_files.MaxUserBytes)}.")
+            : T($"Up to {Limit(_files.MaxFileBytes)} per file, deleted after {_files.Days} days. Used: {FileSize.Text(_files.UsedBytes)} of {Limit(_files.MaxUserBytes)}."));
 
     // Die Grenzen zählen in 1024er-Schritten; "1,1 GB" sähe aus wie ein Fehler.
     private static string Limit(long bytes)
@@ -227,16 +228,16 @@ else
     private string Describe(StoredFile file)
     {
         var now = Time.GetLocalNow();
-        var left = RelativeTime.Left(file.ExpiresAt, now, "Tage");
+        var left = RelativeTime.Left(file.ExpiresAt, now);
         return $"{FileSize.Text(file.Size)}, {RelativeTime.Ago(file.CreatedAt, now)}, "
-            + (left is null ? "abgelaufen" : $"noch {left}");
+            + (left is null ? T($"expired") : T($"{left} left"));
     }
 
     private static string Describe(UploadItem item) => item.State switch
     {
-        UploadState.Waiting => $"{FileSize.Text(item.Size)}, wartet",
+        UploadState.Waiting => T($"{FileSize.Text(item.Size)}, waiting"),
         UploadState.Failed => item.Error!,
-        _ => $"{FileSize.Text(item.Sent)} von {FileSize.Text(item.Size)}, {Percent(item)} %",
+        _ => T($"{FileSize.Text(item.Sent)} of {FileSize.Text(item.Size)}, {Percent(item)}%"),
     };
 
     private static long Percent(UploadItem item) => item.Size == 0 ? 100 : item.Sent * 100 / item.Size;

@@ -1,15 +1,15 @@
 @page "/generatoren"
-@attribute [ToolPage("generatoren", "QR-Code")]
+@attribute [ToolPage("generatoren", "QR code")]
 @using System.Text
 @using Net.Codecrete.QrCodeGenerator
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
-<PageTitle>QR-Code – Toolbox</PageTitle>
+<PageTitle>@T($"QR code") – Toolbox</PageTitle>
 <section class="neu">
-    <h1>QR-Code</h1>
+    <h1>@T($"QR code")</h1>
     <fieldset class="auswahl">
-        <legend>Inhalt</legend>
+        <legend>@T($"Content")</legend>
         @foreach (var (value, title) in Kinds)
         {
             <label><input type="radio" name="inhalt" checked="@(_kind == value)" @onchange="() => Choose(value)" />@title</label>
@@ -22,39 +22,39 @@
         @switch (_kind)
         {
             case Kind.Address:
-                <label class="feld">Adresse<input type="text" inputmode="url" placeholder="toolbox.example.com" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_address" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">@T($"Address")<input type="text" inputmode="url" placeholder="toolbox.example.com" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_address" @bind:event="oninput" @bind:after="Update" /></label>
                 break;
             case Kind.Wifi:
-                <label class="feld">Name des WLANs<input type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_network" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">@T($"Name of the Wi-Fi")<input type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_network" @bind:event="oninput" @bind:after="Update" /></label>
                 @if (!_open)
                 {
-                    <label class="feld">Passwort<input type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_password" @bind:event="oninput" @bind:after="Update" /></label>
+                    <label class="feld">@T($"Password")<input type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_password" @bind:event="oninput" @bind:after="Update" /></label>
                 }
                 <fieldset class="auswahl">
-                    <legend>Verschlüsselung</legend>
+                    <legend>@T($"Encryption")</legend>
                     <label><input type="radio" name="schutz" checked="@(!_open)" @onchange="() => SetOpen(false)" />WPA</label>
-                    <label><input type="radio" name="schutz" checked="@_open" @onchange="() => SetOpen(true)" />Keine</label>
+                    <label><input type="radio" name="schutz" checked="@_open" @onchange="() => SetOpen(true)" />@T($"None")</label>
                 </fieldset>
                 <fieldset class="auswahl">
-                    <legend class="nur-vorleser">Sichtbarkeit</legend>
-                    <label><input type="checkbox" @bind="_hidden" @bind:after="Update" />Das WLAN ist versteckt</label>
+                    <legend class="nur-vorleser">@T($"Visibility")</legend>
+                    <label><input type="checkbox" @bind="_hidden" @bind:after="Update" />@T($"The Wi-Fi is hidden")</label>
                 </fieldset>
                 break;
             case Kind.Contact:
                 <label class="feld">Name<input type="text" autocomplete="off" autocorrect="off" spellcheck="false" @bind="_name" @bind:event="oninput" @bind:after="Update" /></label>
-                <label class="feld">Telefon<input type="tel" autocomplete="off" autocorrect="off" spellcheck="false" @bind="_phone" @bind:event="oninput" @bind:after="Update" /></label>
-                <label class="feld">E-Mail<input type="text" inputmode="email" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_email" @bind:event="oninput" @bind:after="Update" /></label>
-                <label class="feld">Firma<input type="text" autocomplete="off" autocorrect="off" spellcheck="false" @bind="_company" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">@T($"Phone")<input type="tel" autocomplete="off" autocorrect="off" spellcheck="false" @bind="_phone" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">@T($"Email")<input type="text" inputmode="email" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" @bind="_email" @bind:event="oninput" @bind:after="Update" /></label>
+                <label class="feld">@T($"Company")<input type="text" autocomplete="off" autocorrect="off" spellcheck="false" @bind="_company" @bind:event="oninput" @bind:after="Update" /></label>
                 break;
             default:
-                <label class="feld">Text<textarea rows="4" autocomplete="off" spellcheck="false" @bind="_text" @bind:event="oninput" @bind:after="Update"></textarea></label>
+                <label class="feld">@T($"Text")<textarea rows="4" autocomplete="off" spellcheck="false" @bind="_text" @bind:event="oninput" @bind:after="Update"></textarea></label>
                 break;
         }
     </div>
     @if (_code is not null)
     {
         var width = _code.Size + 2 * Border;
-        <svg class="code" role="img" aria-label="Vorschau des QR-Codes" viewBox="0 0 @width @width">
+        <svg class="code" role="img" aria-label="@T($"Preview of the QR code")" viewBox="0 0 @width @width">
             <rect width="@width" height="@width" fill="#FFFFFF" />
             <path d="@_code.ToGraphicsPath(Border)" fill="#000000" />
         </svg>
@@ -69,12 +69,12 @@
         <p class="fehler" role="alert">@_error</p>
     }
     <div class="neu-fuss">
-        <span class="nebentext">Entsteht im Browser, nichts wird übertragen.</span>
+        <span class="nebentext">@T($"Created in the browser, nothing is transmitted.")</span>
         @if (_code is not null)
         {
             <div class="knoepfe">
-                <button type="button" class="knopf-rand" @onclick="SaveSvgAsync">Als SVG speichern</button>
-                <button type="button" class="knopf" @onclick="SavePngAsync">Als PNG speichern</button>
+                <button type="button" class="knopf-rand" @onclick="SaveSvgAsync">@T($"Save as SVG")</button>
+                <button type="button" class="knopf" @onclick="SavePngAsync">@T($"Save as PNG")</button>
             </div>
         }
     </div>
@@ -83,8 +83,8 @@
 @code {
     private enum Kind { Address, Wifi, Contact, Text }
 
-    private static readonly (Kind Value, string Title)[] Kinds =
-        [(Kind.Address, "Adresse"), (Kind.Wifi, "WLAN"), (Kind.Contact, "Kontakt"), (Kind.Text, "Text")];
+    private static (Kind Value, string Title)[] Kinds =>
+        [(Kind.Address, T($"Address")), (Kind.Wifi, T($"Wi-Fi")), (Kind.Contact, T($"Contact")), (Kind.Text, T($"Text"))];
 
     // So viele leere Felder verlangt die Norm ringsum, sonst finden manche Kameras den Code nicht.
     private const int Border = 4;
@@ -157,17 +157,17 @@
         }
         catch (DataTooLongException)
         {
-            _error = "Das ist zu viel für einen QR-Code. Kürze den Text.";
+            _error = T($"This is too much for a QR code. Shorten the text.");
         }
     }
 
     private string? Missing() => _kind switch
     {
-        Kind.Address => string.IsNullOrWhiteSpace(_address) ? "Gib eine Adresse ein." : null,
-        Kind.Wifi when _network.Length == 0 => "Gib den Namen des WLANs ein.",
-        Kind.Wifi => !_open && _password.Length == 0 ? "Gib das Passwort ein. Hat das WLAN keins, wähle „Keine“." : null,
-        Kind.Contact => string.IsNullOrWhiteSpace(_name) ? "Gib einen Namen ein." : null,
-        _ => string.IsNullOrWhiteSpace(_text) ? "Gib einen Text ein." : null,
+        Kind.Address => string.IsNullOrWhiteSpace(_address) ? T($"Enter an address.") : null,
+        Kind.Wifi when _network.Length == 0 => T($"Enter the name of the Wi-Fi."),
+        Kind.Wifi => !_open && _password.Length == 0 ? T($"Enter the password. If the Wi-Fi has none, choose “None”.") : null,
+        Kind.Contact => string.IsNullOrWhiteSpace(_name) ? T($"Enter a name.") : null,
+        _ => string.IsNullOrWhiteSpace(_text) ? T($"Enter a text.") : null,
     };
 
     /// <summary>Was in den Code kommt und was darunter steht. Das Passwort gehört nur in den Code.</summary>
@@ -180,7 +180,13 @@
                 return (address, address);
             case Kind.Wifi:
                 return (QrContent.Wifi(_network, _open ? null : _password, _hidden),
-                    $"WLAN „{_network}“ {(_open ? "ohne" : "mit")} Passwort{(_hidden ? ", versteckt" : "")}");
+                    (_open, _hidden) switch
+                    {
+                        (true, true) => T($"Wi-Fi “{_network}” without a password, hidden"),
+                        (true, false) => T($"Wi-Fi “{_network}” without a password"),
+                        (false, true) => T($"Wi-Fi “{_network}” with a password, hidden"),
+                        (false, false) => T($"Wi-Fi “{_network}” with a password"),
+                    });
             case Kind.Contact:
                 return (QrContent.Contact(_name, _phone, _email, _company),
                     string.Join(", ", new[] { _name, _phone, _email, _company }
@@ -205,12 +211,12 @@
         try
         {
             if (_module is null)
-                throw new JSException("Das Skript der Seite fehlt.");
+                throw new JSException("The script of the page is missing.");
             await _module.InvokeVoidAsync("save", bytes, type, name);
         }
         catch (JSException)
         {
-            _error = "Das Speichern hat nicht geklappt. Lade die Seite neu und versuch es noch einmal.";
+            _error = T($"Saving did not work. Reload the page and try again.");
         }
     }
 }

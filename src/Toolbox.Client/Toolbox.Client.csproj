@@ -2,5 +2,6 @@
   <PropertyGroup>
     <!-- Webseite und Desktop-App werden gekürzt ausgeliefert; das hier meldet, was dabei brechen würde. -->
     <IsAotCompatible>true</IsAotCompatible>
+    <TextsClass>Now</TextsClass>
   </PropertyGroup>
 </Project>

@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using Toolbox.Client;
 using Toolbox.Desktop.Services;
-using Toolbox.Web;
 
 namespace Toolbox.Desktop.ViewModels;
 

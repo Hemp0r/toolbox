@@ -3,7 +3,7 @@
 @inject ToolboxClient Toolbox
 
 <div class="paket" role="group" aria-labelledby="@TitleId">
-    <h3 id="@TitleId" tabindex="-1" @ref="_title"><bdi>@Package.Name</bdi> @(IsUpdate ? $"von {Package.Installed} auf {Package.Version} aktualisieren?" : $"{Package.Version} installieren?")</h3>
+    <h3 id="@TitleId" tabindex="-1" @ref="_title">@(IsUpdate ? Rich($"Update {Bdi(Package.Name)} from {Package.Installed} to {Package.Version}?") : Rich($"Install {Bdi(Package.Name)} {Package.Version}?"))</h3>
     <p><bdi>@Package.Description</bdi></p>
     @if (Package.Error is not null)
     {
@@ -12,24 +12,24 @@
     else
     {
         <dl>
-            <dt>@(IsUpdate ? "Neue Rechte" : "Rechte")</dt>
-            <dd>@(Rights.Count == 0 ? "keine" : string.Join(", ", Rights.Select(ModuleTexts.Right)))</dd>
-            <dt>@(IsUpdate ? "Lädt neu nach" : "Lädt nach")</dt>
+            <dt>@(IsUpdate ? T($"New permissions") : T($"Permissions"))</dt>
+            <dd>@(Rights.Count == 0 ? T($"none") : string.Join(", ", Rights.Select(ModuleTexts.Right)))</dd>
+            <dt>@(IsUpdate ? T($"Newly downloads") : T($"Downloads"))</dt>
             <dd>
                 @if (Downloads.Count == 0)
                 {
-                    @:nichts
+                    @T($"nothing")
                 }
                 @foreach (var download in Downloads)
                 {
-                    <div><bdi>@download.Name</bdi> von <bdi>@download.Host</bdi>, @FileSize.Text(download.Size)</div>
+                    <div>@Rich($"{Bdi(download.Name)} from {Bdi(download.Host)}, {FileSize.Text(download.Size)}")</div>
                 }
             </dd>
-            <dt>Herkunft</dt>
+            <dt>@T($"Source")</dt>
             <dd>@Package.Source.Text()</dd>
             @if (Package.Roles.Count > 0 && !IsUpdate)
             {
-                <dt>Rollen</dt>
+                <dt>@T($"Roles")</dt>
                 <dd>
                     @foreach (var role in Package.Roles)
                     {
@@ -44,7 +44,7 @@
         }
         @if (Package.Source == PackageSource.Upload)
         {
-            <p>Installiere nur, wem du vertraust. Der Schutz hilft gegen Fehler, nicht sicher gegen Böswillige.</p>
+            <p>@T($"Only install what you trust. The protection helps against mistakes, but not reliably against malice.")</p>
             @if (!Overview.Protection.Files)
             {
                 <p class="fehler">@ModuleTexts.Unprotected</p>
@@ -52,16 +52,16 @@
         }
     }
     <div class="knoepfe">
-        <button type="button" class="knopf-rand" @onclick="OnCancel">Abbrechen</button>
+        <button type="button" class="knopf-rand" @onclick="OnCancel">@T($"Cancel")</button>
         @if (Package.Error is null)
         {
             if (!IsUpdate && _rules.IsForNobody(Overview))
             {
-                <ConfirmButton Label="Installieren" Question="Dann kann niemand das Modul benutzen." DescribedBy="@TitleId" OnConfirm="ConfirmAsync" />
+                <ConfirmButton Label="@T($"Install")" Question="@T($"Nobody can use the module then.")" DescribedBy="@TitleId" OnConfirm="ConfirmAsync" />
             }
             else
             {
-                <button type="button" class="knopf" disabled="@(_busy || Blocked)" @onclick="ConfirmAsync">@(IsUpdate ? "Aktualisieren" : "Installieren")</button>
+                <button type="button" class="knopf" disabled="@(_busy || Blocked)" @onclick="ConfirmAsync">@(IsUpdate ? T($"Update") : T($"Install"))</button>
             }
         }
     </div>

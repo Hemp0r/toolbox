@@ -17,12 +17,12 @@ else
         <section class="neu">
             <h1>PDF</h1>
             <div class="ablage" @ref="_zone">
-                <button type="button" class="knopf-rand" aria-describedby="erlaubt" disabled="@_running" @ref="_pick">PDFs auswählen</button>
+                <button type="button" class="knopf-rand" aria-describedby="erlaubt" disabled="@_running" @ref="_pick">@T($"Choose PDFs")</button>
                 <input type="file" multiple hidden accept=".pdf,application/pdf" @ref="_input" />
-                <span class="nebentext" id="erlaubt">oder hierher ziehen, bis @MaxFiles Dateien und zusammen 30 MB</span>
+                <span class="nebentext" id="erlaubt">@T($"or drag them here, up to {MaxFiles} files and 30 MB in total")</span>
             </div>
             <fieldset class="auswahl" disabled="@_running">
-                <legend>Was soll passieren?</legend>
+                <legend>@T($"What should happen?")</legend>
                 @foreach (var (value, title) in Tasks)
                 {
                     <label><input type="radio" name="aufgabe" checked="@(_task == value)" @onchange="() => ChangeAsync(() => _task = value)" />@title</label>
@@ -32,31 +32,31 @@ else
             {
                 case PdfTask.Split:
                     <fieldset class="auswahl" disabled="@_running">
-                        <legend>Welche Seiten?</legend>
-                        <label><input type="radio" name="trennen" checked="@(!_range)" @onchange="() => ChangeAsync(() => _range = false)" />Jede Seite einzeln</label>
-                        <label><input type="radio" name="trennen" checked="@_range" @onchange="() => ChangeAsync(() => _range = true)" />Nur bestimmte Seiten</label>
+                        <legend>@T($"Which pages?")</legend>
+                        <label><input type="radio" name="trennen" checked="@(!_range)" @onchange="() => ChangeAsync(() => _range = false)" />@T($"Every page on its own")</label>
+                        <label><input type="radio" name="trennen" checked="@_range" @onchange="() => ChangeAsync(() => _range = true)" />@T($"Only certain pages")</label>
                     </fieldset>
                     if (_range)
                     {
-                        @PagesField("Seiten in dieser Reihenfolge")
+                        @PagesField(T($"Pages in this order"))
                     }
-                    <span class="nebentext">Formularfelder werden dabei zu festem Text.</span>
+                    <span class="nebentext">@T($"Form fields become fixed text.")</span>
                     break;
                 case PdfTask.Rotate:
                     <fieldset class="auswahl" disabled="@_running">
-                        <legend>Richtung</legend>
+                        <legend>@T($"Direction")</legend>
                         @foreach (var (value, title) in Angles)
                         {
                             <label><input type="radio" name="drehen" checked="@(_angle == value)" @onchange="() => ChangeAsync(() => _angle = value)" />@title</label>
                         }
                     </fieldset>
-                    @PagesField("Seiten, leer für alle")
+                    @PagesField(T($"Pages, empty for all"))
                     break;
                 case PdfTask.Compress:
-                    <span class="nebentext">Ohne sichtbaren Verlust. Bei Scans spart das kaum etwas.</span>
+                    <span class="nebentext">@T($"Without visible loss. Scans hardly get smaller.")</span>
                     break;
             }
-            <span class="nebentext">Eine digitale Unterschrift wird durch jede Änderung ungültig.</span>
+            <span class="nebentext">@T($"Any change makes a digital signature invalid.")</span>
             @if (_error is not null)
             {
                 <p class="fehler umbrechen" role="alert">@_error</p>
@@ -66,20 +66,20 @@ else
                 <div class="knoepfe">
                     @if (_running)
                     {
-                        <button type="button" class="knopf-rand" @onclick="AbortAsync">Abbrechen</button>
+                        <button type="button" class="knopf-rand" @onclick="AbortAsync">@T($"Cancel")</button>
                     }
                     else if (_items.Count > 1)
                     {
-                        <button type="button" class="knopf-rand" @onclick="ClearAsync">Liste leeren</button>
+                        <button type="button" class="knopf-rand" @onclick="ClearAsync">@T($"Clear list")</button>
                     }
                     @* Bleibt auch während der Arbeit da: Verschwände der Knopf, finge die Tastatur wieder ganz oben an. *@
-                    <button type="button" class="knopf" aria-disabled="@(_running ? "true" : null)" @ref="_start" @onclick="StartAsync">Start</button>
+                    <button type="button" class="knopf" aria-disabled="@(_running ? "true" : null)" @ref="_start" @onclick="StartAsync">@T($"Start")</button>
                 </div>
             </div>
         </section>
         @if (_result is not null)
         {
-            <section class="kasten ergebnis" aria-label="Ergebnis">
+            <section class="kasten ergebnis" aria-label="@T($"Result")">
                 <div class="zeile">
                     <div class="zeile-kopf">
                         @if (_result.Name is { } name)
@@ -88,7 +88,7 @@ else
                                 <strong id="ergebnis"><bdi>@name</bdi></strong>
                                 <div class="nebentext">@_result.Text</div>
                             </div>
-                            <button type="button" class="knopf" aria-describedby="ergebnis" @onclick="() => DownloadAsync(name)">Herunterladen</button>
+                            <button type="button" class="knopf" aria-describedby="ergebnis" @onclick="() => DownloadAsync(name)">@T($"Download")</button>
                         }
                         else
                         {
@@ -100,7 +100,7 @@ else
         }
         @if (_items.Count > 0)
         {
-            <section class="kasten" aria-label="Gewählte PDFs" tabindex="-1" @ref="_list">
+            <section class="kasten" aria-label="@T($"Chosen PDFs")" tabindex="-1" @ref="_list">
                 <ul>
                     @foreach (var item in _items)
                     {
@@ -115,14 +115,14 @@ else
                                     <div class="zeile-knoepfe">
                                         @if (CanOrder)
                                         {
-                                            <button type="button" class="knopf-rand pfeil" aria-label="Nach oben" title="Nach oben" aria-describedby="@($"pdf-{item.Id}")" disabled="@(item == _items[0])" @ref="item.Up" @onclick="() => MoveAsync(item, -1)">
+                                            <button type="button" class="knopf-rand pfeil" aria-label="@T($"Move up")" title="@T($"Move up")" aria-describedby="@($"pdf-{item.Id}")" disabled="@(item == _items[0])" @ref="item.Up" @onclick="() => MoveAsync(item, -1)">
                                                 <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
                                             </button>
-                                            <button type="button" class="knopf-rand pfeil" aria-label="Nach unten" title="Nach unten" aria-describedby="@($"pdf-{item.Id}")" disabled="@(item == _items[^1])" @ref="item.Down" @onclick="() => MoveAsync(item, 1)">
+                                            <button type="button" class="knopf-rand pfeil" aria-label="@T($"Move down")" title="@T($"Move down")" aria-describedby="@($"pdf-{item.Id}")" disabled="@(item == _items[^1])" @ref="item.Down" @onclick="() => MoveAsync(item, 1)">
                                                 <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
                                             </button>
                                         }
-                                        <button type="button" class="knopf-rand" aria-describedby="@($"pdf-{item.Id}")" @onclick="() => RemoveAsync(item)">Entfernen</button>
+                                        <button type="button" class="knopf-rand" aria-describedby="@($"pdf-{item.Id}")" @onclick="() => RemoveAsync(item)">@T($"Remove")</button>
                                     </div>
                                 }
                             </div>
@@ -140,13 +140,13 @@ else
     private const int MaxFiles = 50;
     private const long MaxBytes = 30_000_000;
 
-    private static readonly (PdfTask Value, string Title)[] Tasks =
+    private static (PdfTask Value, string Title)[] Tasks =>
     [
-        (PdfTask.Merge, "Zusammenfügen"), (PdfTask.Split, "Trennen"), (PdfTask.Rotate, "Drehen"),
-        (PdfTask.Compress, "Komprimieren"),
+        (PdfTask.Merge, T($"Merge")), (PdfTask.Split, T($"Split")), (PdfTask.Rotate, T($"Rotate")),
+        (PdfTask.Compress, T($"Compress")),
     ];
 
-    private static readonly (int Value, string Title)[] Angles = [(90, "Nach rechts"), (270, "Nach links"), (180, "Um 180°")];
+    private static (int Value, string Title)[] Angles => [(90, T($"To the right")), (270, T($"To the left")), (180, T($"By 180°"))];
 
     private readonly List<Item> _items = [];
     private DotNetObjectReference<Pdf>? _self;
@@ -202,7 +202,7 @@ else
         }
         catch (JSException)
         {
-            _error = "Die Seite ist nicht vollständig geladen. Lade sie neu.";
+            _error = T($"The page did not load completely. Reload it.");
             StateHasChanged();
         }
     }
@@ -228,8 +228,8 @@ else
         await ChangeAsync(() => _items.AddRange(files.Take(free).Select(f => new Item(f.Id, f.Name, f.Size))));
         if (files.Length > free)
             _error = _running
-                ? "Solange es läuft, kommt nichts dazu."
-                : $"Mehr als {MaxFiles} PDFs gehen nicht auf einmal. {files.Length - free} sind nicht dabei.";
+                ? T($"Nothing can be added while it is running.")
+                : T($"More than {MaxFiles} PDFs at once are not possible. {files.Length - free} are left out.");
         StateHasChanged();
         foreach (var file in files.Skip(free))
             await CallAsync("remove", file.Id);
@@ -269,7 +269,7 @@ else
     }
 
     private void AnnouncePosition(Item item)
-        => Session.Announce($"{item.Name} ist jetzt {_items.IndexOf(item) + 1} von {_items.Count}");
+        => Session.Announce(T($"{item.Name} is now {_items.IndexOf(item) + 1} of {_items.Count}"));
 
     private async Task RemoveAsync(Item item)
     {
@@ -348,7 +348,7 @@ else
             var before = FileSize.Text(sent[0].Size);
             if (size >= sent[0].Size || text == before)
             {
-                _result = new Outcome(null, "Das PDF ist schon so klein wie möglich.");
+                _result = new Outcome(null, T($"The PDF is already as small as possible."));
                 Session.Announce(_result.Text);
                 await CallAsync("forget");
                 return;
@@ -356,7 +356,7 @@ else
             text = $"{before} → {text}";
         }
         _result = new Outcome(name, text);
-        Session.Announce($"Fertig: {name}, {text}");
+        Session.Announce(T($"Done: {name}, {text}"));
     }
 
     private Task DownloadAsync(string name) => CallAsync("download", name);
@@ -365,35 +365,35 @@ else
     private string? Missing()
     {
         if (_task == PdfTask.Merge && _items.Count < 2)
-            return _items.Count == 0 ? "Wähl zuerst mindestens zwei PDFs aus." : "Zum Zusammenfügen fehlt noch ein PDF.";
+            return _items.Count == 0 ? T($"Choose at least two PDFs first.") : T($"Merging needs one more PDF.");
         if (_items.Count == 0)
-            return "Wähl zuerst ein PDF aus.";
+            return T($"Choose a PDF first.");
         if (_task != PdfTask.Merge && _items.Count > 1)
-            return $"{Tasks.First(t => t.Value == _task).Title} geht nur mit einem PDF. Entferne die übrigen.";
+            return T($"{Tasks.First(t => t.Value == _task).Title} works with one PDF only. Remove the others.");
         var total = _items.Sum(i => i.Size);
         if (total > MaxBytes)
-            return "Mehr als 30 MB gehen nicht auf einmal.";
+            return T($"More than 30 MB at once is not possible.");
         if (!UsesPages)
             return null;
         var pages = PageRange.Normalize(_pages);
         if (pages.Length == 0)
-            return _task == PdfTask.Rotate ? null : "Gib die Seiten an, zum Beispiel 1-3, 7.";
-        return PageRange.IsValid(pages) ? null : "Der Bereich ist ungültig. Beispiel: 1-3, 7";
+            return _task == PdfTask.Rotate ? null : T($"Enter the pages, for example 1-3, 7.");
+        return PageRange.IsValid(pages) ? null : T($"The range is invalid. Example: 1-3, 7");
     }
 
     private string Status()
     {
         if (_items.Count == 0)
-            return "Die Toolbox speichert keine PDFs.";
+            return T($"Toolbox does not store PDFs.");
         if (_running)
-            return "Wird bearbeitet …";
+            return T($"Processing …");
         // Nicht zweimal dasselbe.
         if (_error is null && Missing() is { } missing)
             return missing;
         var total = FileSize.Text(_items.Sum(i => i.Size));
-        return _items.Count == 1 ? $"1 PDF, {total}"
-            : _task == PdfTask.Merge ? $"{_items.Count} PDFs, {total}. Reihenfolge wie in der Liste."
-            : $"{_items.Count} PDFs, {total}";
+        return _items.Count == 1 ? T($"1 PDF, {total}")
+            : _task == PdfTask.Merge ? T($"{_items.Count} PDFs, {total}. In the order of the list.")
+            : T($"{_items.Count} PDFs, {total}");
     }
 
     private bool UsesPages => _task == PdfTask.Rotate || (_task == PdfTask.Split && _range);
@@ -416,10 +416,10 @@ else
         var name = Path.GetFileNameWithoutExtension(item.Name);
         return _task switch
         {
-            PdfTask.Merge => "zusammengefuegt.pdf",
-            PdfTask.Split => $"{name}-seiten.{(_range ? "pdf" : "zip")}",
-            PdfTask.Rotate => $"{name}-gedreht.pdf",
-            _ => $"{name}-komprimiert.pdf",
+            PdfTask.Merge => T($"merged.pdf"),
+            PdfTask.Split => _range ? T($"{name}-pages.pdf") : T($"{name}-pages.zip"),
+            PdfTask.Rotate => T($"{name}-rotated.pdf"),
+            _ => T($"{name}-compressed.pdf"),
         };
     }
 
