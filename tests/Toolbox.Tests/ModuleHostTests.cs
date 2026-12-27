@@ -248,5 +248,6 @@ public sealed class ModuleHostTests : IAsyncLifetime
     })
     {
         BaseAddress = new Uri("http://localhost"),
+        DefaultRequestHeaders = { { "Accept-Language", "de" } },
     };
 }

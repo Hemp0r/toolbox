@@ -49,6 +49,10 @@ public sealed class Text : IEquatable<Text>
 
     public override bool Equals(object? obj) => Equals(obj as Text);
 
+    public static bool operator ==(Text? left, Text? right) => Equals(left, right);
+
+    public static bool operator !=(Text? left, Text? right) => !Equals(left, right);
+
     public override int GetHashCode() => _format.GetHashCode(StringComparison.Ordinal);
 }
 

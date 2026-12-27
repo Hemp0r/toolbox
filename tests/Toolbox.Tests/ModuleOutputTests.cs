@@ -16,7 +16,7 @@ public sealed class ModuleOutputTests : ILogger
     public async Task Lines_carry_the_module_id()
     {
         await _output.ReadAsync(new StringReader("eins\r\nzwei\n\ndrei"));
-        Assert.Equal(["Modul probe: eins", "Modul probe: zwei", "Modul probe: drei"], _log);
+        Assert.Equal(["Module probe: eins", "Module probe: zwei", "Module probe: drei"], _log);
         Assert.Equal(["eins", "zwei", "drei"], _output.Lines);
     }
 
@@ -39,7 +39,7 @@ public sealed class ModuleOutputTests : ILogger
         _clock.Advance(TimeSpan.FromMinutes(1));
         await _output.ReadAsync(new StringReader("weiter\n"));
 
-        Assert.Equal(["Modul probe: 150 weitere Zeilen ausgelassen", "Modul probe: weiter"], _log[100..]);
+        Assert.Equal(["Module probe: 150 more lines left out", "Module probe: weiter"], _log[100..]);
     }
 
     [Fact]

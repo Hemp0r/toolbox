@@ -71,7 +71,7 @@ public sealed class ModuleBackups(string directory, TimeProvider time)
         Directory.CreateDirectory(module.DataFolder);
         var backup = Path.Combine(directory, module.Id, Path.GetFileName(name));
         if (!File.Exists(backup))
-            throw new ModuleStartException($"Die Sicherung {name} fehlt.");
+            throw new ModuleStartException(T($"The backup {name} is missing."));
 
         // Neben dem Datenordner: Darin könnte das Modul an diesem Namen eine Verknüpfung hinterlassen haben.
         var database = Path.Combine(module.DataFolder, ModuleProtocol.DatabaseFile);
@@ -147,14 +147,14 @@ public sealed class ModuleBackups(string directory, TimeProvider time)
         CheckFolder(module);
         var file = new FileInfo(Path.Combine(module.DataFolder, ModuleProtocol.DatabaseFile + companion));
         if (file.LinkTarget is not null)
-            throw new ModuleStartException($"{file.Name} ist eine Verknüpfung, erwartet wird eine Datei.");
+            throw new ModuleStartException(T($"{file.Name} is a link, a file is expected."));
         return file is { Exists: true, Length: > 0 } ? file : null;
     }
 
     private static void CheckFolder(InstalledModule module)
     {
         if (new DirectoryInfo(module.DataFolder).LinkTarget is not null)
-            throw new ModuleStartException("Der Datenordner ist eine Verknüpfung.");
+            throw new ModuleStartException(T($"The data folder is a link."));
     }
 
     // CopyAsync übernimmt den Zeitpunkt der letzten Änderung, daran ist derselbe Stand zu erkennen.

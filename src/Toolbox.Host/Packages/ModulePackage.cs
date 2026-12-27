@@ -14,9 +14,9 @@ public static class ModulePackage
         string zipFile, string target, PackageLimits limits, CancellationToken ct)
     {
         if (Path.Exists(target))
-            throw new PackageException($"\"{target}\" gibt es schon.");
+            throw new PackageException(T($"\"{target}\" already exists."));
         if (new FileInfo(zipFile).Length > limits.PackageBytes)
-            throw new PackageException($"Das Paket ist größer als {limits.PackageBytes >> 20} MB.");
+            throw new PackageException(T($"The package is larger than {limits.PackageBytes >> 20} MB."));
 
         PackageWriter.CreateFolder(target);
         try
@@ -38,7 +38,7 @@ public static class ModulePackage
     {
         using var zip = ZipFile.OpenRead(zipFile);
         var entry = zip.GetEntry(ModuleManifest.FileName)
-            ?? throw new PackageException($"Im Paket fehlt {ModuleManifest.FileName}.");
+            ?? throw new PackageException(T($"{ModuleManifest.FileName} is missing in the package."));
         using var content = new MemoryStream();
         using (var stream = entry.Open())
             stream.CopyTo(content);
@@ -52,7 +52,7 @@ public static class ModulePackage
         var manifest = await ReadManifestAsync(target, ct);
         foreach (var file in new[] { manifest.Run, manifest.Page }.OfType<string>())
             if (!File.Exists(Path.Combine(target, file)))
-                throw new PackageException($"\"{file}\" steht in {ModuleManifest.FileName}, fehlt aber im Paket.");
+                throw new PackageException(T($"\"{file}\" is named in {ModuleManifest.FileName} but missing in the package."));
         return manifest;
     }
 
@@ -60,7 +60,7 @@ public static class ModulePackage
     {
         var file = Path.Combine(target, ModuleManifest.FileName);
         if (!File.Exists(file))
-            throw new PackageException($"Im Paket fehlt {ModuleManifest.FileName}.");
+            throw new PackageException(T($"{ModuleManifest.FileName} is missing in the package."));
         return ModuleManifest.Parse(await File.ReadAllBytesAsync(file, ct));
     }
 

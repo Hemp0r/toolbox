@@ -23,7 +23,7 @@ public static class ModuleData
     {
         var file = new FileInfo(Path.Combine(module.DataFolder, ModuleProtocol.DatabaseFile));
         if (new DirectoryInfo(module.DataFolder).LinkTarget is not null || file.LinkTarget is not null)
-            throw new ModuleStartException($"{ModuleProtocol.DatabaseFile} ist eine Verknüpfung, erwartet wird eine Datei.");
+            throw new ModuleStartException(T($"{ModuleProtocol.DatabaseFile} is a link, a file is expected."));
         if (!file.Exists || file.Length == 0)
             return null;
 
@@ -39,8 +39,13 @@ public static class ModuleData
         return version == 0 ? null : version;
     }
 
-    private static ModuleStartException Unreadable() => new($"{ModuleProtocol.DatabaseFile} ist keine lesbare Datenbank.");
+    private static ModuleStartException Unreadable() => new(T($"{ModuleProtocol.DatabaseFile} is not a readable database."));
 }
 
 /// <summary>Warum ein Modul nicht startet, als Text für den Admin.</summary>
-public sealed class ModuleStartException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class ModuleStartException(Text explanation, Exception? inner = null) : Exception(null, inner), IExplained
+{
+    public Text Explanation => explanation;
+
+    public override string Message => explanation.ToString();
+}

@@ -132,7 +132,7 @@ def protected(data):
     expect(results["Socket des anderen"] == "403", f"Socket des anderen: {results['Socket des anderen']}")
     expect(results["Vom Kern geerbte Dateien"] == "", results["Vom Kern geerbte Dateien"])
     expect("Auth" not in results["Umgebung"], results["Umgebung"])
-    expect("nur zum Teil" not in toolbox.logs() or not all(found.values()), toolbox.logs())
+    expect("only isolates modules in part" not in toolbox.logs() or not all(found.values()), toolbox.logs())
 
     # probe2 hat das Recht "network": nach außen offen, sonst alles gleich.
     results = attempts(toolbox, "probe2", "probe")
@@ -180,7 +180,7 @@ def uploads_stay_off(data):
 def image_packages_run(data):
     toolbox = Toolbox("mitgeliefert", data, WITHOUT_LANDLOCK)
     expect(toolbox.health == "Healthy", f"Zustand {toolbox.health}\n{toolbox.logs()}")
-    expect("nur zum Teil" in toolbox.logs(), "Die Warnung fehlt.")
+    expect("only isolates modules in part" in toolbox.logs(), "Die Warnung fehlt.")
     results = attempts(toolbox, "probe", "probe2")
     # Die Gegenprobe: Ohne Schutz gelingen dieselben Versuche, sonst bewiese "gesperrt" oben nichts. Nur an den
     # Speicher kommt je nach Kernel auch ohne Landlock niemand heran.
@@ -321,7 +321,7 @@ def snippets_come_with_the_image(work, login, landlock):
     starter = [line for line in processes if "module-starter" in line and "/modules/snippets/" in line]
     expect(len(starter) == 1, f"Der Starter von Snippets: {processes}")
     expect(("--unprotected" in starter[0]) != landlock, f"Der Schutz passt nicht: {starter}")
-    expect(landlock or "nur zum Teil" in toolbox.logs(), "Die Warnung fehlt.")
+    expect(landlock or "only isolates modules in part" in toolbox.logs(), "Die Warnung fehlt.")
     return f"Snippets kommt mit dem Image und übersteht einen Neustart, {'mit' if landlock else 'mit Warnung auch ohne'} Landlock"
 
 

@@ -36,7 +36,7 @@ internal sealed class ModuleToolRunner
     public async Task<IResult> RunAsync(string name, HttpContext http)
     {
         if (!_functions.TryGetValue(name, out var function))
-            return Results.Problem(detail: "Dieses Werkzeug gibt es nicht.", statusCode: StatusCodes.Status404NotFound);
+            return Results.Problem(detail: T($"This tool does not exist.").ToString(), statusCode: StatusCodes.Status404NotFound);
 
         try
         {
@@ -55,9 +55,9 @@ internal sealed class ModuleToolRunner
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
             // Ohne die Meldung, sie kann Teile des Inhalts nennen.
-            _logger.LogWarning("Werkzeug {Tool}: ungültige Argumente ({Type})", name, ex.GetType().Name);
+            _logger.LogWarning("Tool {Tool}: invalid arguments ({Type})", name, ex.GetType().Name);
             return Results.Problem(
-                detail: "Ungültige Argumente. Erwartet wird das Schema des Werkzeugs.",
+                detail: T($"Invalid arguments. The schema of the tool is expected.").ToString(),
                 statusCode: StatusCodes.Status400BadRequest);
         }
     }

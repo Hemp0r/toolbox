@@ -48,7 +48,7 @@ public sealed class CleanupService(
 
             if (_overdue.TryGetValue(registration, out var previous) && !previous.IsCompleted)
             {
-                logger.LogError("Aufräumaufgabe {Task} von {Owner} läuft noch und wird nicht erneut gestartet",
+                logger.LogError("Cleanup task {Task} of {Owner} is still running and will not be started again",
                     name, owner);
                 continue;
             }
@@ -62,7 +62,7 @@ public sealed class CleanupService(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                logger.LogError(ex, "Aufräumaufgabe {Task} von {Owner} fehlgeschlagen", name, owner);
+                logger.LogError(ex, "Cleanup task {Task} of {Owner} failed", name, owner);
             }
         }
     }
@@ -88,7 +88,7 @@ public sealed class CleanupService(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                logger.LogError(ex, "Aufräumen von Modul {ModuleId} fehlgeschlagen", module.Id);
+                logger.LogError(ex, "Cleanup of module {ModuleId} failed", module.Id);
             }
         }
     }
@@ -118,8 +118,7 @@ public sealed class CleanupService(
         catch (TimeoutException) when (!run.IsCompleted)
         {
             _overdue[registration] = run;
-            logger.LogError("Aufräumaufgabe {Task} von {Owner} läuft länger als {Minutes} Minuten, "
-                + "es geht ohne sie weiter", name, owner, TaskTimeout.TotalMinutes);
+            logger.LogError("Cleanup task {Task} of {Owner} has been running for more than {Minutes} minutes, continuing without it", name, owner, TaskTimeout.TotalMinutes);
             try
             {
                 _ = cancel.CancelAsync();
@@ -129,7 +128,7 @@ public sealed class CleanupService(
                 // Gerade eben doch noch fertig geworden.
             }
             _ = run.ContinueWith(
-                late => logger.LogError(late.Exception, "Aufräumaufgabe {Task} von {Owner} fehlgeschlagen",
+                late => logger.LogError(late.Exception, "Cleanup task {Task} of {Owner} failed",
                     name, owner),
                 CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }

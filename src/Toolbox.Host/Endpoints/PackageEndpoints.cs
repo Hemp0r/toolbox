@@ -53,7 +53,7 @@ public static class PackageEndpoints
         {
             var entry = request is { Id: { } id, Version: { } version } ? views.Find(id, version) : null;
             packages.Load(request.Id!, entry ?? throw new RejectedException(
-                "Diese Version bietet der Katalog nicht mehr an. Lade die Seite neu.", StatusCodes.Status409Conflict));
+                T($"The catalog no longer offers this version. Reload the page."), StatusCodes.Status409Conflict));
             return Results.Accepted();
         });
         admin.MapDelete("/catalog/load", (CatalogPackages packages) =>
@@ -76,7 +76,7 @@ public static class PackageEndpoints
         });
         admin.MapDelete("/{id}/data", async (string id, ModuleInstaller installer, ICurrentUser user) =>
             (await installer.DeleteData(id, Owner(user))).Error is { } error
-                ? Results.Problem(detail: error, statusCode: StatusCodes.Status500InternalServerError)
+                ? Results.Problem(detail: error.ToString(), statusCode: StatusCodes.Status500InternalServerError)
                 : Results.NoContent());
         admin.MapGet("/{id}/output", (string id, ModuleCatalog catalog, ModuleProcesses processes) =>
             catalog.Find(id) is { Installed: not null } ? Results.Ok(processes.OutputOf(id)) : Results.NotFound());
@@ -86,7 +86,7 @@ public static class PackageEndpoints
         Guid id, long offset, HttpRequest request, PackageUploads uploads, CancellationToken ct)
     {
         if (request.ContentLength > PackageUploads.MaxPartBytes)
-            throw new RejectedException("Ein Teil darf höchstens 20 MB groß sein.", StatusCodes.Status413PayloadTooLarge);
+            throw new RejectedException(T($"A part can be at most 20 MB."), StatusCodes.Status413PayloadTooLarge);
         try
         {
             await uploads.AppendAsync(id, offset, request.Body, ct);
@@ -122,7 +122,7 @@ public static class PackageEndpoints
         var (rules, error) = await ModuleEndpoints.ReadAsync(
             request.Rules, [.. manifest.Roles.Select(role => role.Id)], modules, ct);
         if (rules is null)
-            throw new RejectedException(error);
+            throw new RejectedException(error!);
         await StartAsync(id, request.Content, store, uploads, offers, installer, package => installer.Install(package, rules, Owner(user)), ct);
         return Results.Accepted();
     }
@@ -182,7 +182,7 @@ public static class PackageEndpoints
         // Bei einem Doppelklick hat es gerade der erste genommen.
         installer.RefuseIfBusy();
         return new RejectedException(
-            "Dieses Paket liegt nicht mehr bereit, vielleicht gibt es inzwischen ein anderes. Sieh es dir noch einmal an.",
+            T($"This package is no longer available, there may be a different one by now. Take another look at it."),
             StatusCodes.Status409Conflict);
     }
 

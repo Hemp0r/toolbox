@@ -31,6 +31,12 @@ public static partial class Languages
         return English;
     }
 
+    /// <summary>
+    /// Für Arbeit, die nach der Anfrage weiterläuft. Sie erbt sonst deren Sprache, und das Log soll Englisch sein. Gilt bis zum Ende
+    /// der aufrufenden async-Methode.
+    /// </summary>
+    public static void UseEnglish() => CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = English;
+
     /// <summary>"en" oder "de".</summary>
     public static string Code(this CultureInfo culture) => culture.TwoLetterISOLanguageName == "de" ? "de" : "en";
 

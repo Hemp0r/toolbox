@@ -1,0 +1,121 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace Toolbox.Tests;
+
+/// <summary>Zu jedem Text im Code gehört eine Übersetzung in de.json desselben Projekts, und kein deutscher Text steht mehr im Code.</summary>
+public partial class TranslationTests
+{
+    private static readonly string Source = Path.Combine(FindRoot(), "src");
+
+    public static TheoryData<string> Projects => [.. Directory.GetFiles(Source, "de.json", SearchOption.AllDirectories)
+        .Where(IsSource).Select(file => Path.GetRelativePath(Source, Path.GetDirectoryName(file)!)).Order()];
+
+    [Theory]
+    [MemberData(nameof(Projects))]
+    public void Every_text_is_translated(string project)
+    {
+        var folder = Path.Combine(Source, project);
+        var german = Read(folder);
+        var english = Files(folder).SelectMany(Texts).ToList();
+
+        Assert.NotEmpty(english);
+        Assert.Empty(english.Where(text => !german.ContainsKey(text.Key)).Select(text => $"{text.Place}: \"{text.Key}\" fehlt in de.json"));
+        Assert.Empty(german.Keys.Except(english.Select(text => text.Key)).Select(key => $"\"{key}\" benutzt niemand mehr"));
+        Assert.Empty(german.Where(entry => !Placeholders(entry.Value).IsSubsetOf(Placeholders(entry.Key))
+            || !Placeholders(entry.Key).IsSubsetOf(Placeholders(entry.Value))).Select(entry => $"\"{entry.Key}\" hat andere Platzhalter"));
+        // Doppelte Klammern in der Vorlage übersähe man leicht. Sie gehören in einen Wert.
+        Assert.DoesNotContain(german, entry => (entry.Key + entry.Value).Contains("{{"));
+    }
+
+    /// <summary>Alle Projekte teilen sich im selben Programm eine Tabelle.</summary>
+    [Fact]
+    public void Same_text_has_the_same_translation_everywhere()
+        => Assert.Empty(Projects.SelectMany(row => Read(Path.Combine(Source, row.Data))).GroupBy(entry => entry.Key)
+            .Where(group => group.Select(entry => entry.Value).Distinct().Count() > 1).Select(group => group.Key));
+
+    [Theory]
+    [MemberData(nameof(Projects))]
+    public void No_German_is_left_in_the_code(string project)
+        => Assert.Empty(Files(Path.Combine(Source, project)).SelectMany(Literals).Where(text => German().IsMatch(text.Key))
+            .Select(text => $"{text.Place}: {text.Key}"));
+
+    private static Dictionary<string, string> Read(string folder)
+        => JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(folder, "de.json")))!;
+
+    private static HashSet<string> Placeholders(string text) => [.. Placeholder().Matches(text).Select(match => match.Groups[1].Value)];
+
+    private static IEnumerable<string> Files(string folder)
+        => Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            .Where(file => IsSource(file) && Path.GetExtension(file) is ".cs" or ".razor" or ".axaml");
+
+    private static bool IsSource(string file) => !file.Contains("/obj/") && !file.Contains("/bin/") && !file.Contains("/Migrations/");
+
+    /// <summary>Was in T($"…") steht, so wie der Compiler die Vorlage bildet.</summary>
+    private static IEnumerable<(string Place, string Key)> Texts(string file)
+    {
+        var code = File.ReadAllText(file);
+        foreach (Match match in Call().Matches(code))
+        {
+            if (IsComment(code, match.Index))
+                continue;
+            var text = SyntaxFactory.ParseExpression(code[(match.Index + match.Length - 2)..], consumeFullText: false);
+            yield return (Place(file, code, match.Index), Format(text.DescendantNodesAndSelf().OfType<InterpolatedStringExpressionSyntax>().First()));
+        }
+        foreach (Match match in Markup().Matches(code))
+            yield return (Place(file, code, match.Index), match.Groups[1].Value);
+    }
+
+    private static string Format(InterpolatedStringExpressionSyntax text)
+    {
+        var number = 0;
+        return string.Concat(text.Contents.Select(part => part is InterpolatedStringTextSyntax plain
+            ? plain.TextToken.ValueText
+            : $"{{{number++}{((InterpolationSyntax)part).AlignmentClause}{((InterpolationSyntax)part).FormatClause}}}"));
+    }
+
+    private static IEnumerable<(string Place, string Key)> Literals(string file)
+    {
+        var code = File.ReadAllText(file);
+        if (Path.GetExtension(file) == ".cs")
+            return CSharpSyntaxTree.ParseText(code, new CSharpParseOptions(LanguageVersion.Preview)).GetRoot().DescendantTokens()
+                .Where(token => token.Kind() is SyntaxKind.StringLiteralToken or SyntaxKind.InterpolatedStringTextToken
+                    or SyntaxKind.SingleLineRawStringLiteralToken or SyntaxKind.MultiLineRawStringLiteralToken)
+                .Select(token => (Place(file, code, token.SpanStart), token.ValueText));
+        // In Razor und XAML ist alles Text, was kein Kommentar ist.
+        return Comment().Replace(code, match => new string('\n', match.Value.Count(c => c == '\n'))).Split('\n').Index()
+            .Where(line => !line.Item.TrimStart().StartsWith("//", StringComparison.Ordinal))
+            .Select(line => ($"{Path.GetFileName(file)}:{line.Index + 1}", line.Item));
+    }
+
+    private static bool IsComment(string code, int index)
+        => code[(code.LastIndexOf('\n', index) + 1)..index].TrimStart().StartsWith("//", StringComparison.Ordinal);
+
+    private static string Place(string file, string code, int index) => $"{Path.GetFileName(file)}:{code[..index].Count(c => c == '\n') + 1}";
+
+    private static string FindRoot()
+    {
+        var folder = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(folder, "Toolbox.slnx")))
+            folder = Path.GetDirectoryName(folder) ?? throw new InvalidOperationException("Der Quellcode fehlt.");
+        return folder;
+    }
+
+    [GeneratedRegex(@"(?<![\w.])(T|Text\.Of)\(\$""")]
+    private static partial Regex Call();
+
+    [GeneratedRegex(@"\{l:T '([^']*)'\}")]
+    private static partial Regex Markup();
+
+    [GeneratedRegex(@"\{(\d+)")]
+    private static partial Regex Placeholder();
+
+    [GeneratedRegex(@"@\*.*?\*@|<!--.*?-->|/\*.*?\*/", RegexOptions.Singleline)]
+    private static partial Regex Comment();
+
+    [GeneratedRegex(@"[äöüÄÖÜß„]|\b(der|die|das|den|dem|ist|sind|nicht|kein|keine|und|oder|ein|eine|einen|mit|von|zum|zur|auf|aus|beim|nur|noch|schon|gibt|sich|wird|wurde|werden|ohne|nach|Datei|Dateien|Modul|Seite|Seiten|Fehler|fehlt|bitte|Bitte|wie|dass|wenn|dein|deine|abgebrochen|fertig|unbekannt|niemand|alle|heute|gestern)\b")]
+    private static partial Regex German();
+}

@@ -36,7 +36,7 @@ public static partial class WorkerProgram
         if (args is not [.. var arguments, var last]
             || !int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out var length))
         {
-            Console.Error.WriteLine("Dieses Programm startet nur die Toolbox.");
+            Console.Error.WriteLine("This program is started by Toolbox only.");
             return 2;
         }
 

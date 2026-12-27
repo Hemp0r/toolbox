@@ -22,7 +22,7 @@ public static class InstallRecovery
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogError(ex, "Reste in {Directory} ließen sich nicht löschen", root);
+            logger.LogError(ex, "Leftovers in {Directory} could not be deleted", root);
         }
 
         foreach (var folder in FoldersIn(root, logger))
@@ -33,7 +33,7 @@ public static class InstallRecovery
             catch (Exception ex)
             {
                 // Es bleibt liegen, wie es ist. Das Modul läuft dann nicht, siehe InstalledModules.
-                logger.LogError(ex, "{Folder} ließ sich nach einem Abbruch nicht aufräumen", folder);
+                logger.LogError(ex, "{Folder} could not be tidied up after an interruption", folder);
             }
     }
 
@@ -45,7 +45,7 @@ public static class InstallRecovery
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogError(ex, "Der Ordner {Directory} ist nicht lesbar", root);
+            logger.LogError(ex, "The folder {Directory} is not readable", root);
             return [];
         }
     }
@@ -62,7 +62,7 @@ public static class InstallRecovery
         }
         if (state.Pending is { } pending)
         {
-            logger.LogWarning("Der Auftrag für {Folder}, Version {Version}, wurde abgebrochen und wird zurückgenommen",
+            logger.LogWarning("The job for {Folder}, version {Version}, was interrupted and is being undone",
                 folder, pending.To.Version);
             await UndoAsync(folder, state, backups);
             if ((state = PackageState.Read(folder)) is null)

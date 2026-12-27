@@ -36,7 +36,7 @@ internal static class TarArchive
         }
         catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException or FormatException or ArgumentException)
         {
-            throw new PackageException("Das Archiv ist nicht lesbar.", ex);
+            throw new PackageException(T($"The archive is not readable."), ex);
         }
     }
 
@@ -63,15 +63,15 @@ internal static class TarArchive
         {
             var size = SizeOf(block);
             if ((char)block[156] is 'x' or 'g' or 'L' or 'K' && size > MaxHeaderBytes)
-                throw new PackageException("Das Archiv enthält zu lange Angaben.");
+                throw new PackageException(T($"The archive contains entries that are too long."));
             var content = (size + BlockLength - 1) / BlockLength * BlockLength;
             if ((left -= BlockLength + content) < 0)
-                throw new PackageException("Entpackt ist es zu groß.");
+                throw new PackageException(T($"It is too large when unpacked."));
             while (content > 0)
             {
                 var read = await gzip.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, content)), ct);
                 if (read == 0)
-                    throw new PackageException("Das Archiv ist nicht vollständig.");
+                    throw new PackageException(T($"The archive is incomplete."));
                 content -= read;
             }
         }
@@ -87,7 +87,7 @@ internal static class TarArchive
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or OverflowException)
         {
-            throw new PackageException("Das Archiv ist nicht lesbar.", ex);
+            throw new PackageException(T($"The archive is not readable."), ex);
         }
     }
 }

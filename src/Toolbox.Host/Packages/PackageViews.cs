@@ -14,7 +14,7 @@ public sealed record DownloadView(string Name, string Host, long Size);
 public sealed record PackagePreview(
     string Id, string Name, string Description, string Version, PackageSource Source, string Content, string? Installed,
     IReadOnlyList<string> Rights, IReadOnlyList<DownloadView> Downloads, IReadOnlyList<ModuleRole> Roles,
-    IReadOnlyList<string> NewRights, IReadOnlyList<DownloadView> NewDownloads, string? Error);
+    IReadOnlyList<string> NewRights, IReadOnlyList<DownloadView> NewDownloads, Text? Error);
 
 /// <param name="Version">null, wenn state.json nicht lesbar ist.</param>
 /// <param name="Previous">Dahin geht es zurück.</param>

@@ -64,8 +64,7 @@ internal sealed class ModuleLoadContext(string mainAssemblyPath)
             }
 
             throw new FileLoadException(
-                $"Modul {Name} verlangt {requested.Name} {requested.Version}. "
-                + $"Der Kern liefert {kernel.GetName().Version}.",
+                $"Module {Name} requires {requested.Name} {requested.Version}. Toolbox provides {kernel.GetName().Version}.",
                 ex);
         }
     }

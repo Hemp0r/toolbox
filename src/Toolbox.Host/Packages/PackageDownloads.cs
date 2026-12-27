@@ -29,7 +29,7 @@ public sealed class PackageDownloads(HttpsDownload http)
             PackageWriter.CreateFolder(programs);
             if (Directory.GetFileSystemEntries(programs)
                 .Any(entry => Path.GetFileName(entry).Equals(download.Name, StringComparison.OrdinalIgnoreCase)))
-                throw new PackageException($"„{download.Name}“ soll nachgeladen werden, liegt aber schon im Paket.");
+                throw new PackageException(T($"“{download.Name}” should be downloaded but is already in the package."));
 
             var target = Path.Combine(programs, download.Name);
             PackageWriter.CreateFolder(target);
@@ -47,15 +47,15 @@ public sealed class PackageDownloads(HttpsDownload http)
                 foreach (var folder in added)
                     Directory.Delete(folder, recursive: true);
                 // Was beim Entpacken auffällt, nennt nur die Datei darin.
-                if (ex is PackageException && !ex.Message.Contains($"„{download.Name}“"))
-                    throw new PackageException($"„{download.Name}“: {ex.Message}", ex);
+                if (ex is PackageException { NamesFile: false } unpacking)
+                    throw new PackageException(T($"“{download.Name}”: {unpacking.Explanation}"), ex);
                 throw;
             }
             left = left with { UnpackedBytes = left.UnpackedBytes - writer.Bytes, Files = left.Files - writer.Files };
         }
     }
 
-    public static PackageException Missing(string name, string arch) => new($"„{name}“ gibt es nicht für {arch}.");
+    public static PackageException Missing(string name, string arch) => new(T($"“{name}” is not available for {arch}."));
 
     /// <returns>false, wenn dort etwas anderes liegt oder jemand daran war.</returns>
     private static async Task<bool> CopyAsync(string from, ModuleDownload download, PackageWriter writer, CancellationToken ct)

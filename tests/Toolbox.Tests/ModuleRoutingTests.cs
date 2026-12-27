@@ -166,7 +166,7 @@ public sealed class ModuleRoutingTests : IDisposable
 
             var entry = Assert.Single(catalog.Entries);
             Assert.False(entry.IsActive);
-            Assert.Contains("Ping", entry.Error);
+            Assert.Contains("Ping", entry.Error?.ToString());
         }
         finally
         {

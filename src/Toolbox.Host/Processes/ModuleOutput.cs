@@ -75,7 +75,7 @@ public sealed class ModuleOutput(string moduleId, ILogger logger, TimeProvider t
         }
 
         if (skipped > 0)
-            logger.LogWarning("Modul {ModuleId}: {Skipped} weitere Zeilen ausgelassen", moduleId, skipped);
-        logger.LogInformation("Modul {ModuleId}: {Output}", moduleId, line);
+            logger.LogWarning("Module {ModuleId}: {Skipped} more lines left out", moduleId, skipped);
+        logger.LogInformation("Module {ModuleId}: {Output}", moduleId, line);
     }
 }

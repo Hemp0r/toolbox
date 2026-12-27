@@ -1,10 +1,11 @@
 using System.Globalization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Net.Http.Headers;
-using Toolbox.Texts;
 
-namespace Toolbox.Host;
+namespace Toolbox.Abstractions;
 
-/// <summary>Jede Anfrage bekommt ihre Antwort in der Sprache, die der Client am liebsten hat.</summary>
+/// <summary>Jede Anfrage bekommt ihre Antwort in der Sprache, die der Client am liebsten hat, im Kern und in Modulprozessen gleich.</summary>
 public static class RequestLanguage
 {
     // Browser schicken eine Handvoll. Eine lange Liste zu sortieren, soll niemand verlangen können.

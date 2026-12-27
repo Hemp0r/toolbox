@@ -94,8 +94,8 @@ public sealed class SetupTests : IDisposable
             var setup = await db.Setup.SingleAsync(Ct);
             Assert.Equal((annaId, _factory.Clock.GetUtcNow().UtcDateTime), (setup.CompletedBy, setup.CompletedAt));
         });
-        Assert.Contains(_factory.LogMessages, m => m.Contains("Einrichtung") && m.Contains($"{annaId}"));
-        Assert.Contains(_factory.LogMessages, m => m.Contains("Modul good") && m.Contains($"{annaId}"));
+        Assert.Contains(_factory.LogMessages, m => m.Contains("Setup") && m.Contains($"{annaId}"));
+        Assert.Contains(_factory.LogMessages, m => m.Contains("Module good") && m.Contains($"{annaId}"));
     }
 
     /// <summary>Sonst überlebte das Recht den Austritt aus der Gruppe.</summary>

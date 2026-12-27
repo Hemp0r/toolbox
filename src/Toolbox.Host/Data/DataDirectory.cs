@@ -32,8 +32,7 @@ public sealed class DataDirectory(string path)
         {
             var user = OperatingSystem.IsWindows() ? Environment.UserName : $"Benutzer-ID {geteuid()}";
             throw new InvalidOperationException(
-                $"\"{checking}\" ist für {user} nicht beschreibbar. "
-                + "Bitte Besitzer und Rechte des Datenordners prüfen.",
+                $"\"{checking}\" is not writable for {user}. Please check the owner and permissions of the data folder.",
                 ex);
         }
     }

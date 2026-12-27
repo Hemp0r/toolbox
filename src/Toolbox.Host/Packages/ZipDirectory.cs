@@ -30,12 +30,12 @@ internal static class ZipDirectory
                 || BinaryPrimitives.ReadUInt32LittleEndian(header) != HeaderSignature)
                 return;
             if (entries == maxEntries)
-                throw new PackageException($"Das Paket hat mehr als {maxEntries} Dateien.");
+                throw new PackageException(T($"The package has more than {maxEntries} files."));
             // Name, Zusätze und Kommentar.
             var texts = BinaryPrimitives.ReadUInt16LittleEndian(header[28..])
                 + BinaryPrimitives.ReadUInt16LittleEndian(header[30..]) + BinaryPrimitives.ReadUInt16LittleEndian(header[32..]);
             if ((total += HeaderLength + texts) > MaxBytes)
-                throw new PackageException("Das Verzeichnis des Pakets ist zu groß.");
+                throw new PackageException(T($"The directory of the package is too large."));
             stream.Seek(texts, SeekOrigin.Current);
         }
     }
@@ -56,9 +56,9 @@ internal static class ZipDirectory
             var start = BinaryPrimitives.ReadUInt32LittleEndian(end[16..]);
             // Dann stünden die echten Angaben woanders. Bei 200 MB und 10.000 Dateien braucht das niemand.
             if (disk == ushort.MaxValue || count == ushort.MaxValue || start == uint.MaxValue)
-                throw new PackageException("Das Paket ist im Format ZIP64, das geht hier nicht.");
+                throw new PackageException(T($"The package uses the ZIP64 format, which does not work here."));
             return start;
         }
-        throw new PackageException("Das Paket ist keine lesbare ZIP-Datei.");
+        throw new PackageException(T($"The package is not a readable ZIP file."));
     }
 }

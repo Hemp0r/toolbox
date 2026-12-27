@@ -236,7 +236,7 @@ public static class AuthSetup
         {
             context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
                 .CreateLogger(typeof(AuthSetup))
-                .LogWarning("Anmeldung fehlgeschlagen: {Reason}", context.Failure?.Message);
+                .LogWarning("Sign-in failed: {Reason}", context.Failure?.Message);
             context.HandleResponse();
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             return Task.CompletedTask;
@@ -255,14 +255,14 @@ public static class AuthSetup
 
     private static string Required(IConfiguration config, string key) => config[key] is { Length: > 0 } value
         ? value
-        : throw new InvalidOperationException($"Die Einstellung \"{key}\" fehlt.");
+        : throw new InvalidOperationException($"The setting \"{key}\" is missing.");
 
     // Sonst prüft erst der OIDC-Handler, und dann scheitert jede Anfrage statt des Starts.
     private static string HttpsUrl(IConfiguration config, string key)
         => Required(config, key) is var value
             && Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
                 ? value
-                : throw new InvalidOperationException($"Die Einstellung \"{key}\" muss eine https-Adresse sein.");
+                : throw new InvalidOperationException($"The setting \"{key}\" must be an https address.");
 
     private static string ClientSecret(IConfiguration config)
     {
@@ -271,7 +271,7 @@ public static class AuthSetup
 
         if (config["Auth:ClientSecretFile"] is not { Length: > 0 } file)
             throw new InvalidOperationException(
-                "Die Einstellung \"Auth:ClientSecret\" oder \"Auth:ClientSecretFile\" fehlt.");
+                "The setting \"Auth:ClientSecret\" or \"Auth:ClientSecretFile\" is missing.");
 
         string content;
         try
@@ -281,11 +281,11 @@ public static class AuthSetup
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new InvalidOperationException(
-                $"Die Datei aus \"Auth:ClientSecretFile\" ist nicht lesbar: {file}", ex);
+                $"The file named in \"Auth:ClientSecretFile\" is not readable: {file}", ex);
         }
 
         return content.Length > 0
             ? content
-            : throw new InvalidOperationException($"Die Datei aus \"Auth:ClientSecretFile\" ist leer: {file}");
+            : throw new InvalidOperationException($"The file named in \"Auth:ClientSecretFile\" is empty: {file}");
     }
 }

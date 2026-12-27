@@ -19,7 +19,7 @@ public sealed record RoleRules(IReadOnlyList<Guid> Users, IReadOnlyList<string> 
 /// <param name="Pending">Neu und noch nicht eingerichtet. KI-Agenten sehen seine Werkzeuge noch nicht.</param>
 /// <param name="Package">null, wenn das Modul im Kern läuft.</param>
 public sealed record ManagedModule(
-    string Id, bool Active, string? Error, ModuleRules Rules, bool Pending = false, PackageView? Package = null);
+    string Id, bool Active, Text? Error, ModuleRules Rules, bool Pending = false, PackageView? Package = null);
 
 /// <summary>Ein entferntes Modul, dessen Daten und Regeln noch da sind.</summary>
 /// <param name="Size">Daten und Sicherungen, in Bytes.</param>
@@ -166,8 +166,7 @@ public sealed class ModuleAdministration(
     public void Finish(string moduleId, ModuleRules rules)
     {
         logger.LogInformation(
-            "Modul {ModuleId} geändert von {UserName} ({UserId}), an: {Enabled}, alle: {Everyone}, "
-                + "Nutzer: {Users}, Gruppen: {Groups}, Rollen: {Roles}",
+            "Module {ModuleId} changed by {UserName} ({UserId}), enabled: {Enabled}, everyone: {Everyone}, users: {Users}, groups: {Groups}, roles: {Roles}",
             moduleId, user.Name, user.Id, rules.Enabled, rules.Everyone, rules.Users, rules.Groups,
             rules.Roles?.Select(role => $"{role.Key}: {string.Join(", ", [.. role.Value.Users, .. role.Value.Groups])}"));
         // Auch für die, die gerade auf den Start warten: Sie weckten es sonst wieder.

@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -145,6 +146,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
         };
         var refused = await Refused(good with { Url = new Uri(url) });
         Assert.Contains(error, refused.Message);
+        Assert.Single(Regex.Matches(refused.Message, "tool"));
         Assert.Contains("tool", refused.Message);
         // In der Adresse kann ein Schlüssel stehen.
         Assert.DoesNotContain("geheim", refused.ToString());

@@ -46,7 +46,7 @@ public sealed class Setup(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
-        logger.LogInformation("Einrichtung abgeschlossen von {UserId}", userId);
+        logger.LogInformation("Setup completed by {UserId}", userId);
         foreach (var (id, rule) in rules)
             modules.Finish(id, rule);
         return true;

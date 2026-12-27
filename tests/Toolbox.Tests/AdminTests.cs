@@ -35,13 +35,13 @@ public sealed class AdminTests : IDisposable
         Assert.True(await IsAdmin("anna"));
         Assert.False(await IsAdmin("bert"));
         var list = (await Run("list")).Output;
-        Assert.Matches(@"(?m)^anna .*Admin", list);
-        Assert.DoesNotMatch(@"(?m)^bert .*Admin", list);
+        Assert.Matches(@"(?m)^anna .*admin", list);
+        Assert.DoesNotMatch(@"(?m)^bert .*admin", list);
 
         var (exitCode, output, _) = await Run("unadmin", "anna");
         Assert.Equal(0, exitCode);
         // Sonst hielte man jemanden für entmachtet, der es über Authelia noch ist.
-        Assert.Contains("Gruppe", output);
+        Assert.Contains("group", output);
         Assert.False(await IsAdmin("anna"));
         Assert.Equal(HttpStatusCode.OK, (await anna.GetAsync("/api/me", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await token.GetAsync("/api/me", Ct)).StatusCode);
@@ -57,7 +57,7 @@ public sealed class AdminTests : IDisposable
         var (exitCode, _, error) = await Run("admin", "anna");
 
         Assert.Equal(1, exitCode);
-        Assert.Contains("mehrere Nutzer", error);
+        Assert.Contains("several users", error);
         await _factory.WithDatabase(async db => Assert.False(await db.Users.AnyAsync(u => u.IsAdmin, Ct)));
     }
 
@@ -207,7 +207,7 @@ public sealed class AdminTests : IDisposable
         var (exitCode, output, _) = await Run("admin", "anna");
 
         Assert.Equal(0, exitCode);
-        Assert.Equal("\"anna\" ist Admin, aber gesperrt. Es gilt erst nach \"toolbox user enable\".", output.Trim());
+        Assert.Equal("\"anna\" is an admin, but blocked. This only takes effect after \"toolbox user enable\".", output.Trim());
     }
 
     private async Task<(int ExitCode, string Output, string Error)> Run(params string[] args)

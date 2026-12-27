@@ -74,26 +74,26 @@ public sealed partial record ModuleManifest
     public static ModuleManifest Parse(ReadOnlyMemory<byte> json)
     {
         if (json.Length > MaxBytes)
-            throw new PackageException($"{FileName} ist größer als 256 KB.");
+            throw new PackageException(T($"{FileName} is larger than 256 KB."));
         try
         {
             // Zuerst: Ein neuerer Vertrag kennt Felder, die hier sonst als Fehler im Paket erschienen.
             var contract = ReadContract(json);
             if (!ContractVersion.Current.Supports(contract))
                 throw new PackageException(
-                    $"Das Modul braucht Vertrag {contract}, dieser Kern hat {ContractVersion.Current}.");
+                    T($"The module needs contract {contract}, this Toolbox has {ContractVersion.Current}."));
             var raw = JsonSerializer.Deserialize<Raw>(json.Span, Json)!;
             RefuseNull(json);
             return Check(raw, contract);
         }
         catch (JsonException ex)
         {
-            throw new PackageException($"{FileName} ist ungültig{FieldOf(ex)}.", ex);
+            throw new PackageException(T($"{FileName} is invalid{FieldOf(ex)}."), ex);
         }
         catch (InvalidOperationException ex)
         {
             // Text mit einem halben Zeichen wie "\ud800".
-            throw new PackageException($"{FileName} ist ungültig.", ex);
+            throw new PackageException(T($"{FileName} is invalid."), ex);
         }
     }
 
@@ -101,12 +101,12 @@ public sealed partial record ModuleManifest
     {
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Object)
-            throw new PackageException($"{FileName} muss ein JSON-Objekt sein.");
+            throw new PackageException(T($"{FileName} must be a JSON object."));
         return document.RootElement.TryGetProperty("contract", out var value)
             && value.ValueKind == JsonValueKind.String
             && ContractVersion.TryParse(value.GetString(), out var contract)
                 ? contract
-                : throw Invalid("contract", "erwartet wird eine Version wie \"1.0\"");
+                : throw Invalid("contract", T($"a version such as \"1.0\" is expected"));
     }
 
     /// <summary>Im eingelesenen Objekt sähe null aus wie ein fehlendes Feld, und das hat eine Bedeutung.</summary>
@@ -115,34 +115,33 @@ public sealed partial record ModuleManifest
         using var document = JsonDocument.Parse(json);
         foreach (var field in document.RootElement.EnumerateObject())
             if (field.Value.ValueKind == JsonValueKind.Null)
-                throw Invalid(field.Name, "null ist nicht erlaubt, dann fehlt das Feld ganz");
+                throw Invalid(field.Name, T($"null is not allowed, leave the field out instead"));
     }
 
     private static ModuleManifest Check(Raw raw, ContractVersion contract)
     {
         if (raw.Id is null || raw.Id.Length > 32 || !ModuleCatalog.IsValidId(raw.Id))
-            throw Invalid("id", "erlaubt sind a-z und 0-9, beginnend mit einem Buchstaben, höchstens 32 Zeichen, "
-                + "und keine ID des Kerns");
+            throw Invalid("id", T($"allowed are a-z and 0-9, starting with a letter, at most 32 characters, and no ID used by Toolbox itself"));
         if (!IsText(raw.Name, 40))
-            throw Invalid("name", "erwartet werden 1 bis 40 Zeichen");
+            throw Invalid("name", T($"1 to 40 characters are expected"));
         if (!IsText(raw.Description, 200))
-            throw Invalid("description", "erwartet werden 1 bis 200 Zeichen");
+            throw Invalid("description", T($"1 to 200 characters are expected"));
         if (raw.Version is null || !ValidVersion().IsMatch(raw.Version))
-            throw Invalid("version", "erwartet werden drei Zahlen wie \"1.4.0\"");
+            throw Invalid("version", T($"three numbers such as \"1.4.0\" are expected"));
         if (raw.Arch is not null && !IsArch(raw.Arch))
-            throw Invalid("arch", "erlaubt sind \"amd64\" und \"arm64\"");
+            throw Invalid("arch", T($"\"amd64\" and \"arm64\" are allowed"));
         if (raw.Run is not null && !ValidRun().IsMatch(raw.Run))
-            throw Invalid("run", "erwartet wird der Name einer DLL im Wurzelverzeichnis des Pakets");
+            throw Invalid("run", T($"the name of a DLL in the root folder of the package is expected"));
         if (raw.Page is not null && !IsPage(raw.Page))
-            throw Invalid("page", "erwartet wird eine .html-Datei in einem Unterordner, nicht in \"bin\"");
+            throw Invalid("page", T($"an .html file in a subfolder other than \"bin\" is expected"));
         if (raw.Run is null && raw.Page is null)
-            throw new PackageException($"In {FileName} fehlen \"run\" und \"page\". Eines davon braucht jedes Modul.");
+            throw new PackageException(T($"In {FileName}, \"run\" and \"page\" are missing. Every module needs one of them."));
         if (raw.DataVersion is { } data && (data < 1 || raw.Run is null))
-            throw Invalid("dataVersion", "erwartet wird eine ganze Zahl ab 1, und nur zusammen mit \"run\"");
+            throw Invalid("dataVersion", T($"a whole number from 1 is expected, and only together with \"run\""));
         if (raw.CleanupHours is { } hours && (hours is < 1 or > 168 || raw.Run is null))
-            throw Invalid("cleanupHours", "erwartet werden 1 bis 168 Stunden, und nur zusammen mit \"run\"");
+            throw Invalid("cleanupHours", T($"1 to 168 hours are expected, and only together with \"run\""));
         if (raw.Rights is null || raw.Rights.Any(right => right != "network") || raw.Rights.Length > 1)
-            throw Invalid("rights", "erlaubt ist nur \"network\", und nur einmal");
+            throw Invalid("rights", T($"only \"network\" is allowed, and only once"));
 
         return new ModuleManifest
         {
@@ -165,15 +164,15 @@ public sealed partial record ModuleManifest
     private static List<ModuleRole> CheckRoles(RawRole?[]? roles)
     {
         if (roles is null || roles.Length > MaxRoles)
-            throw Invalid("roles", $"höchstens {MaxRoles} Rollen");
+            throw Invalid("roles", T($"at most {MaxRoles} roles"));
         var result = new List<ModuleRole>();
         foreach (var role in roles)
         {
             if (role?.Id is null || role.Id.Length > 32 || !ValidRole().IsMatch(role.Id)
                 || !IsText(role.Name, 40) || !IsText(role.Description, 200))
-                throw Invalid("roles", "jede Rolle braucht \"id\" (a-z und 0-9, höchstens 32 Zeichen), \"name\" und \"description\"");
+                throw Invalid("roles", T($"every role needs \"id\" (a-z and 0-9, at most 32 characters), \"name\" and \"description\""));
             if (result.Any(r => r.Id == role.Id))
-                throw Invalid("roles", $"die Rolle \"{role.Id}\" ist doppelt");
+                throw Invalid("roles", T($"the role \"{role.Id}\" is listed twice"));
             result.Add(new ModuleRole(role.Id, role.Name!, role.Description!));
         }
         return result;
@@ -182,22 +181,22 @@ public sealed partial record ModuleManifest
     private static List<ModuleDownload> CheckDownloads(RawDownload?[]? downloads)
     {
         if (downloads is null)
-            throw Invalid("downloads", "erwartet wird eine Liste");
+            throw Invalid("downloads", T($"a list is expected"));
         var result = new List<ModuleDownload>();
         foreach (var download in downloads)
         {
             if (download?.Name is null || !ValidDownload().IsMatch(download.Name))
-                throw Invalid("downloads", "\"name\" darf nur a-z, 0-9 und \"-\" enthalten, höchstens 32 Zeichen");
+                throw Invalid("downloads", T($"\"name\" may only contain a-z, 0-9 and \"-\", at most 32 characters"));
             if (download.Arch is null || !IsArch(download.Arch))
-                throw Invalid("downloads", "\"arch\" ist \"amd64\" oder \"arm64\"");
+                throw Invalid("downloads", T($"\"arch\" is \"amd64\" or \"arm64\""));
             if (!Uri.TryCreate(download.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
-                throw Invalid("downloads", "\"url\" muss mit https beginnen");
+                throw Invalid("downloads", T($"\"url\" must start with https"));
             if (!IsHash(download.Sha256))
-                throw Invalid("downloads", "\"sha256\" hat 64 Zeichen aus 0-9 und a-f");
+                throw Invalid("downloads", T($"\"sha256\" has 64 characters out of 0-9 and a-f"));
             if (download.Size is null or < 1 or > MaxDownloadBytes)
-                throw Invalid("downloads", "\"size\" liegt zwischen 1 Byte und 200 MB");
+                throw Invalid("downloads", T($"\"size\" is between 1 byte and 200 MB"));
             if (result.Any(d => d.Name == download.Name && d.Arch == download.Arch))
-                throw Invalid("downloads", $"\"{download.Name}\" ist für {download.Arch} doppelt");
+                throw Invalid("downloads", T($"\"{download.Name}\" is listed twice for {download.Arch}"));
             result.Add(new ModuleDownload(
                 download.Name, download.Arch, url, download.Sha256!.ToLowerInvariant(), download.Size.Value));
         }
@@ -216,19 +215,19 @@ public sealed partial record ModuleManifest
             && page.Split('/') is [var first, _, ..]
             && !first.Equals(ProgramFolder, StringComparison.OrdinalIgnoreCase);
 
-    private static PackageException Invalid(string field, string expected)
-        => new($"In {FileName} ist \"{field}\" ungültig: {expected}.");
+    private static PackageException Invalid(string field, Text expected)
+        => new(T($"In {FileName}, \"{field}\" is invalid: {expected}."));
 
     /// <summary>Der Name des Feldes aus der Fehlermeldung, ohne ihren übrigen englischen Text.</summary>
-    private static string FieldOf(JsonException ex)
+    private static Text? FieldOf(JsonException ex)
     {
         if (UnknownField().Match(ex.Message) is { Success: true } unknown)
-            return $": Das Feld \"{unknown.Groups[1].Value}\" ist unbekannt";
+            return T($": the field \"{unknown.Groups[1].Value}\" is unknown");
         if (DuplicateField().Match(ex.Message) is { Success: true } duplicate)
-            return $": Das Feld \"{duplicate.Groups[1].Value}\" ist doppelt";
+            return T($": the field \"{duplicate.Groups[1].Value}\" appears twice");
         return FirstOfPath().Match(ex.Path ?? "") is { Success: true } path
-            ? $": Das Feld \"{path.Groups[1].Value}\" hat den falschen Typ"
-            : ex.LineNumber is { } line ? $", Zeile {line + 1}" : "";
+            ? T($": the field \"{path.Groups[1].Value}\" has the wrong type")
+            : ex.LineNumber is { } line ? T($", line {line + 1}") : null;
     }
 
     [GeneratedRegex(@"^(0|[1-9][0-9]{0,5})(\.(0|[1-9][0-9]{0,5})){2}\z")]

@@ -150,7 +150,7 @@ public sealed class BackupTests : IDisposable
         _toolbox.Clock.Advance(TimeSpan.FromMinutes(1));
         await first.WaitAsync(TimeSpan.FromSeconds(10), ct);
 
-        Assert.Contains(logs.Messages, m => m.Contains(nameof(HangingTask)) && m.Contains("10 Minuten"));
+        Assert.Contains(logs.Messages, m => m.Contains(nameof(HangingTask)) && m.Contains("10 minutes"));
         Assert.True(hanging.Token.IsCancellationRequested);
         Assert.Single(recorded);
 

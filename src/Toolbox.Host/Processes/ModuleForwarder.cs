@@ -60,7 +60,7 @@ public sealed class ModuleForwarder(
         var target = http.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget;
         if (!target.StartsWith('/'))
         {
-            await ProblemAsync(http, StatusCodes.Status400BadRequest, "Diese Form der Adresse geht hier nicht.");
+            await ProblemAsync(http, StatusCodes.Status400BadRequest, T($"This form of address does not work here."));
             return;
         }
         // In einem anderen Fenster hat sich jemand anderes angemeldet. Was diese Seite speichert, gehörte sonst ihm.
@@ -68,7 +68,7 @@ public sealed class ModuleForwarder(
             && http.User.FindFirst(ToolboxClaims.UserId)?.Value is { } current && Guid.Parse(current) != user)
         {
             await ProblemAsync(
-                http, StatusCodes.Status409Conflict, "In diesem Browser ist jetzt jemand anderes angemeldet. Lade die Seite neu.");
+                http, StatusCodes.Status409Conflict, T($"Someone else is signed in to this browser now. Reload the page."));
             return;
         }
         if (http.Request.ContentLength > ModuleProtocol.MaxBodyBytes)
@@ -131,7 +131,7 @@ public sealed class ModuleForwarder(
         catch (Exception) when (body?.Failure is { } failure)
         {
             if (failure is BadHttpRequestException { StatusCode: not StatusCodes.Status413PayloadTooLarge } bad)
-                await ProblemAsync(http, bad.StatusCode, "Die Anfrage kam nicht vollständig an.");
+                await ProblemAsync(http, bad.StatusCode, T($"The request did not arrive completely."));
             else if (failure is BadHttpRequestException or RejectedException)
                 await TooLargeAsync(http);
             else
@@ -140,13 +140,13 @@ public sealed class ModuleForwarder(
         }
         catch (OperationCanceledException)
         {
-            logger.LogWarning("Modul {ModuleId} hat nicht rechtzeitig geantwortet", module.Id);
+            logger.LogWarning("Module {ModuleId} did not answer in time", module.Id);
             await ProblemAsync(http, ModuleErrors.TooSlow(module));
             return;
         }
         catch (HttpRequestException ex)
         {
-            logger.LogWarning(ex, "Modul {ModuleId} hat die Anfrage abgebrochen", module.Id);
+            logger.LogWarning(ex, "Module {ModuleId} aborted the request", module.Id);
             await lease.WaitForEndAsync(http.RequestAborted);
             await ProblemAsync(http, ModuleErrors.Crashed(module));
             return;
@@ -205,7 +205,7 @@ public sealed class ModuleForwarder(
         if ((int)response.StatusCode is >= 300 and < 400 && response.StatusCode != HttpStatusCode.NotModified
             && http.Request.Headers.ContainsKey(PageHeader))
         {
-            await ProblemAsync(http, StatusCodes.Status502BadGateway, "Das Modul wollte weiterleiten. Auf seiner Webseite geht das nicht.");
+            await ProblemAsync(http, StatusCodes.Status502BadGateway, T($"The module tried to redirect. That does not work on its page."));
             return;
         }
 
@@ -237,7 +237,7 @@ public sealed class ModuleForwarder(
         {
             if (ex is not OperationCanceledException && lease.Refusal is null && !http.RequestAborted.IsCancellationRequested)
             {
-                logger.LogWarning(ex, "Die Antwort von Modul {ModuleId} brach mittendrin ab", module.Id);
+                logger.LogWarning(ex, "The answer of module {ModuleId} broke off halfway through", module.Id);
                 await lease.WaitForEndAsync(http.RequestAborted);
             }
             // Eine halbe Antwort darf nicht als fertig ankommen.
@@ -255,12 +255,12 @@ public sealed class ModuleForwarder(
             && (http.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody ?? http.Request.ContentLength > 0);
 
     private static Task TooLargeAsync(HttpContext http)
-        => ProblemAsync(http, StatusCodes.Status413PayloadTooLarge, "Die Anfrage ist zu groß, erlaubt sind 30 MB.");
+        => ProblemAsync(http, StatusCodes.Status413PayloadTooLarge, T($"The request is too large, 30 MB are allowed."));
 
-    private static Task ProblemAsync(HttpContext http, RejectedException ex) => ProblemAsync(http, ex.Status, ex.Message);
+    private static Task ProblemAsync(HttpContext http, RejectedException ex) => ProblemAsync(http, ex.Status, ex.Explanation);
 
-    private static Task ProblemAsync(HttpContext http, int status, string detail)
-        => Results.Problem(detail: detail, statusCode: status).ExecuteAsync(http);
+    private static Task ProblemAsync(HttpContext http, int status, Text detail)
+        => Results.Problem(detail: detail.ToString(), statusCode: status).ExecuteAsync(http);
 
     /// <summary>
     /// Der Body auf dem Weg zum Modul. Die Frist läuft nur, solange das Modul am Zug ist: beim Annehmen jedes Stücks und nach
@@ -283,7 +283,7 @@ public sealed class ModuleForwarder(
             {
                 total += read;
                 if (total > ModuleProtocol.MaxBodyBytes)
-                    throw Failure = new RejectedException("Zu groß.", StatusCodes.Status413PayloadTooLarge);
+                    throw Failure = new RejectedException("Too large.", StatusCodes.Status413PayloadTooLarge);
                 limit.CancelAfter(AnswerWithin);
                 await stream.WriteAsync(chunk.AsMemory(0, read), ct);
                 await stream.FlushAsync(ct);

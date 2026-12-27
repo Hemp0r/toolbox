@@ -120,7 +120,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
             Assert.Equal(503, (await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct))).Status);
         }
         Assert.Equal(ModuleState.Broken, _processes.StateOf("a"));
-        Assert.Contains("Code 1", _processes.ErrorOf("a"));
+        Assert.Contains("Code 1", _processes.ErrorOf("a")?.ToString());
 
         await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct));
         Assert.Equal(3, _launcher.Served.Count);
@@ -134,7 +134,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         _clock.Advance(TimeSpan.FromMinutes(1));
         (await Acquire(Module(), Ct)).Dispose();
         Assert.Equal(ModuleState.Running, _processes.StateOf("a"));
-        Assert.Null(_processes.ErrorOf("a"));
+        Assert.Null(_processes.ErrorOf("a")?.ToString());
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         }
         Assert.Equal(503, (await Assert.ThrowsAsync<RejectedException>(() => call)).Status);
         Assert.True(_launcher.Served[0].Killed);
-        Assert.NotNull(_processes.ErrorOf("a"));
+        Assert.NotNull(_processes.ErrorOf("a")?.ToString());
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         _launcher.MigrateExitCode = 1;
         await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(dataVersion: 1), Ct));
         Assert.Empty(_launcher.Served);
-        Assert.Contains("Code 1", _processes.ErrorOf("a"));
+        Assert.Contains("Code 1", _processes.ErrorOf("a")?.ToString());
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<RejectedException>(() => Acquire(module, Ct));
 
-        Assert.Equal("Die Daten sind auf Stand 3, das Modul erwartet 2.", _processes.ErrorOf("a"));
+        Assert.Equal("Die Daten sind auf Stand 3, das Modul erwartet 2.", _processes.ErrorOf("a")?.ToString());
         Assert.Empty(_launcher.Served);
         Assert.Empty(_launcher.Migrated);
     }
@@ -249,7 +249,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<RejectedException>(() => Acquire(module, Ct));
 
-        Assert.Contains("module.db", _processes.ErrorOf("a"));
+        Assert.Contains("module.db", _processes.ErrorOf("a")?.ToString());
         Assert.Empty(_launcher.Served);
     }
 
@@ -262,7 +262,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
 
         await Assert.ThrowsAsync<RejectedException>(() => Acquire(module, Ct));
 
-        Assert.Contains("module.db", _processes.ErrorOf("a"));
+        Assert.Contains("module.db", _processes.ErrorOf("a")?.ToString());
     }
 
     [Fact]
@@ -354,8 +354,8 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         _launcher.Behaviors = [Behavior.LongVersion];
         await Assert.ThrowsAsync<RejectedException>(() => Acquire(Module(), Ct));
         var error = _processes.ErrorOf("a")!;
-        Assert.Contains("999", error);
-        Assert.InRange(error.Length, 0, 300);
+        Assert.Contains("999", error.ToString());
+        Assert.InRange(error.ToString().Length, 0, 300);
     }
 
     [Fact]

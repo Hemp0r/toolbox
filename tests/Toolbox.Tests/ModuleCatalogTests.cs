@@ -22,7 +22,7 @@ public sealed class ModuleCatalogTests : IDisposable
 
         var entry = Assert.Single(catalog.Entries);
         Assert.Equal("good", entry.Id);
-        Assert.True(entry.IsActive, entry.Error);
+        Assert.True(entry.IsActive, entry.Error?.ToString());
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class ModuleCatalogTests : IDisposable
 
         var empty = Entry(catalog, "empty");
         Assert.False(empty.IsActive);
-        Assert.NotEmpty(empty.Error!);
+        Assert.NotEmpty(empty.Error?.ToString()!);
         Assert.True(Entry(catalog, "good").IsActive);
     }
 
@@ -65,7 +65,7 @@ public sealed class ModuleCatalogTests : IDisposable
         catalog.ConfigureServices(services, Config());
 
         Assert.False(Entry(catalog, "throws").IsActive);
-        Assert.Contains("Testfehler", Entry(catalog, "throws").Error);
+        Assert.Contains("Testfehler", Entry(catalog, "throws").Error?.ToString());
         Assert.True(Entry(catalog, "good").IsActive);
         Assert.Equal(["good"], services.Where(d => d.IsKeyedService).Select(d => d.ServiceKey));
     }
@@ -99,7 +99,7 @@ public sealed class ModuleCatalogTests : IDisposable
         var entry = Assert.Single(catalog.Entries);
         Assert.Equal("typo", entry.Id);
         Assert.False(entry.IsActive);
-        Assert.NotEmpty(entry.Error!);
+        Assert.NotEmpty(entry.Error?.ToString()!);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class ModuleCatalogTests : IDisposable
         Assert.Equal(id, entry.Id);
         Assert.False(entry.IsActive);
         Assert.Null(entry.Module);
-        Assert.NotEmpty(entry.Error!);
+        Assert.NotEmpty(entry.Error?.ToString()!);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class ModuleCatalogTests : IDisposable
         var entry = Assert.Single(Load([Root("mismatch")]).Entries);
 
         Assert.False(entry.IsActive);
-        Assert.Contains("other", entry.Error);
+        Assert.Contains("other", entry.Error?.ToString());
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class ModuleCatalogTests : IDisposable
 
         var error = Assert.ThrowsAny<IOException>(() => context.LoadFromAssemblyName(newer));
 
-        Assert.Contains("Der Kern liefert", error.ToString());
+        Assert.Contains("Toolbox provides", error.ToString());
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public sealed class ModuleCatalogTests : IDisposable
         catalog.ConfigureServices(services, Config());
 
         Assert.False(Entry(catalog, "hosted").IsActive);
-        Assert.Contains("ICleanupTask", Entry(catalog, "hosted").Error);
+        Assert.Contains("ICleanupTask", Entry(catalog, "hosted").Error?.ToString());
         Assert.DoesNotContain(services, d => d.ServiceType == typeof(IHostedService));
         Assert.Equal(["good"], services.Where(d => d.IsKeyedService).Select(d => d.ServiceKey));
     }
@@ -223,7 +223,7 @@ public sealed class ModuleCatalogTests : IDisposable
         Assert.True(Entry(catalog, "good").IsActive);
         var failed = Entry(catalog, folder.Path);
         Assert.False(failed.IsActive);
-        Assert.NotEmpty(failed.Error!);
+        Assert.NotEmpty(failed.Error?.ToString()!);
     }
 
     private string Root(params string[] folders) => ModuleFolders.CreateRoot(_temp, folders);

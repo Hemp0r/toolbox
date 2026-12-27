@@ -55,7 +55,7 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
     }
 
     /// <returns>Warum <see cref="Set"/> damit scheitern würde; null, wenn alles stimmt.</returns>
-    public string? FindError(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
+    public Text? FindError(InstalledModule module, IReadOnlyList<ModuleToolInfo> tools)
     {
         if (FindError(module.Id, tools.Select(tool => tool?.Name)) is { } error)
             return error;
@@ -66,7 +66,7 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
         }
         catch (Exception ex)
         {
-            return $"Einhängen fehlgeschlagen: {ex.Message}";
+            return T($"Could not be mounted: {ex.Message}");
         }
     }
 
@@ -83,17 +83,16 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
     }
 
     /// <returns>Warum die Werkzeuge so nicht gehen; null, wenn alles stimmt.</returns>
-    public static string? FindError(string moduleId, IEnumerable<string?> toolNames)
+    public static Text? FindError(string moduleId, IEnumerable<string?> toolNames)
     {
         // Der Anfang mit der ID hält die Namen auch über alle Module eindeutig.
         var names = new HashSet<string>();
         foreach (var name in toolNames)
         {
             if (name is null || !ValidName().IsMatch(name) || !name.StartsWith($"{moduleId}_", StringComparison.Ordinal))
-                return $"Der Werkzeugname \"{name}\" ist ungültig. Erlaubt sind a-z, 0-9 und \"_\", "
-                    + $"beginnend mit \"{moduleId}_\".";
+                return T($"The tool name \"{name}\" is invalid. Allowed are a-z, 0-9 and \"_\", starting with \"{moduleId}_\".");
             if (!names.Add(name))
-                return $"Der Werkzeugname \"{name}\" ist doppelt.";
+                return T($"The tool name \"{name}\" is used twice.");
         }
         return null;
     }
@@ -181,22 +180,22 @@ public sealed partial class McpTools(IServiceProvider services, ILogger<McpTools
             }
             catch (RejectedException ex)
             {
-                return Error(ex.Message);
+                return Error(ex.Explanation);
             }
             catch (Exception ex) when (ex is JsonException or ArgumentException)
             {
                 // Ohne die Meldung, sie kann Teile des Inhalts nennen.
-                logger.LogWarning("Werkzeug {Tool}: ungültige Argumente ({Type})", ProtocolTool.Name, ex.GetType().Name);
-                return Error("Ungültige Argumente. Erwartet wird das Schema des Werkzeugs.");
+                logger.LogWarning("Tool {Tool}: invalid arguments ({Type})", ProtocolTool.Name, ex.GetType().Name);
+                return Error(T($"Invalid arguments. The schema of the tool is expected."));
             }
             catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
-                logger.LogError(ex, "Werkzeug {Tool} ist fehlgeschlagen", ProtocolTool.Name);
-                return Error("Unerwarteter Fehler. Die Ursache steht im Log der Toolbox.");
+                logger.LogError(ex, "Tool {Tool} failed", ProtocolTool.Name);
+                return Error(T($"Unexpected error. The Toolbox log states the reason."));
             }
         }
 
-        private static CallToolResult Error(string message)
-            => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+        private static CallToolResult Error(Text message)
+            => new() { IsError = true, Content = [new TextContentBlock { Text = message.ToString() }] };
     }
 }

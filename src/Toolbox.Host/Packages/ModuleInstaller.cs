@@ -18,7 +18,7 @@ public enum JobStep
 
 /// <param name="Version">null beim Entfernen.</param>
 /// <param name="Error">Warum es nicht ging, für den Admin.</param>
-public sealed record InstallJob(string ModuleId, string? Version, JobStep Step, string? Error, bool Done);
+public sealed record InstallJob(string ModuleId, string? Version, JobStep Step, Text? Error, bool Done);
 
 /// <summary>Wer einen Auftrag gab, fürs Log.</summary>
 public sealed record JobOwner(string Name, Guid? Id = null)
@@ -53,24 +53,24 @@ public sealed class ModuleInstaller(
     /// <param name="package">Gehört ab jetzt dem Auftrag, außer er wird abgelehnt.</param>
     /// <param name="rules">Gelten, bevor das Modul erreichbar ist.</param>
     public Task<InstallJob> Install(PreparedPackage package, ModuleRules rules, JobOwner by)
-        => Begin(package.Manifest.Id, package.Manifest.Version.ToString(), "installieren", by,
+        => Begin(package.Manifest.Id, package.Manifest.Version.ToString(), "install", by,
             () => Check(package, installed: false), ct => SwitchAsync(package.Manifest.Id, package, NextState(package), rules, ct));
 
     public Task<InstallJob> Update(PreparedPackage package, JobOwner by)
-        => Begin(package.Manifest.Id, package.Manifest.Version.ToString(), "aktualisieren", by,
+        => Begin(package.Manifest.Id, package.Manifest.Version.ToString(), "update", by,
             () => Check(package, installed: true), ct => SwitchAsync(package.Manifest.Id, package, NextState(package), null, ct));
 
     /// <summary>Zurück zur vorigen Version. Die jetzige kommt danach nicht von selbst wieder.</summary>
     public Task<InstallJob> GoBack(string moduleId, JobOwner by)
     {
         var state = StateOf(moduleId);
-        return Begin(moduleId, state?.Previous?.Version, "zurück", by, () => CheckGoingBack(moduleId, state), ct => SwitchAsync(
+        return Begin(moduleId, state?.Previous?.Version, "go back", by, () => CheckGoingBack(moduleId, state), ct => SwitchAsync(
             moduleId, null, new PackageState(state!.Previous, null, state.Current!.Version, false, null), null, ct));
     }
 
     /// <param name="deleteData">Auch Daten, Sicherungen und Rechte.</param>
     public Task<InstallJob> Remove(string moduleId, bool deleteData, JobOwner by)
-        => Begin(moduleId, null, deleteData ? "mit allen Daten entfernen" : "entfernen", by, () =>
+        => Begin(moduleId, null, deleteData ? "remove with all data" : "remove", by, () =>
         {
             if (catalog.Find(moduleId) is not { Installed: not null })
                 throw NotInstalled(moduleId, StatusCodes.Status404NotFound);
@@ -78,12 +78,12 @@ public sealed class ModuleInstaller(
 
     /// <summary>Löscht, was von einem entfernten Modul noch da ist.</summary>
     public Task<InstallJob> DeleteData(string moduleId, JobOwner by)
-        => Begin(moduleId, null, "Daten löschen", by, () =>
+        => Begin(moduleId, null, "delete data", by, () =>
         {
             if (catalog.Find(moduleId) is { Installed: { } installed })
-                throw Conflict($"„{installed.Name}“ ist noch installiert. Entferne es zuerst.");
+                throw Conflict(T($"“{installed.Name}” is still installed. Remove it first."));
             if (!HasLeftovers(moduleId))
-                throw new RejectedException($"Von „{moduleId}“ ist nichts mehr da.", StatusCodes.Status404NotFound);
+                throw new RejectedException(T($"Nothing is left of “{moduleId}”."), StatusCodes.Status404NotFound);
         }, ct => RemoveAsync(moduleId, deleteData: true, ct));
 
     /// <summary>Ob das Modul entfernt ist, aber noch Daten oder Sicherungen da sind.</summary>
@@ -104,11 +104,11 @@ public sealed class ModuleInstaller(
     public void RefuseIfBusy()
     {
         if (_job is { Done: false } other)
-            throw Conflict($"Gerade läuft schon ein Auftrag für „{other.ModuleId}“. Warte, bis er fertig ist.");
+            throw Conflict(T($"There is already a job running for “{other.ModuleId}”. Wait until it is done."));
     }
 
     /// <returns>Warum sich dieses Paket jetzt nicht installieren oder einspielen ließe; null, wenn nichts dagegen spricht.</returns>
-    public string? FindRefusal(ModuleManifest manifest, PackageSource source, string content)
+    public Text? FindRefusal(ModuleManifest manifest, PackageSource source, string content)
     {
         try
         {
@@ -117,7 +117,7 @@ public sealed class ModuleInstaller(
         }
         catch (RejectedException ex)
         {
-            return ex.Message;
+            return ex.Explanation;
         }
     }
 
@@ -155,11 +155,11 @@ public sealed class ModuleInstaller(
         lock (_starting)
         {
             if (_stopping.IsCancellationRequested)
-                throw new RejectedException("Die Toolbox wird gerade beendet.", StatusCodes.Status503ServiceUnavailable);
+                throw new RejectedException(T($"Toolbox is shutting down."), StatusCodes.Status503ServiceUnavailable);
             RefuseIfBusy();
             check();
             _job = new InstallJob(id, version, JobStep.Preparing, null, false);
-            logger.LogInformation("Modul {ModuleId} {Version} {Action}, von {UserName} ({UserId})", id, version, action, by.Name, by.Id);
+            logger.LogInformation("Module {ModuleId} {Version} {Action}, by {UserName} ({UserId})", id, version, action, by.Name, by.Id);
             var running = Task.Run(() => RunAsync(id, version, action, work), CancellationToken.None);
             _running = running;
             return running;
@@ -168,22 +168,23 @@ public sealed class ModuleInstaller(
 
     private async Task<InstallJob> RunAsync(string id, string? version, string action, Func<CancellationToken, Task> work)
     {
-        string? error = null;
+        Languages.UseEnglish();
+        Text? error = null;
         try
         {
             await work(_stopping.Token);
-            logger.LogInformation("Modul {ModuleId} {Version} {Action}: fertig", id, version, action);
+            logger.LogInformation("Module {ModuleId} {Version} {Action}: done", id, version, action);
         }
         catch (Exception ex)
         {
             error = ex switch
             {
-                _ when _stopping.IsCancellationRequested => "Die Toolbox wurde währenddessen beendet.",
-                PackageException or ModuleStartException or RejectedException => ex.Message,
-                IOException or UnauthorizedAccessException => $"Die Dateien ließen sich nicht schreiben: {ex.Message}",
-                _ => $"Unerwarteter Fehler: {ex.Message}",
+                _ when _stopping.IsCancellationRequested => T($"Toolbox was stopped in the meantime."),
+                PackageException or ModuleStartException or RejectedException => Text.From(ex),
+                IOException or UnauthorizedAccessException => T($"The files could not be written: {ex.Message}"),
+                _ => T($"Unexpected error: {ex.Message}"),
             };
-            logger.LogError(ex, "Modul {ModuleId} {Version} {Action}: gescheitert", id, version, action);
+            logger.LogError(ex, "Module {ModuleId} {Version} {Action}: failed", id, version, action);
         }
         return _job = _job! with { Error = error, Done = true };
     }
@@ -220,11 +221,11 @@ public sealed class ModuleInstaller(
         var version = package.Version;
         var entry = catalog.Find(id);
         if (entry is { Installed: null, Missing: false })
-            throw Conflict($"Ein Modul mit der ID „{id}“ gehört schon zur Toolbox.");
+            throw Conflict(T($"A module with the ID “{id}” is already part of Toolbox."));
         if (installed && entry?.Installed is null)
             throw NotInstalled(id, StatusCodes.Status409Conflict);
         if (!installed && entry?.Installed is not null)
-            throw Conflict($"„{entry.Installed.Name}“ ist schon installiert.");
+            throw Conflict(T($"“{entry.Installed.Name}” is already installed."));
 
         var folder = storage.FolderOf(id);
         PackageState? state;
@@ -234,25 +235,25 @@ public sealed class ModuleInstaller(
         }
         catch (PackageException ex)
         {
-            throw Conflict($"{ex.Message} Entferne das Modul zuerst, seine Daten bleiben dabei erhalten.");
+            throw Conflict(T($"{ex.Explanation} Remove the module first, its data will be kept."));
         }
         if (state is null && Directory.Exists(folder) && !InstallRecovery.IsOnlyPackage(folder))
-            throw Conflict($"Unter „{folder}“ liegen schon Dateien, aber keine {PackageState.FileName}. Sieh nach, was das ist.");
+            throw Conflict(T($"“{folder}” already contains files, but no {PackageState.FileName}. Check what they are."));
         if (state?.Pending is not null)
-            throw Conflict("Ein früherer Auftrag wurde abgebrochen und ist noch nicht zurückgenommen. Starte die Toolbox neu.");
+            throw Conflict(T($"An earlier job was interrupted and has not been undone yet. Restart Toolbox."));
 
         if (state?.Current is { } current)
         {
             if (manifest.Version < Version.Parse(current.Version))
-                throw Conflict($"Installiert ist schon {current.Version}, das Paket hat die ältere Version {version.Version}.");
+                throw Conflict(T($"{current.Version} is already installed, the package has the older version {version.Version}."));
             if (version.Version == current.Version)
             {
                 // Lässt sich das installierte nicht lesen, repariert dasselbe Paket es.
                 if (version.Content == current.Content && entry?.Installed?.Manifest is not null)
-                    throw Conflict($"{current.Version} ist schon installiert.");
+                    throw Conflict(T($"{current.Version} is already installed."));
                 if (version.Content != current.Content
                     && (version.Source, current.Source) is not (PackageSource.Image, PackageSource.Image))
-                    throw Conflict($"{current.Version} ist schon installiert, aber mit anderem Inhalt. Eine Änderung braucht eine höhere Version.");
+                    throw Conflict(T($"{current.Version} is already installed, but with different content. A change needs a higher version."));
             }
         }
 
@@ -268,14 +269,13 @@ public sealed class ModuleInstaller(
         if (catalog.Find(id) is not { Installed: { } installed })
             throw NotInstalled(id, StatusCodes.Status404NotFound);
         if (state is not { Previous: { } previous, Current: not null, Pending: null })
-            throw Conflict($"Von „{installed.Name}“ gibt es keine vorige Version.");
+            throw Conflict(T($"There is no previous version of “{installed.Name}”."));
         var module = InstalledModules.Read(storage, id, state with { Current = previous });
         if (module.Error is { } error)
             throw Conflict(error);
         if (installed.Manifest is { } manifest && manifest.DataVersion != module.Manifest!.DataVersion
             || DataVersionOf(module) > (module.Manifest!.DataVersion ?? 0))
-            throw Conflict($"Seit {previous.Version} haben sich die Daten geändert. Zurück geht es nur mit einer Sicherung, "
-                + "wie in der Anleitung beschrieben.");
+            throw Conflict(T($"The data has changed since {previous.Version}. Going back needs a backup, as described in the guide."));
     }
 
     /// <summary>Nur, um früh abzulehnen: Solange das Modul läuft, ist die Datei vielleicht gesperrt oder der Wert von gestern.</summary>
@@ -291,7 +291,7 @@ public sealed class ModuleInstaller(
         }
         catch (ModuleStartException ex)
         {
-            throw Conflict(ex.Message);
+            throw Conflict(ex.Explanation);
         }
     }
 
@@ -350,7 +350,7 @@ public sealed class ModuleInstaller(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Weggefallene Rollen von Modul {ModuleId} sind noch zugeordnet", id);
+                logger.LogError(ex, "Removed roles of module {ModuleId} are still assigned", id);
             }
         }
         finally
@@ -425,7 +425,7 @@ public sealed class ModuleInstaller(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Der alte Stand von Modul {ModuleId} ließ sich nicht herstellen", id);
+            logger.LogError(ex, "The previous state of module {ModuleId} could not be restored", id);
             introducer.Show(InstalledModules.Read(storage, id), null);
         }
     }
@@ -447,7 +447,7 @@ public sealed class ModuleInstaller(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PackageException)
         {
-            logger.LogWarning(ex, "Reste von Modul {ModuleId} ließen sich nicht löschen", id);
+            logger.LogWarning(ex, "Leftovers of module {ModuleId} could not be deleted", id);
         }
     }
 
@@ -497,8 +497,7 @@ public sealed class ModuleInstaller(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ModuleStartException)
         {
             throw new ModuleStartException(
-                $"Die Daten sind nach einem abgebrochenen Wechsel nicht zu gebrauchen, und die Sicherung {state.Pending!.Backup} "
-                + $"ließ sich nicht zurückspielen: {ex.Message} Behebe das, oder entferne das Modul mit allen Daten.");
+                T($"The data is unusable after an interrupted change, and the backup {state.Pending!.Backup} could not be restored: {Text.From(ex)} Fix this, or remove the module with all data."));
         }
     }
 
@@ -511,10 +510,10 @@ public sealed class ModuleInstaller(
         await action(scope.ServiceProvider.GetRequiredService<ModuleAdministration>());
     }
 
-    private static string TooOld(ModuleManifest manifest, int data)
-        => $"Die Daten sind schon auf Stand {data}, das Paket {manifest.Version} kennt nur Stand {manifest.DataVersion ?? 0}.";
+    private static Text TooOld(ModuleManifest manifest, int data)
+        => T($"The data is already at level {data}, the package {manifest.Version} only knows level {manifest.DataVersion ?? 0}.");
 
-    private static RejectedException Conflict(string message) => new(message, StatusCodes.Status409Conflict);
+    private static RejectedException Conflict(Text message) => new(message, StatusCodes.Status409Conflict);
 
-    private static RejectedException NotInstalled(string id, int status) => new($"Das Modul „{id}“ ist nicht installiert.", status);
+    private static RejectedException NotInstalled(string id, int status) => new(T($"The module “{id}” is not installed."), status);
 }

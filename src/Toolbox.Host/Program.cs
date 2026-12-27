@@ -1,5 +1,4 @@
 using Toolbox.Abstractions;
-using Toolbox.Host;
 using Toolbox.Host.Auth;
 using Toolbox.Host.Catalogs;
 using Toolbox.Host.Cli;

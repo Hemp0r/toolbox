@@ -17,5 +17,5 @@ internal sealed class ModuleUser(IHttpContextAccessor accessor) : ICurrentUser
     private string Header(string name)
         => accessor.HttpContext?.Request.Headers[name].ToString() is { Length: > 0 } value
             ? value
-            : throw new InvalidOperationException("Außerhalb der Anfrage eines Nutzers gibt es keinen Nutzer.");
+            : throw new InvalidOperationException("There is no user outside of a user's request.");
 }

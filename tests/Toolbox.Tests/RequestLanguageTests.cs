@@ -1,7 +1,13 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
-using Toolbox.Host;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using Toolbox.Abstractions;
+using Toolbox.Host.Modules;
+using Toolbox.Host.Packages;
 
 namespace Toolbox.Tests;
 
@@ -45,5 +51,76 @@ public class RequestLanguageTests
 
         Assert.All(answers.Index(), answer => Assert.Contains(
             answer.Index % 2 == 0 ? "Das gibt es nicht" : "This does not exist", answer.Item));
+    }
+
+    [Fact]
+    public async Task Failed_install_is_read_by_each_admin_in_their_language()
+    {
+        using var toolbox = new ToolboxFactory { ReplaceProcess = (_, _) => new ModuleInstallerTests.Ended(1) };
+        var client = await toolbox.CreateAdminClient("anna");
+        var installer = toolbox.Services.GetRequiredService<ModuleInstaller>();
+        var zip = TestPackages.Zip(toolbox.DataDirectory, "neu");
+        var package = await toolbox.Services.GetRequiredService<PackageStore>().PrepareAsync(zip, PackageSource.Image, Ct);
+
+        await installer.Install(package, new ModuleRules(true, true, [], []), new JobOwner("anna"));
+
+        await Reads(client, "/api/modules/admin", "The data could not be set up", "Die Daten lie");
+        // Im Log steht es nur einmal, und immer auf Englisch.
+        Assert.DoesNotContain(toolbox.LogMessages, line => line.Contains("Die Daten"));
+    }
+
+    [Fact]
+    public async Task Broken_module_is_explained_in_both_languages()
+    {
+        using var toolbox = new ToolboxFactory(["throws"]);
+        await Reads(await toolbox.CreateAdminClient("anna"), "/api/modules/admin", "ConfigureServices failed", "ConfigureServices fehlgeschlagen");
+    }
+
+    [Fact]
+    public async Task Public_page_follows_the_visitor()
+    {
+        using var toolbox = new ToolboxFactory(["good"]) { Share = true };
+        var client = toolbox.CreatePublicClient();
+        await Reads(client, "/unbekannt", "<html lang=\"en\">", "<html lang=\"de\">");
+        await Reads(client, "/unbekannt", "This link does not exist", "Diesen Link gibt es nicht");
+    }
+
+    [Fact]
+    public async Task Agent_without_a_language_gets_English()
+    {
+        using var toolbox = new ToolboxFactory { Packages = ["probe"] };
+        foreach (var (language, module) in new[]
+        {
+            ((string?)null, "Invalid arguments"),
+            ("de", "Ungültige Argumente"),
+        })
+        {
+            var http = await toolbox.CreateAgentClient("anna", "good", true, "probe");
+            http.DefaultRequestHeaders.AcceptLanguage.Clear();
+            if (language is not null)
+                http.DefaultRequestHeaders.AcceptLanguage.ParseAdd(language);
+            await using var agent = await McpClient.CreateAsync(new HttpClientTransport(
+                new HttpClientTransportOptions { Endpoint = new Uri(http.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp }, http),
+                cancellationToken: Ct);
+
+            // Auch bis in den Prozess eines Moduls.
+            var answer = await agent.CallToolAsync("probe_add", new Dictionary<string, object?>(), cancellationToken: Ct);
+            Assert.StartsWith(module, Assert.IsType<TextContentBlock>(Assert.Single(answer.Content)).Text);
+        }
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task Reads(HttpClient client, string url, string english, string german)
+    {
+        foreach (var (language, expected, other) in new[] { ("en", english, german), ("de-AT,en;q=0.5", german, english) })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("Accept-Language", language);
+            using var response = await client.SendAsync(request, Ct);
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            Assert.True(text.Contains(expected), text);
+            Assert.DoesNotContain(other, text);
+        }
     }
 }

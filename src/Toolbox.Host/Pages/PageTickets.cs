@@ -32,7 +32,7 @@ public sealed class PageTickets(
         return WebEncoders.Base64UrlEncode(_protector.Protect(JsonSerializer.SerializeToUtf8Bytes(ticket)));
 
         string Claim(string type) => session.FindFirstValue(type)
-            ?? throw new InvalidOperationException($"Der Sitzung fehlt \"{type}\".");
+            ?? throw new InvalidOperationException($"The session lacks \"{type}\".");
     }
 
     /// <returns>null, wenn das Ticket nicht oder nicht mehr gilt.</returns>

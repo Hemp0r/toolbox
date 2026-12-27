@@ -140,7 +140,7 @@ public sealed class ModuleInstallerTests : IDisposable
         await Installer.Update(await Prepare("1.1.0", 2), Anna);
 
         Assert.True(Installer.Job!.Done);
-        Assert.Contains(error, Installer.Job.Error);
+        Assert.Contains(error, Installer.Job.Error?.ToString());
         Assert.Equal("1.0.0", await client.GetStringAsync("/api/neu/version", Ct));
         Assert.Equal(["bleibt"], await Notes(client));
         Assert.Null(PackageState.Read(Folder)!.Pending);
@@ -172,7 +172,7 @@ public sealed class ModuleInstallerTests : IDisposable
         await Installer.Update(await Prepare("1.1.0", 2), Anna);
         _factory.ReplaceProcess = null;
         var broken = _factory.Services.GetRequiredService<ModuleCatalog>().Find("neu")!.Installed!;
-        Assert.Contains("starte die Toolbox neu", broken.Error);
+        Assert.Contains("starte die Toolbox neu", broken.Error?.ToString());
         if (readableAgain)
             SetBackupMode(TestFiles.Open);
 
@@ -184,7 +184,7 @@ public sealed class ModuleInstallerTests : IDisposable
             Assert.Equal(["bleibt"], await Notes(client));
             return;
         }
-        Assert.Contains("pre-migration-", Installer.Job!.Error);
+        Assert.Contains("pre-migration-", Installer.Job!.Error?.ToString());
         Assert.NotNull(PackageState.Read(Folder)!.Pending);
         // Wer die Daten nicht mehr will, kommt trotzdem weiter.
         await Done(Installer.Remove("neu", deleteData: true, Anna));
@@ -214,7 +214,7 @@ public sealed class ModuleInstallerTests : IDisposable
         var client = await _factory.CreateSessionClient("anna");
         _factory.ReplaceProcess = (launch, _) => launch.Mode == ModuleProtocol.ModeServe ? new Ended(1) : null;
         await Installer.Install(await Prepare("1.0.0"), Everyone, Anna);
-        Assert.Contains("beim Start beendet", Installer.Job!.Error);
+        Assert.Contains("beim Start beendet", Installer.Job!.Error?.ToString());
         Assert.False(Directory.Exists(Folder));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/neu/version", Ct)).StatusCode);
         Assert.Null(_factory.Services.GetRequiredService<ModuleCatalog>().Find("neu"));
@@ -413,7 +413,7 @@ public sealed class ModuleInstallerTests : IDisposable
         Assert.Equal(2, Data());
         await Installer.StopAsync(Ct);
         await update;
-        Assert.Contains("beendet", Installer.Job!.Error);
+        Assert.Contains("beendet", Installer.Job!.Error?.ToString());
         Assert.Equal(1, Data());
         Assert.Null(PackageState.Read(Folder)!.Pending);
         Refused(() => Installer.Remove("neu", false, Anna));
@@ -436,7 +436,7 @@ public sealed class ModuleInstallerTests : IDisposable
         // Eine Datei, die nicht stimmt, ändert nichts.
         server.Content = "falsch";
         await installer.Update(await Prepare("1.1.0"), Anna);
-        Assert.Contains("„tool“", installer.Job!.Error);
+        Assert.Contains("„tool“", installer.Job!.Error?.ToString());
         Assert.Equal("1.0.0", await client.GetStringAsync("/api/neu/version", Ct));
         Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(factory.ModulesDirectory, ".neu")));
 
@@ -512,7 +512,7 @@ public sealed class ModuleInstallerTests : IDisposable
             using (new FileStream(Path.Combine(Folder, "data", "module.db"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
                 update = Installer.Update(package, Anna);
         await update;
-        Assert.Contains("Stand 2", Installer.Job!.Error);
+        Assert.Contains("Stand 2", Installer.Job!.Error?.ToString());
         Assert.Equal("1.0.0", await client.GetStringAsync("/api/neu/version", Ct));
         Assert.Equal(["bleibt"], await Notes(client));
     }
@@ -539,7 +539,7 @@ public sealed class ModuleInstallerTests : IDisposable
         Assert.Equal("1.1.0", await client.GetStringAsync("/api/neu/version", Ct));
         // Wer die alte Version noch einrichten wollte, lässt es jetzt bleiben.
         await Task.Delay(300, Ct);
-        Assert.DoesNotContain(factory.LogMessages, line => line.Contains("nicht einrichten"));
+        Assert.DoesNotContain(factory.LogMessages, line => line.Contains("could not be set up"));
     }
 
     private async Task<HttpClient> Installed(string version, int? dataVersion = 1)
@@ -573,7 +573,7 @@ public sealed class ModuleInstallerTests : IDisposable
             .Select(note => note.GetProperty("text").GetString()!)];
 
     /// <summary>Ein Prozess, der schon wieder weg ist.</summary>
-    private sealed class Ended(int code) : IModuleProcess
+    internal sealed class Ended(int code) : IModuleProcess
     {
         public Task<int> Exited { get; } = Task.FromResult(code);
 

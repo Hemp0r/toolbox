@@ -13,5 +13,5 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
     public bool HasRole(string role) => false;
 
     private string Claim(string type) => accessor.HttpContext?.User.FindFirstValue(type)
-        ?? throw new InvalidOperationException("Außerhalb einer angemeldeten Anfrage gibt es keinen Nutzer.");
+        ?? throw new InvalidOperationException("There is no user outside of a signed-in request.");
 }

@@ -59,17 +59,17 @@ public sealed partial record PackageState(
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            throw new PackageException($"{FileName} ist nicht lesbar.", ex);
+            throw new PackageException(T($"{FileName} is not readable."), ex);
         }
 
         if (state is null || state is { Current: null, Removed: false, Pending: null })
-            throw new PackageException($"In {FileName} steht keine Version.");
+            throw new PackageException(T($"{FileName} contains no version."));
         // Aus Version und Prüfsumme wird ein Pfad.
         foreach (var version in (InstalledVersion?[])[state.Current, state.Previous, state.Pending?.To])
             if (version is not null && !(ModuleManifest.IsVersion(version.Version) && IsHash(version.Content)))
-                throw new PackageException($"In {FileName} steht keine gültige Version.");
+                throw new PackageException(T($"{FileName} contains no valid version."));
         if (state.Pending is { To: null } or { Data: DataBefore.Backup, Backup: null })
-            throw new PackageException($"In {FileName} ist \"pending\" unvollständig.");
+            throw new PackageException(T($"In {FileName}, \"pending\" is incomplete."));
         return state;
     }
 

@@ -4,7 +4,7 @@ using Toolbox.Host.Packages;
 namespace Toolbox.Host.Catalogs;
 
 /// <param name="Package">Geprüft und bereit; null, solange es lädt oder nach einem Fehler.</param>
-public sealed record LoadedPackage(string Id, CatalogVersion Entry, long Received, string? Error, PreparedPackage? Package);
+public sealed record LoadedPackage(string Id, CatalogVersion Entry, long Received, Text? Error, PreparedPackage? Package);
 
 /// <summary>
 /// Lädt ein Paket aus dem Katalog, damit der Admin es vor dem Installieren ansehen kann. Immer nur eines zugleich, wie beim
@@ -78,8 +78,9 @@ public sealed class CatalogPackages(
 
     private async Task LoadAsync(Slot slot)
     {
+        Languages.UseEnglish();
         PreparedPackage? package = null;
-        string? error = null;
+        Text? error = null;
         try
         {
             var entry = slot.Entry;
@@ -94,16 +95,16 @@ public sealed class CatalogPackages(
         }
         catch (PackageException ex)
         {
-            error = ex.Message;
+            error = Text.From(ex);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            error = PackageStore.CannotWrite(ex).Message;
+            error = PackageStore.CannotWrite(ex).Explanation;
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Modul {ModuleId} aus dem Katalog ließ sich nicht laden", slot.Id);
-            error = "Das Paket ließ sich nicht laden, der Grund steht im Log.";
+            logger.LogError(ex, "Could not download module {ModuleId} from the catalog", slot.Id);
+            error = T($"The package could not be downloaded. The log states the reason.");
         }
 
         Delete(() => File.Delete(slot.File));
@@ -121,16 +122,20 @@ public sealed class CatalogPackages(
     }
 
     /// <summary>Der Admin hat den Eintrag gelesen, und nach ihm wählte der Kern diese Version aus.</summary>
-    private static string? FindDifference(string id, CatalogVersion entry, ModuleManifest manifest)
+    private static Text? FindDifference(string id, CatalogVersion entry, ModuleManifest manifest)
     {
-        var (field, listed, found) =
-            manifest.Id != id ? ("die ID", id, manifest.Id)
-            : manifest.Version != entry.Version ? ("die Version", entry.Version.ToString(), manifest.Version.ToString())
-            : manifest.Contract != entry.Contract ? ("den Vertrag", entry.Contract.ToString(), manifest.Contract.ToString())
-            : manifest.Arch != entry.Arch ? ("die Architektur", entry.Arch ?? "alle", manifest.Arch ?? "alle")
-            : (null, "", "");
-        return field is null ? null
-            : $"Das Paket passt nicht zum Eintrag im Katalog: Dort steht für {field} „{listed}“, im Paket „{found}“.";
+        (Text? Field, Text Listed, Text Found) difference =
+            manifest.Id != id ? (T($"the ID"), Same(id), Same(manifest.Id))
+            : manifest.Version != entry.Version ? (T($"the version"), Same($"{entry.Version}"), Same($"{manifest.Version}"))
+            : manifest.Contract != entry.Contract ? (T($"the contract"), Same($"{entry.Contract}"), Same($"{manifest.Contract}"))
+            : manifest.Arch != entry.Arch ? (T($"the architecture"), Arch(entry.Arch), Arch(manifest.Arch))
+            : (null, Same(""), Same(""));
+        return difference.Field is null ? null
+            : T($"The package does not match its entry in the catalog: for {difference.Field}, the entry says “{difference.Listed}” and the package “{difference.Found}”.");
+
+        static Text Same(string text) => Text.Verbatim(text);
+
+        static Text Arch(string? arch) => arch is null ? T($"all") : Same(arch);
     }
 
     private void Expire(Slot slot)
@@ -178,7 +183,7 @@ public sealed class CatalogPackages(
         public CatalogVersion Entry { get; }
         public string File { get; }
         public CancellationToken Stopping { get; }
-        public string? Error { get; set; }
+        public Text? Error { get; set; }
         public PreparedPackage? Package { get; set; }
         public ITimer? Expiry { get; set; }
 

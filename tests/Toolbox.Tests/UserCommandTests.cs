@@ -38,8 +38,8 @@ public sealed class UserCommandTests : IDisposable
         Assert.Equal(HttpStatusCode.OK, (await bertsToken.GetAsync("/api/me", Ct)).StatusCode);
         await WithDatabase(async db => Assert.Equal(1, await db.Tokens.CountAsync(Ct)));
         var (_, list, _) = await Run("list");
-        Assert.Matches(@"anna\s+gesperrt", list);
-        Assert.Matches(@"bert\s+aktiv", list);
+        Assert.Matches(@"anna\s+blocked", list);
+        Assert.Matches(@"bert\s+active", list);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class UserCommandTests : IDisposable
         Assert.Contains(annaId.ToString(), error);
         Assert.Contains(otherId.ToString(), error);
         // Hier hilft "die ID verwenden" nicht für beide.
-        Assert.Contains("über seinen Namen", error);
+        Assert.Contains("by name", error);
         Assert.Equal(before, await Snapshot());
         // Beide bleiben trotzdem sperrbar.
         Assert.Equal(0, (await Run("disable", "anna")).ExitCode);
@@ -169,7 +169,7 @@ public sealed class UserCommandTests : IDisposable
         var (_, output, _) = await Run("list");
 
         var created = _factory.Clock.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd");
-        Assert.Matches($"^anna  aktiv  seit {created}  {id}\\s*$", output);
+        Assert.Matches($"^anna  active  since {created}  {id}\\s*$", output);
     }
 
     [Theory]
@@ -223,7 +223,7 @@ public sealed class UserCommandTests : IDisposable
         }
 
         Assert.Equal("", await error);
-        Assert.Contains("gesperrt", await output);
+        Assert.Contains("blocked", await output);
         Assert.Equal(0, process.ExitCode);
         await WithDatabase(async db => Assert.True((await db.Users.SingleAsync(Ct)).Disabled));
     }

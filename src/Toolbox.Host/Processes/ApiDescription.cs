@@ -39,7 +39,7 @@ public static partial class ApiDescription
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Modul {ModuleId} beschreibt seine API nicht brauchbar, in /docs fehlt es", module.Id);
+            logger.LogWarning(ex, "Module {ModuleId} does not describe its API in a usable way, it is missing in /docs", module.Id);
             return null;
         }
     }
