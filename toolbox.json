@@ -5,8 +5,20 @@
     {
       "id": "snippets",
       "name": "Snippets",
-      "description": "Text von einem Gerät senden und auf einem anderen holen.",
+      "description": "Send text from one device and get it on another.",
+      "translations": {
+        "de": {
+          "description": "Text von einem Gerät senden und auf einem anderen holen."
+        }
+      },
       "versions": [
+        {
+          "version": "1.1.0",
+          "contract": "1.1",
+          "url": "https://github.com/Hemp0r/toolbox/releases/download/modul-snippets-1.1.0/snippets-1.1.0.zip",
+          "sha256": "15d3235fc90432b9d329ca9d6276ba050a8e55884f9cb4b59370cbcdb22d86e2",
+          "size": 4282866
+        },
         {
           "version": "1.0.0",
           "contract": "1.0",
