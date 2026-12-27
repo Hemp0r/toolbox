@@ -151,6 +151,16 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
             http.Abort();
         });
 
+        // Belegt nur den Platz, ohne zu rechnen. Zurück kommt, wie lange der Kern noch wartet.
+        group.MapMethods("/heavy/wait", ["GET", "POST"], async (HttpContext http, string? go) =>
+        {
+            await HoldAsync(go, http.RequestAborted);
+            return http.Request.Headers[ModuleProtocol.Heavy].ToString();
+        });
+        group.MapPost("/heavy/echo", HeavyAsync);
+        // Fehlt mit Absicht unter "heavy" in module.json.
+        group.MapPost("/heavy/missing", HeavyAsync);
+
         group.MapGet("/notes", (NotesDbContext db, CancellationToken ct) => db.Notes.OrderBy(n => n.Id).ToListAsync(ct));
         group.MapDelete("/notes/{note:guid}", (Guid note, NotesDbContext db, CancellationToken ct)
             => db.Notes.Where(n => n.Id == note).ExecuteDeleteAsync(ct));
@@ -160,6 +170,19 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
             await AddAsync(await reader.ReadToEndAsync(ct), db, time, ct);
         });
     }
+
+    /// <param name="mode">Siehe <see cref="HeavyTasks"/>.</param>
+    private static Task HeavyAsync(HttpContext http, IHeavyWork heavy, CancellationToken ct, string mode = "echo", string path = "")
+        => heavy.RunAsync(http, new HeavyJob
+        {
+            Program = typeof(HeavyTasks),
+            Arguments = [mode, path],
+            MediaType = "application/x-test",
+            MaxInputBytes = 30_000_000,
+            TooLarge = "Testgrenze",
+            TooSlow = "Testdauer",
+            Failed = "Testabsturz",
+        }, ct);
 
     public void MapTools(ModuleTools tools)
     {

@@ -100,8 +100,16 @@ public static partial class WorkerProgram
     /// <summary>Reicht der Speicher des Containers nicht, soll Linux diesen Prozess beenden und nicht die Toolbox.</summary>
     private static void PreferToDie()
     {
-        if (OperatingSystem.IsLinux())
+        if (!OperatingSystem.IsLinux())
+            return;
+        try
+        {
             File.WriteAllText("/proc/self/oom_score_adj", "1000");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Als Kind eines abgeschotteten Moduls. Dann gilt dessen Wert weiter, und der liegt über dem der Toolbox.
+        }
     }
 
     private static ArraySegment<byte> Read(int length)

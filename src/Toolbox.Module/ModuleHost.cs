@@ -57,6 +57,7 @@ public static class ModuleHost
         services.AddHttpContextAccessor();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<ICurrentUser, ModuleUser>();
+        services.AddSingleton<IHeavyWork, ModuleHeavyWork>();
         services.AddSingleton(new ToolboxDatabase(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(settings.DataFolder, ModuleProtocol.DatabaseFile),
