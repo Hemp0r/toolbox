@@ -13,7 +13,8 @@ public static class SourceEndpoints
 {
     public static void MapSourceEndpoints(this IEndpointRouteBuilder app)
     {
-        var admin = app.MapGroup("/api/modules").RequireAuthorization(AuthSetup.AdminPolicy).AnswerRejections();
+        // Nicht /api/modules/sources: Ein Modul darf auch „sources“ heißen, und dessen Routen gingen sonst hierher.
+        var admin = app.MapGroup("/api/modules/catalog").RequireAuthorization(AuthSetup.AdminPolicy).AnswerRejections();
         admin.MapPost("/sources", async (
             SourceRequest request, CatalogSources sources, CatalogViews views, ICurrentUser user, CancellationToken ct) =>
             Results.Ok(views.Describe(await sources.AddAsync(request.Address, new JobOwner(user.Name, user.Id), ct))));

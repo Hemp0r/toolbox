@@ -210,7 +210,9 @@ else if (_loadError is null && _me is not { Admin: false })
         var before = _running;
         // Danach steht der Name vielleicht nirgends mehr.
         if (overview.Job is { Done: false } job && job.ModuleId != before?.ModuleId)
-            _runningTitle = FindTitle(overview, job.ModuleId) ?? (_overview is null ? null : FindTitle(_overview, job.ModuleId));
+            // Zuerst das eben bestätigte Paket: Dieselbe ID kann es unter anderem Namen auch in einer zweiten Quelle geben.
+            _runningTitle = (_overview?.Catalog.Load?.Package is { } confirmed && confirmed.Id == job.ModuleId ? confirmed.Name : null)
+                ?? FindTitle(overview, job.ModuleId) ?? (_overview is null ? null : FindTitle(_overview, job.ModuleId));
         _overview = overview;
         _running = overview.Job is { Done: false } ? overview.Job : null;
         if (_running is null && (before is not null || _started))

@@ -49,7 +49,7 @@ Unten in der Leiste unter „Module“, nur für Admins. Wie man Admin wird, ste
 - **Quellen:** Neben dem Katalog der Toolbox kannst du Git-Repositories eintragen, wenn der Betreiber das
   [erlaubt hat](authelia.md#module-aus-fremden-repositories). Nimm die Adresse aus dem Browser, zum Beispiel
   `https://github.com/berta/toolbox-wetter`, mit `#dev` am Ende auch einen anderen Branch als den üblichen. Eingetragen wird sie erst,
-  wenn dort Module zu finden sind. Entfernst du sie, laufen Module von dort weiter, bekommen aber keine Updates mehr; auf ihrer
+  wenn sich dort eine `toolbox.json` lesen lässt. Entfernst du sie, laufen Module von dort weiter, bekommen aber keine Updates mehr; auf ihrer
   Karte steht dann „ohne Updates“. Neu eintragen bringt die Updates zurück.
 - **Herkunft:** „Community“ heißt, dass den Code niemand von der Toolbox geprüft hat. Lies vor dem Installieren die Adresse, sie
   steht immer ganz da. Ein Modul wechselt seine Quelle nie von selbst: Dafür entfernst du es und installierst es aus der anderen.

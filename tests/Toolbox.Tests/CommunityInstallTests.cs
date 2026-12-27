@@ -255,6 +255,30 @@ public sealed class CommunityInstallTests : IAsyncLifetime
         Assert.Empty((await Catalog(admin)).Sources);
     }
 
+    /// <summary>Ein Repository sucht sich seine ID selbst aus. Keine darf mit einer Adresse der Verwaltung zusammenfallen.</summary>
+    [Theory]
+    [InlineData("sources")]
+    [InlineData("catalog")]
+    [InlineData("uploads")]
+    [InlineData("admin")]
+    [InlineData("setup")]
+    public async Task Module_named_like_a_route_can_be_managed(string id)
+    {
+        Offer(id, "1.0.0", Berta);
+        Offer(id, "1.1.0", Berta);
+        var (factory, admin) = await Start(Berta);
+        var address = _server.Repository(Berta);
+        await Install(admin, id, "1.1.0", Berta);
+        await admin.SetModuleRulesAsync(id, Everyone with { Enabled = false }, Ct);
+        await admin.GetModuleOutputAsync(id, Ct);
+        await admin.RemoveModuleAsync(id, deleteData: false, Ct);
+        await Finished(admin);
+        Assert.True(State(factory, id).Removed);
+        await admin.DeleteModuleDataAsync(id, Ct);
+        Assert.Empty((await admin.GetModuleOverviewAsync(Ct)).Leftovers);
+        Assert.Equal(address, (await Catalog(admin)).Sources[^1].Address);
+    }
+
     [Fact]
     public async Task Answers_of_the_source_routes()
     {
@@ -262,12 +286,12 @@ public sealed class CommunityInstallTests : IAsyncLifetime
         var client = await factory.CreateSessionClient("anna");
         foreach (var address in (string?[])[null, "", "http://example.com/x", "https://berta:geheim@example.com/x", new string('x', 5000)])
         {
-            var answer = await client.PostAsJsonAsync("/api/modules/sources", new { address }, Ct);
+            var answer = await client.PostAsJsonAsync("/api/modules/catalog/sources", new { address }, Ct);
             Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
             Assert.DoesNotContain("geheim", await answer.Content.ReadAsStringAsync(Ct));
         }
         Assert.Equal(HttpStatusCode.NotFound,
-            (await client.PostAsJsonAsync("/api/modules/sources/remove", new { address = "https://example.com/x" }, Ct)).StatusCode);
+            (await client.PostAsJsonAsync("/api/modules/catalog/sources/remove", new { address = "https://example.com/x" }, Ct)).StatusCode);
         Assert.Single((await Catalog(admin)).Sources);
     }
 

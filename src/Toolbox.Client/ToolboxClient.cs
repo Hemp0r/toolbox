@@ -82,13 +82,13 @@ public sealed class ToolboxClient(HttpClient http)
     public Task RefreshCatalogAsync(CancellationToken ct)
         => ExecuteAsync(HttpMethod.Post, $"{Modules}/catalog/refresh", ct);
 
-    /// <summary>Trägt ein fremdes Repository ein. Das klappt nur, wenn der Server dort Module lesen konnte.</summary>
+    /// <summary>Trägt ein fremdes Repository ein. Das klappt nur, wenn der Server dort eine toolbox.json lesen konnte.</summary>
     public Task<SourceView> AddSourceAsync(string address, CancellationToken ct)
-        => ReadAsync(HttpMethod.Post, $"{Modules}/sources", JsonBody(new SourceRequest(address), Default.SourceRequest), Default.SourceView, ct);
+        => ReadAsync(HttpMethod.Post, $"{Modules}/catalog/sources", JsonBody(new SourceRequest(address), Default.SourceRequest), Default.SourceView, ct);
 
     /// <summary>Module von dort laufen weiter, bekommen aber keine Updates mehr.</summary>
     public Task RemoveSourceAsync(string address, CancellationToken ct)
-        => ExecuteAsync(HttpMethod.Post, $"{Modules}/sources/remove", JsonBody(new SourceRequest(address), Default.SourceRequest), ct);
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/catalog/sources/remove", JsonBody(new SourceRequest(address), Default.SourceRequest), ct);
 
     /// <summary>
     /// Beginnt, ein Paket aus einer Quelle auf den Server zu laden. Wie es steht, sagt <see cref="CatalogView.Load"/>.

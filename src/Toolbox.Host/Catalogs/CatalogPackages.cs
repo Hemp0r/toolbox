@@ -147,7 +147,7 @@ public sealed class CatalogPackages(
             : manifest.Arch != entry.Arch ? (T($"the architecture"), Arch(entry.Arch), Arch(manifest.Arch))
             : (null, Same(""), Same(""));
         return difference.Field is null ? null
-            : T($"The package does not match its entry in the catalog: for {difference.Field}, the entry says “{difference.Listed}” and the package “{difference.Found}”.");
+            : T($"The package does not match its entry in the list: for {difference.Field}, the entry says “{difference.Listed}” and the package “{difference.Found}”.");
 
         static Text Same(string text) => Text.Verbatim(text);
 

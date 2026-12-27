@@ -120,7 +120,7 @@ def update_from_catalog(work, package, login):
 
     admin.call("POST", "modules/catalog/refresh")
     expect(admin.call("GET", "me")["updates"] == 1, f"Kein Update gemeldet: {admin.call('GET', 'modules/admin')['catalog']}")
-    refused(403, lambda: admin.call("POST", "modules/sources", {"address": f"{catalog.address}/berta/test"}))
+    refused(403, lambda: admin.call("POST", "modules/catalog/sources", {"address": f"{catalog.address}/berta/test"}))
     admin.call("POST", "modules/snippets/update", load(admin, "snippets", version))
     admin.finish()
 
@@ -167,7 +167,7 @@ def update_from_repository(work, package, login):
     toolbox = tests.Toolbox("fremd", work / "leer", [*login.options(), "-e", "Modules__AllowCommunity=true"])
     expect(toolbox.health == "Healthy", f"Zustand {toolbox.health}\n{toolbox.logs()}")
     admin = tests.Browser(toolbox, login)
-    source = admin.call("POST", "modules/sources", {"address": address + ".git"})
+    source = admin.call("POST", "modules/catalog/sources", {"address": address + ".git"})
     expect(source["address"] == address and len(source["offers"]) == 2, f"Eingetragen: {source}")
     offer = next(offer for offer in admin.call("GET", "modules/admin")["catalog"]["offers"] if offer["id"] == "snippets")
     expect(offer["version"] is None and offer["note"], f"Snippets aus fremder Quelle: {offer}")
@@ -183,7 +183,7 @@ def update_from_repository(work, package, login):
     admin.call("POST", "modules/probe/update", load(admin, "probe", "1.1.0", address))
     admin.finish()
 
-    admin.call("POST", "modules/sources/remove", {"address": address})
+    admin.call("POST", "modules/catalog/sources/remove", {"address": address})
     server.stop()
     tests.docker("restart", toolbox.name)
     toolbox.ready()

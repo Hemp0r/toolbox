@@ -40,7 +40,7 @@ public sealed class SourceListTests : WebTest
 
         page.WaitForAssertion(() => Assert.Contains(sentence, Flat(page.Find(".quellen"))));
         page.WaitForAssertion(() => Assert.Contains(sentence, said));
-        Assert.Equal([$$"""POST /api/modules/sources {"address":"{{Berta}}"}"""], Writes);
+        Assert.Equal([$$"""POST /api/modules/catalog/sources {"address":"{{Berta}}"}"""], Writes);
         Assert.Contains("github.com/berta/toolbox-wetter zuletzt gefragt vor 3 Std.", Flat(page.Find(".quellen")));
         Assert.Equal("", Field(page).GetAttribute("value") ?? "");
         page.WaitForAssertion(() => JSInterop.VerifyFocusAsyncInvoke());
@@ -60,6 +60,45 @@ public sealed class SourceListTests : WebTest
         answer.SetResult();
         page.WaitForAssertion(() => Assert.True(HasButton(page, "Hinzufügen")));
         Assert.Single(Writes);
+    }
+
+    /// <summary>Das Lesen kann dauern. Danach gibt es das Feld nicht mehr, und Fokus darauf wäre ein Fehler.</summary>
+    [Theory]
+    [InlineData("Hinzufügen")]
+    [InlineData("Entfernen")]
+    public async Task Leaving_the_page_meanwhile_is_no_error(string what)
+    {
+        Show(Own, Foreign);
+        var answer = new TaskCompletionSource();
+        var arrived = new TaskCompletionSource();
+        var page = OpenPage();
+        Api.Delay = async line =>
+        {
+            if (line.StartsWith("POST", StringComparison.Ordinal))
+                await answer.Task;
+            else if (line.StartsWith("GET /api/me", StringComparison.Ordinal))
+                arrived.TrySetResult();
+        };
+        if (what == "Hinzufügen")
+        {
+            Field(page).Input("https://example.com/x");
+            page.Find(".quellen form").Submit();
+        }
+        else
+        {
+            Button(page.Find(".quellen"), what).Click();
+            Button(page.Find(".quellen"), what).Click();
+        }
+        page.WaitForAssertion(() => Assert.Single(Writes));
+        int Focused() => JSInterop.Invocations.Count(call => call.Identifier.Contains("focus", StringComparison.OrdinalIgnoreCase));
+        var before = Focused();
+
+        await DisposeComponentsAsync();
+        answer.SetResult();
+
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal(before, Focused());
     }
 
     [Fact]
@@ -105,7 +144,7 @@ public sealed class SourceListTests : WebTest
         Button(page.Find(".quellen"), "Entfernen").Click();
 
         page.WaitForAssertion(() => Assert.DoesNotContain("berta", page.Find(".quellen").TextContent));
-        Assert.Equal([$$"""POST /api/modules/sources/remove {"address":"{{Berta}}"}"""], Writes);
+        Assert.Equal([$$"""POST /api/modules/catalog/sources/remove {"address":"{{Berta}}"}"""], Writes);
         page.WaitForAssertion(() => Assert.Contains("Entfernt", said));
         var list = page.FindComponent<SourceList>().Instance;
         page.WaitForAssertion(() => Assert.Equal(

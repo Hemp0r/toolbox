@@ -227,8 +227,16 @@ public sealed class CatalogSourcesTests : IAsyncLifetime
             """, Ct);
         var sources = Create();
         Assert.Null(sources.Error);
-        Assert.Equal(["https://example.com/a"], sources.Addresses);
-        Assert.Equal(5, _logs.Messages.Count(message => message.Contains("quellen.json")));
+        // Eine andere Schreibweise ist kein Fehler.
+        Assert.Equal(["https://example.com/a", "https://example.com/c"], sources.Addresses);
+        Assert.Equal(4, _logs.Messages.Count(message => message.Contains("quellen.json")));
+
+        // Was von Hand hineinkam und nicht stimmt, überschreibt auch das nächste Speichern nicht.
+        sources.Remove("https://example.com/a", Anna);
+        var saved = await File.ReadAllTextAsync(File_, Ct);
+        Assert.Contains("http://example.com/b", saved);
+        Assert.DoesNotContain("https://example.com/a", saved);
+        Assert.Equal(["https://example.com/c"], Create().Addresses);
     }
 
     [Fact]

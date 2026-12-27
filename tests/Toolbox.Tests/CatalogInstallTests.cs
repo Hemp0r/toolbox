@@ -127,10 +127,10 @@ public sealed class CatalogInstallTests : IAsyncLifetime
     [InlineData("sha256", "Prüfsumme")]
     [InlineData("larger", "größer")]
     [InlineData("smaller", "kleiner")]
-    [InlineData("id", "Eintrag im Katalog")]
-    [InlineData("version", "Eintrag im Katalog")]
+    [InlineData("id", "Eintrag in der Liste")]
+    [InlineData("version", "Eintrag in der Liste")]
     [InlineData("contract", "1.7")]
-    [InlineData("arch", "Eintrag im Katalog")]
+    [InlineData("arch", "Eintrag in der Liste")]
     [InlineData("no-zip", "ZIP")]
     [InlineData("gone", "404")]
     public async Task Package_must_match_its_entry(string what, string reason)

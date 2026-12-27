@@ -160,6 +160,28 @@ public sealed class CatalogPageTests : WebTest
     }
 
     [Fact]
+    public void Running_job_is_named_after_the_confirmed_package()
+    {
+        const string berta = "https://example.com/berta", carl = "https://example.com/carl";
+        Show(Weather with { Address = berta, Name = "Aaa" }, Weather with { Address = carl });
+        Api.Overview = Api.Overview with
+        {
+            Catalog = Api.Overview.Catalog with
+            {
+                Load = new("wetter", carl, "1.4.0", 9, 9, null, Package("wetter", "Wetter", "1.4.0", PackageSource.Community) with { Address = carl }),
+            },
+        };
+        var page = OpenPage();
+        Api.Overview = Api.Overview with
+        {
+            Job = new("wetter", "1.4.0", InstallStep.Preparing, null, false), Catalog = Api.Overview.Catalog with { Load = null },
+        };
+        Button(page, "Installieren").Click();
+        page.WaitForAssertion(() => Assert.Contains("Wetter 1.4.0", Flat(page.Find(".meldung"))));
+        Assert.DoesNotContain("Aaa", page.Find(".meldung").TextContent);
+    }
+
+    [Fact]
     public void Refused_id_from_an_address_does_not_replace_the_image()
     {
         Show(Weather with { Address = "https://example.com/x", Version = null, Note = "Die ID „wetter“ gehört zur Toolbox." });

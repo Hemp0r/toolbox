@@ -23,6 +23,8 @@ public sealed class CatalogSources(
     // Wird nur ganz ersetzt, damit Lesen kein Schloss braucht.
     private volatile IReadOnlyList<CatalogSource>? _community;
     private volatile Text? _error;
+    // Einträge, die der Kern nicht versteht. Er schreibt sie wieder mit, sonst gingen Tippfehler von Hand verloren.
+    private readonly List<JsonElement> _notUnderstood = [];
 
     /// <summary>Danach gibt es diese Quelle nicht mehr.</summary>
     public event Action<CatalogSource>? Removed;
@@ -162,13 +164,19 @@ public sealed class CatalogSources(
                 return found;
             using var content = JsonDocument.Parse(File.ReadAllBytes(file));
             foreach (var entry in content.RootElement.GetProperty("sources").EnumerateArray())
-                if (Read(entry) is { } source && found.All(known => known.Origin != source.Origin))
+                if (Read(entry) is { } source)
                 {
+                    if (found.Any(known => known.Origin == source.Origin))
+                    {
+                        _logger.LogWarning("{File} contains {Address} twice", file, source.Origin.Address);
+                        continue;
+                    }
                     source.Keep();
                     found.Add(source);
                 }
                 else
                 {
+                    _notUnderstood.Add(entry.Clone());
                     _logger.LogWarning("An entry in {File} is not valid and is left out: {Entry}", file, entry.GetRawText());
                 }
         }
@@ -187,9 +195,7 @@ public sealed class CatalogSources(
             return null;
         try
         {
-            var address = RepositoryAddress.Parse(text.GetString());
-            return address.Text != text.GetString() ? null
-                : Create(address, entry.TryGetProperty("home", out var home) && home.ValueKind == JsonValueKind.True);
+            return Create(RepositoryAddress.Parse(text.GetString()), entry.TryGetProperty("home", out var home) && home.ValueKind == JsonValueKind.True);
         }
         catch (RejectedException)
         {
@@ -207,7 +213,11 @@ public sealed class CatalogSources(
             using (var stream = File.Create(file + ".tmp"))
             {
                 JsonSerializer.Serialize(
-                    stream, new { sources = sources.Select(source => new { address = source.Origin.Address, home = source.AtHome }) });
+                    stream, new
+                    {
+                        sources = sources.Select(source => (object)new { address = source.Origin.Address, home = source.AtHome })
+                            .Concat(_notUnderstood.Select(entry => (object)entry)),
+                    });
                 stream.Flush(flushToDisk: true);
             }
             File.Move(file + ".tmp", file, overwrite: true);
