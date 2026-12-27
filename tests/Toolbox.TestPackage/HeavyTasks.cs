@@ -22,14 +22,18 @@ internal static class HeavyTasks
                 File.WriteAllText(file, "x");
                 output.Write(Encoding.UTF8.GetBytes(file));
                 break;
+            // Nennt seine Nummer und schreibt 25 MB, so viel wie ein großes Bild.
+            case "large":
+                Announce(path);
+                output.Write(new byte[25_000_000]);
+                break;
             // Schreibt erst etwas und hängt dann.
             case "stuck":
                 output.Write(new byte[10]);
                 goto case "hold";
             // Nennt seine Nummer und bleibt, bis es "path.go" gibt.
             case "hold":
-                File.WriteAllText(path + ".neu", $"{Environment.ProcessId}");
-                File.Move(path + ".neu", path);
+                Announce(path);
                 while (!File.Exists(path + ".go"))
                     Thread.Sleep(20);
                 break;
@@ -37,4 +41,10 @@ internal static class HeavyTasks
                 throw new ArgumentException($"Unbekannt: {own[0]}");
         }
     });
+
+    private static void Announce(string path)
+    {
+        File.WriteAllText(path + ".neu", $"{Environment.ProcessId}");
+        File.Move(path + ".neu", path);
+    }
 }

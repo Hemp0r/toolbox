@@ -319,6 +319,77 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
         await FreeAfterTwoSecondsAsync("zwei");
     }
 
+    // ---- Das Ergebnis abholen
+
+    /// <summary>Ein Handy verlässt mitten im Download das WLAN. Seine Verbindung bleibt offen, ohne dass noch jemand liest.</summary>
+    [Fact]
+    public async Task Whoever_stops_reading_loses_the_turn_after_30_seconds()
+    {
+        var path = Path.Combine(_folder, "steht");
+        using var recipient = Recipient();
+        await using var result = await LargeResultAsync(recipient, path);
+        using var process = await ProcessAsync(path);
+        await result.ReadExactlyAsync(new byte[10_000_000], Ct);
+        // Bis auch der letzte Puffer voll ist und der Kern wirklich wartet.
+        await Task.Delay(1000, Ct);
+
+        _clock.Advance(TimeSpan.FromSeconds(29));
+        await Task.Delay(300, Ct);
+        Assert.False(process.HasExited);
+        _clock.Advance(TimeSpan.FromSeconds(1));
+
+        await process.WaitForExitAsync(Ct).WaitAsync(Patience, Ct);
+        await FreeAfterTwoSecondsAsync("zwei");
+        // Was noch unterwegs war, kommt an. Als fertig gilt es nicht.
+        await Assert.ThrowsAnyAsync<IOException>(() => result.CopyToAsync(Stream.Null, Ct).WaitAsync(Patience, Ct));
+    }
+
+    /// <summary>25 MB über 2 Mbit/s dauern 100 Sekunden.</summary>
+    [Fact]
+    public async Task A_slow_connection_still_gets_everything()
+    {
+        using var recipient = Recipient();
+        await using var result = await LargeResultAsync(recipient, Path.Combine(_folder, "langsam"));
+        for (var i = 0; i < 5; i++)
+        {
+            await Task.Delay(300, Ct);
+            _clock.Advance(TimeSpan.FromSeconds(20));
+            await result.ReadExactlyAsync(new byte[5_000_000], Ct).AsTask().WaitAsync(Patience, Ct);
+        }
+        Assert.Equal(0, await result.ReadAsync(new byte[1], Ct));
+    }
+
+    /// <summary>Jedes Stück kommt rechtzeitig an, aber alles zusammen dauert zu lange.</summary>
+    [Fact]
+    public async Task Sending_takes_three_minutes_at_most()
+    {
+        var path = Path.Combine(_folder, "tropft");
+        using var recipient = Recipient();
+        await using var result = await LargeResultAsync(recipient, path);
+        using var process = await ProcessAsync(path);
+        var seconds = 0;
+        while (seconds < 400)
+        {
+            await Task.Delay(500, Ct);
+            if (process.HasExited)
+                break;
+            _clock.Advance(TimeSpan.FromSeconds(20));
+            seconds += 20;
+            try
+            {
+                await result.ReadExactlyAsync(new byte[500_000], Ct);
+            }
+            catch (IOException)
+            {
+                break;
+            }
+        }
+        // Etwas mehr, falls der Rechner gerade so langsam ist, dass ein Schritt der Uhr nicht aufs Verschicken fällt.
+        Assert.InRange(seconds, 180, 240);
+        await process.WaitForExitAsync(Ct).WaitAsync(Patience, Ct);
+        await FreeAfterTwoSecondsAsync("zwei");
+    }
+
     // ---- Knapper Speicher
 
     /// <summary>
@@ -440,6 +511,25 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
     private static string Echo(string id, string mode, string path = "")
         => $"/api/{id}/heavy/echo?mode={mode}&path={Uri.EscapeDataString(path)}";
 
+    /// <summary>Nimmt wenig auf Vorrat an. Sonst verschwände das halbe Ergebnis in den Puffern des Systems.</summary>
+    private HttpClient Recipient() => new(new SocketsHttpHandler
+    {
+        ConnectCallback = async (context, ct) =>
+        {
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { ReceiveBufferSize = 65_536 };
+            await socket.ConnectAsync(context.DnsEndPoint, ct);
+            return new NetworkStream(socket, ownsSocket: true);
+        },
+    }) { BaseAddress = _address, Timeout = Patience };
+
+    private static async Task<Stream> LargeResultAsync(HttpClient recipient, string path)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Echo("eins", "large", path));
+        var response = await recipient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.Content.ReadAsStreamAsync(Ct);
+    }
+
     private string Go(string id) => Path.Combine(_folder, id + ".go");
 
     private Task FinishAsync(string id) => File.WriteAllTextAsync(Go(id), "", Ct);
@@ -547,5 +637,31 @@ public sealed class SharedTurnTests : IDisposable
 
         Assert.Equal(HttpStatusCode.OK, (await first).StatusCode);
         Assert.Equal("x", await (await second).Content.ReadAsStringAsync(ct));
+    }
+
+    /// <summary>Rechnet ein Modul im Kern, gilt dieselbe Frist. Der Platz wird erst frei, wenn sein Rechenprozess weg ist.</summary>
+    [Fact]
+    public async Task Whoever_stops_reading_from_a_module_in_the_core_loses_the_turn_too()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var client = await _factory.CreateTokenClient("anna", "good", "probe");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/good/heavy?mode=echo&path=")
+        {
+            Content = new ByteArrayContent(new byte[5_000_000]),
+        };
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        await using var result = await response.Content.ReadAsStreamAsync(ct);
+        await result.ReadExactlyAsync(new byte[1_000_000], ct);
+        await Task.Delay(1000, ct);
+
+        _factory.Clock.Advance(TimeSpan.FromSeconds(29));
+        var next = client.PostAsync("/api/probe/heavy/echo", new StringContent("x"), ct);
+        await Task.Delay(1000, ct);
+        Assert.False(next.IsCompleted);
+        _factory.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        using var answer = await next.WaitAsync(TimeSpan.FromSeconds(40), ct);
+        Assert.Equal("x", await answer.Content.ReadAsStringAsync(ct));
+        await Assert.ThrowsAnyAsync<IOException>(() => result.CopyToAsync(Stream.Null, ct));
     }
 }

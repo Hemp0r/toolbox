@@ -287,6 +287,7 @@ public sealed class ModuleForwarder(
         limit.CancelAfter(endless && !heavy ? MaxStream : Timeout.InfiniteTimeSpan);
         using var stopping = endless
             ? lifetime.ApplicationStopping.Register(() => limit.CancelAfter(StreamEndsWithin)) : default;
+        var recipient = new HeavyRecipient(http.Response.Body, time);
         try
         {
             // Sofort, denn bis zum ersten Stück kann es dauern.
@@ -296,8 +297,9 @@ public sealed class ModuleForwarder(
             int read;
             while ((read = await ReadPieceAsync(source, chunk)) > 0)
             {
-                await http.Response.Body.WriteAsync(chunk.AsMemory(0, read), ct);
-                await http.Response.Body.FlushAsync(ct);
+                if (heavy)
+                    LimitTo(recipient.Left);
+                await recipient.SendAsync(chunk.AsMemory(0, read), ct);
             }
             return true;
         }
@@ -308,21 +310,28 @@ public sealed class ModuleForwarder(
                 logger.LogWarning(ex, "The answer of module {ModuleId} broke off halfway through", module.Id);
                 await lease.WaitForEndAsync(http.RequestAborted);
             }
+            else if (heavy && recipient.Waiting && limit.IsCancellationRequested)
+            {
+                logger.LogInformation("The answer of module {ModuleId} was not accepted in time and was cut off", module.Id);
+            }
             // Eine halbe Antwort darf nicht als fertig ankommen.
             http.Abort();
             return false;
         }
 
-        // Wer rechnet, belegt den Platz für alle, deshalb zählt dort jedes Stück einzeln. Wie schnell der Nutzer es annimmt, zählt nicht.
-        async ValueTask<int> ReadPieceAsync(Stream source, byte[] chunk)
+        // Wer rechnet, belegt den Platz für alle, deshalb zählt dort jedes Stück einzeln, für das Modul und für den Empfänger.
+        ValueTask<int> ReadPieceAsync(Stream source, byte[] chunk)
         {
-            if (!heavy || lifetime.ApplicationStopping.IsCancellationRequested)
-                return await source.ReadAsync(chunk, ct);
-            limit.CancelAfter(HeavyTurn.MaxDuration);
-            var read = await source.ReadAsync(chunk, ct);
+            if (heavy)
+                LimitTo(HeavyTurn.MaxDuration);
+            return source.ReadAsync(chunk, ct);
+        }
+
+        // Endet die Toolbox, gilt schon eine kürzere Frist.
+        void LimitTo(TimeSpan within)
+        {
             if (!lifetime.ApplicationStopping.IsCancellationRequested)
-                limit.CancelAfter(Timeout.InfiniteTimeSpan);
-            return read;
+                limit.CancelAfter(within);
         }
     }
 

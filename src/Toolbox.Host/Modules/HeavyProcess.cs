@@ -30,7 +30,7 @@ internal static class HeavyProcess
             using var process = Start(job, http.Request.ContentLength ?? 0, folder.FullName);
             try
             {
-                await RunAsync(process, http, job, limit, logger, ct);
+                await RunAsync(process, http, job, limit, time, logger, ct);
             }
             finally
             {
@@ -53,7 +53,8 @@ internal static class HeavyProcess
     }
 
     private static async Task RunAsync(
-        Process process, HttpContext http, HeavyJob job, CancellationTokenSource limit, ILogger logger, CancellationToken ct)
+        Process process, HttpContext http, HeavyJob job, CancellationTokenSource limit, TimeProvider time, ILogger logger,
+        CancellationToken ct)
     {
         using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, ct);
         var result = process.StandardOutput.BaseStream;
@@ -80,13 +81,18 @@ internal static class HeavyProcess
         }
 
         http.Response.ContentType = job.MediaType;
+        var recipient = new HeavyRecipient(http.Response.Body, time);
         try
         {
-            await ForwardAsync(result, http.Response.Body, limit, either.Token, ct);
+            await ForwardAsync(result, recipient, limit, either.Token);
             await process.WaitForExitAsync(either.Token);
             if (process.ExitCode == 0)
                 return;
             logger.LogWarning("{Program} ended halfway through, code {ExitCode}.", NameOf(job), process.ExitCode);
+        }
+        catch (OperationCanceledException) when (recipient.Waiting && !ct.IsCancellationRequested)
+        {
+            logger.LogInformation("The result of {Program} was not accepted in time and was cut off.", NameOf(job));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -98,10 +104,10 @@ internal static class HeavyProcess
 
     /// <summary>
     /// Auf jedes Stück wartet der Kern so lange wie auf das erste: Hängt das Programm, belegte es sonst den Platz für
-    /// alle Module. Beim Verschicken läuft keine Frist, da bestimmt der Empfänger das Tempo.
+    /// alle Module. Für den Empfänger gelten die Fristen in <see cref="HeavyRecipient"/>.
     /// </summary>
     private static async Task ForwardAsync(
-        Stream result, Stream response, CancellationTokenSource limit, CancellationToken limited, CancellationToken ct)
+        Stream result, HeavyRecipient recipient, CancellationTokenSource limit, CancellationToken limited)
     {
         var chunk = new byte[81920];
         while (true)
@@ -110,8 +116,8 @@ internal static class HeavyProcess
             var read = await result.ReadAsync(chunk, limited);
             if (read == 0)
                 return;
-            limit.CancelAfter(Timeout.InfiniteTimeSpan);
-            await response.WriteAsync(chunk.AsMemory(0, read), ct);
+            limit.CancelAfter(recipient.Left);
+            await recipient.SendAsync(chunk.AsMemory(0, read), limited);
         }
     }
 
@@ -186,4 +192,49 @@ internal static class HeavyProcess
 
     private static RejectedException TooLarge(HeavyJob job)
         => new(job.TooLarge, StatusCodes.Status413PayloadTooLarge);
+}
+
+/// <summary>
+/// Wer das Ergebnis einer schweren Aufgabe bekommt. Bis er es ganz hat, ist der Platz für alle Module belegt. Bleibt seine Verbindung
+/// stehen, etwa weil ein Handy das WLAN verlässt, darf das nicht beliebig lange dauern.
+/// </summary>
+internal sealed class HeavyRecipient(Stream response, TimeProvider time)
+{
+    /// <summary>Ein Stück hat höchstens 80 KB. Wer dafür länger braucht, bekäme das Ergebnis ohnehin nicht.</summary>
+    private static readonly TimeSpan PieceWithin = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Für alle Stücke zusammen, ohne die Zeit, in der noch gerechnet wird. 25 MB über 2 Mbit/s dauern 100 Sekunden, das geht also auch
+    /// dann noch durch, wenn die Verbindung schwankt oder nur gut halb so schnell ist. Ohne diese Grenze hielte jemand, der alle 29
+    /// Sekunden ein paar KB annimmt, alle anderen stundenlang auf.
+    /// </summary>
+    private static readonly TimeSpan AllWithin = TimeSpan.FromMinutes(3);
+
+    private TimeSpan _spent;
+
+    /// <summary>So lange darf das nächste Stück dauern.</summary>
+    public TimeSpan Left
+    {
+        get
+        {
+            var left = AllWithin - _spent;
+            return left > PieceWithin ? PieceWithin : left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        }
+    }
+
+    /// <summary>Ob gerade ein Stück unterwegs ist. Bleibt nach einem Abbruch dabei gesetzt.</summary>
+    public bool Waiting { get; private set; }
+
+    /// <exception cref="OperationCanceledException">Auch, wenn der Webserver den Abbruch selbst verschweigt.</exception>
+    public async Task SendAsync(ReadOnlyMemory<byte> piece, CancellationToken ct)
+    {
+        var start = time.GetTimestamp();
+        Waiting = true;
+        await response.WriteAsync(piece, ct);
+        await response.FlushAsync(ct);
+        // Kestrel beendet dann nur die Verbindung und kehrt zurück, als wäre alles angekommen.
+        ct.ThrowIfCancellationRequested();
+        Waiting = false;
+        _spent += time.GetElapsedTime(start);
+    }
 }
