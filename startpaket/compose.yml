@@ -33,8 +33,10 @@ services:
     tmpfs:
       - "/tmp:size=64m"
     # Für die Toolbox und alle Module zusammen. In .env lässt sich etwas anderes eintragen: TOOLBOX_MEMORY=2g
-    # Gemessen: Das größte Bild braucht bis zu 1425 MB, während fünf Module arbeiten. Mit 768m oder 1024m schlägt es fehl,
-    # und dabei kann auch ein Modul abstürzen, das nichts damit zu tun hat. Es startet beim nächsten Aufruf neu.
+    # Mit 1536m läuft gemessen auch das größte Bild durch, während fünf Module arbeiten. Mit weniger geht nicht mehr alles:
+    #   1024m: Sehr große durchsichtige Bilder (50 Megapixel) lassen sich nicht nach WebP umwandeln.
+    #   768m: Auch große JPEG scheitern, sobald andere Module arbeiten oder jemand etwas hochlädt.
+    # Es kommt dann eine Fehlermeldung. Dabei kann ein anderes Modul abstürzen, es startet beim nächsten Aufruf neu.
     mem_limit: ${TOOLBOX_MEMORY:-1536m}
     pids_limit: 256
     environment:
