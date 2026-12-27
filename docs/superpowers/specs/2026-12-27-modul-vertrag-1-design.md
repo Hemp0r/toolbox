@@ -109,9 +109,9 @@ Neu ist das Folgende.
 |---|---|---|
 | `os` | Liste aus `linux`, `windows`, `macos`, nicht leer, nichts doppelt | mit `run`: nur `linux`. Ohne `run`: überall |
 | `serverOnly` | `true` oder `false`. Ergibt nur auf einem Server Sinn, der lokale Modus bietet es nicht an | `false` |
-| `heavy` | höchstens 20 Einträge `<METHODE> <Weg>`. Methode `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Der Weg beginnt mit `/`, gilt ab `/api/<id>`, besteht aus `a-z`, `0-9`, `-` und `/`, keine Platzhalter. Nur mit `run` | nichts ist schwer |
-| `settings` | höchstens 20. `id`: `[a-z][a-zA-Z0-9]{0,31}`, nur einmal, Groß und Klein zählt dabei nicht. `type`: nur `number`, eine ganze Zahl. `min` ≤ `default` ≤ `max`, alle drei Pflicht und höchstens 2^53−1. Nur mit `run` | keine |
-| `public` | höchstens 20, siehe [Öffentliche Routen](#öffentliche-routen). Genau dann vorhanden, wenn `rights` `public` nennt. Nur mit `run` | nichts ist öffentlich |
+| `heavy` | höchstens 20 Einträge `<METHODE> <Weg>`. Methode `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Der Weg beginnt mit `/`, gilt ab `/api/<id>`, besteht aus `a-z`, `0-9`, `-` und `/`, keine Platzhalter, keine leeren Teile und kein `/` am Ende, denn so ein Eintrag träfe nie eine Anfrage. `/` allein ist `/api/<id>` selbst. Nur mit `run` | nichts ist schwer |
+| `settings` | höchstens 20. `id`: `[a-z][a-zA-Z0-9]{0,31}`, nur einmal, Groß und Klein zählt dabei nicht. `type`: nur `number`, eine ganze Zahl. `min` ≤ `default` ≤ `max`, alle drei Pflicht und vom Betrag höchstens 2^53−1. Nur mit `run` | keine |
+| `public` | höchstens 20, siehe [Öffentliche Routen](#öffentliche-routen). Genau dann vorhanden, und dann nicht leer, wenn `rights` `public` nennt. Nur mit `run` | nichts ist öffentlich |
 | `rights` | jetzt `network` und `public`, jedes höchstens einmal | keine |
 | `downloads[].os` | eines aus `linux`, `windows`, `macos`. Doppelt ist ein Eintrag bei gleichem `name`, `arch` und `os` | `linux` |
 
@@ -160,7 +160,7 @@ Für Einträge, die ein Nutzer ausdrücklich ohne Anmeldung erreichbar macht. Es
 bestehende Aufbau in `PublicSite.cs` bleibt: eigene Kette, eigene Routentabelle, 60 Anfragen je Absender und Minute, keine Cookies und Tokens.
 
 **Wege:** `method` ist `GET` oder `POST`. `path` hat 1 bis 5 Teile, jeder entweder fest (`a-z`, `0-9`, `-`, `.`, nicht nur Punkte) oder ganz ein
-Platzhalter (`{name}`, Name aus `a-z`). `maxBytes` nur bei `POST`, 1 bis 1.000.000, Vorgabe 4.096. Zwei Wege, die sich nur im Namen des Platzhalters
+Platzhalter (`{name}`, Name aus `a-z`). `maxBytes` nur bei `POST`, 1 bis 1.000.000, Vorgabe 4.096. Kein Name eines Platzhalters steht zweimal im selben Weg. Zwei Wege, die sich nur im Namen des Platzhalters
 oder in der Methode unterscheiden, sind bei verschiedenen Modulen derselbe Weg. Das zweite Modul lehnt der Kern beim Installieren mit Grund ab. Feste Teile gehen vor
 Platzhalter: `/s` und `/{name}` dürfen verschiedenen Modulen gehören.
 
