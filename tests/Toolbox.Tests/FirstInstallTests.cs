@@ -144,6 +144,19 @@ public sealed class FirstInstallTests : IDisposable
         await factory.WithDatabase(async db => Assert.False(await db.Modules.AnyAsync(Ct)));
     }
 
+    [Fact]
+    public async Task Downloads_for_other_systems_do_not_count()
+    {
+        TestPackages.Zip(Image, "neu", manifest: json => json["downloads"] = new JsonArray(new JsonObject
+        {
+            ["name"] = "qpdf", ["arch"] = "amd64", ["os"] = "windows", ["url"] = "https://example.com/qpdf.zip",
+            ["sha256"] = new string('0', 64), ["size"] = 1,
+        }));
+        using var factory = Start();
+        var client = await factory.CreateSessionClient("anna");
+        Assert.Equal("pong", await client.GetStringAsync("/api/neu/ping", Ct));
+    }
+
     [Theory]
     [InlineData("kein zip")]
     [InlineData("ohne run")]

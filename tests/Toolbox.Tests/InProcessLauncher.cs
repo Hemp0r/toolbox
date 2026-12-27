@@ -38,7 +38,10 @@ internal sealed class InProcessLauncher(Func<InstalledModule, IModule> create, T
         var module = launch.Module;
         var settings = new ModuleSettings(
             module.Id, module.Manifest!.Version.ToString(), module.Manifest.DataVersion, launch.Mode, module.Socket,
-            launch.Secret, module.DataFolder, module.TempFolder);
+            launch.Secret, module.DataFolder, module.TempFolder)
+        {
+            Settings = launch.Settings, PublicUrl = launch.PublicUrl,
+        };
         var app = ModuleHost.Build(create(module), settings, services =>
         {
             services.AddSingleton(time);

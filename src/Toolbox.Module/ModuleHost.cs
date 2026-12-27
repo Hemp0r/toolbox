@@ -61,6 +61,7 @@ public static class ModuleHost
         {
             DataSource = Path.Combine(settings.DataFolder, ModuleProtocol.DatabaseFile),
         }.ToString()));
+        services.AddSingleton(new ModulePaths(settings.DataFolder, settings.TempFolder));
         module.ConfigureServices(services, new ConfigurationBuilder().Build());
         configure?.Invoke(services);
 

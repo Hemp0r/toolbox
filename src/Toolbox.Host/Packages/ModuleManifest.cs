@@ -7,7 +7,31 @@ namespace Toolbox.Host.Packages;
 public sealed record ModuleRole(string Id, Text Name, Text Description);
 
 /// <param name="Arch">"amd64" oder "arm64".</param>
-public sealed record ModuleDownload(string Name, string Arch, Uri Url, string Sha256, long Size);
+/// <param name="Os">"linux", "windows" oder "macos".</param>
+public sealed record ModuleDownload(string Name, string Arch, string Os, Uri Url, string Sha256, long Size);
+
+/// <summary>Eine Route, von der über alle Module nur eine zugleich rechnet.</summary>
+/// <param name="Method">In Großbuchstaben.</param>
+/// <param name="Path">Ab /api/&lt;id&gt;, klein geschrieben, mit "/" vorn und ohne am Ende. "/" ist die Adresse /api/&lt;id&gt; selbst.</param>
+public sealed record HeavyRoute(string Method, string Path);
+
+/// <summary>Eine Zahl, die der Betreiber des Servers ändern kann.</summary>
+public sealed record ManifestSetting(string Id, long Min, long Max, long Default);
+
+/// <summary>Ein Weg, der ohne Anmeldung erreichbar ist, nur am Port für Share:Url.</summary>
+/// <param name="Method">"GET" oder "POST".</param>
+/// <param name="Path">Mit "/" vorn, 1 bis 5 Teile, jeder fest oder ganz ein Platzhalter wie "{key}".</param>
+/// <param name="MaxBytes">So groß darf der Body sein. Festlegen kann ein Modul das nur für POST, sonst ist es die Vorgabe.</param>
+public sealed partial record PublicRoute(string Method, string Path, int MaxBytes)
+{
+    internal const int DefaultMaxBytes = 4096;
+
+    /// <summary>Der Weg ohne die Namen der Platzhalter, etwa "/s/{}". Gleiche Form heißt: derselbe Weg.</summary>
+    public string Shape => Placeholder().Replace(Path, "{}");
+
+    [GeneratedRegex(@"\{[a-z]+\}")]
+    private static partial Regex Placeholder();
+}
 
 /// <summary>Der geprüfte Inhalt von module.json.</summary>
 public sealed partial record ModuleManifest
@@ -19,7 +43,18 @@ public sealed partial record ModuleManifest
 
     private const int MaxBytes = 256 * 1024;
     private const int MaxRoles = 20;
+    private const int MaxEntries = 20;
+    private const int MaxPublicBytes = 1_000_000;
+
+    /// <summary>Bis hier rechnet auch JavaScript genau.</summary>
+    private const long MaxNumber = (1L << 53) - 1;
+
     private const long MaxDownloadBytes = 200L << 20;
+
+    /// <summary>Der Kern läuft auf Linux. Auch wer ihn zum Entwickeln auf einem Mac startet, bekommt dieselben Prüfungen.</summary>
+    internal const string ServerOs = "linux";
+
+    private static readonly string[] AllOs = [ServerOs, "windows", "macos"];
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Strict)
     {
@@ -54,6 +89,18 @@ public sealed partial record ModuleManifest
     /// <summary>null: Es gibt nichts aufzuräumen.</summary>
     public int? CleanupHours { get; init; }
 
+    /// <summary>Wo das Modul läuft, aus "linux", "windows" und "macos". Mit Prozess ist "linux" immer dabei.</summary>
+    public required IReadOnlyList<string> Os { get; init; }
+
+    /// <summary>Ergibt nur auf einem Server Sinn. Hier ohne Wirkung, der lokale Modus der App bietet es nicht an.</summary>
+    public required bool ServerOnly { get; init; }
+
+    public required IReadOnlyList<HeavyRoute> Heavy { get; init; }
+    public required IReadOnlyList<ManifestSetting> Settings { get; init; }
+
+    /// <summary>Leer ohne das Recht "public", sonst nie.</summary>
+    public required IReadOnlyList<PublicRoute> Public { get; init; }
+
     public required IReadOnlyList<string> Rights { get; init; }
     public required IReadOnlyList<ModuleRole> Roles { get; init; }
     public required IReadOnlyList<ModuleDownload> Downloads { get; init; }
@@ -61,8 +108,12 @@ public sealed partial record ModuleManifest
     /// <summary>Das Modul darf Verbindungen nach außen aufbauen.</summary>
     public bool Network => Rights.Contains("network");
 
+    /// <summary>Das Modul darf Wege ohne Anmeldung anbieten, siehe <see cref="Public"/>.</summary>
+    public bool IsPublic => Rights.Contains("public");
+
     /// <summary>Was auf diesem Server nachgeladen wird.</summary>
-    internal IEnumerable<ModuleDownload> OwnDownloads => Downloads.Where(download => download.Arch == InstalledModules.Arch);
+    public IEnumerable<ModuleDownload> OwnDownloads => Downloads
+        .Where(download => download.Os == ServerOs && download.Arch == InstalledModules.Arch);
 
     /// <summary>Rechte, die <paramref name="before"/> noch nicht hatte.</summary>
     internal IEnumerable<string> NewRights(ModuleManifest? before) => Rights.Except(before?.Rights ?? []);
@@ -145,8 +196,12 @@ public sealed partial record ModuleManifest
             throw Invalid("dataVersion", T($"a whole number from 1 is expected, and only together with \"run\""));
         if (raw.CleanupHours is { } hours && (hours is < 1 or > 168 || raw.Run is null))
             throw Invalid("cleanupHours", T($"1 to 168 hours are expected, and only together with \"run\""));
-        if (raw.Rights is null || raw.Rights.Any(right => right != "network") || raw.Rights.Length > 1)
-            throw Invalid("rights", T($"only \"network\" is allowed, and only once"));
+        if (raw.Rights is null || raw.Rights.Any(right => right is not ("network" or "public")) || raw.Rights.Distinct().Count() < raw.Rights.Length)
+            throw Invalid("rights", T($"\"network\" and \"public\" are allowed, each only once"));
+        if (raw.Os is not null && (raw.Os.Length == 0 || raw.Os.Any(os => !AllOs.Contains(os)) || raw.Os.Distinct().Count() < raw.Os.Length))
+            throw Invalid("os", T($"\"linux\", \"windows\" and \"macos\" are allowed, at least one and each only once"));
+        if (raw.Run is not null && raw.Os?.Contains(ServerOs) == false)
+            throw new PackageException(T($"This module does not run on Linux."));
 
         CheckTranslations(raw);
 
@@ -162,6 +217,11 @@ public sealed partial record ModuleManifest
             Page = raw.Page,
             DataVersion = raw.DataVersion,
             CleanupHours = raw.CleanupHours,
+            Os = raw.Os ?? (raw.Run is null ? AllOs : [ServerOs]),
+            ServerOnly = raw.ServerOnly,
+            Heavy = CheckHeavy(raw),
+            Settings = CheckSettings(raw),
+            Public = CheckPublic(raw),
             Rights = raw.Rights,
             Roles = CheckRoles(raw),
             Downloads = CheckDownloads(raw.Downloads),
@@ -187,6 +247,79 @@ public sealed partial record ModuleManifest
                 Translate(raw, role.Description!, translation => translation.Roles?.GetValueOrDefault(role.Id)?.Description)));
         }
         return result;
+    }
+
+    private static List<HeavyRoute> CheckHeavy(Raw raw)
+    {
+        var result = new List<HeavyRoute>();
+        foreach (var entry in CheckList("heavy", raw.Heavy, raw))
+        {
+            if (entry is null || !ValidHeavy().IsMatch(entry))
+                throw Invalid("heavy", T($"every entry is a method and a lower case path such as \"POST /convert\", without placeholders and without a slash at the end"));
+            var parts = entry.Split(' ');
+            var route = new HeavyRoute(parts[0], parts[1]);
+            if (result.Contains(route))
+                throw Invalid("heavy", T($"\"{entry}\" is listed twice"));
+            result.Add(route);
+        }
+        return result;
+    }
+
+    private static List<ManifestSetting> CheckSettings(Raw raw)
+    {
+        var result = new List<ManifestSetting>();
+        foreach (var setting in CheckList("settings", raw.Settings, raw))
+        {
+            if (setting?.Id is null || !ValidSetting().IsMatch(setting.Id) || setting.Type != "number")
+                throw Invalid("settings", T($"every setting needs \"id\" (a-z, A-Z and 0-9, starting with a lower case letter, at most 32 characters) and \"type\", which is \"number\""));
+            // Der Kern liest sie aus Umgebungsvariablen, und dort zählt Groß und Klein nicht.
+            if (result.Any(known => known.Id.Equals(setting.Id, StringComparison.OrdinalIgnoreCase)))
+                throw Invalid("settings", T($"\"{setting.Id}\" is listed twice"));
+            if (setting is not { Min: { } min, Max: { } max, Default: { } value }
+                || min < -MaxNumber || min > value || value > max || max > MaxNumber)
+                throw Invalid("settings", T($"\"{setting.Id}\" needs whole numbers for \"min\", \"max\" and \"default\", with \"default\" between the other two and none above {MaxNumber}"));
+            result.Add(new ManifestSetting(setting.Id, min, max, value));
+        }
+        return result;
+    }
+
+    private static List<PublicRoute> CheckPublic(Raw raw)
+    {
+        var routes = CheckList("public", raw.Public, raw);
+        // Beides steht vor dem Admin: das Recht und die Wege dazu.
+        if (raw.Rights!.Contains("public") ? routes.Length == 0 : raw.Public is not null)
+            throw Invalid("public", T($"it lists at least one path if \"rights\" contains \"public\", and is missing otherwise"));
+        var result = new List<PublicRoute>();
+        foreach (var entry in routes)
+        {
+            if (entry?.Method is not ("GET" or "POST"))
+                throw Invalid("public", T($"\"method\" is \"GET\" or \"POST\""));
+            if (entry.Path is null || !ValidPublicPath().IsMatch(entry.Path) || HasSamePlaceholders(entry.Path))
+                throw Invalid("public", T($"\"path\" has 1 to 5 parts such as \"/s/{"{key}"}\", each out of a-z, 0-9, \"-\" and \".\" or a placeholder out of a-z, no name twice"));
+            if (entry.MaxBytes is { } bytes && (entry.Method != "POST" || bytes is < 1 or > MaxPublicBytes))
+                throw Invalid("public", T($"\"maxBytes\" is between 1 and {MaxPublicBytes}, and only for \"POST\""));
+            var route = new PublicRoute(entry.Method, entry.Path, entry.MaxBytes ?? PublicRoute.DefaultMaxBytes);
+            if (result.Any(known => known.Method == route.Method && known.Shape == route.Shape))
+                throw Invalid("public", T($"\"{route.Method} {route.Path}\" is listed twice"));
+            result.Add(route);
+        }
+        return result;
+    }
+
+    private static bool HasSamePlaceholders(string path)
+    {
+        var names = path.Split('/').Where(part => part.StartsWith('{')).ToList();
+        return names.Distinct().Count() < names.Count;
+    }
+
+    /// <summary>Für Felder, die nur mit einem Prozess etwas bedeuten.</summary>
+    private static TItem[] CheckList<TItem>(string field, TItem[]? items, Raw raw)
+    {
+        if (items is not null && raw.Run is null)
+            throw Invalid(field, T($"it is only allowed together with \"run\""));
+        if (items?.Length > MaxEntries)
+            throw Invalid(field, T($"at most {MaxEntries} entries"));
+        return items ?? [];
     }
 
     /// <summary>Jeder Teil darf fehlen. Für den Rest gilt dasselbe wie für das Original.</summary>
@@ -225,16 +358,18 @@ public sealed partial record ModuleManifest
                 throw Invalid("downloads", T($"\"name\" may only contain a-z, 0-9 and \"-\", at most 32 characters"));
             if (download.Arch is null || !IsArch(download.Arch))
                 throw Invalid("downloads", T($"\"arch\" is \"amd64\" or \"arm64\""));
+            if (download.Os is null || !AllOs.Contains(download.Os))
+                throw Invalid("downloads", T($"\"os\" is \"linux\", \"windows\" or \"macos\""));
             if (!Uri.TryCreate(download.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
                 throw Invalid("downloads", T($"\"url\" must start with https"));
             if (!IsHash(download.Sha256))
                 throw Invalid("downloads", T($"\"sha256\" has 64 characters out of 0-9 and a-f"));
             if (download.Size is null or < 1 or > MaxDownloadBytes)
                 throw Invalid("downloads", T($"\"size\" is between 1 byte and 200 MB"));
-            if (result.Any(d => d.Name == download.Name && d.Arch == download.Arch))
-                throw Invalid("downloads", T($"\"{download.Name}\" is listed twice for {download.Arch}"));
+            if (result.Any(d => d.Name == download.Name && d.Arch == download.Arch && d.Os == download.Os))
+                throw Invalid("downloads", T($"\"{download.Name}\" is listed twice for {download.Os} on {download.Arch}"));
             result.Add(new ModuleDownload(
-                download.Name, download.Arch, url, download.Sha256!.ToLowerInvariant(), download.Size.Value));
+                download.Name, download.Arch, download.Os, url, download.Sha256!.ToLowerInvariant(), download.Size.Value));
         }
         return result;
     }
@@ -283,6 +418,16 @@ public sealed partial record ModuleManifest
     [GeneratedRegex(@"^[a-z0-9][a-z0-9-]{0,31}\z")]
     private static partial Regex ValidDownload();
 
+    // Weder doppelte Schrägstriche noch einer am Ende: Der Vergleich mit der Anfrage träfe sie nie, und die Route liefe ungebremst.
+    [GeneratedRegex(@"^(GET|POST|PUT|PATCH|DELETE) (/|(/[a-z0-9-]+)+)\z")]
+    private static partial Regex ValidHeavy();
+
+    [GeneratedRegex(@"^[a-z][a-zA-Z0-9]{0,31}\z")]
+    private static partial Regex ValidSetting();
+
+    [GeneratedRegex(@"^(/(\{[a-z]+\}|(?!\.+(/|\z))[a-z0-9.-]+)){1,5}\z")]
+    private static partial Regex ValidPublicPath();
+
     [GeneratedRegex(@"^[0-9a-fA-F]{64}\z")]
     private static partial Regex ValidHash();
 
@@ -307,6 +452,11 @@ public sealed partial record ModuleManifest
         public string? Page { get; init; }
         public int? DataVersion { get; init; }
         public int? CleanupHours { get; init; }
+        public string[]? Os { get; init; }
+        public bool ServerOnly { get; init; }
+        public string[]? Heavy { get; init; }
+        public RawSetting?[]? Settings { get; init; }
+        public RawPublicRoute?[]? Public { get; init; }
         public string[]? Rights { get; init; } = [];
         public RawRole?[]? Roles { get; init; } = [];
         public RawDownload?[]? Downloads { get; init; } = [];
@@ -319,5 +469,9 @@ public sealed partial record ModuleManifest
 
     private sealed record RawRoleText(string? Name, string? Description);
 
-    private sealed record RawDownload(string? Name, string? Arch, string? Url, string? Sha256, long? Size);
+    private sealed record RawDownload(string? Name, string? Arch, string? Url, string? Sha256, long? Size, string? Os = ServerOs);
+
+    private sealed record RawSetting(string? Id, string? Type, long? Min, long? Max, long? Default);
+
+    private sealed record RawPublicRoute(string? Method, string? Path, int? MaxBytes);
 }

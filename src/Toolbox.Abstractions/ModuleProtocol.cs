@@ -22,11 +22,23 @@ public static class ModuleProtocol
     public const string CallerToken = "token";
     public const string CallerAgent = "agent";
 
+    /// <summary>Ein Besucher ohne Anmeldung, nur unter <see cref="PublicPath"/>.</summary>
+    public const string CallerPublic = "public";
+
     /// <summary>IDs, mit Komma getrennt.</summary>
     public const string Roles = "Toolbox-Roles";
 
+    /// <summary>Nur bei Routen aus "heavy": So viele Sekunden wartet der Kern noch auf den Anfang der Antwort.</summary>
+    public const string Heavy = "Toolbox-Heavy";
+
+    /// <summary>Nur bei öffentlichen Anfragen: IDs aller gesperrten Nutzer, mit Komma getrennt.</summary>
+    public const string BlockedUsers = "Toolbox-Blocked-Users";
+
     /// <summary>Darunter ruft nur der Kern selbst auf, nie ein Nutzer.</summary>
     public const string InternalPath = "/_toolbox";
+
+    /// <summary>Darunter kommen Anfragen von Besuchern ohne Anmeldung an.</summary>
+    public const string PublicPath = "/public";
 
     public const string InfoPath = "/_toolbox/info";
     public const string ToolsPath = "/_toolbox/tools/";
@@ -38,6 +50,13 @@ public static class ModuleProtocol
     public const string SecretVariable = "TOOLBOX_SECRET";
     public const string DataVariable = "TOOLBOX_DATA";
     public const string TempVariable = "TOOLBOX_TEMP";
+
+    /// <summary>Die Einstellungen aus module.json mit ihrem geltenden Wert, als JSON. Fehlt, wenn es keine gibt.</summary>
+    public const string SettingsVariable = "TOOLBOX_SETTINGS";
+
+    /// <summary>Unter welcher Adresse öffentliche Wege erreichbar sind. Fehlt ohne das Recht dazu und ohne Share:Url.</summary>
+    public const string PublicUrlVariable = "TOOLBOX_PUBLIC_URL";
+
     public const string ModeServe = "serve";
     public const string ModeMigrate = "migrate";
 

@@ -212,6 +212,10 @@ public sealed class ModuleHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Module_finds_its_folders()
+        => Assert.Equal(new ModulePaths(Path.Combine(_folder, "data"), _folder), _app.Services.GetRequiredService<ModulePaths>());
+
+    [Fact]
     public void Wrong_id_stops_the_start()
     {
         var error = Assert.Throws<InvalidOperationException>(

@@ -8,12 +8,15 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Toolbox.Abstractions;
+using Toolbox.Module;
 
 namespace Toolbox.TestPackage;
 
 public sealed record WhoAmI(Guid Id, string Name, bool Editor, Dictionary<string, string> Headers);
 
-public sealed record ProcessView(string[] Variables, string[] Arguments);
+/// <param name="Settings">Wie das SDK sie liest.</param>
+public sealed record ProcessView(
+    string[] Variables, string[] Arguments, string? SettingsVariable, IReadOnlyDictionary<string, long> Settings, string? PublicUrl);
 
 public sealed record ToolAnswer(string Text, int Count);
 
@@ -61,7 +64,8 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
         group.MapGet("/status/{status:int}", (int status) => Results.Problem(detail: "Vom Modul", statusCode: status));
         group.MapGet("/process", () => new ProcessView(
             [.. Environment.GetEnvironmentVariables().Keys.Cast<string>().Order(StringComparer.Ordinal)],
-            Environment.GetCommandLineArgs()));
+            Environment.GetCommandLineArgs(), Environment.GetEnvironmentVariable(ModuleProtocol.SettingsVariable),
+            ModuleSettings.Read().Settings, ModuleSettings.Read().PublicUrl));
         group.MapGet("/attempts", (string modules, string other) => Attempts.RunAsync(
             Environment.GetEnvironmentVariable(ModuleProtocol.DataVariable)!,
             Environment.GetEnvironmentVariable(ModuleProtocol.TempVariable)!, modules, other));

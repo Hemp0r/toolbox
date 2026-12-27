@@ -59,7 +59,7 @@ public sealed class FirstInstall(
             return false;
         }
         // Mehr als das Nötigste zu dürfen, bestätigt ein Admin.
-        if (manifest.Rights.Count > 0 || manifest.Downloads.Count > 0)
+        if (manifest.Rights.Count > 0 || manifest.OwnDownloads.Any())
             return false;
         if (InstalledModules.FindError(storage, manifest, PackageSource.Image) is { } error)
         {

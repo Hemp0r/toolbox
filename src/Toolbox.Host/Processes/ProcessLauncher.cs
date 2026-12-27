@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Toolbox.Abstractions;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
@@ -53,6 +54,10 @@ public sealed class ProcessLauncher(ProcessStarter starter) : IModuleLauncher
         environment[ModuleProtocol.SecretVariable] = launch.Secret;
         environment[ModuleProtocol.DataVariable] = module.DataFolder;
         environment[ModuleProtocol.TempVariable] = module.TempFolder;
+        if (launch.Settings.Count > 0)
+            environment[ModuleProtocol.SettingsVariable] = JsonSerializer.Serialize(launch.Settings);
+        if (launch.PublicUrl is { } url)
+            environment[ModuleProtocol.PublicUrlVariable] = url;
 
         environment["PATH"] = "/usr/bin:/bin";
         environment["HOME"] = module.TempFolder;
