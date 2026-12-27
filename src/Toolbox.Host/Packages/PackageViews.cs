@@ -11,10 +11,13 @@ public sealed record DownloadView(string Name, string Host, long Size);
 /// <param name="Installed">Die Version, die es ersetzt; null, wenn das Modul noch nicht installiert ist.</param>
 /// <param name="NewRights">Davon neu gegenüber dem installierten.</param>
 /// <param name="Error">Warum es sich nicht einspielen lässt.</param>
+/// <param name="Address">Bei Community, von wo.</param>
+/// <param name="TakesOver">Daten von jemand anderem, die es bekäme. Das bestätigt der Admin eigens.</param>
 public sealed record PackagePreview(
     string Id, Text Name, Text Description, string Version, PackageSource Source, string Content, string? Installed,
     IReadOnlyList<string> Rights, IReadOnlyList<DownloadView> Downloads, IReadOnlyList<ModuleRole> Roles,
-    IReadOnlyList<string> NewRights, IReadOnlyList<DownloadView> NewDownloads, Text? Error);
+    IReadOnlyList<string> NewRights, IReadOnlyList<DownloadView> NewDownloads, Text? Error,
+    string? Address = null, TakenData? TakesOver = null);
 
 /// <param name="Version">null, wenn state.json nicht lesbar ist.</param>
 /// <param name="Previous">Dahin geht es zurück.</param>
@@ -57,7 +60,7 @@ public sealed class PackageViews(
     public IReadOnlyList<PackagePreview> Installable()
         => [.. store.Image.Where(package => catalog.Find(package.Manifest.Id) is null or { Missing: true }).Select(Preview)];
 
-    public PackagePreview Preview(PreparedPackage package) => Preview(package.Manifest, package.Source, package.Content);
+    public PackagePreview Preview(PreparedPackage package) => Preview(package.Manifest, package.Origin, package.Content);
 
     /// <summary>Entfernte Module, deren Daten noch da sind.</summary>
     public IReadOnlyList<(string Id, long Size)> Leftovers()
@@ -69,17 +72,18 @@ public sealed class PackageViews(
             .Select(id => (id, SizeOf(storage.FolderOf(id)) + backups.SizeOf(id)))];
     }
 
-    private PackagePreview Preview(ImagePackage package) => Preview(package.Manifest, PackageSource.Image, package.Content);
+    private PackagePreview Preview(ImagePackage package) => Preview(package.Manifest, PackageOrigin.Image, package.Content);
 
-    private PackagePreview Preview(ModuleManifest manifest, PackageSource source, string content)
+    private PackagePreview Preview(ModuleManifest manifest, PackageOrigin origin, string content)
     {
         var installed = catalog.Find(manifest.Id)?.Installed;
         return new PackagePreview(
-            manifest.Id, manifest.Name, manifest.Description, manifest.Version.ToString(), source, content,
+            manifest.Id, manifest.Name, manifest.Description, manifest.Version.ToString(), origin.Source, content,
             installed?.State?.Current?.Version,
             manifest.Rights, Views(manifest.OwnDownloads), manifest.Roles,
             [.. manifest.NewRights(installed?.Manifest)], Views(manifest.NewDownloads(installed?.Manifest)),
-            installer.FindRefusal(manifest, source, content));
+            installer.FindRefusal(manifest, origin, content), origin.Address,
+            installed is null ? installer.FindTaken(manifest.Id, origin) : null);
     }
 
     private static List<DownloadView> Views(IEnumerable<ModuleDownload> downloads)
@@ -88,7 +92,7 @@ public sealed class PackageViews(
     /// <summary>Auch dasselbe Paket, wenn das installierte beschädigt ist: Damit lässt es sich reparieren.</summary>
     private static bool IsNews(ImagePackage image, InstalledModule module)
     {
-        if (module.State?.Current is not { } current)
+        if (module.State?.Current is not { } current || !PackageOrigin.Image.MayReplace(current.Origin))
             return false;
         var version = Version.Parse(current.Version);
         return image.Manifest.Version > version || image.Manifest.Version == version

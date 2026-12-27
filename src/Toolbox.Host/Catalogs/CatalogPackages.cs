@@ -92,7 +92,7 @@ public sealed class CatalogPackages(
             var entry = slot.Entry;
             await http.FetchAsync(
                 slot.Id, entry.Url, entry.Sha256, entry.Size, slot.File, source.Reach, slot.Stopping, bytes => Interlocked.Exchange(ref slot.Received, bytes));
-            package = await store.PrepareAsync(slot.File, PackageSource.Catalog, source.Reach, slot.Stopping);
+            package = await store.PrepareAsync(slot.File, PackageOrigin.Catalog, source.Reach, slot.Stopping);
             error = FindDifference(slot.Id, entry, package.Manifest);
         }
         catch (Exception) when (slot.Stopping.IsCancellationRequested)

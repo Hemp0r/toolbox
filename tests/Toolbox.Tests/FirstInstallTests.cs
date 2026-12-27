@@ -114,7 +114,7 @@ public sealed class FirstInstallTests : IDisposable
         var store = last.Services.GetRequiredService<PackageStore>();
         await last.Services.GetRequiredService<ImageUpdates>().ExecuteTask!.WaitAsync(Ct);
         Assert.Equal("snippets", Assert.Single(last.Services.GetRequiredService<PackageViews>().Installable()).Id);
-        var package = await store.PrepareAsync(store.Image.Single().File, PackageSource.Image, NetworkReach.Anywhere, Ct);
+        var package = await store.PrepareAsync(store.Image.Single().File, PackageOrigin.Image, NetworkReach.Anywhere, Ct);
         Assert.Null((await last.Services.GetRequiredService<ModuleInstaller>()
             .Install(package, new ModuleRules(true, true, [], []), new JobOwner("anna"))).Error);
         var latest = await user.GetAsync("/api/snippets/latest/raw", Ct);

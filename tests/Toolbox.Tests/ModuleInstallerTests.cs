@@ -239,12 +239,12 @@ public sealed class ModuleInstallerTests : IDisposable
         {
             "core" => await Prepare("1.0.0", id: "good"),
             "smaller" => await Prepare("1.0.9", 2),
-            "same" => await Prepare("1.1.0", 2, content: "anders", source: PackageSource.Upload),
+            "same" => await Prepare("1.1.0", 2, content: "anders", source: PackageOrigin.Upload),
             "again" => await Prepare("1.1.0", 2),
             "data" => await Prepare("1.2.0", 1),
             "no-data" => await Prepare("1.2.0", null),
             "arch" => await Prepare("1.2.0", 2, manifest: json => json["arch"] = arch),
-            "foreign" => await Prepare("1.2.0", 2, source: PackageSource.Upload),
+            "foreign" => await Prepare("1.2.0", 2, source: PackageOrigin.Upload),
             _ => await Prepare("1.0.0", id: "fehlt"),
         };
 
@@ -313,7 +313,7 @@ public sealed class ModuleInstallerTests : IDisposable
         };
         await Installer.Install(await Prepare("1.1.0", 2), Everyone, Anna);
         Assert.NotNull(Installer.Job!.Error);
-        Assert.Equal(new PackageState(null, null, null, true, null), PackageState.Read(Folder));
+        Assert.Equal(new PackageState(null, null, null, true, null, PackageOrigin.Image), PackageState.Read(Folder));
 
         _factory.ReplaceProcess = null;
         await Done(Installer.Install(await Prepare("1.0.0"), Everyone, Anna));
@@ -478,7 +478,7 @@ public sealed class ModuleInstallerTests : IDisposable
                         ["url"] = "https://example.com/tool", ["size"] = 5,
                         ["sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("hallo"u8)),
                     });
-            }), PackageSource.Image, NetworkReach.Anywhere, Ct);
+            }), PackageOrigin.Image, NetworkReach.Anywhere, Ct);
     }
 
     private sealed class ProgramServer : HttpMessageHandler
@@ -530,7 +530,7 @@ public sealed class ModuleInstallerTests : IDisposable
         for (var i = 0; i < 500 && processes.StateOf("neu") != ModuleState.Starting; i++)
             await Task.Delay(10, Ct);
         var package = await factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
-            TestPackages.Zip(_zips, "neu", "1.1.0", 2), PackageSource.Image, NetworkReach.Anywhere, Ct);
+            TestPackages.Zip(_zips, "neu", "1.1.0", 2), PackageOrigin.Image, NetworkReach.Anywhere, Ct);
         var installer = factory.Services.GetRequiredService<ModuleInstaller>();
         var update = installer.Update(package, Anna);
         gate.SetResult();
@@ -551,9 +551,9 @@ public sealed class ModuleInstallerTests : IDisposable
 
     private Task<PreparedPackage> Prepare(
         string version, int? dataVersion = 1, string id = "neu", string content = "",
-        PackageSource source = PackageSource.Image, Action<JsonObject>? manifest = null)
+        PackageOrigin? source = null, Action<JsonObject>? manifest = null)
         => _factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
-            TestPackages.Zip(_zips, id, version, dataVersion, content, manifest), source, NetworkReach.Anywhere, Ct);
+            TestPackages.Zip(_zips, id, version, dataVersion, content, manifest), source ?? PackageOrigin.Image, NetworkReach.Anywhere, Ct);
 
     private async Task Done(Task job)
     {

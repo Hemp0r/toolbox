@@ -169,7 +169,7 @@ public sealed class ModuleRolesTests : IDisposable
     private async Task Update(string version, params string[] roles)
     {
         var package = await _factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
-            TestPackages.Zip(_zips, "probe", version, manifest: json => json["roles"] = Roles(roles)), PackageSource.Image, NetworkReach.Anywhere, Ct);
+            TestPackages.Zip(_zips, "probe", version, manifest: json => json["roles"] = Roles(roles)), PackageOrigin.Image, NetworkReach.Anywhere, Ct);
         Assert.Null((await _factory.Services.GetRequiredService<ModuleInstaller>().Update(package, new JobOwner("anna"))).Error);
     }
 

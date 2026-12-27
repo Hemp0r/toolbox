@@ -12,10 +12,10 @@ public sealed record CreateUploadRequest(long? Size);
 
 public sealed record CreatedUpload(Guid Id);
 
-/// <param name="Content">Aus der Vorschau, damit nur eingespielt wird, was der Admin gesehen hat.</param>
-public sealed record InstallRequest(string? Content, ModuleRulesRequest? Rules);
+/// <summary>Alles aus der Vorschau, damit nur eingespielt wird, was der Admin gesehen hat.</summary>
+public sealed record InstallRequest(string? Content, ModuleRulesRequest? Rules, string? Address = null, TakenData? TakesOver = null);
 
-public sealed record UpdateRequest(string? Content);
+public sealed record UpdateRequest(string? Content, string? Address = null);
 
 public sealed record RemoveRequest(bool DeleteData);
 
@@ -117,13 +117,16 @@ public static class PackageEndpoints
         ModuleAdministration modules, ICurrentUser user, CancellationToken ct)
     {
         installer.RefuseIfBusy();
-        var manifest = (FindImage(store, id, request.Content)?.Manifest ?? Find(uploads, offers, id, request.Content)?.Manifest)
+        var manifest = (FindImage(store, id, request.Content, request.Address)?.Manifest
+            ?? Find(uploads, offers, id, request.Content, request.Address)?.Manifest)
             ?? throw Gone(installer);
         var (rules, error) = await ModuleEndpoints.ReadAsync(
             request.Rules, [.. manifest.Roles.Select(role => role.Id)], modules, ct);
         if (rules is null)
             throw new RejectedException(error!);
-        await StartAsync(id, request.Content, store, uploads, offers, installer, package => installer.Install(package, rules, Owner(user)), ct);
+        await StartAsync(
+            id, request.Content, request.Address, store, uploads, offers, installer,
+            package => installer.Install(package, rules, Owner(user), request.TakesOver), ct);
         return Results.Accepted();
     }
 
@@ -132,22 +135,23 @@ public static class PackageEndpoints
         ICurrentUser user, CancellationToken ct)
     {
         installer.RefuseIfBusy();
-        await StartAsync(id, request.Content, store, uploads, offers, installer, package => installer.Update(package, Owner(user)), ct);
+        await StartAsync(
+            id, request.Content, request.Address, store, uploads, offers, installer, package => installer.Update(package, Owner(user)), ct);
         return Results.Accepted();
     }
 
     /// <summary>Beginnt den Auftrag mit genau dem Paket, das der Admin gesehen hat.</summary>
     private static async Task StartAsync(
-        string id, string? content, PackageStore store, PackageUploads uploads, CatalogPackages offers, ModuleInstaller installer,
-        Action<PreparedPackage> start, CancellationToken ct)
+        string id, string? content, string? address, PackageStore store, PackageUploads uploads, CatalogPackages offers,
+        ModuleInstaller installer, Action<PreparedPackage> start, CancellationToken ct)
     {
         // Zuerst das aus dem Image: Mit gleichem Inhalt ist es dasselbe, und ihm vertraut der Kern.
-        if (FindImage(store, id, content) is { } image)
+        if (FindImage(store, id, content, address) is { } image)
         {
             PreparedPackage package;
             try
             {
-                package = await store.PrepareAsync(image.File, PackageSource.Image, NetworkReach.Anywhere, ct);
+                package = await store.PrepareAsync(image.File, PackageOrigin.Image, NetworkReach.Anywhere, ct);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -165,17 +169,21 @@ public static class PackageEndpoints
                 throw;
             }
         }
-        else if (Find(uploads, offers, id, content) is not { } ready || !uploads.TryUse(ready, start) && !offers.TryUse(ready, start))
+        else if (Find(uploads, offers, id, content, address) is not { } ready || !uploads.TryUse(ready, start) && !offers.TryUse(ready, start))
         {
             throw Gone(installer);
         }
     }
 
-    private static ImagePackage? FindImage(PackageStore store, string id, string? content)
-        => store.Image.FirstOrDefault(package => package.Manifest.Id == id && package.Content == content);
+    private static ImagePackage? FindImage(PackageStore store, string id, string? content, string? address)
+        => address is not null ? null : store.Image.FirstOrDefault(package => package.Manifest.Id == id && package.Content == content);
 
-    private static PreparedPackage? Find(PackageUploads uploads, CatalogPackages offers, string id, string? content)
-        => content is null ? null : offers.Find(id, content) ?? uploads.Find(id, content);
+    /// <summary>Auch nach der Adresse: Derselbe Inhalt aus zwei Quellen ist nicht dasselbe.</summary>
+    private static PreparedPackage? Find(
+        PackageUploads uploads, CatalogPackages offers, string id, string? content, string? address)
+        => content is null ? null
+            : ((PreparedPackage?[])[offers.Find(id, content), uploads.Find(id, content)])
+                .FirstOrDefault(package => package is not null && package.Origin.Address == address);
 
     private static RejectedException Gone(ModuleInstaller installer)
     {

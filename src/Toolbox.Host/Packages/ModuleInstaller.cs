@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Toolbox.Abstractions;
+using Toolbox.Host.Catalogs;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Processes;
 
@@ -37,7 +38,7 @@ public sealed record JobOwner(string Name, Guid? Id = null)
 /// </remarks>
 public sealed class ModuleInstaller(
     ModuleStorage storage, ModuleCatalog catalog, ModuleProcesses processes, ModuleIntroducer introducer, ModuleBackups backups,
-    PackageDownloads downloads, IServiceScopeFactory scopes, ILogger<ModuleInstaller> logger) : IHostedService
+    PackageDownloads downloads, ReservedIds reserved, IServiceScopeFactory scopes, ILogger<ModuleInstaller> logger) : IHostedService
 {
     private readonly Lock _starting = new();
     private readonly CancellationTokenSource _stopping = new();
@@ -52,9 +53,15 @@ public sealed class ModuleInstaller(
 
     /// <param name="package">Gehört ab jetzt dem Auftrag, außer er wird abgelehnt.</param>
     /// <param name="rules">Gelten, bevor das Modul erreichbar ist.</param>
-    public Task<InstallJob> Install(PreparedPackage package, ModuleRules rules, JobOwner by)
+    /// <param name="takes">Was der Admin dazu gesehen hat, siehe <see cref="FindTaken"/>.</param>
+    public Task<InstallJob> Install(PreparedPackage package, ModuleRules rules, JobOwner by, TakenData? takes = null)
         => Begin(package.Manifest.Id, package.Manifest.Version.ToString(), "install", by,
-            () => Check(package, installed: false), ct => SwitchAsync(package.Manifest.Id, package, NextState(package), rules, ct));
+            () =>
+            {
+                Check(package, installed: false);
+                if (FindTaken(package.Manifest.Id, package.Origin) != takes)
+                    throw Conflict(T($"Different data is there by now. Take another look at the package."));
+            }, ct => SwitchAsync(package.Manifest.Id, package, NextState(package), rules, ct));
 
     public Task<InstallJob> Update(PreparedPackage package, JobOwner by)
         => Begin(package.Manifest.Id, package.Manifest.Version.ToString(), "update", by,
@@ -100,6 +107,11 @@ public sealed class ModuleInstaller(
         }
     }
 
+    /// <returns>Daten von jemand anderem, die ein neues Modul dieser Herkunft bekäme; null, wenn es keine gibt.</returns>
+    public TakenData? FindTaken(string moduleId, PackageOrigin origin)
+        => HasLeftovers(moduleId) && StateOf(moduleId) is { } state && state.RemovedFrom?.IsSameAs(origin) != true
+            ? new TakenData(state.RemovedFrom) : null;
+
     /// <exception cref="RejectedException">Gerade läuft ein anderer Auftrag.</exception>
     public void RefuseIfBusy()
     {
@@ -108,11 +120,11 @@ public sealed class ModuleInstaller(
     }
 
     /// <returns>Warum sich dieses Paket jetzt nicht installieren oder einspielen ließe; null, wenn nichts dagegen spricht.</returns>
-    public Text? FindRefusal(ModuleManifest manifest, PackageSource source, string content)
+    public Text? FindRefusal(ModuleManifest manifest, PackageOrigin origin, string content)
     {
         try
         {
-            Check(new PreparedPackage("", manifest, source, content, NetworkReach.Internet), catalog.Find(manifest.Id)?.Installed is not null);
+            Check(new PreparedPackage("", manifest, origin, content, NetworkReach.Internet), catalog.Find(manifest.Id)?.Installed is not null);
             return null;
         }
         catch (RejectedException ex)
@@ -241,6 +253,12 @@ public sealed class ModuleInstaller(
             throw Conflict(T($"“{folder}” already contains files, but no {PackageState.FileName}. Check what they are."));
         if (state?.Pending is not null)
             throw Conflict(T($"An earlier job was interrupted and has not been undone yet. Restart Toolbox."));
+
+        var from = state?.Current?.Origin;
+        if (package.Origin.Source == PackageSource.Community && from?.IsSameAs(package.Origin) != true && reserved.Contains(id))
+            throw Conflict(T($"The ID “{id}” belongs to Toolbox."));
+        if (from is not null && !package.Origin.MayReplace(from))
+            throw Conflict(T($"Already installed from another source. Remove the module first."));
 
         if (state?.Current is { } current)
         {
@@ -466,7 +484,9 @@ public sealed class ModuleInstaller(
             }
         }
         // Ab hier gilt es als entfernt, auch wenn der Server gleich stirbt.
-        var removed = new PackageState(null, null, null, true, null);
+        var before = StateOf(id);
+        var removed = new PackageState(
+            null, null, null, true, null, deleteData ? null : before?.Current?.Origin ?? before?.RemovedFrom);
         removed.Write(folder);
         introducer.Hide(id);
         AfterStep?.Invoke("removed");

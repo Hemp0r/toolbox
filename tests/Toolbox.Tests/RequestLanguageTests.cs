@@ -60,7 +60,7 @@ public class RequestLanguageTests
         var client = await toolbox.CreateAdminClient("anna");
         var installer = toolbox.Services.GetRequiredService<ModuleInstaller>();
         var zip = TestPackages.Zip(toolbox.DataDirectory, "neu");
-        var package = await toolbox.Services.GetRequiredService<PackageStore>().PrepareAsync(zip, PackageSource.Image, NetworkReach.Anywhere, Ct);
+        var package = await toolbox.Services.GetRequiredService<PackageStore>().PrepareAsync(zip, PackageOrigin.Image, NetworkReach.Anywhere, Ct);
 
         await installer.Install(package, new ModuleRules(true, true, [], []), new JobOwner("anna"));
 

@@ -95,7 +95,7 @@ public sealed class InstallRecoveryTests : IDisposable
         using var second = Restart();
         var client = await second.CreateSessionClient("anna");
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/neu/version", Ct)).StatusCode);
-        Assert.Equal(new PackageState(null, null, null, true, null), PackageState.Read(Folder));
+        Assert.Equal(new PackageState(null, null, null, true, null, PackageOrigin.Image), PackageState.Read(Folder));
         await Run(second, i => i.Install(Prepare(second, "1.0.0"), Everyone, Anna));
         Assert.Contains("bleibt", await client.GetStringAsync("/api/neu/notes", Ct));
     }
@@ -194,7 +194,7 @@ public sealed class InstallRecoveryTests : IDisposable
 
     private PreparedPackage Prepare(ToolboxFactory factory, string version, int dataVersion = 1)
         => factory.Services.GetRequiredService<PackageStore>().PrepareAsync(
-            TestPackages.Zip(Path.Combine(_temp, "zips"), "neu", version, dataVersion), PackageSource.Image, NetworkReach.Anywhere, Ct).GetAwaiter().GetResult();
+            TestPackages.Zip(Path.Combine(_temp, "zips"), "neu", version, dataVersion), PackageOrigin.Image, NetworkReach.Anywhere, Ct).GetAwaiter().GetResult();
 
     private static void CopyFolder(string from, string to)
     {

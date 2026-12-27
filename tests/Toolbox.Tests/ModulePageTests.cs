@@ -146,7 +146,7 @@ public sealed class ModulePageTests : IDisposable
     {
         var (session, url) = await Open();
         var package = await _factory.Services.GetRequiredService<PackageStore>()
-            .PrepareAsync(TestPackages.Zip(_zips, "neu", "1.1.0"), PackageSource.Image, NetworkReach.Anywhere, Ct);
+            .PrepareAsync(TestPackages.Zip(_zips, "neu", "1.1.0"), PackageOrigin.Image, NetworkReach.Anywhere, Ct);
         var installer = _factory.Services.GetRequiredService<ModuleInstaller>();
         await installer.Update(package, JobOwner.Toolbox);
         Assert.Null(installer.Job!.Error);

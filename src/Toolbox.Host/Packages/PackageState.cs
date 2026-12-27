@@ -5,8 +5,12 @@ using System.Text.RegularExpressions;
 namespace Toolbox.Host.Packages;
 
 /// <param name="Content">Prüfsumme des Inhalts, siehe <see cref="PackageContent"/>.</param>
-public sealed record InstalledVersion(string Version, PackageSource Source, string Content)
+/// <param name="Address">Nur bei Community.</param>
+public sealed record InstalledVersion(string Version, PackageSource Source, string Content, string? Address = null)
 {
+    [JsonIgnore]
+    public PackageOrigin Origin => new(Source, Address);
+
     /// <summary>Mit der Prüfsumme, denn aus dem Image kommt dieselbe Version immer wieder mit neuem Inhalt.</summary>
     [JsonIgnore]
     public string FolderName => $"{Version}-{Content[..12]}";
@@ -32,8 +36,10 @@ public sealed record PendingChange(InstalledVersion To, DataBefore Data, string?
 /// <summary>Der Inhalt von state.json. Was hier als <paramref name="Current"/> steht, gilt; alles andere ist Rest oder Vorbereitung.</summary>
 /// <param name="SkippedVersion">Davon ging ein Admin zurück. Von selbst kommt sie nicht wieder.</param>
 /// <param name="Removed">Entfernt, die Daten sind noch da.</param>
+/// <param name="RemovedFrom">Von wem es war, solange Daten da sind. Fehlt bei Modulen, die eine ältere Toolbox entfernt hat.</param>
 public sealed partial record PackageState(
-    InstalledVersion? Current, InstalledVersion? Previous, string? SkippedVersion, bool Removed, PendingChange? Pending)
+    InstalledVersion? Current, InstalledVersion? Previous, string? SkippedVersion, bool Removed, PendingChange? Pending,
+    PackageOrigin? RemovedFrom = null)
 {
     public const string FileName = "state.json";
 
@@ -66,8 +72,10 @@ public sealed partial record PackageState(
             throw new PackageException(T($"{FileName} contains no version."));
         // Aus Version und Prüfsumme wird ein Pfad.
         foreach (var version in (InstalledVersion?[])[state.Current, state.Previous, state.Pending?.To])
-            if (version is not null && !(ModuleManifest.IsVersion(version.Version) && IsHash(version.Content)))
+            if (version is not null && !(ModuleManifest.IsVersion(version.Version) && IsHash(version.Content) && version.Origin.IsValid()))
                 throw new PackageException(T($"{FileName} contains no valid version."));
+        if (state.RemovedFrom?.IsValid() == false)
+            throw new PackageException(T($"{FileName} contains no valid origin."));
         if (state.Pending is { To: null } or { Data: DataBefore.Backup, Backup: null })
             throw new PackageException(T($"In {FileName}, \"pending\" is incomplete."));
         return state;

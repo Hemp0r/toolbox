@@ -5,9 +5,9 @@ namespace Toolbox.Host.Packages;
 /// <summary>Geprüft und entpackt, aber noch nicht installiert.</summary>
 /// <param name="Folder">Gehört dem, der es vorbereitet hat, bis ein Auftrag damit beginnt.</param>
 /// <param name="Reach">Von wo es seine Downloads holen darf.</param>
-public sealed record PreparedPackage(string Folder, ModuleManifest Manifest, PackageSource Source, string Content, NetworkReach Reach)
+public sealed record PreparedPackage(string Folder, ModuleManifest Manifest, PackageOrigin Origin, string Content, NetworkReach Reach)
 {
-    public InstalledVersion Version => new(Manifest.Version.ToString(), Source, Content);
+    public InstalledVersion Version => new(Manifest.Version.ToString(), Origin.Source, Content, Origin.Address);
 }
 
 /// <summary>Ein Paket, das mit dem Image kam.</summary>
@@ -43,13 +43,13 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
     }
 
     /// <exception cref="PackageException">Das Paket ist nicht in Ordnung.</exception>
-    public async Task<PreparedPackage> PrepareAsync(string zipFile, PackageSource source, NetworkReach reach, CancellationToken ct)
+    public async Task<PreparedPackage> PrepareAsync(string zipFile, PackageOrigin origin, NetworkReach reach, CancellationToken ct)
     {
         var folder = storage.NewStagingPath();
         var manifest = await ModulePackage.UnpackAsync(zipFile, folder, Limits, ct);
         try
         {
-            return new PreparedPackage(folder, manifest, source, await PackageContent.HashAsync(folder, ct), reach);
+            return new PreparedPackage(folder, manifest, origin, await PackageContent.HashAsync(folder, ct), reach);
         }
         catch
         {
@@ -79,7 +79,7 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
         foreach (var file in ImageFiles())
             try
             {
-                var package = await PrepareAsync(file, PackageSource.Image, NetworkReach.Anywhere, ct);
+                var package = await PrepareAsync(file, PackageOrigin.Image, NetworkReach.Anywhere, ct);
                 Discard(package);
                 found.Add(new ImagePackage(file, package.Manifest, package.Content));
             }

@@ -34,6 +34,7 @@ public static class ProcessSetup
         services.AddSingleton(provider => new CatalogSource(
             address, provider.GetRequiredService<ModuleStorage>(), provider.GetRequiredService<HttpsDownload>(),
             provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<CatalogSource>>()));
+        services.AddSingleton<ReservedIds>();
         services.AddSingleton<CatalogPackages>();
         services.AddSingleton<CatalogViews>();
         services.AddHostedService<CatalogRefresh>();
