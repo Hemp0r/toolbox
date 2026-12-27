@@ -5,12 +5,12 @@ import * as sdk from '../_toolbox/v1/sdk.js';
 const texts = sdk.language === 'de' ? {
     failed: 'Das hat nicht geklappt.', copy: 'Kopieren', copied: 'Kopiert', copyAgain: 'Noch einmal kopieren',
     textToCopy: 'Text zum Kopieren', cancel: 'Abbrechen',
-    byte: 'Byte', bytes: 'Byte', percent: value => `${value} %`,
+    byte: 'Byte', bytes: 'Byte', percent: ' %',
     noFolders: 'Ordner gehen hier nicht. Nimm stattdessen die Dateien darin.', wrongType: 'Das passt hier nicht:',
     waiting: 'Wartet, eine andere Aufgabe läuft gerade',
 } : {
     failed: 'That did not work.', copy: 'Copy', copied: 'Copied', copyAgain: 'Copy again', textToCopy: 'Text to copy', cancel: 'Cancel',
-    byte: 'byte', bytes: 'bytes', percent: value => `${value}%`,
+    byte: 'byte', bytes: 'bytes', percent: '%',
     noFolders: 'Folders do not work here. Choose the files in them instead.', wrongType: 'This does not fit here:',
     waiting: 'Waiting, another task is running',
 };
@@ -211,7 +211,7 @@ export function progress(label) {
         }
         // Abgerundet, damit 100 erst dasteht, wenn wirklich alles da ist.
         const percent = total > 0 ? Math.floor(100 * Math.min(1, Math.max(0, done / total))) : 100;
-        const text = texts.percent(percent);
+        const text = `${percent}${texts.percent}`;
         number.textContent = ` ${text}`;
         fill.style.width = `${percent}%`;
         track.setAttribute('aria-valuenow', percent);
