@@ -35,6 +35,7 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
     private readonly string _folder = ShortTemp.Create();
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.UtcNow);
     private readonly ConcurrentDictionary<string, ProbeCounts> _counts = new();
+    private readonly ConcurrentQueue<string> _log = new();
     private readonly InProcessLauncher _launcher;
     private readonly ModuleProcesses _processes;
     private readonly WebApplication _core;
@@ -61,7 +62,8 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
         _core = builder.Build();
         var forwarder = new ModuleForwarder(
             _processes, new ModuleRoles(_core.Services.GetRequiredService<IServiceScopeFactory>(), new GroupSettings(false, null)),
-            new HeavyTurn(_processes, new HostMemory(null), _clock), _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
+            new HeavyTurn(_processes, new HostMemory(null), _clock), _core.Lifetime, _clock,
+            LoggerFactory.Create(logging => logging.AddProvider(new LineLog(_log))).CreateLogger<ModuleForwarder>());
         _core.Use((context, next) =>
         {
             context.User = new ClaimsPrincipal(new ClaimsIdentity(
@@ -344,6 +346,38 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
         await Assert.ThrowsAnyAsync<IOException>(() => result.CopyToAsync(Stream.Null, Ct).WaitAsync(Patience, Ct));
     }
 
+    /// <summary>
+    /// Der Kern gibt den Platz 2 Sekunden nach dem Abbruch weiter. Erführe das Modul erst dann davon, rechneten zwei zugleich.
+    /// </summary>
+    [Fact]
+    public async Task The_module_learns_at_once_that_nobody_reads()
+    {
+        // Nach echter Uhr, und der Rechner kann ausgelastet sein: Einmal schnell genügt. Wartete der Kern, wären es immer etwa 2 Sekunden.
+        var fastest = TimeSpan.MaxValue;
+        for (var i = 0; i < 3 && fastest > TimeSpan.FromSeconds(1.5); i++)
+        {
+            var path = Path.Combine(_folder, "rinnt" + i);
+            using var recipient = Recipient();
+            await using var result = await ResultAsync(recipient, "trickle", path);
+            using var process = await ProcessAsync(path);
+            // In Schritten, denn auch im Modul läuft eine Frist, sobald die Puffer bis dorthin voll sind. Sie soll später ablaufen.
+            _log.Clear();
+            for (var wait = 1; wait < 4000 && !_log.Any(line => line.Contains("was not accepted in time")); wait++)
+            {
+                await Task.Delay(20, Ct);
+                if (wait % 20 == 0)
+                    _clock.Advance(TimeSpan.FromSeconds(3));
+            }
+            Assert.Contains(_log, line => line.Contains("was not accepted in time"));
+            var clock = Stopwatch.StartNew();
+            await process.WaitForExitAsync(Ct).WaitAsync(Patience, Ct);
+            fastest = clock.Elapsed < fastest ? clock.Elapsed : fastest;
+            await Task.Delay(500, Ct);
+            _clock.Advance(TimeSpan.FromSeconds(2));
+        }
+        Assert.InRange(fastest, TimeSpan.Zero, TimeSpan.FromSeconds(1.5));
+    }
+
     /// <summary>25 MB über 2 Mbit/s dauern 100 Sekunden.</summary>
     [Fact]
     public async Task A_slow_connection_still_gets_everything()
@@ -490,8 +524,10 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
 
         await process.WaitForExitAsync(Ct).WaitAsync(Patience, Ct);
         await Assert.ThrowsAnyAsync<Exception>(async () => (await call).EnsureSuccessStatusCode());
-        await Until(() => !Directory.Exists(Path.Combine(_folder, "t", "eins"))
-            || Directory.GetDirectories(Path.Combine(_folder, "t", "eins"), "toolbox-aufgabe-*").Length == 0);
+        // Das Modul läuft im Testprozess, der Ordner liegt also nicht in seinem Zwischenordner.
+        var temp = await File.ReadAllTextAsync(path + ".temp", Ct);
+        Assert.Contains("toolbox-aufgabe-", temp);
+        await Until(() => !Directory.Exists(temp));
     }
 
     [Theory]
@@ -522,9 +558,11 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
         },
     }) { BaseAddress = _address, Timeout = Patience };
 
-    private static async Task<Stream> LargeResultAsync(HttpClient recipient, string path)
+    private static Task<Stream> LargeResultAsync(HttpClient recipient, string path) => ResultAsync(recipient, "large", path);
+
+    private static async Task<Stream> ResultAsync(HttpClient recipient, string mode, string path)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, Echo("eins", "large", path));
+        using var request = new HttpRequestMessage(HttpMethod.Post, Echo("eins", mode, path));
         var response = await recipient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await response.Content.ReadAsStreamAsync(Ct);

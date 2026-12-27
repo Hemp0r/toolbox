@@ -468,7 +468,8 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     {
         _launcher.Behaviors = [Behavior.NeverEnds];
         (await Acquire(Module("b"), Ct)).Dispose();
-        var turn = Turn(768).EnterAsync("a", Ct);
+        var turns = Turn(768);
+        var turn = turns.EnterAsync("a", Ct);
         await Until(() => _launcher.Served[0].StopRequested);
         _clock.Advance(TimeSpan.FromSeconds(10));
         await Until(() => _launcher.Served[0].Killed);
@@ -480,6 +481,9 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         _clock.Advance(TimeSpan.FromSeconds(1));
         (await turn.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Dispose();
         Assert.StartsWith("Modules b do not end", Assert.Single(_log.Lines));
+
+        // Die Zeit hat es schon gehabt. Sonst kostete es jede weitere Aufgabe wieder 15 Sekunden.
+        (await turns.EnterAsync("a", Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct)).Dispose();
         _launcher.Served[0].Crash();
     }
 
@@ -506,6 +510,48 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
 
         await Until(() => !Directory.Exists(left.FullName));
         Assert.True(File.Exists(other));
+    }
+
+    /// <summary>Sonst träfe das Löschen den neuen Prozess, der gerade selbst eine Aufgabe beginnt.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_next_start_waits_until_the_files_are_gone(bool crash)
+    {
+        var module = Module();
+        (await Acquire(module, Ct)).Dispose();
+        Directory.CreateDirectory(Path.Combine(module.TempFolder, "toolbox-aufgabe-abc"));
+        using var deleting = new ManualResetEventSlim();
+        using var mayDelete = new ManualResetEventSlim();
+        _processes.DeleteFolder = folder =>
+        {
+            deleting.Set();
+            mayDelete.Wait(TimeSpan.FromSeconds(30));
+            Directory.Delete(folder, recursive: true);
+        };
+        try
+        {
+            var stop = Task.CompletedTask;
+            if (crash)
+                _launcher.Served[0].Crash();
+            else
+                stop = _processes.StopAsync("a", Ct);
+            await Until(() => deleting.IsSet);
+
+            var call = Acquire(module, Ct);
+            await Task.Delay(300, Ct);
+            Assert.False(call.IsCompleted);
+            Assert.Single(_launcher.Served);
+
+            mayDelete.Set();
+            await stop;
+            (await call).Dispose();
+            Assert.Equal(2, _launcher.Served.Count);
+        }
+        finally
+        {
+            mayDelete.Set();
+        }
     }
 
     private HeavyTurn Turn(long? megabytes) => new(_processes, new HostMemory(megabytes * 1024 * 1024), _clock);

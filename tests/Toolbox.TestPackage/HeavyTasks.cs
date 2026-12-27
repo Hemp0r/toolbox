@@ -27,6 +27,14 @@ internal static class HeavyTasks
                 Announce(path);
                 output.Write(new byte[25_000_000]);
                 break;
+            // Rechnet lange und gibt dabei laufend wenig aus, 200 KB je Sekunde.
+            case "trickle":
+                Announce(path);
+                while (true)
+                {
+                    output.Write(new byte[10_000]);
+                    Thread.Sleep(50);
+                }
             // Schreibt erst etwas und hängt dann.
             case "stuck":
                 output.Write(new byte[10]);
@@ -42,8 +50,10 @@ internal static class HeavyTasks
         }
     });
 
+    /// <summary>Schreibt seine Nummer nach "path" und vorher den Ordner für Zwischendateien nach "path.temp".</summary>
     private static void Announce(string path)
     {
+        File.WriteAllText(path + ".temp", Path.GetTempPath());
         File.WriteAllText(path + ".neu", $"{Environment.ProcessId}");
         File.Move(path + ".neu", path);
     }

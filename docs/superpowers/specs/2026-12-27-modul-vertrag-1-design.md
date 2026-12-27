@@ -154,7 +154,7 @@ Ergänzt am 27.12.2026 auf Wunsch des Nutzers: Arbeiten mehrere Nutzer zugleich,
 - **Der Kern richtet sich nach dem vorhandenen Speicher:** Er liest beim Start die Grenze des Containers, ohne Grenze den Speicher des Hosts. Ist er knapp, beendet er vor einer schweren Aufgabe die Module, die gerade
   nichts tun. Reicht er, bleiben alle wach. Die Schwelle ist 1536 MiB: Ab da ist das Schlafenlegen nach den Messungen unnötig. Lässt sich der Speicher nicht ermitteln, gilt er als knapp.
 - **Ein Modul mit laufender Anfrage beendet der Kern dafür nie.** Trifft eine Anfrage genau beim Schlafenlegen ein, kommt sie trotzdem durch.
-- **Auf das Ende der anderen wartet der Kern höchstens 15 Sekunden.** Nach 10 Sekunden beendet er sie hart. Lebt dann noch eines, steht eine Warnung im Log, und die Aufgabe beginnt trotzdem.
+- **Auf das Ende der anderen wartet der Kern höchstens 15 Sekunden,** gezählt ab dem Beginn des Beendens: Eines, das nie endet, hält also nur die erste Aufgabe auf. Nach 10 Sekunden beendet er sie hart. Lebt dann noch eines, steht eine Warnung im Log, und die Aufgabe beginnt trotzdem.
 - **Zwischendateien einer Aufgabe** (`toolbox-aufgabe-*` in `TOOLBOX_TEMP`) löscht der Kern, sobald der Prozess des Moduls weg ist, nicht erst bei seinem nächsten Start. Sie zählen als Arbeitsspeicher.
 - **Eine gemeinsame Warteschlange im Kern,** keine je Modul: Sonst rechneten zwei Module zugleich. Es bleibt bei einer schweren Aufgabe über alle Module, auch mit viel Speicher.
 - **Die Seiten warten sichtbar:** Bei 503 mit `Retry-After` zeigen „Bilder“ und „Dokumente“, dass gerade eine andere Aufgabe läuft, und versuchen es von selbst weiter, bis sie dran sind oder der Nutzer abbricht. Jede Seite

@@ -70,6 +70,9 @@ internal sealed class RunningModule(IModuleProcess process, InstalledModule modu
             UseCookies = false,
             UseProxy = false,
             ActivityHeadersPropagator = null,
+            // Sonst läse .NET nach einem Abbruch noch bis zu 2 Sekunden weiter, und erst dann erführe das Modul davon. So lange hat es
+            // aber nur Zeit, um eine schwere Aufgabe zu beenden. Der Preis ist manchmal eine neue Verbindung.
+            ResponseDrainTimeout = TimeSpan.Zero,
             // Wie Kestrel sie liest. Ohne das scheiterte jede Anfrage mit einem Umlaut in einer Kopfzeile.
             RequestHeaderEncodingSelector = (_, _) => Encoding.UTF8,
             ConnectCallback = async (_, ct) =>
