@@ -15,4 +15,10 @@
   </ItemGroup>
 
   <Import Project="..\Testmodule.targets" />
+
+  <!-- Snippets so gepackt wie für den Katalog, nach packed/. -->
+  <Target Name="PackSnippets" AfterTargets="Build" DependsOnTargets="CopyPackageModules">
+    <MSBuild Projects="..\..\src\Packages\Toolbox.Snippets\Toolbox.Snippets.csproj" Targets="PackModule"
+             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(OutDir)'))package-modules/snippets/;ModulePackageDir=$([System.IO.Path]::GetFullPath('$(OutDir)'))packed" />
+  </Target>
 </Project>

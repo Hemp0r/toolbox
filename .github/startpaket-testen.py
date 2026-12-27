@@ -34,6 +34,7 @@ services:
     container_name: !reset null
     environment:
       SSL_CERT_FILE: /ca.crt
+      Modules__Catalog: "false"
     volumes: ["./ca/ca.crt:/ca.crt:ro"]
   caddy:
     ports: !override ["127.0.0.1::443"]

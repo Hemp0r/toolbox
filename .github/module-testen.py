@@ -70,7 +70,7 @@ class Toolbox:
                "--tmpfs", "/tmp:size=64m", "-v", f"{self.name}:/data", "--memory", "768m", "--pids-limit", "256",
                "-p", "127.0.0.1::8080",
                "-e", "Auth__Authority=https://auth.example.com", "-e", "Auth__ClientId=toolbox",
-               "-e", "Auth__ClientSecret=nicht-weitergeben", *options, IMAGE)
+               "-e", "Auth__ClientSecret=nicht-weitergeben", "-e", "Modules__Catalog=false", *options, IMAGE)
         self.ready()
 
     def ready(self):

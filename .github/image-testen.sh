@@ -14,7 +14,7 @@ starten() {
     --user 99:100 --cap-drop ALL --security-opt no-new-privileges:true --read-only \
     --tmpfs /tmp:size=64m --tmpfs /data:uid=99,gid=100,exec --memory 768m --pids-limit 256 \
     -p 127.0.0.1::8080 -p 127.0.0.1::8081 -p 127.0.0.1::8082 \
-    -e Auth__Authority=https://auth.example.com -e Auth__ClientId=toolbox -e Auth__ClientSecret=test \
+    -e Auth__Authority=https://auth.example.com -e Auth__ClientId=toolbox -e Auth__ClientSecret=test -e Modules__Catalog=false \
     "${@:3}" "$2" >/dev/null
 }
 starten "$name" "$1"
