@@ -1,18 +1,15 @@
-@* Die Webseite eines Moduls. Sie selbst liegt in ModuleFrame, hier steht, ob es sie gibt. *@
+@* Die Adresse einer Modulseite. Die Seite selbst zeichnet FrameHost im Layout, hier steht, ob es sie gibt. *@
 @page "/m/{Id}/{*Rest}"
 @implements IDisposable
 @inject BrowserPage Browser
 @inject NavigationManager Manager
+@inject OpenFrames Frames
 @inject Rights Rights
 @inject Session Session
 @inject ToolboxClient Toolbox
 
 <PageTitle>@Title – Toolbox</PageTitle>
-@if (_page is not null)
-{
-    <ModuleFrame @key="_page" Id="@_id" Page="_page" Path="@_path" Updated="@(Rights.Find(_id) is { } now && now.Version != _page.Version)" OnReload="LoadAsync" />
-}
-else if (_missing || _error is not null)
+@if (_missing || _error is not null)
 {
     <h1><bdi>@Title</bdi></h1>
     @if (_missing)
@@ -49,15 +46,21 @@ else if (_missing || _error is not null)
     {
         Manager.LocationChanged += OnLocationChanged;
         Rights.Changed += OnRightsChanged;
+        Frames.Changed += OnFramesChanged;
     }
 
     protected override Task OnParametersSetAsync()
     {
-        ReadPath();
+        var moved = ReadPath();
         if (_id == Id)
+        {
+            if (moved)
+                ShowPath();
             return Task.CompletedTask;
+        }
         _id = Id;
         _page = null;
+        Frames.Hide();
         return LoadAsync();
     }
 
@@ -74,6 +77,8 @@ else if (_missing || _error is not null)
         _load++;
         Manager.LocationChanged -= OnLocationChanged;
         Rights.Changed -= OnRightsChanged;
+        Frames.Changed -= OnFramesChanged;
+        Frames.Hide();
         _ = Browser.UnwatchAsync();
         _self?.Dispose();
     }
@@ -102,6 +107,10 @@ else if (_missing || _error is not null)
             return;
 
         (_page, _module, _error, _missing) = (page, module, error, page is null && error is null);
+        if (page is null)
+            Frames.Close(_id);
+        else
+            Frames.Show(_id, page, _path);
         // Sonst stünde nach dem Neuladen weiter dort, es gebe eine neue Version.
         if (page is not null && Rights.Find(_id)?.Version != page.Version)
             await Rights.LoadAsync();
@@ -109,16 +118,20 @@ else if (_missing || _error is not null)
 
     private void OnRightsChanged() => _ = InvokeAsync(async () =>
     {
-        // In einem anderen Fenster hat sich jemand anderes angemeldet: Von der alten Seite darf nichts stehen bleiben.
-        if (_page is not null && Rights.Me is { } me && me.Id != _page.UserId)
-        {
-            _page = null;
-            StateHasChanged();
-            await LoadAsync();
-        }
         // Weg oder wieder da. Eine andere Version meldet nur der Rahmen.
-        else if (Rights.Find(_id) is { HasPage: true } ? _missing : _page is not null)
+        if (Rights.Find(_id) is { HasPage: true } ? _missing : _page is not null)
             await LoadAsync();
+        StateHasChanged();
+    });
+
+    // Der Rahmen hat die Seite geschlossen: Der Nutzer wollte sie neu laden, oder es ist inzwischen ein anderer. Beim Abmelden bleibt
+    // sie zu, sonst führte die Antwort 401 gleich wieder zur Anmeldung.
+    private void OnFramesChanged() => _ = InvokeAsync(async () =>
+    {
+        if (_page is null || !Rights.Loaded || Frames.Find(_id) is not null)
+            return;
+        _page = null;
+        await LoadAsync();
         StateHasChanged();
     });
 
@@ -126,7 +139,13 @@ else if (_missing || _error is not null)
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
     {
         if (ReadPath())
-            StateHasChanged();
+            ShowPath();
+    }
+
+    private void ShowPath()
+    {
+        if (_page is not null)
+            Frames.Show(_id, _page, _path);
     }
 
     private bool ReadPath()

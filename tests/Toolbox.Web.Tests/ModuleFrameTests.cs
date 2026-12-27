@@ -2,6 +2,7 @@ using System.Net;
 using Bunit;
 using Bunit.JSInterop;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Client;
 using Toolbox.Web.Components;
@@ -33,11 +34,31 @@ public sealed class ModuleFrameTests : WebTest
         Api.ModulePages[id] = new(name, version, $"/m-files/{Guid.NewGuid():n}/index.html", Api.User.Id, "anna", ["editor"]);
     }
 
-    private IRenderedComponent<Pages.ModulePage> Open(string address = "m/probe")
+    /// <summary>Wie im Layout: Die Seite sagt, welches Modul offen ist, gezeichnet wird es daneben.</summary>
+    private sealed class Layout : ComponentBase
+    {
+        [Parameter]
+        public required string Id { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<Pages.ModulePage>(0);
+            builder.AddComponentParameter(1, nameof(Pages.ModulePage.Id), Id);
+            builder.CloseComponent();
+            builder.OpenComponent<FrameHost>(2);
+            builder.CloseComponent();
+        }
+    }
+
+    private IRenderedComponent<Layout> Open(string address = "m/probe")
     {
         GoTo(address);
-        return Render<Pages.ModulePage>(parameters => parameters.Add(p => p.Id, address.Split('/', '?')[1]));
+        return Render<Layout>(parameters => parameters.Add(p => p.Id, address.Split('/', '?')[1]));
     }
+
+    /// <summary>Der Tab ist wieder zu sehen.</summary>
+    private static Task ReturnToTabAsync(IRenderedComponent<Layout> page)
+        => page.InvokeAsync(page.FindComponent<Pages.ModulePage>().Instance.ReloadAsync);
 
     private IRenderedComponent<ModuleFrame> OpenFrame(string address = "m/probe")
         => Open(address).WaitForComponent<ModuleFrame>();
@@ -144,8 +165,7 @@ public sealed class ModuleFrameTests : WebTest
         Assert.Empty(page.FindAll(".hinweis"));
 
         Offer("probe", "Probe", "1.1.0");
-        // Der Tab ist wieder zu sehen.
-        await page.InvokeAsync(page.Instance.ReloadAsync);
+        await ReturnToTabAsync(page);
 
         page.WaitForAssertion(() => Assert.Contains("Dieses Modul wurde aktualisiert.", page.Find(".hinweis").TextContent));
         Assert.Same(frame.Instance, page.FindComponent<ModuleFrame>().Instance);
@@ -164,7 +184,7 @@ public sealed class ModuleFrameTests : WebTest
 
         Api.OtherModules.RemoveAll(m => m.Id == "probe");
         Api.ModulePages.Clear();
-        await page.InvokeAsync(page.Instance.ReloadAsync);
+        await ReturnToTabAsync(page);
 
         page.WaitForAssertion(() => Assert.Contains("ist nicht verfügbar", page.Find(".hinweis").TextContent));
         Assert.Empty(page.FindAll("iframe"));

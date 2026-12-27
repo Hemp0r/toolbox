@@ -2,6 +2,7 @@
 @implements IAsyncDisposable
 @inject ModuleFrames Frames
 @inject NavigationManager Manager
+@inject OpenFrames Open
 @inject Session Session
 
 <div class="modul">
@@ -9,7 +10,7 @@
     {
         <div class="hinweis" role="status">
             <strong>@(_outdated ? T($"Toolbox was updated. Reload the page.") : T($"This module was updated."))</strong>
-            <button type="button" class="knopf-rand" @onclick="ReloadAsync">@T($"Reload")</button>
+            <button type="button" class="knopf-rand" @onclick="Reload">@T($"Reload")</button>
         </div>
     }
     @if (_failed)
@@ -48,39 +49,31 @@
     private bool _disposed;
 
     [Parameter, EditorRequired]
-    public required string Id { get; set; }
-
-    [Parameter, EditorRequired]
-    public required Toolbox.Client.ModulePage Page { get; set; }
-
-    /// <summary>Die offene Unterseite mit Abfrage.</summary>
-    [Parameter, EditorRequired]
-    public required string Path { get; set; }
+    public required OpenFrame Frame { get; set; }
 
     /// <summary>Ob inzwischen eine andere Version installiert ist. Neu geladen wird nicht von selbst, es könnte etwas verloren gehen.</summary>
     [Parameter]
     public bool Updated { get; set; }
 
-    [Parameter]
-    public EventCallback OnReload { get; set; }
+    private Toolbox.Client.ModulePage Page => Frame.Page;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
             await AttachAsync();
-        if (_channel is not null && !_disposed && _shown != Path)
+        if (_channel is not null && !_disposed && _shown != Frame.Path)
         {
-            _shown = Path;
-            await ModuleFrames.CallAsync(_channel, "show", Path);
+            _shown = Frame.Path;
+            await ModuleFrames.CallAsync(_channel, "show", _shown);
         }
     }
 
     private async Task AttachAsync()
     {
-        _shown = Path;
+        _shown = Frame.Path;
         _self = DotNetObjectReference.Create(this);
         _channel = await Frames.AttachAsync(
-            _iframe, _self, new(Id, Page.Version, Page.Url, Page.UserId, Page.UserName, Page.Roles, _shown));
+            _iframe, _self, new(Frame.Id, Page.Version, Page.Url, Page.UserId, Page.UserName, Page.Roles, _shown));
         if (_channel is null)
         {
             _failed = true;
@@ -122,12 +115,13 @@
     }
 
     // Nach einem Update der Toolbox passt auch das eigene Skript nicht mehr.
-    private Task ReloadAsync()
+    private void Reload()
     {
-        if (!_outdated)
-            return OnReload.InvokeAsync();
-        Manager.NavigateTo(Manager.Uri, forceLoad: true);
-        return Task.CompletedTask;
+        if (_outdated)
+            Manager.NavigateTo(Manager.Uri, forceLoad: true);
+        else
+            // Die Seite öffnet sie gleich wieder, mit der neuen Version.
+            Open.Close(Frame.Id);
     }
 
     private void CloseLink(bool opened)
@@ -142,7 +136,7 @@
 
     [JSInvokable]
     public void Navigate(string path, bool replace)
-        => Manager.NavigateTo($"{ModuleFrames.AddressOf(Id)}/{path}", replace: replace);
+        => Manager.NavigateTo($"{ModuleFrames.AddressOf(Frame.Id)}/{path}", replace: replace);
 
     [JSInvokable]
     public Task<bool> OpenLinkAsync(string url)
