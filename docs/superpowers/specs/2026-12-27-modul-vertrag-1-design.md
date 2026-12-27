@@ -1,6 +1,6 @@
 # Vertrag 1.0 für Module
 
-Stand: 27.12.2026 · Status: Entwurf, vom Nutzer noch freizugeben · Geprüft gegen `origin/main` (`08bcc23`)
+Stand: 27.12.2026 · Status: vom Nutzer freigegeben am 27.12.2026 · Geprüft gegen `origin/main` (`08bcc23`)
 · Umsetzung: [Bauplan](../plans/2026-12-27-v1-vertrag.md) · Vorgeschichte: [Modul-Plattform](2026-12-25-modul-plattform-design.md),
 [Ideensammlung](2026-12-27-werkzeuge-ideen.md)
 
@@ -33,20 +33,16 @@ wieder abbrechen, oder wenn der Container unter Last öfter an den Speicher stö
 | Kern | schlank. Er übernimmt nur, was ein Modul nicht selbst kann oder nicht selbst dürfen soll. Module rufen weder einander noch den Kern auf |
 | Desktop | Ein lokaler Modus wird eine eigene Umgebung mit eigenen Daten, ohne Abgleich mit einem Server. Auf Windows und Mac sind Module dort nicht abgeschottet, die App sagt das. Module nennen die Systeme, auf denen sie laufen |
 
-Alles andere in diesem Dokument ist ein Vorschlag. Mit der Freigabe gilt er als entschieden.
+Alles andere in diesem Dokument war ein Vorschlag und gilt seit der Freigabe als entschieden.
 
-## Vor der Freigabe zu entscheiden
-
-Beides hat eine Voreinstellung, mit der gebaut wird, wenn nichts anderes gesagt ist.
+## Mit der Freigabe entschieden
 
 1. **Abgelegte Dateien werden nicht übernommen.** Sie laufen ohnehin nach 7 Tagen ab, eine Übernahme bräuchte Code im Kern, den danach
    niemand mehr braucht. Vor dem Update herunterladen, was noch gebraucht wird. `/data/dateien` und die alten Tabellen bleiben unberührt
    liegen, ein altes Image findet sie wieder vor.
-2. **Der eigene Ordner für „Dateien“ entfällt.** Heute lässt sich `/data/dateien` auf eine andere Platte legen, auch über
-   `Dateien__Directory`. Ein abgeschottetes Modul schreibt nur in seinen Datenordner `/data/modules/dateien/data`. Bis zu 10 GB je Nutzer liegen dann
-   dort. Diesen Ordner einzeln einzubinden geht nicht: `FirstInstall` hält einen schon vorhandenen Modulordner für fremd und installiert
-   nichts, und beim Löschen der Daten lässt sich ein eingebundener Ordner nicht verschieben. **Liegt die Ablage heute auf einer eigenen Platte, muss das vor Paket M4 geklärt sein.** Denkbar wäre ein zweiter Ordner für
-   große Dateien (`TOOLBOX_FILES`), den der Kern je Modul anlegt.
+2. **Der eigene Speicherort für „Dateien“ entfällt**, also `Dateien__Directory` und ein eigener Mount auf `/data/dateien`. Die Dateien liegen im
+   Datenordner des Moduls, `/data/modules/dateien/data/dateien`. Diesen Ordner einzeln einzubinden geht nicht: `FirstInstall` hält einen schon
+   vorhandenen Modulordner für fremd und installiert nichts, und beim Löschen der Daten lässt sich ein eingebundener Ordner nicht verschieben.
 
 ## Nicht dabei
 
