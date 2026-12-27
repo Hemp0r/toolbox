@@ -26,8 +26,10 @@ Von Hand gehört außer den Schritten unten nur das Projekt in `Toolbox.slnx` da
   Datenbank. Ein `IHostedService` läuft nur, solange das Modul wach ist; für regelmäßige Arbeit gibt es
   [`ICleanupTask`](#regelmäßig-aufräumen).
 - **Verbindungen nach außen** gehen nur mit `"rights": ["network"]` in `module.json`.
-- **Einstellungen des Betreibers** gibt es für Module nicht, `config` ist immer leer. Grenzen sind Konstanten, und was
-  Nutzer einstellen, speichert das Modul.
+- **Einstellungen des Betreibers** sind ganze Zahlen und stehen mit Grenzen und Vorgabe unter
+  [`settings`](modul-vertrag.md#einstellungen) in `module.json`. In `ConfigureServices` liest du sie mit
+  `config.GetValue<long>("days")`, der Wert ist immer da und schon geprüft. Sonst ist `config` leer. Alle anderen Grenzen sind
+  Konstanten, und was Nutzer einstellen, speichert das Modul.
 - Wer im Modul was darf, regeln [Rollen](modul-vertrag.md#rollen).
 - Module rufen sich nicht gegenseitig auf.
 
