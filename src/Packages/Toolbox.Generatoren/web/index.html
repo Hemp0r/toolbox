@@ -1,1 +1,105 @@
-<!doctype html><title>Generators</title>
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Generators</title>
+    <link rel="stylesheet" href="kit/kit.css">
+    <link rel="stylesheet" href="stil.css">
+    <script type="module" src="seite.js"></script>
+</head>
+<body hidden>
+    <!-- Ohne "autocomplete" und "spellcheck" merkt sich der Browser die Eingaben oder schickt sie zur Prüfung weg. Ein Passwortfeld böte er
+         zum Speichern an, deshalb ist auch das WLAN-Passwort ein Textfeld. Ein Feld vom Typ "email" schriebe Umlaute in der Adresse um. -->
+    <form id="qr" class="neu" autocomplete="off" hidden>
+        <h1 data-t>QR code</h1>
+        <fieldset class="kit-choice">
+            <legend data-t>Content</legend>
+            <label><input type="radio" name="kind" value="address" checked><span data-t>Address</span></label>
+            <label><input type="radio" name="kind" value="wifi"><span data-t>Wi-Fi</span></label>
+            <label><input type="radio" name="kind" value="contact"><span data-t>Contact</span></label>
+            <label><input type="radio" name="kind" value="text">Text</label>
+        </fieldset>
+        <div class="felder" data-kind="address">
+            <label class="kit-field"><span data-t>Address</span><input type="text" name="address" inputmode="url" placeholder="toolbox.example.com" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+        </div>
+        <div class="felder" data-kind="wifi" hidden>
+            <label class="kit-field"><span data-t>Name of the Wi-Fi</span><input type="text" name="network" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="kit-field"><span data-t>Password</span><input type="text" name="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+            <fieldset class="kit-choice">
+                <legend data-t>Encryption</legend>
+                <label><input type="radio" name="open" value="" checked>WPA</label>
+                <label><input type="radio" name="open" value="open"><span data-t>None</span></label>
+            </fieldset>
+            <fieldset class="kit-choice">
+                <legend class="kit-reader" data-t>Visibility</legend>
+                <label><input type="checkbox" name="invisible"><span data-t>The Wi-Fi is hidden</span></label>
+            </fieldset>
+        </div>
+        <div class="felder" data-kind="contact" hidden>
+            <label class="kit-field">Name<input type="text" name="name" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+            <label class="kit-field"><span data-t>Phone</span><input type="tel" name="phone" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+            <label class="kit-field"><span data-t>Email</span><input type="text" name="email" inputmode="email" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="kit-field"><span data-t>Company</span><input type="text" name="company" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+        </div>
+        <div class="felder" data-kind="text" hidden>
+            <label class="kit-field">Text<textarea name="text" rows="4" autocomplete="off" autocorrect="off" spellcheck="false"></textarea></label>
+        </div>
+        <div class="ergebnis" hidden>
+            <img class="code" alt="">
+            <p class="inhalt"></p>
+        </div>
+        <p class="fehlt" hidden></p>
+        <div class="fehler"></div>
+        <div class="neu-fuss">
+            <span class="kit-note" data-t>Created on the server, nothing is stored there.</span>
+            <div class="kit-buttons" hidden>
+                <button type="button" class="kit-button" id="svg" data-t>Save as SVG</button>
+                <button type="button" class="kit-button primary" id="png" data-t>Save as PNG</button>
+            </div>
+        </div>
+    </form>
+    <form id="passwort" class="neu" autocomplete="off" hidden>
+        <h1 data-t>Password</h1>
+        <fieldset class="kit-choice">
+            <legend data-t>Kind</legend>
+            <label><input type="radio" name="art" value="password" checked><span data-t>Password</span></label>
+            <label><input type="radio" name="art" value="passphrase">Passphrase</label>
+        </fieldset>
+        <div class="felder" data-kind="password">
+            <label class="kit-field schmal"><span data-t>Length</span><input type="number" name="length" inputmode="numeric" value="20" autocomplete="off"></label>
+            <fieldset class="kit-choice">
+                <legend data-t>Characters</legend>
+                <label><input type="checkbox" name="group" value="lower" checked><span data-t>Lowercase letters</span></label>
+                <label><input type="checkbox" name="group" value="upper" checked><span data-t>Uppercase letters</span></label>
+                <label><input type="checkbox" name="group" value="digits" checked><span data-t>Digits</span></label>
+                <label><input type="checkbox" name="group" value="symbols" checked><span data-t>Symbols</span></label>
+                <label><input type="checkbox" name="avoidAmbiguous"><span data-t>Leave out easily confused characters</span></label>
+            </fieldset>
+        </div>
+        <div class="felder" data-kind="passphrase" hidden>
+            <label class="kit-field schmal"><span data-t>Words</span><input type="number" name="words" inputmode="numeric" value="6" autocomplete="off"></label>
+            <label class="kit-field schmal"><span data-t>Separator</span><select name="separator">
+                <option value="-" data-t>Hyphen (-)</option>
+                <option value=" " data-t>Space</option>
+                <option value="." data-t>Period (.)</option>
+                <option value="_" data-t>Underscore (_)</option>
+            </select></label>
+            <fieldset class="kit-choice">
+                <legend class="kit-reader">Extras</legend>
+                <label><input type="checkbox" name="capitalize"><span data-t>Capitalized words</span></label>
+                <label><input type="checkbox" name="digit"><span data-t>With a digit</span></label>
+            </fieldset>
+        </div>
+        <!-- Kein "output" und kein Verweis vom Knopf darunter: Vorleser läsen das Passwort sonst laut vor. "translate" hält Übersetzer im
+             Browser davon fern. -->
+        <div class="erzeugt" translate="no"></div>
+        <p class="staerke"></p>
+        <div class="fehler"></div>
+        <div class="neu-fuss">
+            <span class="kit-note" data-t>Created in the browser, nothing is transmitted.</span>
+            <div class="kit-buttons"><button type="button" class="kit-button" id="neu" data-t>New</button></div>
+        </div>
+    </form>
+</body>
+</html>
