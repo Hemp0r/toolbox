@@ -42,6 +42,8 @@ public sealed class ImageUpdates(
     {
         if (installed is not { Manifest: { } before, State: { Current: { } current } state })
             return false;
+        if (!PackageOrigin.Image.MayReplace(current.Origin))
+            return false;
         var version = package.Manifest.Version;
         if (version < before.Version
             || version == before.Version && (current.Source != PackageSource.Image || current.Content == package.Content)
@@ -53,7 +55,7 @@ public sealed class ImageUpdates(
 
     private async Task UpdateAsync(ImagePackage package, CancellationToken ct)
     {
-        var prepared = await store.PrepareAsync(package.File, PackageSource.Image, ct);
+        var prepared = await store.PrepareAsync(package.File, PackageOrigin.Image, NetworkReach.Anywhere, ct);
         Task job;
         while (true)
             try

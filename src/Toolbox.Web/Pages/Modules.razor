@@ -8,7 +8,7 @@
 
 <PageTitle>@T($"Modules") – Toolbox</PageTitle>
 <section class="neu">
-    <h1>@T($"Modules")</h1>
+    <h1 tabindex="-1" @ref="_heading">@T($"Modules")</h1>
     @if (_me is { Admin: false })
     {
         <div class="hinweis">
@@ -65,14 +65,14 @@
     @if (_overview.More() is { Count: > 0 } more)
     {
         <section class="kasten" aria-labelledby="weitere">
-            <h2 id="weitere">@T($"More modules")</h2>
+            <h2 id="weitere" tabindex="-1" @ref="_moreHeading">@T($"More modules")</h2>
             <ul>
                 @foreach (var (image, offer) in more)
                 {
                     if (offer is not null)
                     {
-                        <li class="zeile" @key="offer.Id">
-                            <CatalogRow Offer="offer" Overview="_overview" Blocked="Blocked" OnStarted="StartedAsync" Reload="ReloadAsync" />
+                        <li class="zeile" @key="(offer.Id, offer.Address)">
+                            <CatalogRow Offer="offer" Overview="_overview" Blocked="Blocked" OnStarted="StartedAsync" Reload="ReloadAsync" FocusElsewhere="FocusMoreAsync" />
                         </li>
                         continue;
                     }
@@ -101,7 +101,7 @@
     @if (_overview.Leftovers.Count > 0)
     {
         <section class="kasten" aria-labelledby="reste">
-            <h2 id="reste">@T($"Leftovers of removed modules")</h2>
+            <h2 id="reste">@T($"Data of removed modules")</h2>
             <ul>
                 @foreach (var left in _overview.Leftovers)
                 {
@@ -120,8 +120,8 @@
             }
         </section>
     }
+    <SourceList Overview="_overview" Reload="async () => await ReloadAsync() ? _overview : null" />
     <section class="fuss">
-        <CatalogLine Overview="_overview" Reload="async () => await ReloadAsync() ? _overview : null" />
         <p class="nebentext">@T($"Contract {_overview.Contract}")</p>
         <ProtectionLine Value="_overview.Protection" />
         @if (_overview.AllowUpload)
@@ -138,7 +138,7 @@ else if (_loadError is null && _me is not { Admin: false })
 @code {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
 
-    // Ein Paket aus dem Katalog ist oft in einer Sekunde da, und darauf wartet jemand.
+    // Ein Paket aus einer Quelle ist oft in einer Sekunde da, und darauf wartet jemand.
     private static readonly TimeSpan LoadInterval = TimeSpan.FromSeconds(0.5);
 
     private readonly CancellationTokenSource _left = new();
@@ -153,12 +153,14 @@ else if (_loadError is null && _me is not { Admin: false })
     private bool _started;
     private bool _moveFocus;
     private ElementReference _status;
+    private ElementReference _heading;
+    private ElementReference _moreHeading;
     private bool _polling;
     private int _load;
 
     private bool Blocked => _overview?.Job is { Done: false };
 
-    private bool Loading => _overview?.Catalog?.Load is { Error: null, Package: null };
+    private bool Loading => _overview?.Catalog.Load is { Error: null, Package: null };
 
     /// <summary>Ob sich bald etwas ändert, ohne dass hier jemand klickt.</summary>
     private bool Changing => Blocked || Loading || _overview!.Modules.Any(module => module is { Pending: true, Error: null, Rules.Enabled: true });
@@ -180,6 +182,10 @@ else if (_loadError is null && _me is not { Admin: false })
         _moveFocus = false;
         await _status.FocusAsync();
     }
+
+    /// <summary>Fällt mit dem letzten Angebot der ganze Abschnitt weg, bleibt die Überschrift der Seite.</summary>
+    private Task FocusMoreAsync()
+        => (_overview?.More().Count > 0 ? _moreHeading : _heading).FocusAsync().AsTask();
 
     private async Task<bool> ReloadAsync()
     {
@@ -204,7 +210,9 @@ else if (_loadError is null && _me is not { Admin: false })
         var before = _running;
         // Danach steht der Name vielleicht nirgends mehr.
         if (overview.Job is { Done: false } job && job.ModuleId != before?.ModuleId)
-            _runningTitle = FindTitle(overview, job.ModuleId) ?? (_overview is null ? null : FindTitle(_overview, job.ModuleId));
+            // Zuerst das eben bestätigte Paket: Dieselbe ID kann es unter anderem Namen auch in einer zweiten Quelle geben.
+            _runningTitle = (_overview?.Catalog.Load?.Package is { } confirmed && confirmed.Id == job.ModuleId ? confirmed.Name : null)
+                ?? FindTitle(overview, job.ModuleId) ?? (_overview is null ? null : FindTitle(_overview, job.ModuleId));
         _overview = overview;
         _running = overview.Job is { Done: false } ? overview.Job : null;
         if (_running is null && (before is not null || _started))
@@ -285,5 +293,5 @@ else if (_loadError is null && _me is not { Admin: false })
     private static string? FindTitle(ModuleOverview overview, string id)
         => overview.Modules.FirstOrDefault(module => module.Id == id)?.Title()
             ?? overview.Installable.FirstOrDefault(package => package.Id == id)?.Name
-            ?? overview.Catalog?.Offers.FirstOrDefault(offer => offer.Id == id)?.Name;
+            ?? overview.Catalog.Offers.FirstOrDefault(offer => offer.Id == id)?.Name;
 }

@@ -240,8 +240,9 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Modules__Enabled__0`, `__1`, … | nur diese der Module laden, die im Kern laufen (`bilder`, `dateien`, `dokumente`); ohne Eintrag alle. Gilt nicht für Module im [eigenen Prozess](modul-vertrag.md) wie Snippets, die schaltet ein Admin auf der Seite „Module“ ab |
 | `Modules__Directory` | Ordner für Module im eigenen Prozess, Vorgabe `/data/modules`. Er muss auf einer lokalen Platte liegen, und Programme darin müssen starten dürfen (kein `noexec`) |
 | `Modules__Catalog` | `false` schaltet den [Katalog](#der-katalog) ab, eine `https`-Adresse nimmt einen anderen; Vorgabe ist der Katalog der Toolbox |
+| `Modules__AllowCommunity` | `true` lässt Admins [fremde Repositories](#module-aus-fremden-repositories) eintragen; Vorgabe `false` |
 | `Modules__AllowUpload` | `true` lässt Admins eigene [Module hochladen](#module-installieren); Vorgabe `false` |
-| `Modules__AllowUnprotected` | `true` lässt hochgeladene Module auch laufen, wenn der Server sie nicht [abschotten](modul-vertrag.md#schutz) kann. Sie können dann alles lesen und ändern, was die Toolbox kann; Vorgabe `false` |
+| `Modules__AllowUnprotected` | `true` lässt hochgeladene Module und solche aus fremden Repositories auch laufen, wenn der Server sie nicht [abschotten](modul-vertrag.md#schutz) kann. Sie können dann alles lesen und ändern, was die Toolbox kann; Vorgabe `false` |
 | `Mcp__AllowedNetworks__0`, `__1`, … | Rechner, von denen KI-Agenten zugreifen dürfen; ohne Eintrag aus, siehe [mcp.md](mcp.md) |
 | `Dateien__MaxFileMegabytes` | größte Datei unter „Dateien“, Vorgabe 1024 |
 | `Dateien__MaxUserMegabytes` | alle Dateien eines Nutzers zusammen, Vorgabe 10240 |
@@ -465,6 +466,35 @@ daraus nichts**, das macht immer ein Admin. So kommt ein Update für Snippets au
   der du vertraust: Ihre Module laufen auf deinem Server.
 - **Zurück zu einem älteren Image:** Images von vor dem Katalog starten Module nicht, die von dort kamen. Die Daten bleiben
   liegen, und mit dem neueren Image laufen sie wieder.
+
+### Module aus fremden Repositories
+
+Mit `Modules__AllowCommunity: "true"` dürfen Admins auf der Seite „Module“ unter „Quellen“ die Adresse eines Git-Repositorys
+eintragen, höchstens 20. Dessen Module und Updates stehen dann neben denen der Toolbox. Auch hier installiert sich nichts von selbst.
+
+**Das ist fremder Code, den niemand von der Toolbox geprüft hat.** Deshalb ist es ausgeschaltet: Wer eine Admin-Sitzung stiehlt,
+könnte sonst mit einer eigenen Adresse eigene Programme auf deinen Server bringen.
+
+- **Schutz:** wie bei hochgeladenen Modulen. Ohne Schutz der Dateien starten sie nur mit `Modules__AllowUnprotected: "true"`.
+- **Was eine Quelle erfährt:** die Adresse deines Servers, dass dort eine Toolbox läuft, und wann. Der Server fragt sie einmal am Tag
+  und lädt ein Paket erst auf „Ansehen“. Module und Nutzer stehen in keiner Anfrage. Die Seite im Browser fragt dort nie selbst.
+- **Der Besitzer kann wechseln:** Du vertraust der Adresse, nicht der Person. Gehört ein Repository plötzlich jemand anderem, kommen
+  seine Updates von dort. Sie warten auf deine Zustimmung, mehr Rechte und Downloads stehen vorher da.
+- **IDs der Toolbox:** Ein fremdes Repository kann kein Modul der Toolbox ersetzen, auch nicht mit einer höheren Version. Mit
+  `Modules__Catalog: "false"` gilt das nur für die Module im Image, denn die Liste des Katalogs hat der Server dann nicht.
+- **Zwei Quellen, dieselbe ID:** Updates kommen nur von der Adresse, aus der das Modul stammt.
+- **Heimnetz:** Liegt der eingetragene Server beim Eintragen in deinem Netz, etwa ein eigenes Gitea, darf der Server genau ihn auf
+  genau diesem Port erreichen. Die Seite zeigt dann „im Heimnetz“. Jede andere Quelle, auch über eine Weiterleitung oder einen
+  Namen, der später woanders hinzeigt, führt nicht in dein Netz. Zieht ein Server vom Internet ins Heimnetz um, entferne die Adresse und trage sie
+  neu ein. Weltweit gültige IPv6-Adressen von Geräten zu Hause erkennt die Toolbox nur, wenn ihr Container selbst eine im selben
+  Netz hat.
+- **Zertifikat:** Auch im Heimnetz geht nur https mit einem Zertifikat, dem der Container vertraut.
+- **Abschalten:** Ohne den Schalter fragt der Server keine Adresse mehr. Installierte Module laufen weiter, ohne Updates.
+- **Zurück zu einem älteren Image:** Es zeigt diese Module als gestört. Ihre Daten bleiben liegen, und mit dem neueren Image laufen
+  sie wieder.
+
+Die Adressen stehen in `/data/modules/.katalog/quellen.json`. Ist die Datei beschädigt, sagt es die Seite, und der Katalog
+der Toolbox geht weiter.
 
 ## Nutzer sperren
 

@@ -33,6 +33,8 @@
 2. **Die Übernahme fremder Daten bestätigt der Admin auch gegenüber dem Server**, nicht nur auf der Seite. Ändert sich zwischen Ansehen und Klick, wessen Daten daliegen, lehnt der Server ab.
 3. **Bei `Modules__Catalog=false` schützt der Kern nur die IDs aus dem Image.** Eine Liste des Katalogs hat er dann nicht.
 
+4. **Keine Quelle führt ins Heimnetz** (Nachtrag, freigegeben am 27.12.2026), siehe Aufgabe 2.
+
 **Festgelegt, wo der Entwurf es offen lässt:**
 
 - Die Adressen liegen in `/data/modules/.katalog/quellen.json`, je Adresse die letzte Liste daneben in `<sha256 der Adresse>.json`. Die des Katalogs bleibt `liste.json`. In die Sicherung kommen sie nicht: Installierte Module kennen ihre Adresse selbst.
@@ -79,7 +81,8 @@ Name und Beschreibung aus `toolbox.json` erscheinen in der Sprache des Clients, 
 3. Ein Modul wurde vor diesem PR entfernt, `state.json` nennt keine Herkunft: Die Rückfrage sagt, dass Daten unbekannter Herkunft da sind (Aufgabe 3).
 4. Eine Adresse wird entfernt, während ihre Liste oder ihr Paket lädt: Nichts davon taucht danach wieder auf, auch nicht auf der Platte (Aufgaben 4 und 5).
 5. `quellen.json` ist beschädigt oder die Platte voll: Der Kern startet, der Katalog geht weiter, und eine unlesbare Datei wird nicht stillschweigend überschrieben (Aufgabe 4).
-6. Verkleidete Adressen, etwa `https://github.com@example.com/x`, `https://gıthub.com/berta/x` oder `..` im Branch: abgelehnt oder so angezeigt, dass man es sieht (Aufgabe 2).
+6. Eine Quelle aus dem Internet leitet auf eine Adresse im Heimnetz weiter, nennt dort ein Paket oder einen Download, oder ihr eigener Name zeigt nach dem Eintragen dorthin: Dort kommt keine Verbindung an, auch nicht über eine, die für eine andere Quelle schon offen ist (Aufgabe 2).
+7. Verkleidete Adressen, etwa `https://github.com@example.com/x`, `https://gıthub.com/berta/x` oder `..` im Branch: abgelehnt oder so angezeigt, dass man es sieht (Aufgabe 2).
 
 ## Dateien
 
@@ -87,6 +90,7 @@ Name und Beschreibung aus `toolbox.json` erscheinen in der Sprache des Clients, 
 |---|---|
 | `src/Toolbox.Host/Packages/PackageOrigin.cs` neu | Herkunft und die Regel aus der Tabelle |
 | `src/Toolbox.Host/Catalogs/RepositoryAddress.cs` neu | Adresse prüfen, vereinheitlichen, daraus die Adresse der Liste bilden |
+| `src/Toolbox.Host/Packages/HomeNetwork.cs` neu | was zum Heimnetz zählt, und Verbindungen, die dort nie ankommen |
 | `src/Toolbox.Host/Catalogs/CatalogSources.cs` neu | Katalog und eingetragene Adressen, hinzufügen und entfernen |
 | `src/Toolbox.Host/Catalogs/ReservedIds.cs` neu | welche IDs der Toolbox gehören |
 | `src/Toolbox.Host/Endpoints/SourceEndpoints.cs` neu | Routen für Quellen |
@@ -114,9 +118,9 @@ Testbefehl: `dotnet build && dotnet test --no-build --project tests/<Projekt> --
 - [ ] Umsetzen, grün, `python3 .github/katalog-pruefen.py` läuft durch.
 - [ ] Commit: `fix: Kleinigkeiten am Katalog`
 
-## Aufgabe 2: Die Adresse
+## Aufgabe 2: Die Adresse und das Heimnetz
 
-**Dateien:** neu `RepositoryAddress.cs`, `tests/Toolbox.Tests/RepositoryAddressTests.cs`
+**Dateien:** neu `RepositoryAddress.cs`, `HomeNetwork.cs`, `RepositoryAddressTests.cs`, `HomeNetworkTests.cs`; ändern `HttpsDownload.cs`, `PackageDownloads.cs`
 
 **Liefert:**
 ```csharp
@@ -143,7 +147,28 @@ public sealed record RepositoryAddress(string Text, Uri List)
 | leer, `https://github.com`, `…/a/../b`, `…#../x`, `…#`, 301 Zeichen | abgelehnt |
 
 - [ ] Zuerst rot: `RepositoryAddressTests` mit jeder Zeile der Tabelle als `InlineData`, dazu `Normalized_address_stays_the_same_when_parsed_again`.
-- [ ] Umsetzen, grün. Commit: `feat: Adressen von Repositories prüfen`
+**Das Heimnetz**
+
+```csharp
+/// <summary>Wohin eine Anfrage und alles, wohin sie weitergeleitet wird, darf.</summary>
+public sealed class NetworkReach
+{
+    public static NetworkReach Anywhere { get; }          // Upload und Image, wie bisher
+    public static NetworkReach Internet { get; }
+    public static NetworkReach InternetAnd(Uri own);      // dazu genau dieser Host mit diesem Port
+}
+```
+
+- `FetchAsync`, `ReadAsync` und `PackageDownloads.AddAsync` bekommen eine `NetworkReach`. `PreparedPackage` trägt sie, damit auch die Downloads aus dem Manifest daran gebunden sind.
+- Zum Heimnetz zählen: der Server selbst, private, link-lokale und geteilte Adressen (`100.64.0.0/10`, etwa Tailscale), alles andere, was nicht ins Internet gehört, dieselben in IPv6 verpackt (IPv4-mapped, NAT64, 6to4, Teredo) und Netze, in denen der Server selbst steht.
+- Der Kern löst den Namen selbst auf und verbindet sich nur mit einer geprüften IP. Verbindungen mit und ohne Zugang zum Heimnetz liegen in getrennten Vorräten.
+- **Beim Eintragen** fragt der Kern zuerst ohne Zugang zum Heimnetz. Liegt der eingetragene Server selbst dort, fragt er noch einmal mit `InternetAnd` und merkt sich `"home": true`. Zeigt eine Adresse aus dem Internet erst später dorthin, lehnt er ab.
+- Eine Adresse im Heimnetz erreicht dort nur sich selbst: Ein eigenes Gitea spiegelt womöglich fremde Repositories.
+- Der Katalog darf an seine eigene Adresse, denn die legt der Betreiber fest.
+- **Grenze:** IPv6-Adressen von Geräten zu Hause, die im Internet gültig sind, erkennt der Kern nur, wenn er im selben Netz steht. Das kommt in die Doku.
+
+- [ ] Zuerst rot, `HomeNetworkTests`: jede Art von Adresse als `InlineData`; `Redirect_into_the_home_network_is_refused`, `Name_that_points_home_is_refused`, `Own_server_at_home_is_reached`, `Own_server_does_not_open_the_rest_of_the_home_network`, `Open_connection_of_another_source_is_not_shared`, `Downloads_of_a_module_stay_out_of_the_home_network`. Immer zählt der Zielserver, dass keine Verbindung ankam.
+- [ ] Umsetzen, grün. Commit: `feat: Adressen von Repositories prüfen, Heimnetz schützen`
 
 ## Aufgabe 3: Herkunft
 
@@ -215,7 +240,7 @@ public sealed class CatalogSources : IDisposable
 ```
 
 - **`AddAsync`:** prüft Schalter (403), Adresse (400), doppelt (409) und 20 Adressen (409), holt die Liste und speichert erst danach. Zwischen Prüfen und Speichern liegt das Netz, darum wird unter dem Schloss noch einmal auf doppelt und Anzahl geprüft. Ist sie nicht lesbar: 400 mit dem Grund, nichts bleibt liegen.
-- **`quellen.json`** schreibt der Kern wie `state.json` erst daneben und benennt dann um: `{"addresses":["https://…"]}`. Ist sie beschädigt, bleibt sie liegen, `Error` nennt den Grund, Hinzufügen und Entfernen antworten mit 409. Ein einzelner falscher Eintrag fehlt nur und steht im Log.
+- **`quellen.json`** schreibt der Kern wie `state.json` erst daneben und benennt dann um: `{"sources":[{"address":"https://…","home":false}]}`. Ist sie beschädigt, bleibt sie liegen, `Error` nennt den Grund, Hinzufügen und Entfernen antworten mit 409. Ein einzelner falscher Eintrag fehlt nur und steht im Log.
 - **`Remove`:** nimmt die Adresse heraus, beendet ihre Abfrage, löscht die gemerkte Liste und lässt ein ladendes Paket von dort fallen. Eine Abfrage, die noch läuft, schreibt danach nichts mehr. Unbekannte Adresse: 404. Entfernen geht auch, wenn Community aus ist.
 - **Log** je Änderung: `Source {Address} added by {UserName} ({UserId})`, ebenso `removed`.
 - `CatalogSources.Error` und die Fehler der Quellen sind `Text`: Sie entstehen im Hintergrund, die Sprache steht erst bei der Anfrage fest.
@@ -233,7 +258,7 @@ public sealed class CatalogSources : IDisposable
 ```csharp
 // Address überall: null heißt Katalog der Toolbox
 CatalogView(bool AllowCommunity, IReadOnlyList<SourceView> Sources, IReadOnlyList<CatalogOffer> Offers, CatalogLoad? Load, string? Error)
-SourceView(string? Address, string Title, DateTimeOffset? FetchedAt, string? Error, IReadOnlyList<string> Problems, IReadOnlyList<string> Offers)  // Offers: Namen
+SourceView(string? Address, bool Home, string Title, DateTimeOffset? FetchedAt, string? Error, IReadOnlyList<string> Problems, IReadOnlyList<string> Offers)  // Offers: Namen
 CatalogOffer(string Id, string Name, string Description, string? Address, string? Version, long Size, string? Installed, string? Note)
 CatalogLoad(string Id, string? Address, string Version, long Received, long Size, string? Error, PackagePreview? Package)
 PackageView(…, string? Address, bool HasUpdates)          // installiertes Modul; false: Adresse fehlt oder Community ist aus
@@ -270,7 +295,7 @@ Quellen                                          [Nach Updates suchen]
   [https://github.com/…                ]         [Hinzufügen]
 ```
 
-- **Zeile einer Quelle:** Adresse ohne `https://`, umbrechend statt abgeschnitten, Zeit, darunter Fehler und fehlerhafte Einträge wie heute.
+- **Zeile einer Quelle:** Adresse ohne `https://`, umbrechend statt abgeschnitten, bei `home` „im Heimnetz“, Zeit, darunter Fehler und fehlerhafte Einträge wie heute.
 - **Hinzufügen:** Enter oder Knopf, solange gesperrt mit „Liest …“. Danach steht dort und wird angesagt: „Hinzugefügt. Dort gibt es: Wetter, Müllabfuhr.“, bei mehr als fünf „… und 7 weitere“, bei keinem „Dort gibt es noch keine Module.“; das Feld ist leer und behält den Fokus. Ein Fehler steht am Feld (`aria-describedby`, `role="alert"`), die Eingabe bleibt.
 - **Entfernen:** mit Rückfrage „Module von dort laufen weiter, bekommen aber keine Updates mehr.“ Danach Fokus auf die Überschrift „Quellen“.
 - **Community aus:** statt des Felds „Module aus fremden Repositories erlaubt der Betreiber mit `Modules__AllowCommunity=true`.“ Schon eingetragene Adressen stehen mit „wird nicht gefragt“ da und lassen sich entfernen.

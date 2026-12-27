@@ -12,4 +12,7 @@ public sealed class PackageException(Text explanation, Exception? inner = null) 
 
     /// <summary>Unter der Adresse liegt nichts.</summary>
     public bool NotFound { get; init; }
+
+    /// <summary>Diese Adresse liegt im Heimnetz, und dorthin durfte die Anfrage nicht.</summary>
+    public Uri? AtHome { get; init; }
 }

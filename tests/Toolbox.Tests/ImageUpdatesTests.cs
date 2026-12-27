@@ -65,6 +65,7 @@ public sealed class ImageUpdatesTests : IDisposable
     [InlineData("uploaded")]
     [InlineData("removed")]
     [InlineData("missing")]
+    [InlineData("community")]
     public async Task Otherwise_it_waits_for_the_admin(string why)
     {
         TestPackages.Install(_factory.ModulesDirectory, "probe", why == "uploaded" ? "upload" : "image",
@@ -72,10 +73,16 @@ public sealed class ImageUpdatesTests : IDisposable
         var state = PackageState.Read(Folder)!;
         if (why == "skipped")
             state = state with { SkippedVersion = "1.1.0" };
+        // Auch nicht mit höherer Version: Das Modul ist von jemand anderem.
+        if (why == "community")
+            state = state with
+            {
+                Current = state.Current! with { Source = PackageSource.Community, Address = "https://example.com/berta/x" },
+            };
         if (why == "removed")
             state = new PackageState(null, null, null, true, null);
         state.Write(Folder);
-        if (why == "uploaded")
+        if (why is "uploaded" or "community")
             _factory.Settings["Modules:AllowUnprotected"] = "true";
         Add(why switch { "older" => "0.9.0", "uploaded" => "1.0.0", _ => "1.1.0" }, id: why == "missing" ? "andere" : "probe",
             content: "anders", manifest: json =>
@@ -93,6 +100,9 @@ public sealed class ImageUpdatesTests : IDisposable
         await Updates(_factory);
         Assert.Null(_factory.Services.GetRequiredService<ModuleInstaller>().Job);
         Assert.Equal(state, PackageState.Read(Folder));
+        if (why == "community")
+            Assert.Null(_factory.Services.GetRequiredService<PackageViews>().Describe(
+                _factory.Services.GetRequiredService<ModuleCatalog>().Find("probe")!.Installed!).Available);
         // Der Admin sieht es trotzdem.
         Assert.Single(_factory.Services.GetRequiredService<PackageStore>().Image);
     }

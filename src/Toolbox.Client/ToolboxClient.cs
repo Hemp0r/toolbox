@@ -78,32 +78,43 @@ public sealed class ToolboxClient(HttpClient http)
     public Task DeletePackageUploadAsync(Guid id, CancellationToken ct)
         => ExecuteAsync(HttpMethod.Delete, $"{Modules}/uploads/{id}", ct);
 
-    /// <summary>Fragt den Katalog jetzt. Ob es klappte, sagt <see cref="ModuleOverview.Catalog"/>.</summary>
+    /// <summary>Fragt jetzt alle Quellen. Was dabei scheiterte, steht in <see cref="ModuleOverview.Catalog"/>.</summary>
     public Task RefreshCatalogAsync(CancellationToken ct)
         => ExecuteAsync(HttpMethod.Post, $"{Modules}/catalog/refresh", ct);
 
+    /// <summary>Trägt ein fremdes Repository ein. Das klappt nur, wenn der Server dort eine toolbox.json lesen konnte.</summary>
+    public Task<SourceView> AddSourceAsync(string address, CancellationToken ct)
+        => ReadAsync(HttpMethod.Post, $"{Modules}/catalog/sources", JsonBody(new SourceRequest(address), Default.SourceRequest), Default.SourceView, ct);
+
+    /// <summary>Module von dort laufen weiter, bekommen aber keine Updates mehr.</summary>
+    public Task RemoveSourceAsync(string address, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/catalog/sources/remove", JsonBody(new SourceRequest(address), Default.SourceRequest), ct);
+
     /// <summary>
-    /// Beginnt, ein Paket aus dem Katalog auf den Server zu laden. Wie es steht, sagt <see cref="CatalogView.Load"/>.
+    /// Beginnt, ein Paket aus einer Quelle auf den Server zu laden. Wie es steht, sagt <see cref="CatalogView.Load"/>.
     /// Eingespielt wird es dabei noch nicht.
     /// </summary>
-    public Task LoadCatalogPackageAsync(string id, string version, CancellationToken ct)
+    /// <param name="address">null: aus dem Katalog der Toolbox.</param>
+    public Task LoadCatalogPackageAsync(string id, string version, string? address, CancellationToken ct)
         => ExecuteAsync(HttpMethod.Post, $"{Modules}/catalog/load",
-            JsonBody(new LoadCatalogPackageRequest(id, version), Default.LoadCatalogPackageRequest), ct);
+            JsonBody(new LoadCatalogPackageRequest(id, version, address), Default.LoadCatalogPackageRequest), ct);
 
     /// <summary>Bricht das Laden ab oder verwirft das geladene Paket.</summary>
-    public Task DropCatalogPackageAsync(CancellationToken ct)
-        => ExecuteAsync(HttpMethod.Delete, $"{Modules}/catalog/load", ct);
+    /// <inheritdoc cref="LoadCatalogPackageAsync"/>
+    public Task DropCatalogPackageAsync(string id, string version, string? address, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Delete, $"{Modules}/catalog/load?id={Uri.EscapeDataString(id)}&version={Uri.EscapeDataString(version)}"
+            + (address is null ? null : $"&address={Uri.EscapeDataString(address)}"), ct);
 
     /// <summary>Beginnt das Installieren. Wie es steht, sagt <see cref="ModuleOverview.Job"/>.</summary>
-    /// <param name="content">Aus der Vorschau, die der Admin bestätigt hat.</param>
-    public Task InstallModuleAsync(string id, string content, ModuleRules rules, CancellationToken ct)
-        => ExecuteAsync(HttpMethod.Post, $"{Modules}/{Uri.EscapeDataString(id)}/install",
-            JsonBody(new InstallModuleRequest(content, rules), Default.InstallModuleRequest), ct);
+    /// <param name="package">Die Vorschau, die der Admin bestätigt hat.</param>
+    public Task InstallModuleAsync(PackagePreview package, ModuleRules rules, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/{Uri.EscapeDataString(package.Id)}/install",
+            JsonBody(new InstallModuleRequest(package.Content, rules, package.Address, package.TakesOver), Default.InstallModuleRequest), ct);
 
     /// <inheritdoc cref="InstallModuleAsync"/>
-    public Task UpdateModuleAsync(string id, string content, CancellationToken ct)
-        => ExecuteAsync(HttpMethod.Post, $"{Modules}/{Uri.EscapeDataString(id)}/update",
-            JsonBody(new UpdateModuleRequest(content), Default.UpdateModuleRequest), ct);
+    public Task UpdateModuleAsync(PackagePreview package, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/{Uri.EscapeDataString(package.Id)}/update",
+            JsonBody(new UpdateModuleRequest(package.Content, package.Address), Default.UpdateModuleRequest), ct);
 
     /// <summary>Beginnt den Wechsel zur vorigen Version.</summary>
     public Task GoBackAsync(string id, CancellationToken ct)

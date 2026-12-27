@@ -42,10 +42,19 @@ Unten in der Leiste unter „Module“, nur für Admins. Wie man Admin wird, ste
 - **Installieren, aktualisieren, entfernen:** geht mit Modulen, die nicht fest zur Toolbox gehören. Vorher steht da, was ein
   Paket will. Den Fortschritt zeigt die Seite oben; sie darf man dabei schließen. Scheitert ein Update, läuft die alte Version
   mit ihren Daten weiter, und der Grund steht da.
-- **Weitere Module** zeigt, was es im Katalog der Toolbox noch gibt. „Ansehen“ lädt das Paket und zeigt, was es will. Installiert
+- **Weitere Module** zeigt, was es in den Quellen noch gibt, und woher es kommt. „Ansehen“ lädt das Paket und zeigt, was es will. Installiert
   wird erst, wenn du danach zustimmst.
 - **Updates:** Die Zahl neben „Module“ in der Leiste sagt, wie viele Module eine neuere Version haben. Die Toolbox fragt einmal
-  am Tag, „Nach Updates suchen“ unten auf der Seite fragt sofort.
+  am Tag, „Nach Updates suchen“ bei den Quellen fragt sofort.
+- **Quellen:** Neben dem Katalog der Toolbox kannst du Git-Repositories eintragen, wenn der Betreiber das
+  [erlaubt hat](authelia.md#module-aus-fremden-repositories). Nimm die Adresse aus dem Browser, zum Beispiel
+  `https://github.com/berta/toolbox-wetter`, mit `#dev` am Ende auch einen anderen Branch als den üblichen. Eingetragen wird sie erst,
+  wenn sich dort eine `toolbox.json` lesen lässt. Entfernst du sie, laufen Module von dort weiter, bekommen aber keine Updates mehr; auf ihrer
+  Karte steht dann „ohne Updates“. Neu eintragen bringt die Updates zurück.
+- **Herkunft:** „Community“ heißt, dass den Code niemand von der Toolbox geprüft hat. Lies vor dem Installieren die Adresse, sie
+  steht immer ganz da. Ein Modul wechselt seine Quelle nie von selbst: Dafür entfernst du es und installierst es aus der anderen.
+- **Übernahme:** Liegen von einem entfernten Modul noch Daten da und das neue mit derselben ID kommt von jemand anderem, steht das vor
+  dem Installieren dabei. Willst du ihm die Daten nicht geben, lösche sie vorher unter „Reste entfernter Module“.
 - **Entfernen** lässt Daten, Sicherungen und Rechte für eine spätere Installation liegen, außer mit dem Haken „Auch alle Daten
   löschen“. Was liegen blieb, steht unter „Reste entfernter Module“.
 - **Ausgabe** zeigt die letzten 50 Zeilen, die ein Modul seit dem Start der Toolbox ausgegeben hat.

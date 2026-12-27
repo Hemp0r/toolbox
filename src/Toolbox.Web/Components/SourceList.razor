@@ -1,0 +1,213 @@
+@* Woher Module kommen: der Katalog der Toolbox und fremde Repositories, die ein Admin einträgt. *@
+@implements IDisposable
+@inject Rights Rights
+@inject Session Session
+@inject TimeProvider Time
+@inject ToolboxClient Toolbox
+
+<section class="kasten quellen" aria-labelledby="quellen">
+    <div class="quellen-kopf">
+        <h2 id="quellen" tabindex="-1" @ref="_heading">@T($"Sources")</h2>
+        @if (Asked.Any())
+        {
+            <button type="button" class="knopf-rand" aria-busy="@(_refreshing ? "true" : "false")" @onclick="RefreshAsync">@(_refreshing ? T($"Searching …") : T($"Check for updates"))</button>
+        }
+    </div>
+    <ul>
+        @if (Catalog.Sources.All(source => source.Address is not null))
+        {
+            <li class="zeile nebentext">@Rich($"The Toolbox catalog is turned off. {Code("Modules__Catalog=true")} turns it on.")</li>
+        }
+        @foreach (var source in Catalog.Sources)
+        {
+            <li class="zeile" @key="@(source.Address ?? "")">
+                <div class="zeile-kopf">
+                    <div class="zeile-text">
+                        <div class="zeile-info">
+                            <strong id="@NameId(source)"><bdi>@source.Title</bdi></strong>
+                            @if (source.Home)
+                            {
+                                <span>@T($"in the home network")</span>
+                            }
+                        </div>
+                        <span class="nebentext">@StateOf(source)</span>
+                    </div>
+                    @if (source.Address is { } address)
+                    {
+                        <ConfirmButton Label="@T($"Remove")" Question="@T($"Modules from there keep running but no longer get updates.")" DescribedBy="@NameId(source)" OnConfirm="() => RemoveAsync(address)" />
+                    }
+                </div>
+                @if (source.Error is { } error && IsAsked(source))
+                {
+                    <p class="fehler"><bdi>@error</bdi></p>
+                }
+                @if (source.Problems.Count > 0)
+                {
+                    <details class="nebentext">
+                        <summary>@(source.Problems.Count == 1 ? T($"1 entry is faulty") : T($"{source.Problems.Count} entries are faulty"))</summary>
+                        <ul>
+                            @foreach (var problem in source.Problems)
+                            {
+                                <li><bdi>@problem</bdi></li>
+                            }
+                        </ul>
+                    </details>
+                }
+            </li>
+        }
+        <li class="zeile">
+            @if (Catalog.Error is { } unreadable)
+            {
+                <p class="fehler"><bdi>@unreadable</bdi></p>
+            }
+            else if (!Catalog.AllowCommunity)
+            {
+                <p class="nebentext">@Rich($"Modules from other repositories can be enabled by the operator with {Code("Modules__AllowCommunity=true")}.")</p>
+            }
+            else
+            {
+                <form class="felder" @onsubmit="AddAsync">
+                    @* Nur lesbar statt gesperrt, sonst verlöre das Feld beim Warten den Fokus. *@
+                    <label class="feld">@T($"Address of a Git repository")
+                        <input @ref="_field" @bind="_address" @bind:event="oninput" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://github.com/…" readonly="@_adding" aria-invalid="@(_addError is null ? null : "true")" aria-describedby="@(_addError is null ? null : "quelle-fehler")" />
+                    </label>
+                    <button type="submit" class="knopf-rand" aria-busy="@(_adding ? "true" : "false")">@(_adding ? T($"Reading …") : T($"Add"))</button>
+                </form>
+                @if (_addError is not null)
+                {
+                    <p id="quelle-fehler" class="fehler" role="alert"><bdi>@_addError</bdi></p>
+                }
+                else if (_added is not null)
+                {
+                    <p class="nebentext umbrechen">@Show(_added)</p>
+                }
+            }
+        </li>
+    </ul>
+    @if (_error is not null)
+    {
+        <p class="fehler" role="alert"><bdi>@_error</bdi></p>
+    }
+</section>
+
+@code {
+    private const int Shown = 5;
+
+    private ElementReference _heading;
+    private ElementReference _field;
+    private string? _address;
+    private SourceView? _added;
+    private string? _addError;
+    private string? _error;
+    private bool _adding;
+    private bool _refreshing;
+    private bool _removing;
+    private bool _left;
+
+    [Parameter, EditorRequired]
+    public required ModuleOverview Overview { get; set; }
+
+    /// <summary>Lädt die Übersicht neu und gibt sie zurück, denn hier kommt sie erst mit dem Zeichnen an. null, wenn das nicht ging.</summary>
+    [Parameter, EditorRequired]
+    public required Func<Task<ModuleOverview?>> Reload { get; set; }
+
+    public void Dispose() => _left = true;
+
+    /// <summary>Auf einer anderen Seite gibt es das Element nicht mehr.</summary>
+    private Task FocusAsync(ElementReference element) => _left ? Task.CompletedTask : element.FocusAsync().AsTask();
+
+    private CatalogView Catalog => Overview.Catalog;
+
+    /// <summary>Welche der Server fragt.</summary>
+    private IEnumerable<SourceView> Asked => Catalog.Sources.Where(IsAsked);
+
+    private bool IsAsked(SourceView source) => source.Address is null || Catalog.AllowCommunity;
+
+    private string NameId(SourceView source) => $"quelle-{Catalog.Sources.ToList().IndexOf(source)}";
+
+    private string StateOf(SourceView source)
+        => !IsAsked(source) ? T($"is not checked")
+            : source.FetchedAt is { } fetched ? T($"last checked {RelativeTime.Ago(fetched, Time.GetLocalNow())}") : T($"not checked yet");
+
+    /// <summary>Wie <see cref="Describe"/>, aber jeder Name für sich: Er stammt vom Autor.</summary>
+    private static RenderFragment Show(SourceView source)
+    {
+        if (source.Offers.Count == 0)
+            return Rich($"Added. There are no modules there yet.");
+        RenderFragment names = builder =>
+        {
+            for (var i = 0; i < Math.Min(source.Offers.Count, Shown); i++)
+            {
+                if (i > 0)
+                    builder.AddContent(2 * i, ", ");
+                builder.AddContent(2 * i + 1, Bdi(source.Offers[i]));
+            }
+        };
+        return source.Offers.Count <= Shown ? Rich($"Added. Available there: {names}.")
+            : Rich($"Added. Available there: {names} and {source.Offers.Count - Shown} more.");
+    }
+
+    private static string Describe(SourceView source)
+        => source.Offers.Count == 0 ? T($"Added. There are no modules there yet.")
+            : source.Offers.Count <= Shown ? T($"Added. Available there: {string.Join(", ", source.Offers)}.")
+            : T($"Added. Available there: {string.Join(", ", source.Offers.Take(Shown))} and {source.Offers.Count - Shown} more.");
+
+    private async Task AddAsync()
+    {
+        if (_adding || string.IsNullOrWhiteSpace(_address))
+            return;
+        (_adding, _added, _addError, _error) = (true, null, null, null);
+        SourceView? added = null;
+        _addError = await Session.TryAsync(async () => added = await Toolbox.AddSourceAsync(_address, CancellationToken.None));
+        if (added is not null)
+        {
+            (_added, _address) = (added, null);
+            await Reload();
+            Session.Announce(Describe(added));
+            // Die Zahl in der Leiste: Vielleicht gibt es wieder Updates.
+            await Rights.LoadAsync();
+        }
+        _adding = false;
+        await FocusAsync(_field);
+    }
+
+    private async Task RemoveAsync(string address)
+    {
+        if (_removing)
+            return;
+        _removing = true;
+        _added = null;
+        _error = await Session.TryAsync(() => Toolbox.RemoveSourceAsync(address, CancellationToken.None));
+        await Reload();
+        if (_error is null)
+        {
+            Session.Announce(T($"Removed"));
+            await Rights.LoadAsync();
+        }
+        _removing = false;
+        // Mit der Zeile ist auch der Knopf weg.
+        await FocusAsync(_heading);
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_refreshing)
+            return;
+        _refreshing = true;
+        _error = await Session.TryAsync(() => Toolbox.RefreshCatalogAsync(CancellationToken.None));
+        if (_error is null && await Reload() is { Catalog: { } catalog })
+        {
+            // Die Zahl in der Leiste.
+            await Rights.LoadAsync();
+            var count = catalog.Offers.Count(offer => offer.Version is not null);
+            var failed = catalog.Sources.Where(source => IsAsked(source) && source.Error is not null).ToList();
+            Session.Announce(failed.Count > 0 ? string.Join(' ', failed.Select(source => $"{source.Title}: {source.Error}")) : count switch
+            {
+                0 => T($"Nothing new"),
+                1 => T($"1 module or update available"),
+                _ => T($"{count} modules or updates available"),
+            });
+        }
+        _refreshing = false;
+    }
+}

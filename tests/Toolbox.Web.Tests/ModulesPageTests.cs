@@ -38,7 +38,7 @@ public sealed class ModulesPageTests : WebTest
 
     // Jedes Mal neu suchen: nach dem Zeichnen gelten alte Elemente nicht mehr.
     private static IElement Row(IRenderedComponent<Modules> page, string title)
-        => page.FindAll(".zeile").Single(r => r.QuerySelector("strong")!.TextContent == title);
+        => page.FindAll(".kasten:not(.quellen) .zeile").Single(r => r.QuerySelector("strong")!.TextContent == title);
 
     private static IElement OpenRules(IRenderedComponent<Modules> page, string title)
     {
@@ -103,7 +103,7 @@ public sealed class ModulesPageTests : WebTest
 
         var page = OpenPage();
 
-        Assert.Equal(["Snippets", "Bilder", "Kaputt"], page.FindAll(".zeile strong").Select(s => s.TextContent));
+        Assert.Equal(["Snippets", "Bilder", "Kaputt"], page.FindAll(".kasten:not(.quellen) .zeile strong").Select(s => s.TextContent));
         Assert.Contains("im Kern · aktiv · Zugriff: Alle", Flat(Row(page, "Snippets")));
         Assert.Contains("im Kern · aktiv · Zugriff: familie, anna", Flat(Row(page, "Bilder")));
         Assert.Contains("im Kern · abgeschaltet · Zugriff: Alle", Flat(Row(page, "Kaputt")));
@@ -605,7 +605,7 @@ public sealed class ModulesPageTests : WebTest
 
         Assert.Contains("Nur Admins verwalten Module.", page.Find(".hinweis").TextContent);
         Assert.Contains("toolbox user admin <name>", page.Find(".hinweis").TextContent);
-        Assert.Empty(page.FindAll(".zeile"));
+        Assert.Empty(page.FindAll(".kasten:not(.quellen) .zeile"));
         // Wer die Einrichtung vor sich hat, braucht keinen Befehl.
         Assert.Equal(setup, page.FindAll("a[href=setup]").Count == 1);
     }

@@ -17,13 +17,19 @@ internal sealed record CompleteSetupRequest(IReadOnlyDictionary<string, ModuleRu
 
 internal sealed record CreatePackageUploadRequest(long Size);
 
-internal sealed record InstallModuleRequest(string Content, ModuleRules Rules);
+internal sealed record InstallModuleRequest(
+    string Content, ModuleRules Rules, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Address,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TakenData? TakesOver);
 
-internal sealed record UpdateModuleRequest(string Content);
+internal sealed record UpdateModuleRequest(
+    string Content, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Address);
 
 internal sealed record RemoveModuleRequest(bool DeleteData);
 
-internal sealed record LoadCatalogPackageRequest(string Id, string Version);
+internal sealed record LoadCatalogPackageRequest(
+    string Id, string Version, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Address);
+
+internal sealed record SourceRequest(string Address);
 
 /// <param name="Offset">So viel ist schon da.</param>
 internal sealed record WrongOffset(long Offset);
@@ -48,6 +54,8 @@ internal sealed record Problem(string? Detail = null, Dictionary<string, string[
 [JsonSerializable(typeof(UpdateModuleRequest))]
 [JsonSerializable(typeof(RemoveModuleRequest))]
 [JsonSerializable(typeof(LoadCatalogPackageRequest))]
+[JsonSerializable(typeof(SourceRequest))]
+[JsonSerializable(typeof(SourceView))]
 [JsonSerializable(typeof(WrongOffset))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(Snippet))]

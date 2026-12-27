@@ -1,20 +1,8 @@
 using System.Runtime.InteropServices;
-using System.Text.Json.Serialization;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Processes;
 
 namespace Toolbox.Host.Packages;
-
-[JsonConverter(typeof(CamelCaseEnum<PackageSource>))]
-public enum PackageSource
-{
-    /// <summary>Kam mit dem Image und ist so vertrauenswürdig wie der Kern.</summary>
-    Image,
-    Upload,
-
-    /// <summary>Aus dem Katalog der Toolbox, gebaut aus demselben Quellcode wie das Image. Der Kern vertraut ihm genauso.</summary>
-    Catalog,
-}
 
 /// <summary>Ein Modul, das als Paket installiert ist und im eigenen Prozess läuft.</summary>
 /// <param name="Folder">Enthält state.json, packages und data.</param>
@@ -43,7 +31,9 @@ public sealed record InstalledModule(
     public Text Name => Manifest?.Name ?? Text.Verbatim(Id);
 
     /// <summary>Im Zweifel fremd.</summary>
-    public PackageSource Source => State?.Current?.Source ?? PackageSource.Upload;
+    public PackageOrigin Origin => State?.Current?.Origin ?? PackageOrigin.Upload;
+
+    public PackageSource Source => Origin.Source;
 
     private InstalledVersion Current => State?.Current ?? throw new InvalidOperationException($"The module \"{Id}\" cannot run.");
 }
@@ -173,7 +163,7 @@ public static class InstalledModules
         if (PackageDownloads.FindMissing(manifest.Downloads, Arch) is { } missing)
             return PackageDownloads.Missing(missing, Arch).Explanation;
         // Was mit dem Image kam, ist so vertrauenswürdig wie der Kern selbst.
-        return source == PackageSource.Upload && manifest.Run is not null
+        return source is PackageSource.Upload or PackageSource.Community && manifest.Run is not null
             && !storage.Protection.Files && !storage.AllowUnprotected
                 ? T($"This server cannot isolate modules. Modules from other sources only run with Modules__AllowUnprotected=true.")
                 : null;

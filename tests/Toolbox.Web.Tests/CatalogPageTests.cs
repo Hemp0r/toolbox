@@ -11,14 +11,16 @@ namespace Toolbox.Web.Tests;
 public sealed class CatalogPageTests : WebTest
 {
     private static readonly ModuleRules Open = new(true, true, [], []);
-    private static readonly CatalogOffer Weather = new("wetter", "Wetter", "Wetter für deinen Ort", "1.4.0", 4_000_000, null, null);
-    private static readonly CatalogOffer Notes = new("notizen", "Notizen", "Merkt sich etwas.", "1.1.0", 2_000_000, "1.0.0", null);
+    private static readonly CatalogOffer Weather = new("wetter", "Wetter", "Wetter für deinen Ort", null, "1.4.0", 4_000_000, null, null);
+    private static readonly CatalogOffer Notes = new("notizen", "Notizen", "Merkt sich etwas.", null, "1.1.0", 2_000_000, "1.0.0", null);
 
     public CatalogPageTests()
     {
         Api.User = Api.User with { Admin = true };
         Show(Weather);
     }
+
+    private SourceView Own => new(null, false, "Katalog der Toolbox", Clock.GetUtcNow(), null, [], []);
 
     private IEnumerable<string> Writes => Api.Requests.Where(r => !r.StartsWith("GET", StringComparison.Ordinal));
 
@@ -33,7 +35,7 @@ public sealed class CatalogPageTests : WebTest
 
         var page = OpenPage();
 
-        Assert.Equal(["Ätna", "Ping", "Wetter", "Zeit"], page.FindAll(".zeile strong").Select(name => name.TextContent));
+        Assert.Equal(["Ätna", "Ping", "Wetter", "Zeit"], page.FindAll(".kasten:not(.quellen) .zeile strong").Select(name => name.TextContent));
         Assert.Contains("Wetter1.4.0 Wetter für deinen Ort Katalog der Toolbox, 4 MB", Flat(Row(page, "Wetter")));
         Assert.Contains("mit der Toolbox geliefert", Flat(Row(page, "Ping")));
         // Beide haben es: Die höhere Version zählt.
@@ -44,7 +46,7 @@ public sealed class CatalogPageTests : WebTest
     public void Package_is_loaded_shown_and_installed()
     {
         var said = Announcements();
-        Api.OnLoad = catalog => catalog with { Load = new("wetter", "1.4.0", 1_600_000, 4_000_000, null, null) };
+        Api.OnLoad = catalog => catalog with { Load = new("wetter", null, "1.4.0", 1_600_000, 4_000_000, null, null) };
         var page = OpenPage();
 
         Button(Row(page, "Wetter"), "Ansehen").Click();
@@ -74,7 +76,7 @@ public sealed class CatalogPageTests : WebTest
     {
         Api.OnLoad = catalog => catalog with
         {
-            Load = new("wetter", "1.4.0", 0, 4_000_000, null, ready ? Package("wetter", "Wetter", "1.4.0", PackageSource.Catalog) : null),
+            Load = new("wetter", null, "1.4.0", 0, 4_000_000, null, ready ? Package("wetter", "Wetter", "1.4.0", PackageSource.Catalog) : null),
         };
         var page = OpenPage();
         Button(Row(page, "Wetter"), "Ansehen").Click();
@@ -83,20 +85,20 @@ public sealed class CatalogPageTests : WebTest
         Button(page, "Abbrechen").Click();
 
         page.WaitForAssertion(() => Assert.True(HasButton(page, "Ansehen")));
-        Assert.Equal("DELETE /api/modules/catalog/load", Writes.Last().Trim());
+        Assert.Equal("DELETE /api/modules/catalog/load?id=wetter&version=1.4.0", Writes.Last().Trim());
         Assert.Empty(page.FindAll("[role=alert]"));
     }
 
     [Fact]
     public void Failed_package_says_why_and_can_be_repeated()
     {
-        Api.OnLoad = catalog => catalog with { Load = new("wetter", "1.4.0", 0, 4_000_000, "Keine <b>Verbindung</b>.", null) };
+        Api.OnLoad = catalog => catalog with { Load = new("wetter", null, "1.4.0", 0, 4_000_000, "Keine <b>Verbindung</b>.", null) };
         var page = OpenPage();
         Button(Row(page, "Wetter"), "Ansehen").Click();
         page.WaitForAssertion(() => Assert.Equal("Keine <b>Verbindung</b>.", Row(page, "Wetter").QuerySelector("[role=alert]")!.TextContent));
 
         Load();
-        Api.OnLoad = catalog => catalog with { Load = new("wetter", "1.4.0", 0, 4_000_000, null, null) };
+        Api.OnLoad = catalog => catalog with { Load = new("wetter", null, "1.4.0", 0, 4_000_000, null, null) };
         page.WaitForAssertion(() => Assert.True(HasButton(page, "Noch einmal versuchen")));
         Button(page, "Noch einmal versuchen").Click();
         page.WaitForAssertion(() => Assert.True(HasButton(page, "Abbrechen")));
@@ -131,10 +133,81 @@ public sealed class CatalogPageTests : WebTest
         Assert.Equal(["Ansehen"], Row(page, "Wetter").QuerySelectorAll("button").Select(button => button.TextContent.Trim()));
     }
 
+    /// <summary>Dieselbe ID aus zwei Repositories: Angesehen wird genau das eine.</summary>
+    [Fact]
+    public void Same_id_from_two_addresses_stays_apart()
+    {
+        const string berta = "https://github.com/berta/wetter", carl = "https://example.com/carl/wetter";
+        Show(Weather with { Address = berta }, Weather with { Address = carl, Version = "1.4.0" });
+        Api.OnLoad = catalog => catalog with
+        {
+            Load = new("wetter", carl, "1.4.0", 0, 9, null,
+                Package("wetter", "Wetter", "1.4.0", PackageSource.Community) with { Address = carl }),
+        };
+        var page = OpenPage();
+        IElement RowOf(string address) => page.FindAll(".kasten:not(.quellen) .zeile").Single(row => row.TextContent.Contains(address) && row.TextContent.Contains("Wetter"));
+        Assert.Contains("Community · github.com/berta/wetter, 4 MB", Flat(RowOf("berta")));
+
+        Button(RowOf("carl"), "Ansehen").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("Herkunft Community · example.com/carl/wetter", Flat(page.Find(".paket"))));
+        Assert.Equal(["""POST /api/modules/catalog/load {"id":"wetter","version":"1.4.0","address":"https://example.com/carl/wetter"}"""], Writes);
+        Assert.Single(page.FindAll(".paket"));
+        Assert.True(Offers(RowOf("berta"), "Ansehen"));
+        Button(page.Find(".paket"), "Abbrechen").Click();
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".paket")));
+        Assert.Equal("DELETE /api/modules/catalog/load?id=wetter&version=1.4.0&address=https%3A%2F%2Fexample.com%2Fcarl%2Fwetter", Writes.Last().Trim());
+    }
+
+    [Fact]
+    public void Running_job_is_named_after_the_confirmed_package()
+    {
+        const string berta = "https://example.com/berta", carl = "https://example.com/carl";
+        Show(Weather with { Address = berta, Name = "Aaa" }, Weather with { Address = carl });
+        Api.Overview = Api.Overview with
+        {
+            Catalog = Api.Overview.Catalog with
+            {
+                Load = new("wetter", carl, "1.4.0", 9, 9, null, Package("wetter", "Wetter", "1.4.0", PackageSource.Community) with { Address = carl }),
+            },
+        };
+        var page = OpenPage();
+        Api.Overview = Api.Overview with
+        {
+            Job = new("wetter", "1.4.0", InstallStep.Preparing, null, false), Catalog = Api.Overview.Catalog with { Load = null },
+        };
+        Button(page, "Installieren").Click();
+        page.WaitForAssertion(() => Assert.Contains("Wetter 1.4.0", Flat(page.Find(".meldung"))));
+        Assert.DoesNotContain("Aaa", page.Find(".meldung").TextContent);
+    }
+
+    [Fact]
+    public void Refused_id_from_an_address_does_not_replace_the_image()
+    {
+        Show(Weather with { Address = "https://example.com/x", Version = null, Note = "Die ID „wetter“ gehört zur Toolbox." });
+        Api.Overview = Api.Overview with { Installable = [Package("wetter", "Wetter", "1.0.0", PackageSource.Image)] };
+        var page = OpenPage();
+        Assert.Equal(2, page.FindAll(".kasten:not(.quellen) .zeile strong").Count(name => name.TextContent == "Wetter"));
+        Assert.True(HasButton(page, "Installieren"));
+        Assert.False(HasButton(page, "Ansehen"));
+        Assert.Contains("gehört zur Toolbox", page.Markup);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Card_names_the_address(bool updates)
+    {
+        Install(new InstalledPackage("Notizen", "1.0.0", PackageSource.Community, null, null, [], [], "https://example.com/n", updates));
+        var row = Flat(Row(OpenPage(), "Notizen"));
+        Assert.Contains("aus example.com/n", row);
+        Assert.Equal(!updates, row.Contains("aus example.com/n · ohne Updates"));
+    }
+
     [Fact]
     public void Losing_the_connection_while_loading_recovers()
     {
-        Api.OnLoad = catalog => catalog with { Load = new("wetter", "1.4.0", 0, 4_000_000, null, null) };
+        Api.OnLoad = catalog => catalog with { Load = new("wetter", null, "1.4.0", 0, 4_000_000, null, null) };
         var page = OpenPage();
         Button(Row(page, "Wetter"), "Ansehen").Click();
         page.WaitForAssertion(() => Assert.True(HasButton(page, "Abbrechen")));
@@ -201,11 +274,11 @@ public sealed class CatalogPageTests : WebTest
             var package = state == "Paket trotzdem da" ? Package(id, "X", "1.4.0", PackageSource.Catalog) : null;
             Api.Overview = Api.Overview with
             {
-                Catalog = Api.Overview.Catalog! with
+                Catalog = Api.Overview.Catalog with
                 {
-                    Error = state is "Katalog nicht erreichbar" or "Paket trotzdem da" ? "Keine Verbindung." : null,
+                    Sources = [Own with { Error = state is "Katalog nicht erreichbar" or "Paket trotzdem da" ? "Keine Verbindung." : null }],
                     Load = state == "Katalog nicht erreichbar" ? null
-                        : new(state.StartsWith("anderes", StringComparison.Ordinal) ? "ping" : id, "1.4.0", 0, 9, package is null ? "Keine Verbindung." : null, package),
+                        : new(state.StartsWith("anderes", StringComparison.Ordinal) ? "ping" : id, null, "1.4.0", 0, 9, package is null ? "Keine Verbindung." : null, package),
                 },
             };
 
@@ -215,7 +288,7 @@ public sealed class CatalogPageTests : WebTest
             Assert.Equal(package is null ? 0 : 1, page.FindAll(".paket").Count);
             if (id == "wetter")
                 Assert.Equal((both ? 2 : 1) - (package is null ? 0 : 1),
-                    page.FindAll(".zeile strong").Count(name => name.TextContent == "Wetter"));
+                    page.FindAll(".kasten:not(.quellen) .zeile strong").Count(name => name.TextContent == "Wetter"));
             if (both)
                 Assert.True(HasButton(page, "Ansehen") || HasButton(page, "Noch einmal versuchen"));
         }
@@ -235,7 +308,7 @@ public sealed class CatalogPageTests : WebTest
     {
         const string evil = "<img src=x onerror=alert(1)>\u202Egpj.exe";
         Show(Weather with { Name = evil, Description = evil });
-        Api.Overview = Api.Overview with { Catalog = Api.Overview.Catalog! with { Problems = [evil], Error = evil } };
+        Api.Overview = Api.Overview with { Catalog = Api.Overview.Catalog with { Sources = [Own with { Problems = [evil], Error = evil }] } };
         var page = OpenPage();
         Assert.Empty(page.FindAll("img"));
         // Jeder für sich, damit Umkehrzeichen nicht auf den Rest wirken.
@@ -247,15 +320,15 @@ public sealed class CatalogPageTests : WebTest
     public void Asking_now_shows_the_result_and_the_number()
     {
         var said = Announcements();
-        Api.Overview = Api.Overview with { Catalog = Api.Overview.Catalog! with { FetchedAt = Clock.GetUtcNow().AddHours(-3), Offers = [] } };
-        Api.OnRefresh = catalog => catalog with { FetchedAt = Clock.GetUtcNow(), Offers = [Weather] };
+        Api.Overview = Api.Overview with { Catalog = Api.Overview.Catalog with { Sources = [Own with { FetchedAt = Clock.GetUtcNow().AddHours(-3) }], Offers = [] } };
+        Api.OnRefresh = catalog => catalog with { Sources = [Own], Offers = [Weather] };
         var page = OpenPage();
-        Assert.Contains("Katalog der Toolbox: zuletzt gefragt vor 3 Std.", Flat(page.Find(".quelle")));
+        Assert.Contains("Katalog der Toolbox zuletzt gefragt vor 3 Std.", Flat(page.Find(".quellen")));
 
         Button(page, "Nach Updates suchen").Click();
 
-        page.WaitForAssertion(() => Assert.Contains("1 Angebot im Katalog", said));
-        Assert.Contains("gerade eben", page.Find(".quelle").TextContent);
+        page.WaitForAssertion(() => Assert.Contains("1 Modul oder Update verfügbar", said));
+        Assert.Contains("gerade eben", page.Find(".quellen").TextContent);
         Assert.NotNull(Row(page, "Wetter"));
         Assert.True(Services.GetRequiredService<Rights>().Loaded);
     }
@@ -263,11 +336,45 @@ public sealed class CatalogPageTests : WebTest
     [Fact]
     public void Unreachable_catalog_keeps_the_offers_and_says_why()
     {
-        Api.OnRefresh = catalog => catalog with { Error = "Keine Verbindung." };
+        Api.OnRefresh = catalog => catalog with { Sources = [Own with { Error = "Keine Verbindung." }] };
         var page = OpenPage();
         Button(page, "Nach Updates suchen").Click();
-        page.WaitForAssertion(() => Assert.Contains("Keine Verbindung.", page.Find(".fuss").TextContent));
+        page.WaitForAssertion(() => Assert.Contains("Keine Verbindung.", page.Find(".quellen").TextContent));
         Assert.NotNull(Row(page, "Wetter"));
+    }
+
+    [Fact]
+    public void Failed_request_is_announced()
+    {
+        Api.WriteError = (HttpStatusCode.Conflict, "Kaputt.");
+        var page = OpenPage();
+        Button(page, "Nach Updates suchen").Click();
+        page.WaitForAssertion(() => Assert.Equal("Kaputt.", page.Find(".quellen [role=alert]").TextContent));
+    }
+
+    /// <summary>Beim Abbrechen kann das Angebot schon anders aussehen oder ganz weg sein.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Focus_has_a_place_when_the_button_is_gone(bool rowStays)
+    {
+        Show(Weather, Weather with { Id = "ping", Name = "Ping" });
+        Load(package: Package("wetter", "Wetter", "1.4.0", PackageSource.Catalog));
+        var page = OpenPage();
+        Api.OnDrop = catalog => catalog with
+        {
+            Load = null,
+            Offers = [.. catalog.Offers.Where(offer => offer.Id == "ping" || rowStays).Select(offer =>
+                offer.Id == "ping" ? offer : offer with { Version = null, Note = "2.0.0 braucht Vertrag 2.0" })],
+        };
+
+        Button(page, "Abbrechen").Click();
+
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".paket")));
+        page.WaitForAssertion(() => Assert.Equal(
+            // Nach dem zweiten Zeichnen kennt bUnit die Kennung am Element nicht mehr.
+            typeof(Modules).GetField("_moreHeading", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(page.Instance),
+            JSInterop.VerifyFocusAsyncInvoke().Arguments[0]));
     }
 
     [Fact]
@@ -275,16 +382,16 @@ public sealed class CatalogPageTests : WebTest
     {
         Api.Overview = Api.Overview with
         {
-            Catalog = Api.Overview.Catalog! with { FetchedAt = null, Problems = ["„kaputt“: \"name\" ist ungültig."] },
+            Catalog = Api.Overview.Catalog with { Sources = [Own with { FetchedAt = null, Problems = ["„kaputt“: \"name\" ist ungültig."] }] },
         };
-        var foot = OpenPage().Find(".fuss");
+        var foot = OpenPage().Find(".quellen");
         Assert.Contains("noch nicht gefragt", foot.TextContent);
-        Assert.Contains("1 Eintrag im Katalog ist fehlerhaft", foot.QuerySelector("summary")!.TextContent);
-        Assert.Contains("kaputt", foot.QuerySelector("li")!.TextContent);
+        Assert.Contains("1 Eintrag ist fehlerhaft", foot.QuerySelector("summary")!.TextContent);
+        Assert.Contains("kaputt", foot.QuerySelector("details li")!.TextContent);
 
-        Api.Overview = Api.Overview with { Catalog = null };
+        Api.Overview = Api.Overview with { Catalog = Api.Overview.Catalog with { Sources = [] } };
         var page = OpenPage();
-        Assert.Contains("Modules__Catalog=true", page.Find(".fuss").TextContent);
+        Assert.Contains("Modules__Catalog=true", page.Find(".quellen").TextContent);
         Assert.False(HasButton(page, "Nach Updates suchen"));
     }
 
@@ -296,7 +403,7 @@ public sealed class CatalogPageTests : WebTest
     }
 
     private static IElement Row(IRenderedComponent<Modules> page, string title)
-        => page.FindAll(".zeile").Single(row => row.QuerySelector("strong")?.TextContent == title);
+        => page.FindAll(".kasten:not(.quellen) .zeile").Single(row => row.QuerySelector("strong")?.TextContent == title);
 
     private static bool Offers(IElement row, string label)
         => row.QuerySelectorAll("button").Any(button => button.TextContent.Trim() == label);
@@ -308,7 +415,7 @@ public sealed class CatalogPageTests : WebTest
         id, name, "Beschreibung", version, source, $"inhalt-{id}", null, [], [], [], [], [], null);
 
     private void Show(params CatalogOffer[] offers)
-        => Api.Overview = Api.Overview with { Catalog = new(Clock.GetUtcNow(), null, [], offers, null) };
+        => Api.Overview = Api.Overview with { Catalog = new(true, [Own], offers, null, null) };
 
     private void Install(InstalledPackage package)
         => Api.Overview = Api.Overview with { Modules = [new("notizen", true, null, Open, Package: package)] };
@@ -316,7 +423,7 @@ public sealed class CatalogPageTests : WebTest
     /// <summary>So steht es gerade auf dem Server.</summary>
     private void Load(string id = "wetter", long received = 0, PackagePreview? package = null) => Api.Overview = Api.Overview with
     {
-        Catalog = Api.Overview.Catalog! with { Load = new(id, "1.4.0", received, 4_000_000, null, package) },
+        Catalog = Api.Overview.Catalog with { Load = new(id, null, "1.4.0", received, 4_000_000, null, package) },
     };
 
     /// <summary>Lässt die Uhr laufen, bis die Seite nachgefragt hat.</summary>

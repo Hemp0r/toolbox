@@ -22,6 +22,9 @@ public sealed class PackageStateTests : IDisposable
             new(one, null, null, false, new PendingChange(two, DataBefore.Backup, "pre-migration-20261226-120000.db")),
             new(null, null, null, false, new PendingChange(two, DataBefore.None, null)),
             new(null, null, null, true, null),
+            new(one with { Source = PackageSource.Community, Address = "https://example.com/berta/x#dev" }, null, null, false, null),
+            new(null, null, null, true, null, new PackageOrigin(PackageSource.Community, "https://example.com/berta/x")),
+            new(null, null, null, true, null, PackageOrigin.Image),
         ];
         Assert.Null(PackageState.Read(_folder));
         foreach (var state in states)
@@ -39,10 +42,27 @@ public sealed class PackageStateTests : IDisposable
     [InlineData("""{"removed":true,"previous":{"version":"../x","source":"image","content":"HASH"}}""")]
     [InlineData("""{"removed":true,"pending":{"data":"none"}}""")]
     [InlineData("""{"removed":true,"pending":{"data":"backup","to":{"version":"1.0.0","source":"image","content":"HASH"}}}""")]
+    [InlineData("""{"current":{"version":"1.0.0","source":"community","content":"HASH"}}""")]
+    [InlineData("""{"current":{"version":"1.0.0","source":"community","content":"HASH","address":"http://example.com/x"}}""")]
+    [InlineData("""{"current":{"version":"1.0.0","source":"community","content":"HASH","address":"https://EXAMPLE.com/x"}}""")]
+    [InlineData("""{"current":{"version":"1.0.0","source":"image","content":"HASH","address":"https://example.com/x"}}""")]
+    [InlineData("""{"removed":true,"previous":{"version":"1.0.0","source":"community","content":"HASH"}}""")]
+    [InlineData("""{"removed":true,"removedFrom":{"source":"community"}}""")]
     public void Broken_state_names_the_reason(string json)
     {
         File.WriteAllText(Path.Combine(_folder, "state.json"), json.Replace("HASH", Hash));
         Assert.Contains("state.json", Assert.Throws<PackageException>(() => PackageState.Read(_folder)).Message);
+    }
+
+    /// <summary>Beim ersten Start mit diesem Image steht noch nirgends eine Adresse.</summary>
+    [Theory]
+    [InlineData("""{"current":{"version":"1.0.0","source":"catalog","content":"HASH"}}""")]
+    [InlineData("""{"removed":true}""")]
+    public void State_without_origin_from_PR_1_is_read(string json)
+    {
+        File.WriteAllText(Path.Combine(_folder, "state.json"), json.Replace("HASH", Hash));
+        var state = PackageState.Read(_folder)!;
+        Assert.Equal((state.Removed ? null : PackageOrigin.Catalog, null), (state.Current?.Origin, state.RemovedFrom));
     }
 
     [Fact]

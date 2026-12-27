@@ -26,7 +26,7 @@
                 }
             </dd>
             <dt>@T($"Source")</dt>
-            <dd>@Package.Source.Text()</dd>
+            <dd>@ModuleTexts.Origin(Package.Source, Package.Address)</dd>
             @if (Package.Roles.Count > 0 && !IsUpdate)
             {
                 <dt>@T($"Roles")</dt>
@@ -42,13 +42,22 @@
         {
             <AccessRules Id="@Package.Id" DescribedBy="@TitleId" Overview="Overview" Roles="Package.Roles" @bind-Value="_rules" />
         }
+        @if (Package.TakesOver is { } taken)
+        {
+            <p>@Rich($"Takes over the data of “{Bdi(ModuleNames.Title(Package.Id))}” from {ModuleTexts.Taken(taken.From)}.")</p>
+            <p>@T($"If you don’t want that, cancel and delete it first under “Data of removed modules”.")</p>
+        }
+        @if (Package.Source == PackageSource.Community)
+        {
+            <p>@T($"Nobody from Toolbox has reviewed this code. Only install it if you trust the source.")</p>
+        }
         @if (Package.Source == PackageSource.Upload)
         {
             <p>@T($"Only install what you trust. The protection helps against mistakes, but not reliably against malice.")</p>
-            @if (!Overview.Protection.Files)
-            {
-                <p class="fehler">@ModuleTexts.Unprotected</p>
-            }
+        }
+        @if (Package.Source is PackageSource.Upload or PackageSource.Community && !Overview.Protection.Files)
+        {
+            <p class="fehler">@ModuleTexts.Unprotected</p>
         }
     }
     <div class="knoepfe">
@@ -130,8 +139,8 @@
             return;
         _busy = true;
         _error = await Session.TryAsync(() => IsUpdate
-            ? Toolbox.UpdateModuleAsync(Package.Id, Package.Content, CancellationToken.None)
-            : Toolbox.InstallModuleAsync(Package.Id, Package.Content, _rules, CancellationToken.None));
+            ? Toolbox.UpdateModuleAsync(Package, CancellationToken.None)
+            : Toolbox.InstallModuleAsync(Package, _rules, CancellationToken.None));
         _busy = false;
         if (_error is null)
             await OnStarted.InvokeAsync();

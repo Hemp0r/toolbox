@@ -176,6 +176,10 @@ der es auf der Seite „Module“ installiert. Ein neueres Image bringt das Modu
 Neues. **Das gilt auch für Lücken in Bibliotheken:** Steckt der Fehler in EF Core oder SQLite, braucht jedes Modul, das sie
 mitbringt, eine höhere `version`. Eine veröffentlichte Version ändert sich nie mehr, eine kleinere lehnt das CI ab.
 
+**Über ein eigenes Repository:** Andere können es als [Quelle eintragen](authelia.md#module-aus-fremden-repositories), wenn darin eine
+`toolbox.json` liegt. Wie sie aussieht, steht im [Vertrag](modul-vertrag.md#toolboxjson). Bis es dafür eine Vorlage gibt, schreibst
+du sie von Hand und lädst die Pakete selbst hoch, etwa als Release.
+
 **Als Paket:** Der Befehl legt `pakete/hallo-1.0.0.zip` an. Ein Admin lädt es auf der Seite „Module“ hoch, wenn der Betreiber
 das [erlaubt hat](authelia.md#module-installieren).
 

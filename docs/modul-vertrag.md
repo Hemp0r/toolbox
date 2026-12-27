@@ -372,8 +372,8 @@ Vor dem Start sperrt ein kleines Programm das Modul mit Landlock ein, einer Funk
 Was davon wirkt, hängt vom Kernel ab: Dateien ab 6.2, TCP ab 6.7, Signale ab 6.12. Dazu muss Landlock im Kernel eingeschaltet
 sein, und das ist es nicht überall, vermutlich auch nicht bei Unraid. Der Kern probiert es beim Start aus, und auf der Seite
 „Module“ steht unten, was geht. Fehlt
-der Schutz der Dateien, laufen nur Module, die mit dem Image kamen, mit einer Warnung im Log. Alle anderen brauchen
-`Modules__AllowUnprotected=true`, siehe [Einstellungen](authelia.md).
+der Schutz der Dateien, laufen nur Module, die mit dem Image kamen, mit einer Warnung im Log. Alle anderen, auch die aus
+fremden Repositories, brauchen `Modules__AllowUnprotected=true`, siehe [Einstellungen](authelia.md).
 
 **Was offen bleibt, auch mit vollem Schutz:**
 
@@ -384,6 +384,43 @@ der Schutz der Dateien, laufen nur Module, die mit dem Image kamen, mit einer Wa
   Es kann auch die Platte, den gemeinsamen Platz für Zwischendateien und die erlaubte Zahl der Prozesse aufbrauchen.
 - Fremden Code kann ein Modul auf Umwegen auch aus seinen Daten ausführen. Für ihn gilt dann dieselbe Sperre.
 - Mit `network` erreicht ein Modul auch dein Heimnetz.
+
+## toolbox.json
+
+Damit bietet ein Repository Module an. Die Datei liegt oben im Repository. Trägt ein Admin
+`https://github.com/berta/toolbox-wetter` ein, holt der Kern `https://github.com/berta/toolbox-wetter/raw/HEAD/toolbox.json`, mit
+`#dev` am Ende `…/raw/dev/toolbox.json`. Diesen Aufbau kennen GitHub und Forgejo; Weiterleitungen folgt er.
+
+```json
+{
+  "format": 1,
+  "name": "Bertas Module",
+  "modules": [
+    {
+      "id": "wetter",
+      "name": "Weather",
+      "description": "The weather for your town.",
+      "translations": { "de": { "name": "Wetter", "description": "Das Wetter für deinen Ort." } },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "contract": "1.1",
+          "url": "https://github.com/berta/toolbox-wetter/releases/download/v1.0.0/wetter-1.0.0.zip",
+          "sha256": "<64 Zeichen, zum Beispiel aus sha256sum>",
+          "size": 4282866
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `id`, `version` und `contract` müssen genau so in der `module.json` des Pakets stehen. `size` sind die Bytes der ZIP-Datei.
+- `arch` (`amd64` oder `arm64`) gehört nur dazu, wenn das Paket es auch nennt. Dann je Architektur ein Eintrag.
+- `translations` ist freiwillig. Ohne sie steht überall der Text, wie er da ist.
+- Ein fehlerhafter Eintrag fällt weg, die übrigen gelten. Den Grund sieht der Admin bei der Quelle.
+- Eine veröffentlichte Version ändert sich nie. Für alles Neue steigt `version`.
+- IDs, die der Toolbox gehören, etwa `snippets`, lehnt der Kern aus fremden Repositories ab.
 
 ## Versionen
 

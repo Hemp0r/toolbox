@@ -36,6 +36,7 @@ New tools are added as modules, so the toolbox can grow without touching its cor
 
 - **Admins** choose on the website who may use which module, for single users or whole groups, and can switch modules off.
 - New modules and updates come from a catalog. Nothing is installed until an admin agrees.
+- If the operator allows it, admins can also add **Git repositories** with modules from other people.
 
 **Under the hood**
 

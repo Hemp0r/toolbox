@@ -8,30 +8,38 @@ namespace Toolbox.Host.Packages;
 /// Lädt Dateien aus dem Netz, nur über https. Meldungen nennen Datei, Host und Grund: In der Adresse kann ein Schlüssel stehen,
 /// und was die Gegenseite schreibt, gehört nicht hinein.
 /// </summary>
-/// <param name="handler">Siehe <see cref="CreateHandler"/>. Weiterleitungen darf er nicht selbst folgen.</param>
-public sealed class HttpsDownload(HttpMessageHandler handler, TimeProvider time) : IDisposable
+/// <param name="anywhere">Siehe <see cref="CreateHandler"/>. Weiterleitungen darf er nicht selbst folgen.</param>
+/// <param name="internet">
+/// Kommt nie ins Heimnetz. Ein eigener, denn eine offene Verbindung dorthin benutzte er sonst für jede Quelle weiter.
+/// </param>
+public sealed class HttpsDownload(HttpMessageHandler anywhere, HttpMessageHandler internet, TimeProvider time) : IDisposable
 {
     private const int MaxRedirects = 5;
     private static readonly TimeSpan FileWithin = TimeSpan.FromMinutes(10);
 
-    private readonly HttpClient _http = new(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly HttpClient _anywhere = new(anywhere) { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly HttpClient _internet = new(internet) { Timeout = Timeout.InfiniteTimeSpan };
 
-    public static SocketsHttpHandler CreateHandler() => new()
+    /// <param name="mayGoHome">false: nur ins Internet, siehe <see cref="HomeNetwork"/>.</param>
+    public static SocketsHttpHandler CreateHandler(bool mayGoHome) => new()
     {
         AllowAutoRedirect = false,
         UseCookies = false,
         UseProxy = false,
         ConnectTimeout = TimeSpan.FromSeconds(30),
+        ConnectCallback = mayGoHome ? null : HomeNetwork.StayOut(Dns.GetHostAddressesAsync, HomeNetwork.ConnectAsync),
     };
 
     /// <summary>Danach liegt in <paramref name="file"/> genau die beschriebene Datei. Nach einem Fehler kann dort ein Rest liegen.</summary>
+    /// <param name="reach">Gilt auch für jede Weiterleitung.</param>
     /// <param name="progress">Bekommt nach jedem Stück, wie viel schon da ist.</param>
     /// <exception cref="PackageException">Sie ließ sich nicht laden oder ist eine andere.</exception>
     public Task FetchAsync(
-        string name, Uri url, string sha256, long size, string file, CancellationToken ct, Action<long>? progress = null)
+        string name, Uri url, string sha256, long size, string file, NetworkReach reach, CancellationToken ct,
+        Action<long>? progress = null)
         => GuardAsync(name, url, FileWithin, T($"10 minutes"), async (host, limited) =>
         {
-            using var response = await FollowAsync(name, url, null, limited);
+            using var response = await FollowAsync(name, url, null, reach, limited);
             host.Value = response.RequestMessage?.RequestUri?.Host ?? host.Value;
             await using var content = await response.Content.ReadAsStreamAsync(limited);
             await using var target = File.Create(file);
@@ -58,10 +66,10 @@ public sealed class HttpsDownload(HttpMessageHandler handler, TimeProvider time)
     /// <param name="etag">Kennzeichen der Fassung, die der Aufrufer schon hat.</param>
     /// <returns>null, wenn sie sich seitdem nicht geändert hat.</returns>
     /// <exception cref="PackageException">Sie ließ sich nicht laden.</exception>
-    public Task<TextAnswer?> ReadAsync(string name, Uri url, string? etag, int max, TimeSpan within, CancellationToken ct)
+    public Task<TextAnswer?> ReadAsync(string name, Uri url, string? etag, int max, TimeSpan within, NetworkReach reach, CancellationToken ct)
         => GuardAsync<TextAnswer?>(name, url, within, T($"{within.TotalSeconds:0} seconds"), async (host, limited) =>
         {
-            using var response = await FollowAsync(name, url, etag, limited);
+            using var response = await FollowAsync(name, url, etag, reach, limited);
             if (response.StatusCode == HttpStatusCode.NotModified)
                 return null;
             host.Value = response.RequestMessage?.RequestUri?.Host ?? host.Value;
@@ -76,7 +84,11 @@ public sealed class HttpsDownload(HttpMessageHandler handler, TimeProvider time)
                 : new TextAnswer(buffer[..total], response.Headers.ETag?.ToString());
         }, ct);
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _anywhere.Dispose();
+        _internet.Dispose();
+    }
 
     // Ein Abbruch mitten im Inhalt sieht sonst aus wie eine volle Platte.
     private static async ValueTask<int> ReceiveAsync(Stream content, Memory<byte> buffer, CancellationToken ct)
@@ -121,7 +133,8 @@ public sealed class HttpsDownload(HttpMessageHandler handler, TimeProvider time)
     private static PackageException Failed(Text explanation, Exception? inner = null) => new(explanation, inner) { NamesFile = true };
 
     /// <returns>Eine Antwort mit 200, oder mit 304, wenn <paramref name="etag"/> noch stimmt.</returns>
-    private async Task<HttpResponseMessage> FollowAsync(string name, Uri start, string? etag, CancellationToken ct)
+    private async Task<HttpResponseMessage> FollowAsync(
+        string name, Uri start, string? etag, NetworkReach reach, CancellationToken ct)
     {
         var url = start;
         for (var redirects = 0; ; redirects++)
@@ -130,7 +143,7 @@ public sealed class HttpsDownload(HttpMessageHandler handler, TimeProvider time)
             request.Headers.UserAgent.ParseAdd("Toolbox");
             if (etag is not null && EntityTagHeaderValue.TryParse(etag, out var known))
                 request.Headers.IfNoneMatch.Add(known);
-            var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            var response = await SendAsync(name, request, reach, ct);
             if (response.StatusCode == HttpStatusCode.OK
                 || response.StatusCode == HttpStatusCode.NotModified && request.Headers.IfNoneMatch.Count > 0)
                 return response;
@@ -145,6 +158,21 @@ public sealed class HttpsDownload(HttpMessageHandler handler, TimeProvider time)
                 if (url.Scheme != Uri.UriSchemeHttps)
                     throw Failed(T($"“{name}”: {start.Host} redirects to {url.Host} without https."));
             }
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(
+        string name, HttpRequestMessage request, NetworkReach reach, CancellationToken ct)
+    {
+        var url = request.RequestUri!;
+        try
+        {
+            return await (reach.MayGoHome(url) ? _anywhere : _internet).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        }
+        catch (HttpRequestException ex) when (ex.InnerException is HomeNetworkException)
+        {
+            throw new PackageException(
+                T($"“{name}”: {url.Authority} is in the home network. A source must not lead there."), ex) { NamesFile = true, AtHome = url };
         }
     }
 

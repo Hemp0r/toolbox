@@ -27,16 +27,22 @@ public static class ProcessSetup
         return services;
     }
 
-    /// <summary>Der Katalog der Toolbox. Braucht <see cref="AddModulePackages"/>.</summary>
-    /// <param name="address">null: ausgeschaltet.</param>
-    public static IServiceCollection AddCatalog(this IServiceCollection services, Uri? address)
+    /// <summary>Der Katalog der Toolbox und fremde Repositories. Braucht <see cref="AddModulePackages"/>.</summary>
+    /// <param name="toolbox">null: ausgeschaltet.</param>
+    /// <param name="allowCommunity">Ob Admins fremde Repositories eintragen dürfen, also fremden Code auf den Server bringen.</param>
+    public static IServiceCollection AddCatalog(this IServiceCollection services, Uri? toolbox, bool allowCommunity)
     {
-        services.AddSingleton(provider => new CatalogSource(
-            address, provider.GetRequiredService<ModuleStorage>(), provider.GetRequiredService<HttpsDownload>(),
-            provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<CatalogSource>>()));
+        services.AddSingleton(provider => new CatalogSources(
+            toolbox, allowCommunity, provider.GetRequiredService<ModuleStorage>(), provider.GetRequiredService<HttpsDownload>(),
+            provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton<ReservedIds>();
         services.AddSingleton<CatalogPackages>();
         services.AddSingleton<CatalogViews>();
-        services.AddHostedService<CatalogRefresh>();
+        services.AddHostedService(provider =>
+        {
+            var sources = provider.GetRequiredService<CatalogSources>();
+            return new CatalogRefresh(() => sources.Active, provider.GetRequiredService<TimeProvider>());
+        });
         return services;
     }
 
@@ -48,7 +54,8 @@ public static class ProcessSetup
     {
         services.AddSingleton(storage);
         services.AddSingleton(provider => new HttpsDownload(
-            HttpsDownload.CreateHandler(), provider.GetRequiredService<TimeProvider>()));
+            HttpsDownload.CreateHandler(mayGoHome: true), HttpsDownload.CreateHandler(mayGoHome: false),
+            provider.GetRequiredService<TimeProvider>()));
         services.AddSingleton<PackageDownloads>();
         services.AddSingleton(provider => new PackageStore(
             storage, imageDirectory, provider.GetRequiredService<ILogger<PackageStore>>()));
