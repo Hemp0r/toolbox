@@ -214,7 +214,9 @@ Alles kommt zu `_toolbox/v1/sdk.js` dazu, `PROTOCOL` bleibt 1.
   neu zu laden, und sie bekommt `navigate` mit der aktuellen Unterseite.
 - Sobald sie nicht mehr beschäftigt ist, wird eine unsichtbare Seite geschlossen. Nicht beschäftigte schließen sofort, wie bisher.
 - Unsichtbar darf sie `navigate`, `openLink` und `copy` nicht: Fehler 409. `announce` und Aktionen haben dann keine Wirkung. `save` und `download` gehen.
-- Abmelden, Benutzerwechsel und ein abgeschaltetes Modul schließen sie sofort.
+- Abmelden schließt sie sofort. Benutzerwechsel in einem anderen Tab und ein abgeschaltetes Modul schließen sie, sobald die Toolbox es erfährt, spätestens wenn der Tab wieder zu
+  sehen ist. Anfragen für den falschen Nutzer lehnt der Kern schon vorher ab, mit 409.
+- Höchstens drei Seiten arbeiten unsichtbar. Bei der vierten schließt die, die am längsten unsichtbar ist, mit einer Meldung.
 - Solange eine Seite beschäftigt ist, fragt der Browser vor dem Schließen des Tabs nach.
 
 ### Baukasten
