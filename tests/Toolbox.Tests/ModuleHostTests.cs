@@ -87,6 +87,34 @@ public sealed class ModuleHostTests : IAsyncLifetime
         Assert.Empty((await Notes()));
     }
 
+    /// <summary>Zweite Sicherung: Der Kern schickt Besucher ohne Anmeldung nur unter "/public" und sonst niemanden dorthin.</summary>
+    [Theory]
+    [InlineData("public", "/public/s/abc", 200)]
+    [InlineData("public", "/PUBLIC/s/abc", 200)]
+    [InlineData("public", "/api/probe/ping", 403)]
+    [InlineData("public", "/public/../api/probe/ping", 403)]
+    [InlineData("public", "/public/%2e%2e/_toolbox/info", 403)]
+    [InlineData("public", "/publicity", 403)]
+    [InlineData("public", "/_toolbox/info", 403)]
+    [InlineData("session", "/public/s/abc", 403)]
+    [InlineData("token", "/public/s/abc", 403)]
+    [InlineData("agent", "/public/s/abc", 403)]
+    [InlineData("", "/public/s/abc", 403)]
+    [InlineData("session", "/public", 403)]
+    public async Task The_module_refuses_a_public_call_elsewhere_and_a_normal_call_there(string caller, string path, int status)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(
+            "http://localhost" + path, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }));
+        if (caller != "")
+            request.Headers.Add("Toolbox-Caller", caller);
+        Assert.Equal(status, (int)(await _http.SendAsync(request, Ct)).StatusCode);
+    }
+
+    /// <summary>Ein Nein wäre falsch, ein Ja gefährlich: Woanders kennt das Modul die Gesperrten nicht.</summary>
+    [Fact]
+    public async Task Only_public_routes_know_who_is_blocked()
+        => Assert.Equal(HttpStatusCode.InternalServerError, (await _http.SendAsync(AsUser("GET", "/api/probe/public-active"), Ct)).StatusCode);
+
     [Theory]
     [InlineData("viewer,editor", true)]
     [InlineData("editor", true)]

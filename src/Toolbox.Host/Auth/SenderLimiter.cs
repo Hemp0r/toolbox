@@ -94,7 +94,8 @@ public abstract class SenderLimiter(TimeProvider time)
 
     private void RemoveOldest() => _windows.Remove(_oldest.Dequeue());
 
-    private static IPAddress Key(IPAddress? address)
+    /// <summary>Wer für uns derselbe Absender ist, hat denselben Schlüssel.</summary>
+    internal static IPAddress Key(IPAddress? address)
     {
         if (address is null)
             return IPAddress.None;

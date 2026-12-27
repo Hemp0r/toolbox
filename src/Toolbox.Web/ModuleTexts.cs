@@ -93,7 +93,12 @@ public static class ModuleTexts
         => overview.Catalog.Load is { } load && load.Id == offer.Id && load.Address == offer.Address ? load : null;
 
     /// <param name="right">Aus module.json.</param>
-    public static string Right(string right) => right == "network" ? T($"Network connections") : right;
+    public static string Right(string right) => right switch
+    {
+        "network" => T($"Network connections"),
+        "public" => T($"Can be reached without signing in"),
+        _ => right,
+    };
 
     public static string Text(this InstallStep step) => step switch
     {

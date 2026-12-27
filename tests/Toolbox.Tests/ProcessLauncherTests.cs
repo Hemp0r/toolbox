@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Net.Http.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
+using Toolbox.Host.Share;
 using Toolbox.TestPackage;
 
 namespace Toolbox.Tests;
@@ -65,6 +67,36 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
         Assert.Equal("""{"maxFileMegabytes":2048,"days":7}""", view.SettingsVariable);
         Assert.Equal(new Dictionary<string, long> { ["maxFileMegabytes"] = 2048, ["days"] = 7 }, view.Settings);
         Assert.Equal("https://link.example.com", view.PublicUrl);
+    }
+
+    /// <summary>Nur mit dem Recht: Ein Modul ohne öffentliche Wege braucht die Adresse nicht.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Public_address_only_reaches_modules_with_the_right(bool right)
+    {
+        var share = ShareSettings.Read(new ConfigurationBuilder()
+            .AddInMemoryCollection([new("Share:Url", ToolboxFactory.ShareUrl)]).Build());
+        var processes = new ModuleProcesses(
+            _catalog, _launcher, new ModuleBackups(Path.Combine(_folder, "b"), TimeProvider.System), TimeProvider.System,
+            NullLogger<ModuleProcesses>.Instance, share: share);
+        try
+        {
+            var module = TestPackages.InstallComplete(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), "probe", json =>
+            {
+                if (right)
+                    PublicPackage.Set(json, "GET /s/{key}");
+            });
+            using var lease = await processes.AcquireAsync(_catalog, module, Ct);
+            var view = (await GetAsync<ProcessView>(lease, "/api/probe/process"))!;
+
+            Assert.Equal(right, view.Variables.Contains("TOOLBOX_PUBLIC_URL"));
+            Assert.Equal(right ? ToolboxFactory.ShareUrl : null, view.PublicUrl);
+        }
+        finally
+        {
+            await processes.StopAsync(CancellationToken.None);
+        }
     }
 
     [Fact]
