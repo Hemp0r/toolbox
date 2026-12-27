@@ -40,6 +40,7 @@ public sealed class ProbeCounts
 public sealed class ProbeModule(string id, ProbeCounts? counts = null, string version = "") : IModule, IPublicModule
 {
     private readonly ProbeCounts _counts = counts ?? new ProbeCounts();
+    private IConfiguration? _config;
 
     /// <summary>Länger wartet auch ein vergessener Aufruf nicht.</summary>
     private static readonly TimeSpan Forever = TimeSpan.FromMinutes(30);
@@ -48,6 +49,7 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
 
     public void ConfigureServices(IServiceCollection services, IConfiguration config)
     {
+        _config = config;
         services.AddModuleDbContext<NotesDbContext>("probe");
         services.AddScoped<ICleanupTask, CleanupNote>();
     }
@@ -72,6 +74,7 @@ public sealed class ProbeModule(string id, ProbeCounts? counts = null, string ve
             [.. Environment.GetEnvironmentVariables().Keys.Cast<string>().Order(StringComparer.Ordinal)],
             Environment.GetCommandLineArgs(), Environment.GetEnvironmentVariable(ModuleProtocol.SettingsVariable),
             ModuleSettings.Read().Settings, ModuleSettings.Read().PublicUrl));
+        group.MapGet("/settings", () => _config!.AsEnumerable().ToDictionary());
         group.MapGet("/attempts", (string modules, string other) => Attempts.RunAsync(
             Environment.GetEnvironmentVariable(ModuleProtocol.DataVariable)!,
             Environment.GetEnvironmentVariable(ModuleProtocol.TempVariable)!, modules, other));

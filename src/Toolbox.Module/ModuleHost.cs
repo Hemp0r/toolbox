@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
@@ -63,7 +64,9 @@ public static class ModuleHost
             DataSource = Path.Combine(settings.DataFolder, ModuleProtocol.DatabaseFile),
         }.ToString()));
         services.AddSingleton(new ModulePaths(settings.DataFolder, settings.TempFolder));
-        module.ConfigureServices(services, new ConfigurationBuilder().Build());
+        // Sonst nichts, auch keine Umgebungsvariablen.
+        module.ConfigureServices(services, new ConfigurationBuilder().AddInMemoryCollection(settings.Settings.Select(setting =>
+            KeyValuePair.Create(setting.Key, (string?)setting.Value.ToString(CultureInfo.InvariantCulture)))).Build());
         configure?.Invoke(services);
 
         var tools = new ModuleTools();
