@@ -221,8 +221,9 @@ bekommen diese Ausnahme nicht. Danach ersetzt das Image Snippets 1.1.0 durch 1.2
 - `translations` setzt keinen Vertrag 1.1 mehr voraus.
 - Im Katalog verschwinden die Einträge Snippets 1.0.0 und 1.1.0 **nach** dem Erscheinen von 1.2.0. Der Katalog ist der öffentliche Branch `katalog`; das macht der
   Nutzer oder jemand mit seinem ausdrücklichen Ja. Die Releases bleiben.
-- Zurück zum alten Image: Es kennt 1.0 und liest Snippets 1.2.0, weil dessen Manifest keine neuen Felder hat. Die Pakete `bilder`, `dateien` und `dokumente` überspringt es, weil es
-  gleichnamige Module im Kern hat.
+- Zurück zum alten Image: Es lehnt Snippets 1.2.0 ab, denn `translations` erlaubt es nur zusammen mit `"contract": "1.1"` (ausprobiert am 27.12.2026). Snippets läuft dort erst wieder, wenn ein Admin
+  auf der Seite „Module“ zur vorigen Version 1.1.0 zurückgeht. Die Einträge bleiben, die `dataVersion` ist dieselbe. Danach kommt 1.2.0 mit dem neuen Image nicht mehr von selbst, weil der Kern
+  sich merkt, wovon ein Admin zurückging. Die Pakete `bilder`, `dateien` und `dokumente` überspringt das alte Image, weil es gleichnamige Module im Kern hat.
 
 ## Umzug der Module
 
