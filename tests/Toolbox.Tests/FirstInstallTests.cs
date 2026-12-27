@@ -183,6 +183,25 @@ public sealed class FirstInstallTests : IDisposable
     }
 
     [Fact]
+    public async Task Unreadable_package_folder_does_not_stop_the_start()
+    {
+        PackageModules.Zip(Image, "snippets");
+        TestFiles.SetMode(Image, TestFiles.Closed);
+        try
+        {
+            using var factory = Start();
+            var client = await factory.CreateSessionClient("anna");
+
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health", Ct)).StatusCode);
+            Assert.Contains(factory.LogMessages, line => line.Contains(Image));
+        }
+        finally
+        {
+            TestFiles.SetMode(Image, TestFiles.Open);
+        }
+    }
+
+    [Fact]
     public async Task Unknown_files_are_left_alone()
     {
         PackageModules.Zip(Image, "snippets");

@@ -1,7 +1,9 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Tests;
 
@@ -183,6 +185,43 @@ public sealed class ModuleDocsTests
         Assert.Equal(("{}", "{}"), (properties.GetProperty("fehlt").GetRawText(), properties.GetProperty("fremd").GetRawText()));
     }
 
+    /// <summary>Browser entfernen Tab und Zeilenumbruch aus Adressen, danach steht dort "..".</summary>
+    [Theory]
+    [InlineData(@"/api/probe/.\t./tokens")]
+    [InlineData(@"/api/probe/.\n./tokens")]
+    [InlineData(@"/api/probe/.\r./tokens")]
+    [InlineData(@"/api/probe/\t../tokens")]
+    [InlineData(@"/api/probe/./a")]
+    [InlineData(@"/api/probe/.{a}./tokens")]
+    [InlineData(@"/api/probe/.{a}{b}./tokens")]
+    [InlineData(@"/api/probe/.{{a}}./tokens")]
+    [InlineData(@"/api/probe/{a/../b}")]
+    [InlineData(@"/api/probe/.\u200b./tokens")]
+    [InlineData(@"/api/probe/a?b=c")]
+    [InlineData(@"/api/probe/a#b")]
+    [InlineData(@"/api/probe\n")]
+    [InlineData(@"/api/probe//a")]
+    public void Path_that_could_lead_elsewhere_is_dropped(string path)
+    {
+        var json = """{"openapi":"3.1.0","paths":{"PFAD":{"post":{}}}}""".Replace("PFAD", path);
+
+        Assert.Null(ApiDescription.Check(Encoding.UTF8.GetBytes(json), "probe", "Probe", "1.0.0"));
+    }
+
+    [Theory]
+    [InlineData("/api/probe")]
+    [InlineData("/api/probe/")]
+    [InlineData("/api/probe/{id}/raw")]
+    [InlineData("/api/probe/v1.0/{jahr}-{monat}.json")]
+    [InlineData("/api/probe/{ordner_id}/a:b@c,d")]
+    public void Usual_paths_stay(string path)
+    {
+        var json = """{"openapi":"3.1.0","paths":{"PFAD":{"post":{}}}}""".Replace("PFAD", path);
+
+        using var document = JsonDocument.Parse(ApiDescription.Check(Encoding.UTF8.GetBytes(json), "probe", "Probe", "1.0.0")!);
+        Assert.Equal(path, Assert.Single(document.RootElement.GetProperty("paths").EnumerateObject()).Name);
+    }
+
     /// <summary>Die Testseite setzt vorgegebene Werte in die Adresse ein. Ein Klick darauf liefe mit der Sitzung des Nutzers.</summary>
     [Theory]
     [InlineData("""{"name":"id","in":"path","example":"../../tokens","schema":{"type":"string"}}""")]
@@ -215,8 +254,14 @@ public sealed class ModuleDocsTests
     [InlineData("![bild](//example.com/a.png)", "![bild] (//example.com/a.png)")]
     [InlineData("[hier]\n\n[hier]: https://example.com", "[hier]\n\n[hier] : https: //example.com")]
     [InlineData("https://example.com und www.example.com", "https: //example.com und www. example.com")]
-    public async Task Markup_in_a_description_is_only_text(string text, string expected)
+    [InlineData("http&#58;//example.com https:&#x2F;/example.com", "http& #58;//example.com https:& #x2F;/example.com")]
+    [InlineData("https&colon;//example.com", "https& colon;//example.com")]
+    [InlineData(@"http:\//example.com www\.example.com", @"http:\ //example.com www\ .example.com")]
+    [InlineData("_www.example.com_ anna@example.com", "_www. example.com_ anna @example.com")]
+    [InlineData(@"A & B; C:\Ordner", null)]
+    public async Task Markup_in_a_description_is_only_text(string text, string? expected)
     {
+        expected ??= text;
         var json = JsonSerializer.Serialize(new Dictionary<string, object>
         {
             ["openapi"] = "3.1.0",
@@ -242,7 +287,8 @@ public sealed class ModuleDocsTests
         using var document = await Read(factory, "probe");
 
         Assert.Equal(7, Texts(document.RootElement).Count(t => t == expected));
-        Assert.DoesNotContain(text, Texts(document.RootElement));
+        if (expected != text)
+            Assert.DoesNotContain(text, Texts(document.RootElement));
     }
 
     [Fact]
@@ -354,7 +400,7 @@ public sealed class ModuleDocsTests
             var policy = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
             var script = policy.Split("; ").Single(part => part.StartsWith("script-src "));
             Assert.DoesNotContain("unsafe", script);
-            var nonce = Regex.Match(script, "^script-src 'self' 'nonce-([0-9a-f]{32})'$").Groups[1].Value;
+            var nonce = Regex.Match(script, "^script-src 'nonce-([0-9a-f]{32})'$").Groups[1].Value;
             Assert.NotEmpty(nonce);
             var tags = Regex.Matches(html, "<script[^>]*>");
             Assert.NotEmpty(tags);

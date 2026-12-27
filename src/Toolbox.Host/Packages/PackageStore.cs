@@ -89,6 +89,17 @@ public sealed class PackageStore(ModuleStorage storage, string? imageDirectory, 
         _image = [.. found.GroupBy(package => package.Manifest.Id).Select(own => own.MaxBy(package => package.Manifest.Version)!)];
     }
 
-    private string[] ImageFiles() => Directory.Exists(imageDirectory)
-        ? [.. Directory.GetFiles(imageDirectory, "*.zip").Order(StringComparer.Ordinal)] : [];
+    private string[] ImageFiles()
+    {
+        try
+        {
+            return Directory.Exists(imageDirectory)
+                ? [.. Directory.GetFiles(imageDirectory, "*.zip").Order(StringComparer.Ordinal)] : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogError(ex, "Der Ordner {Folder} mit den Paketen im Image ist nicht lesbar", imageDirectory);
+            return [];
+        }
+    }
 }

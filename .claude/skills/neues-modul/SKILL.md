@@ -55,8 +55,8 @@ Für jede Funktion, auch wenn sie später zu einem bestehenden Modul dazukommt, 
 ## Ablauf
 
 **Bestehendes Modul erweitern:** Schritt 1 entfällt, das Skript legt nur neue an. Dienst, Route, Werkzeug, Seite und Test
-ergänzen, bei neuen Feldern eine weitere Migration, dann prüfen (Schritt 5). In `module.json` steigt `version`, sonst
-bekommt es niemand, der das Modul schon hat. Liegt es unter `src/Modules`, gilt „Module im Kern“ in
+ergänzen, bei neuen Feldern eine weitere Migration, dann prüfen (Schritt 5). In `module.json` steigt `version`:
+Zwei Stände mit derselben lassen sich nicht auseinanderhalten. Liegt es unter `src/Modules`, gilt „Module im Kern“ in
 `docs/modul-schreiben.md`.
 
 Alle Befehle im Hauptordner des Repositorys.

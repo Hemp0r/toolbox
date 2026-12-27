@@ -318,9 +318,9 @@ höchstens 10 Minuten.
 zusammen mit `/_toolbox/info` und zeigt sie unter `/docs`, für alle, die das Modul benutzen dürfen. Dort läuft sie mit der Anmeldung des
 Nutzers, deshalb bleibt nur:
 
-- Routen unter `/api/<id>`, mit Text, Parametern, Body und Antworten
+- Routen unter `/api/<id>`, ohne `%`, leere Teile, `.` und `..`, mit Text, Parametern, Body und Antworten
 - Schemas aus `components`. `$ref` zeigt nur auf diese, überall sonst fällt es weg
-- Texte ohne HTML und Links: `<` und `>` werden zu `‹` und `›`
+- Texte ohne HTML und Links: `<` und `>` werden zu `‹` und `›`, Adressen bekommen ein Leerzeichen
 - bei Teilen der Adresse nur Name, Text und Typ, keine Beispiele und Vorgaben
 
 Titel und Version kommen aus `module.json`. Server, Anmeldung, Callbacks und Erweiterungen (`x-…`) übernimmt der Kern nie. Ist die

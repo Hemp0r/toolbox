@@ -20,10 +20,10 @@ public static class ApiDocs
     private const string NonceKey = "docs-nonce";
 
     // Der Browser lädt für diese Seite nichts von fremden Hosts, auch wenn das Skript es versucht,
-    // und zeigt sie nicht eingebettet in anderen Seiten. Skripte in der Seite selbst brauchen die Nonce dieser Antwort:
-    // Käme aus der Beschreibung eines Moduls doch HTML durch, liefe es nicht.
+    // und zeigt sie nicht eingebettet in anderen Seiten. Jedes Skript braucht die Nonce dieser Antwort: Käme aus der
+    // Beschreibung eines Moduls doch HTML durch, liefe es nicht. Ohne 'self', denn auch Module antworten unter dieser Adresse.
     private static string ContentSecurityPolicy(string nonce) =>
-        $"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
+        $"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
         + "img-src 'self' data:; font-src 'self' data:; "
         + "frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 

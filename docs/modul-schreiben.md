@@ -143,8 +143,9 @@ ist für jeden lesbar, der das Modul benutzen darf. Eine größere Seite als Vor
 
 **Mit dem Image:** Wer es selbst baut, muss nichts weiter tun. Die Toolbox installiert jedes Modul aus `src/Packages` beim
 Start selbst und gibt es für alle frei. Nur wenn in `module.json` `rights` oder `downloads` stehen, wartet sie auf einen Admin,
-der es auf der Seite „Module“ installiert. Ein neueres Image bringt ein Modul nur auf den neuen Stand, wenn `version` in
-`module.json` gestiegen ist.
+der es auf der Seite „Module“ installiert. Ein neueres Image bringt das Modul auf den neuen Stand. Erhöhe
+dabei `version` in `module.json`: Wer es als Paket hochgeladen hat,
+bekommt sonst nichts Neues.
 
 **Als Paket:** Der Befehl legt `pakete/hallo-1.0.0.zip` an. Ein Admin lädt es auf der Seite „Module“ hoch, wenn der Betreiber
 das [erlaubt hat](authelia.md#module-installieren).

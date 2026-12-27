@@ -46,7 +46,7 @@ public static partial class ApiDescription
 
     /// <returns>null, wenn keine Route übrig bleibt.</returns>
     /// <exception cref="JsonException">Es ist kein gültiges JSON.</exception>
-    internal static byte[]? Check(byte[] json, string id, string name, string version)
+    public static byte[]? Check(byte[] json, string id, string name, string version)
     {
         var root = JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject;
         if (Text(root?["openapi"]) is not { } format || !Format().IsMatch(format))
@@ -75,10 +75,21 @@ public static partial class ApiDescription
         return JsonSerializer.SerializeToUtf8Bytes(clean);
     }
 
-    /// <summary>Ein Klick auf „Senden“ läuft mit der Sitzung des Nutzers und darf deshalb nur zu diesem Modul führen.</summary>
+    /// <summary>
+    /// Ein Klick auf „Senden“ läuft mit der Sitzung des Nutzers und darf deshalb nur zu diesem Modul führen. Erlaubt ist nur, was
+    /// der Browser nicht umdeutet: Einen Tab etwa entfernt er, und aus zwei Punkten drumherum würde "..".
+    /// </summary>
     private static bool IsOwn(string path, string id)
-        => (path == $"/api/{id}" || path.StartsWith($"/api/{id}/", StringComparison.Ordinal))
-            && !path.Contains("..", StringComparison.Ordinal) && path.AsSpan().IndexOfAny('%', '\\') < 0;
+    {
+        if (path == $"/api/{id}")
+            return true;
+        if (!path.StartsWith($"/api/{id}/", StringComparison.Ordinal))
+            return false;
+        var rest = path[$"/api/{id}/".Length..];
+        // Auch ohne die Werte der Parameter darf kein Teil "." oder ".." sein.
+        return rest.Length == 0
+            || PathRest().IsMatch(rest) && !rest.Split('/').Any(part => PathValue().Replace(part, "") is "." or "..");
+    }
 
     private static JsonObject PathItem(JsonObject item, HashSet<string> known)
     {
@@ -267,9 +278,14 @@ public static partial class ApiDescription
     private static string Plain(string text)
         => text.Replace('<', '‹').Replace('>', '›').Replace("](", "] (", StringComparison.Ordinal);
 
-    /// <summary>Texte zeigt die Testseite als Markdown. Dort wird sonst auch eine nackte Adresse zum Link.</summary>
+    /// <summary>
+    /// Texte zeigt die Testseite als Markdown. Dort wird sonst auch eine nackte Adresse zum Link, selbst wenn Teile davon als
+    /// "&amp;#58;" oder mit "\" geschrieben sind.
+    /// </summary>
     internal static string Prose(string text)
-        => Web().Replace(Plain(text).Replace("]:", "] :", StringComparison.Ordinal).Replace("://", ": //", StringComparison.Ordinal), "$0 ");
+        => LinkStart().Replace(Escape().Replace(Plain(text), "$0 "), "$0 ")
+            .Replace("]:", "] :", StringComparison.Ordinal).Replace("://", ": //", StringComparison.Ordinal)
+            .Replace("@", " @", StringComparison.Ordinal);
 
     [GeneratedRegex(@"^3\.[0-9]\.[0-9]{1,3}$")]
     private static partial Regex Format();
@@ -284,6 +300,17 @@ public static partial class ApiDescription
     [GeneratedRegex($@"^{SchemaPrefix}(?<name>[A-Za-z0-9._-]+)(/[A-Za-z0-9._~-]+)*\z")]
     private static partial Regex Reference();
 
-    [GeneratedRegex(@"\bwww\.", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex Web();
+    // Was ein Pfad laut RFC 3986 ohne Kodierung enthalten darf, und Parameter in Klammern.
+    [GeneratedRegex(@"^([A-Za-z0-9._~!$&'()*+,;=:@-]|\{[A-Za-z0-9_.-]+\})+(/([A-Za-z0-9._~!$&'()*+,;=:@-]|\{[A-Za-z0-9_.-]+\})+)*/?\z")]
+    private static partial Regex PathRest();
+
+    [GeneratedRegex(@"\{[^}]*\}")]
+    private static partial Regex PathValue();
+
+    // Der Anfang von "&#58;" oder "&colon;" und jeder Schrägstrich, der in Markdown das nächste Zeichen schützt.
+    [GeneratedRegex(@"&(?=#?[A-Za-z0-9]+;)|\\(?=[!-/:-@\[-`{-~])")]
+    private static partial Regex Escape();
+
+    [GeneratedRegex(@"www\.", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LinkStart();
 }
