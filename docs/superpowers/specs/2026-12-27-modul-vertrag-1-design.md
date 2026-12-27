@@ -248,7 +248,8 @@ Backend. Verworfen: eine JavaScript-Bibliothek für die Seite, daneben .NET für
 - Inhalte, auch WLAN-Passwörter, gehen damit an den Server. Sie stehen nur im Body, nie in Adresse, Log oder Entwurf, und werden nirgends gespeichert. Der Hinweis „Created in the browser, nothing is transmitted.“ gilt
   für QR-Codes nicht mehr und wird ersetzt. Bei Passwörtern gilt er weiter.
 
-Sind noch alte Einstellungen `Dateien__…` gesetzt, wirken sie nicht mehr. Der Kern nennt sie beim Start als Warnung mit dem neuen Namen.
+Sind noch alte Einstellungen `Dateien__…` gesetzt, wirken sie nicht mehr. Der Kern nennt sie beim Start als Warnung mit dem neuen Namen, sobald `dateien` als Paket
+installiert ist. Vorher gelten sie noch.
 
 ## Zuerst ausprobieren
 
