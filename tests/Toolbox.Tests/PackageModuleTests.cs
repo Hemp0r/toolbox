@@ -229,6 +229,35 @@ public sealed class PackageModuleTests : IDisposable
         Assert.Equal("Healthy", await client.GetStringAsync("/health", Ct));
     }
 
+    /// <summary>Wie <c>PageOnly</c> es packt: module.json und web/, sonst nichts.</summary>
+    [Fact]
+    public async Task A_module_with_only_a_page_is_installed_and_shown()
+    {
+        var image = Directory.CreateTempSubdirectory("toolbox-tests-").FullName;
+        try
+        {
+            var file = TestPackages.Zip(image, "neu", dataVersion: null, manifest: json => json.Remove("run"));
+            using (var package = ZipFile.OpenRead(file))
+                Assert.Equal(["module.json", "web/index.html"], package.Entries.Select(entry => entry.FullName));
+
+            using var factory = new ToolboxFactory { AllowInstalledModules = false, Settings = { ["Modules:Packages"] = image } };
+            var client = await factory.CreateSessionClient("anna");
+
+            var module = (await client.GetFromJsonAsync<List<Client.ModuleInfo>>("/api/modules", Ct))!.Single(m => m.Id == "neu");
+            Assert.Equal((true, true, null), (module.Active, module.HasPage, module.Error));
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/m/neu", Ct)).StatusCode);
+            var page = (await client.GetFromJsonAsync<Client.ModulePage>("/api/modules/neu/page", Ct))!;
+            Assert.Equal("<p>", await factory.CreateAnonymousClient().GetStringAsync(page.Url, Ct));
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/neu/ping", Ct)).StatusCode);
+            Assert.Equal(0, factory.ModuleStarts);
+            Assert.Equal("Healthy", await client.GetStringAsync("/health", Ct));
+        }
+        finally
+        {
+            Directory.Delete(image, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Real_process_end_to_end()
     {

@@ -36,6 +36,7 @@ if [ "$health" != "Healthy" ]; then
 fi
 # Ein Modul, das im Image fehlt, fiele sonst nicht auf.
 expected=$(for project in "$(dirname "$0")"/../src/Modules/*/*.csproj; do
+  [ -e "$project" ] || continue
   basename "$project" .csproj | sed 's/^Toolbox\.//' | tr '[:upper:]' '[:lower:]'
 done | LC_ALL=C sort | xargs)
 found=$(docker exec "$name" ls /app/modules | LC_ALL=C sort | xargs)

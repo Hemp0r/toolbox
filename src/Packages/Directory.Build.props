@@ -1,10 +1,14 @@
-<!-- Gilt für jedes Modul in diesem Ordner. Seine Projektdatei nennt nur noch eigene Pakete. -->
+<!--
+  Gilt für jedes Modul in diesem Ordner. Seine Projektdatei nennt nur noch eigene Pakete, und ein Modul nur mit Webseite
+  <PageOnly>true</PageOnly>. Dann kommen nur module.json und web/ ins Paket.
+-->
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <!-- Der Kern startet das Modul mit "dotnet <run>". -->
     <UseAppHost>false</UseAppHost>
+    <BeforeMicrosoftNETSdkTargets>$(MSBuildThisFileDirectory)PageOnly.targets</BeforeMicrosoftNETSdkTargets>
   </PropertyGroup>
   <!--
     Nur für "dotnet ef", mit eigener Ausgabe: Die Bibliotheken dafür sollen nicht ins Paket. Das alles erledigt der

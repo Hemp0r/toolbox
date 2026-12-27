@@ -68,9 +68,14 @@ Rollen. Ein Update hat eine höhere `version`; bringt es neue Rechte oder Downlo
 | `page` | `run` oder `page` | Startdatei der Webseite, endet auf `.html`. Alles in ihrem Ordner gilt als öffentlich |
 | `dataVersion` | | Stand der Daten, ganze Zahl ab 1. Ohne sie speichert das Modul nichts |
 | `cleanupHours` | | so oft räumt das Modul auf, 1 bis 168 |
-| `rights` | | nur `network`: Verbindungen nach außen |
+| `os` | | wo das Modul läuft: `linux`, `windows` und `macos`, mindestens eines, jedes nur einmal. Ohne Angabe mit `run` nur `linux`, sonst überall. Die Toolbox selbst ist immer `linux`: Mit `run` und ohne `linux` lehnt sie das Paket ab |
+| `serverOnly` | | `true`, wenn das Modul nur auf einem Server Sinn ergibt. Auf dem Server ohne Wirkung |
+| `rights` | | `network`: Verbindungen nach außen. `public`: Wege ohne Anmeldung, siehe [Öffentliche Routen](#öffentliche-routen). Jedes nur einmal |
+| `heavy` | | Routen, die viel Speicher oder Rechenzeit brauchen, siehe [Schwere Aufgaben](#schwere-aufgaben). Höchstens 20 Einträge wie `POST /convert`, ab `/api/<id>`. Methode `GET`, `POST`, `PUT`, `PATCH` oder `DELETE`, der Weg aus `a-z`, `0-9`, `-` und `/`, ohne Platzhalter und ohne `/` am Ende. `/` allein ist `/api/<id>` selbst. Nur mit `run` |
+| `settings` | | Zahlen, die der Betreiber ändern kann, siehe [Einstellungen](#einstellungen). Höchstens 20, je `id` (`a-z`, `A-Z`, `0-9`, am Anfang klein, höchstens 32 Zeichen), `type` (immer `number`), `min`, `max` und `default`. Alles ganze Zahlen, vom Betrag höchstens 2^53−1. Zwei `id` dürfen sich nicht nur in Groß und Klein unterscheiden. Nur mit `run` |
+| `public` | mit dem Recht `public` | die Wege dazu, 1 bis 20. `method` ist `GET` oder `POST`, `path` hat 1 bis 5 Teile, jeder fest (`a-z`, `0-9`, `-`, `.`) oder ganz ein Platzhalter wie `{key}` (`a-z`). `maxBytes` gibt es nur bei `POST`: 1 bis 1.000.000, sonst 4.096. Ohne das Recht fehlt das Feld. Nur mit `run` |
 | `roles` | | höchstens 20, je `id`, `name` und `description`, siehe [Rollen](#rollen) |
-| `downloads` | | Programme zum Nachladen, je `name`, `arch`, `url` (https), `sha256` und `size` (höchstens 200 MB) |
+| `downloads` | | Programme zum Nachladen, je `name`, `arch`, `os` (sonst `linux`), `url` (https), `sha256` und `size` (höchstens 200 MB). Der Server nimmt nur die für `linux` |
 | `translations` | | `name`, `description` und `roles` in anderen Sprachen, siehe [Sprachen](#sprachen). |
 
 Die Datei ist höchstens 256 KB groß. Der Kern liest sie streng: Ein unbekanntes Feld ist ein Fehler.
@@ -141,6 +146,18 @@ Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `A
   eine HTML-Antwort nichts ausführen kann.
 - WebSockets gibt es nicht.
 - **Fehler** sind [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) mit einem `detail`, das der Nutzer versteht.
+
+## Schwere Aufgaben
+
+<!-- Füllt Paket B. -->
+
+## Einstellungen
+
+<!-- Füllt Paket C. -->
+
+## Öffentliche Routen
+
+<!-- Füllt Paket D. -->
 
 ## Sprachen
 
@@ -274,6 +291,14 @@ Verbindung.
 - **Kopieren in Safari** geht nur direkt im Klick. Muss der Text erst geladen werden, übergib das Versprechen, statt darauf zu
   warten: `copy(api.get('text').then(antwort => antwort.text()))`.
 - Nach einem Update des Moduls lädt eine offene Seite nicht von selbst neu. Der Nutzer sieht einen Hinweis.
+
+### Herunterladen
+
+<!-- Füllt Paket E. -->
+
+### Beschäftigte Seiten
+
+<!-- Füllt Paket E. -->
 
 ### Baukasten
 

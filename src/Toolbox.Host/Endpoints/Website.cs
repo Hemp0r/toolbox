@@ -1,4 +1,5 @@
 using System.Net.Mime;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.StaticAssets;
 using Toolbox.Host.Auth;
 using Toolbox.Web;
@@ -6,7 +7,7 @@ using Toolbox.Web;
 namespace Toolbox.Host.Endpoints;
 
 /// <summary>Liefert die Webseite (Toolbox.Web) aus, auch Skripte und Stile nur mit Browser-Sitzung.</summary>
-public static class Website
+public static partial class Website
 {
     public const string StartPage = "/";
 
@@ -18,22 +19,40 @@ public static class Website
         // Die Seiten der Module. So können sie sich auch nicht selbst zu einer fremden Adresse schicken.
         + "frame-src 'self'; frame-ancestors 'none'";
 
+    private const string Tool = "{tool:regex(^[a-z0-9-]+$)}";
+
     // Die Seiten selbst wählt Blazor im Browser. Nur bekannte Bereiche, damit Unbekanntes ein 404 bleibt. Welche
     // Werkzeuge ein Bereich hat, weiß der Kern nicht; ohne Punkt im Namen ist es zumindest keine Datei.
     private static readonly string[] Pages =
     [
         StartPage,
         .. Areas.All.Select(area => $"/{area.Path}"),
-        .. Areas.All.Select(area => $"/{area.Path}/{{tool:regex(^[a-z0-9-]+$)}}"),
+        .. Areas.All.Select(area => $"/{area.Path}/{Tool}"),
         "/connect",
         "/setup",
         // Ob es das Modul gibt, sagt die Seite.
         "/m/{id:regex(^[a-z][a-z0-9]*$)}/{**path}",
     ];
 
+    // Diese Module lagen früher unter ihrer eigenen Adresse, jetzt unter /m/<id>. Fest aufgezählt und nicht aus dem
+    // Katalog, sonst erführe jeder Angemeldete, was installiert ist, auch ohne Zugriff darauf.
+    private static readonly string[] MovedModules = ["bilder", "dateien", "dokumente", "generatoren"];
+
     /// <summary>Ob die Anfrage einer Datei der Webseite gilt und keiner Seite.</summary>
     public static bool IsFile(HttpContext context)
         => context.GetEndpoint()?.Metadata.GetMetadata<StaticAssetDescriptor>() is not null;
+
+    /// <summary>Wohin eine Adresse von vor dem Umzug eines Moduls führt, samt Unterseite und Abfrage.</summary>
+    /// <param name="areas">Was noch nicht umgezogen ist; ohne Angabe <see cref="Areas.All"/>.</param>
+    /// <returns>null, wenn die Adresse zu keinem umgezogenen Modul gehört.</returns>
+    public static string? MovedTo(string pathAndQuery, IReadOnlyList<Area>? areas = null)
+        => OldAddress().Match(pathAndQuery) is { Success: true } match
+            && FindMoved(areas ?? Areas.All).FirstOrDefault(
+                id => id.Equals(match.Groups["id"].Value, StringComparison.OrdinalIgnoreCase)) is { } id
+                ? $"/m/{id}{match.Groups["rest"].Value}"
+                : null;
+
+    private static IEnumerable<string> FindMoved(IReadOnlyList<Area> areas) => MovedModules.Except(areas.Select(area => area.Path));
 
     public static void MapWebsite(this IEndpointRouteBuilder app)
     {
@@ -46,6 +65,13 @@ public static class Website
                     host.WebRootFileProvider.GetFileInfo("index.html").CreateReadStream(),
                     $"{MediaTypeNames.Text.Html}; charset=utf-8");
             });
+
+        foreach (var id in FindMoved(Areas.All))
+            foreach (var page in (string[])[$"/{id}", $"/{id}/{Tool}"])
+                website.MapMethods(page, [HttpMethods.Get, HttpMethods.Head], (HttpRequest request)
+                    => MovedTo(request.Path.ToUriComponent() + request.QueryString.ToUriComponent()) is { } target
+                        ? Results.Redirect(target)
+                        : Results.NotFound());
 
         app.MapStaticAssets().RequireAuthorization(AuthSetup.SessionPolicy).Add(endpoint =>
         {
@@ -76,4 +102,8 @@ public static class Website
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "same-origin";
     }
+
+    // Dieselben Adressen wie in Pages, mehr gab es unter einem Bereich nie.
+    [GeneratedRegex(@"^/(?<id>[a-z]+)(?<rest>(/([a-z0-9-]+/?)?)?(\?.*)?)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OldAddress();
 }

@@ -64,6 +64,9 @@ internal static class TestPackages
         foreach (var (name, text) in ((string, string)[])
             [("module.json", json.ToJsonString()), ("Toolbox.TestPackage.dll", content), ("web/index.html", "<p>")])
         {
+            // Ein Modul nur mit Seite hat keine Programmdateien.
+            if (name.EndsWith(".dll") && !json.ContainsKey("run"))
+                continue;
             using var writer = new StreamWriter(zip.CreateEntry(name).Open());
             writer.Write(text);
         }

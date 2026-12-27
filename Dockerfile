@@ -7,7 +7,9 @@ COPY src/ src/
 RUN dotnet publish src/Toolbox.Host -c Release -o /out/app
 # Alle Module unter src/Modules; die ID ist der Projektname ohne "Toolbox." in Kleinbuchstaben.
 # Mit "-a", weil Bibliotheken in C sonst für jedes System mitkämen, bei "bilder" je rund 35 MB.
-RUN for project in src/Modules/*/*.csproj; do \
+# Der Ordner entsteht auch, wenn es dort nichts gibt.
+RUN mkdir -p /out/app/modules && for project in src/Modules/*/*.csproj; do \
+      [ -e "$project" ] || continue; \
       id=$(basename "$project" .csproj | sed 's/^Toolbox\.//' | tr '[:upper:]' '[:lower:]'); \
       dotnet publish "$project" -c Release -a $TARGETARCH --no-self-contained -o "/out/app/modules/$id" || exit 1; \
     done
