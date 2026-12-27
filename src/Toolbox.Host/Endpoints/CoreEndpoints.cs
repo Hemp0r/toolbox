@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.Extensions.Options;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Catalogs;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Pages;
 
@@ -29,15 +30,17 @@ public static class CoreEndpoints
 
         // Ein Token verwaltet nie, also ist es auch nie Admin.
         app.MapGet("/api/me", async (
-            ICurrentUser user, Admins admins, Setup setup, ClaimsPrincipal caller, CancellationToken ct) =>
+            ICurrentUser user, Admins admins, Setup setup, CatalogViews catalog, ClaimsPrincipal caller, CancellationToken ct) =>
         {
             var session = caller.HasClaim(ToolboxClaims.Kind, ToolboxClaims.Session);
+            var admin = session && await admins.IsAdminAsync(user.Id, ct);
             return new
             {
                 user.Id,
                 user.Name,
-                Admin = session && await admins.IsAdminAsync(user.Id, ct),
+                Admin = admin,
                 Setup = session && await setup.IsForAsync(user.Id, ct),
+                Updates = admin ? catalog.CountUpdates() : 0,
             };
         });
         // Fehlertexte nennen Interna des Servers, deshalb sieht sie nur eine Sitzung.

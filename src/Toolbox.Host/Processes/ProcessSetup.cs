@@ -27,12 +27,15 @@ public static class ProcessSetup
         return services;
     }
 
+    /// <summary>Der Katalog der Toolbox. Braucht <see cref="AddModulePackages"/>.</summary>
     /// <param name="address">null: ausgeschaltet.</param>
     public static IServiceCollection AddCatalog(this IServiceCollection services, Uri? address)
     {
         services.AddSingleton(provider => new CatalogSource(
             address, provider.GetRequiredService<ModuleStorage>(), provider.GetRequiredService<HttpsDownload>(),
             provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<CatalogSource>>()));
+        services.AddSingleton<CatalogPackages>();
+        services.AddSingleton<CatalogViews>();
         services.AddHostedService<CatalogRefresh>();
         return services;
     }

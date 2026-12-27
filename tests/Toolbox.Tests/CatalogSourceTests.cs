@@ -368,7 +368,8 @@ public sealed class CatalogSourceTests : IAsyncLifetime
     /// <summary>Stellt die Uhr vor. Danach darf genau so oft gefragt worden sein.</summary>
     private async Task Quiet(TimeSpan time, int times, FakeTimeProvider? clock = null)
     {
-        // Bis die vorige Abfrage fertig ist und der Dienst wieder wartet.
+        // Mitten in einer Abfrage liefe sonst deren Zeit ab. Danach braucht der Dienst einen Moment, bis er wieder wartet.
+        await Task.WhenAll(_open.OfType<CatalogSource>().Select(source => source.Running));
         await Task.Delay(100, Ct);
         (clock ?? _clock).Advance(time);
         await Task.Delay(100, Ct);

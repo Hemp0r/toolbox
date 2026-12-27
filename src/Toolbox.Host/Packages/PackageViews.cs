@@ -43,12 +43,15 @@ public sealed class PackageViews(
     public PackageView Describe(InstalledModule module)
     {
         var current = module.State?.Current;
-        var image = store.Image.FirstOrDefault(package => package.Manifest.Id == module.Id);
         return new PackageView(
             module.Name, current?.Version, module.Source, installer.FindPrevious(module),
-            image is not null && IsNews(image, module) ? Preview(image) : null,
+            FindNews(module) is { } image ? Preview(image) : null,
             module.Manifest?.Rights ?? [], module.Manifest?.Roles ?? []);
     }
+
+    /// <returns>Das Paket im Image, wenn es das installierte ersetzen könnte.</returns>
+    internal ImagePackage? FindNews(InstalledModule module)
+        => store.Image.FirstOrDefault(package => package.Manifest.Id == module.Id) is { } image && IsNews(image, module) ? image : null;
 
     /// <summary>Pakete im Image, die noch nicht installiert sind.</summary>
     public IReadOnlyList<PackagePreview> Installable()

@@ -39,6 +39,16 @@ public sealed class CatalogSource(
         }
     }
 
+    /// <summary>Für Tests: die laufende Abfrage.</summary>
+    public Task Running
+    {
+        get
+        {
+            lock (_asking)
+                return _running ?? Task.CompletedTask;
+        }
+    }
+
     /// <summary>Wann zuletzt gefragt wurde, seit dem Start und auch ohne Erfolg.</summary>
     internal DateTimeOffset? AskedAt { get; private set; }
 

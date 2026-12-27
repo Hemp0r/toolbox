@@ -45,9 +45,7 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
             throw new RejectedException("Die Datei ist leer.");
 
         var file = storage.NewStagingPath();
-        if (new DriveInfo(storage.Staging).AvailableFreeSpace - size < KeepFree)
-            throw new RejectedException(
-                "Auf dem Server ist nicht genug Platz für dieses Paket.", StatusCodes.Status507InsufficientStorage);
+        RefuseIfFull(storage, size);
         File.Create(file).Dispose();
         var upload = new Upload(file, size);
         upload.Expiry = time.CreateTimer(_ => Drop(upload), null, Lifetime, Timeout.InfiniteTimeSpan);
@@ -57,6 +55,15 @@ public sealed class PackageUploads(ModuleStorage storage, PackageStore store, bo
         if (before is not null)
             Drop(before);
         return upload.Id;
+    }
+
+    /// <summary>Der Nebenordner muss schon da sein.</summary>
+    /// <exception cref="RejectedException">Für die ZIP ist nicht genug Platz.</exception>
+    internal static void RefuseIfFull(ModuleStorage storage, long size)
+    {
+        if (new DriveInfo(storage.Staging).AvailableFreeSpace - size < KeepFree)
+            throw new RejectedException(
+                "Auf dem Server ist nicht genug Platz für dieses Paket.", StatusCodes.Status507InsufficientStorage);
     }
 
     /// <summary>Hängt einen Teil an. Er zählt erst, wenn er ganz da ist.</summary>

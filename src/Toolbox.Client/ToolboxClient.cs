@@ -78,6 +78,22 @@ public sealed class ToolboxClient(HttpClient http)
     public Task DeletePackageUploadAsync(Guid id, CancellationToken ct)
         => ExecuteAsync(HttpMethod.Delete, $"{Modules}/uploads/{id}", ct);
 
+    /// <summary>Fragt den Katalog jetzt. Ob es klappte, sagt <see cref="ModuleOverview.Catalog"/>.</summary>
+    public Task RefreshCatalogAsync(CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/catalog/refresh", ct);
+
+    /// <summary>
+    /// Beginnt, ein Paket aus dem Katalog auf den Server zu laden. Wie es steht, sagt <see cref="CatalogView.Load"/>.
+    /// Eingespielt wird es dabei noch nicht.
+    /// </summary>
+    public Task LoadCatalogPackageAsync(string id, string version, CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Post, $"{Modules}/catalog/load",
+            JsonBody(new LoadCatalogPackageRequest(id, version), Default.LoadCatalogPackageRequest), ct);
+
+    /// <summary>Bricht das Laden ab oder verwirft das geladene Paket.</summary>
+    public Task DropCatalogPackageAsync(CancellationToken ct)
+        => ExecuteAsync(HttpMethod.Delete, $"{Modules}/catalog/load", ct);
+
     /// <summary>Beginnt das Installieren. Wie es steht, sagt <see cref="ModuleOverview.Job"/>.</summary>
     /// <param name="content">Aus der Vorschau, die der Admin bestätigt hat.</param>
     public Task InstallModuleAsync(string id, string content, ModuleRules rules, CancellationToken ct)

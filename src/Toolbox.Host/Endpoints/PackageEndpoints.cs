@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Toolbox.Abstractions;
 using Toolbox.Host.Auth;
+using Toolbox.Host.Catalogs;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
@@ -18,8 +19,10 @@ public sealed record UpdateRequest(string? Content);
 
 public sealed record RemoveRequest(bool DeleteData);
 
+public sealed record LoadRequest(string? Id, string? Version);
+
 /// <summary>
-/// Pakete hochladen, installieren und entfernen, nur für Admins im Browser. Was dauert, läuft als Auftrag weiter, und wie es
+/// Pakete hochladen, aus dem Katalog laden, installieren und entfernen, nur für Admins im Browser. Was dauert, läuft als Auftrag weiter, und wie es
 /// steht, sagt <c>GET /api/modules/admin</c>: Cloudflare bricht Anfragen nach 100 Sekunden ab.
 /// </summary>
 public static class PackageEndpoints
@@ -38,6 +41,24 @@ public static class PackageEndpoints
         admin.MapDelete("/uploads/{id:guid}", (Guid id, PackageUploads uploads) =>
         {
             uploads.Delete(id);
+            return Results.NoContent();
+        });
+
+        admin.MapPost("/catalog/refresh", async (CatalogSource source, CancellationToken ct) =>
+        {
+            await source.RefreshAsync(ct);
+            return Results.NoContent();
+        });
+        admin.MapPost("/catalog/load", (LoadRequest request, CatalogViews views, CatalogPackages packages) =>
+        {
+            var entry = request is { Id: { } id, Version: { } version } ? views.Find(id, version) : null;
+            packages.Load(request.Id!, entry ?? throw new RejectedException(
+                "Diese Version bietet der Katalog nicht mehr an. Lade die Seite neu.", StatusCodes.Status409Conflict));
+            return Results.Accepted();
+        });
+        admin.MapDelete("/catalog/load", (CatalogPackages packages) =>
+        {
+            packages.Drop();
             return Results.NoContent();
         });
 
@@ -92,32 +113,32 @@ public static class PackageEndpoints
     }
 
     private static async Task<IResult> InstallAsync(
-        string id, InstallRequest request, PackageStore store, PackageUploads uploads, ModuleInstaller installer,
+        string id, InstallRequest request, PackageStore store, PackageUploads uploads, CatalogPackages offers, ModuleInstaller installer,
         ModuleAdministration modules, ICurrentUser user, CancellationToken ct)
     {
         installer.RefuseIfBusy();
-        var manifest = (FindImage(store, id, request.Content)?.Manifest ?? Find(uploads, id, request.Content)?.Manifest)
+        var manifest = (FindImage(store, id, request.Content)?.Manifest ?? Find(uploads, offers, id, request.Content)?.Manifest)
             ?? throw Gone(installer);
         var (rules, error) = await ModuleEndpoints.ReadAsync(
             request.Rules, [.. manifest.Roles.Select(role => role.Id)], modules, ct);
         if (rules is null)
             throw new RejectedException(error);
-        await StartAsync(id, request.Content, store, uploads, installer, package => installer.Install(package, rules, Owner(user)), ct);
+        await StartAsync(id, request.Content, store, uploads, offers, installer, package => installer.Install(package, rules, Owner(user)), ct);
         return Results.Accepted();
     }
 
     private static async Task<IResult> UpdateAsync(
-        string id, UpdateRequest request, PackageStore store, PackageUploads uploads, ModuleInstaller installer,
+        string id, UpdateRequest request, PackageStore store, PackageUploads uploads, CatalogPackages offers, ModuleInstaller installer,
         ICurrentUser user, CancellationToken ct)
     {
         installer.RefuseIfBusy();
-        await StartAsync(id, request.Content, store, uploads, installer, package => installer.Update(package, Owner(user)), ct);
+        await StartAsync(id, request.Content, store, uploads, offers, installer, package => installer.Update(package, Owner(user)), ct);
         return Results.Accepted();
     }
 
     /// <summary>Beginnt den Auftrag mit genau dem Paket, das der Admin gesehen hat.</summary>
     private static async Task StartAsync(
-        string id, string? content, PackageStore store, PackageUploads uploads, ModuleInstaller installer,
+        string id, string? content, PackageStore store, PackageUploads uploads, CatalogPackages offers, ModuleInstaller installer,
         Action<PreparedPackage> start, CancellationToken ct)
     {
         // Zuerst das aus dem Image: Mit gleichem Inhalt ist es dasselbe, und ihm vertraut der Kern.
@@ -144,7 +165,7 @@ public static class PackageEndpoints
                 throw;
             }
         }
-        else if (Find(uploads, id, content) is not { } uploaded || !uploads.TryUse(uploaded, start))
+        else if (Find(uploads, offers, id, content) is not { } ready || !uploads.TryUse(ready, start) && !offers.TryUse(ready, start))
         {
             throw Gone(installer);
         }
@@ -153,8 +174,8 @@ public static class PackageEndpoints
     private static ImagePackage? FindImage(PackageStore store, string id, string? content)
         => store.Image.FirstOrDefault(package => package.Manifest.Id == id && package.Content == content);
 
-    private static PreparedPackage? Find(PackageUploads uploads, string id, string? content)
-        => content is null ? null : uploads.Find(id, content);
+    private static PreparedPackage? Find(PackageUploads uploads, CatalogPackages offers, string id, string? content)
+        => content is null ? null : offers.Find(id, content) ?? uploads.Find(id, content);
 
     private static RejectedException Gone(ModuleInstaller installer)
     {

@@ -23,6 +23,8 @@ internal sealed record UpdateModuleRequest(string Content);
 
 internal sealed record RemoveModuleRequest(bool DeleteData);
 
+internal sealed record LoadCatalogPackageRequest(string Id, string Version);
+
 /// <param name="Offset">So viel ist schon da.</param>
 internal sealed record WrongOffset(long Offset);
 
@@ -45,6 +47,7 @@ internal sealed record Problem(string? Detail = null, Dictionary<string, string[
 [JsonSerializable(typeof(InstallModuleRequest))]
 [JsonSerializable(typeof(UpdateModuleRequest))]
 [JsonSerializable(typeof(RemoveModuleRequest))]
+[JsonSerializable(typeof(LoadCatalogPackageRequest))]
 [JsonSerializable(typeof(WrongOffset))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(Snippet))]
