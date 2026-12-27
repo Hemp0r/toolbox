@@ -147,8 +147,9 @@
 
     private string NameId => $"modul-{Module.Id}";
 
-    /// <summary>Aus dem Image. Eine höhere Version im Katalog geht vor.</summary>
-    private PackagePreview? Available => Overview.OfferFor(Module.Id) is { Version: not null } ? null : Module.Package?.Available;
+    /// <summary>Aus dem Image. Eine höhere Version im Katalog geht vor, solange sie zu haben ist.</summary>
+    private PackagePreview? Available
+        => Overview.OfferFor(Module.Id) is { } offer && Overview.Replaces(offer) ? null : Module.Package?.Available;
 
     /// <summary>Was noch nicht gespeichert ist, bleibt beim Nachladen stehen.</summary>
     private ModuleRules Rules => _draft ?? Module.Rules;

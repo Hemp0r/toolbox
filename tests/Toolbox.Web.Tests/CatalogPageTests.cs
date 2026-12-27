@@ -184,6 +184,43 @@ public sealed class CatalogPageTests : WebTest
         Assert.DoesNotContain("1.0.5", row.TextContent);
     }
 
+    /// <summary>Was mit der Toolbox kam, liegt schon auf dem Server und braucht kein Internet.</summary>
+    [Theory]
+    [InlineData("Katalog nicht erreichbar", true)]
+    [InlineData("Paket nicht geladen", true)]
+    [InlineData("anderes Paket nicht geladen", false)]
+    [InlineData("Paket trotzdem da", false)]
+    public void Unreachable_catalog_does_not_hide_the_package_in_the_image(string state, bool both)
+    {
+        Show(Weather, Notes);
+        Install(new InstalledPackage("Notizen", "1.0.0", PackageSource.Image, null,
+            Package("notizen", "Notizen", "1.0.5", PackageSource.Image) with { Installed = "1.0.0" }, [], []));
+        Api.Overview = Api.Overview with { Installable = [Package("wetter", "Wetter", "1.0.0", PackageSource.Image)] };
+        foreach (var id in new[] { "wetter", "notizen" })
+        {
+            var package = state == "Paket trotzdem da" ? Package(id, "X", "1.4.0", PackageSource.Catalog) : null;
+            Api.Overview = Api.Overview with
+            {
+                Catalog = Api.Overview.Catalog! with
+                {
+                    Error = state is "Katalog nicht erreichbar" or "Paket trotzdem da" ? "Keine Verbindung." : null,
+                    Load = state == "Katalog nicht erreichbar" ? null
+                        : new(state.StartsWith("anderes", StringComparison.Ordinal) ? "ping" : id, "1.4.0", 0, 9, package is null ? "Keine Verbindung." : null, package),
+                },
+            };
+
+            var page = OpenPage();
+
+            Assert.Equal(both, HasButton(page, id == "wetter" ? "Installieren" : "Aktualisieren") && package is null);
+            Assert.Equal(package is null ? 0 : 1, page.FindAll(".paket").Count);
+            if (id == "wetter")
+                Assert.Equal((both ? 2 : 1) - (package is null ? 0 : 1),
+                    page.FindAll(".zeile strong").Count(name => name.TextContent == "Wetter"));
+            if (both)
+                Assert.True(HasButton(page, "Ansehen") || HasButton(page, "Noch einmal versuchen"));
+        }
+    }
+
     [Fact]
     public void Module_that_does_not_run_here_explains_itself()
     {
