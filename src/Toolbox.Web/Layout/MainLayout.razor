@@ -86,7 +86,12 @@
     protected override Task OnInitializedAsync() => Rights.LoadAsync();
 
     // Der Router setzt bei jedem Seitenwechsel neue Parameter, auch bei "Zurück" im Browser.
-    protected override void OnParametersSet() => _open = false;
+    // Nicht in OnParametersSet: Das läuft beim ersten Mal erst nach dem Laden der Rechte und schlösse ein schon geöffnetes Menü.
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        _open = false;
+        return base.SetParametersAsync(parameters);
+    }
 
     public void Dispose()
     {

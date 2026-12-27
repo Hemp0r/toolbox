@@ -333,6 +333,24 @@ public sealed class MainLayoutTests : WebTest
         Assert.True(HasButton(layout, "Menü"));
     }
 
+    /// <summary>Auf einer langsamen Leitung ist der Knopf lange vor den Rechten da.</summary>
+    [Fact]
+    public async Task Menu_opened_while_loading_stays_open()
+    {
+        var answer = new TaskCompletionSource();
+        Api.Delay = _ => answer.Task;
+        var layout = OpenMenu();
+        var rights = Services.GetRequiredService<Rights>();
+        Assert.False(rights.Loaded);
+
+        answer.SetResult();
+        layout.WaitForAssertion(() => Assert.True(rights.Loaded));
+        // Was das Laden noch nach sich zieht, ist danach auch gezeichnet.
+        await layout.InvokeAsync(() => { });
+
+        Assert.True(HasButton(layout, "Schließen"));
+    }
+
     [Fact]
     public void Escape_closes_the_menu_and_focuses_the_button()
     {

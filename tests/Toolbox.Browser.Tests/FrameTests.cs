@@ -62,6 +62,25 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
         await page.WaitForFunctionAsync("() => document.activeElement.tagName === 'IFRAME'");
     }
 
+    /// <summary>Der Knopf ist schon da, bevor die Seite die Module kennt.</summary>
+    [Theory, InBoth]
+    public async Task Menu_opened_while_loading_stays_open(string browser)
+    {
+        var answer = new TaskCompletionSource();
+        var page = await OpenAsync(browser, "/generatoren", 390, 700, () => Context.RouteAsync("**/api/me", async route =>
+        {
+            await answer.Task;
+            await route.ContinueAsync();
+        }));
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Menü" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Schließen" }).WaitForAsync();
+        answer.SetResult();
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Probe" }).ClickAsync();
+        await ModuleAsync(page);
+    }
+
     [Theory, InBoth]
     public async Task Frame_fills_the_window(string browser)
     {
