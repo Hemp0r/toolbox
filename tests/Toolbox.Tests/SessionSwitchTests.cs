@@ -1,7 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Toolbox.Host.Auth;
 
 namespace Toolbox.Tests;
 
@@ -328,6 +334,43 @@ public sealed class SessionSwitchTests : IDisposable
         Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
+    /// <summary>Ein Cookie von vor der Umstellung nennt keine Sitzung. Es gilt nicht mehr, und einmal anmelden genügt.</summary>
+    [Fact]
+    public async Task Cookie_without_a_session_id_leads_to_one_sign_in()
+    {
+        var browser = new Browser(_factory);
+        // Mit Kennung gilt dasselbe Cookie. Abgelehnt wird es also nur, weil sie fehlt.
+        browser.Add(await SessionCookie(withId: true));
+        Assert.Equal("anna", await browser.Name());
+
+        browser.Add(await SessionCookie(withId: false));
+
+        Assert.Null(await browser.Name());
+        var page = await browser.Get("/");
+        Assert.Equal(HttpStatusCode.Redirect, page.StatusCode);
+        Assert.Equal("/login", page.Headers.Location!.AbsolutePath);
+        await browser.SignIn("anna", oidc: true);
+        Assert.Equal(HttpStatusCode.OK, (await browser.Get("/")).StatusCode);
+        Assert.Equal("anna", await browser.Name());
+    }
+
+    private async Task<Cookie> SessionCookie(bool withId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var principal = (await scope.ServiceProvider.GetRequiredService<UserSessions>()
+            .CreateAsync(FakeAuthelia.Issuer, "sub-anna", "anna", null, Ct))!;
+        var identity = (ClaimsIdentity)principal.Identity!;
+        if (!withId)
+            identity.RemoveClaim(identity.FindFirst(ToolboxClaims.SessionId));
+
+        const string scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        var now = _factory.Clock.GetUtcNow();
+        var value = _factory.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme)
+            .TicketDataFormat.Protect(new AuthenticationTicket(
+                principal, new AuthenticationProperties { IssuedUtc = now, ExpiresUtc = now.AddHours(8) }, scheme));
+        return new Cookie("__Host-toolbox", value, "/") { Secure = true };
+    }
+
     /// <summary>Wer ein Token schickt, benutzt die Sitzung nicht, auch wenn deren Cookies mitkommen.</summary>
     [Fact]
     public async Task Tokens_and_agents_do_not_prolong_a_session()
@@ -386,6 +429,10 @@ public sealed class SessionSwitchTests : IDisposable
         }
 
         public List<Cookie> Cookies() => _cookies.GetCookies(Address).ToList();
+
+        public void Add(Cookie cookie) => _cookies.Add(Address, cookie);
+
+        public Task<HttpResponseMessage> Get(string path) => _client.GetAsync(path, Ct);
 
         public async Task SignIn(string name, bool oidc = false)
         {

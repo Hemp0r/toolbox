@@ -26,11 +26,8 @@ public sealed class UserSwitchTests(Browsers browsers) : BrowserTest(browsers)
         var page = await OpenHoldingAsync(browser);
         var late = await StartAsync(page, request);
 
-        Toolbox.Authelia.Subject = "sub-berta";
-        Toolbox.Authelia.Username = "berta";
         var second = await Context.NewPageAsync();
-        await second.GotoAsync("/login?returnUrl=/api/me");
-        Assert.Equal("berta", await NameAsync(second));
+        await SignInAsync(second, "berta");
         await ArriveAsync(late);
 
         Assert.Equal("berta", await NameAsync(page));
@@ -49,6 +46,39 @@ public sealed class UserSwitchTests(Browsers browsers) : BrowserTest(browsers)
         await ArriveAsync(late);
 
         Assert.Equal("401", await NameAsync(page));
+    }
+
+    /// <summary>Ein Cookie mit "__Host-" löscht der Browser nur, wenn auch die Antwort dazu alle Regeln dafür einhält.</summary>
+    [Theory, InBoth]
+    public async Task Signing_in_and_out_clears_what_earlier_sessions_left(string browser)
+    {
+        var page = await OpenHoldingAsync(browser);
+        var late = await StartAsync(page, Get);
+        var second = await Context.NewPageAsync();
+        await SignInAsync(second, "berta");
+        await ArriveAsync(late);
+        // Die Anmeldung, bertas letzte Nutzung und die von anna aus der späten Antwort.
+        var before = await CookieNamesAsync();
+        Assert.Equal(3, before.Length);
+
+        await SignInAsync(second, "carl");
+
+        var after = await CookieNamesAsync();
+        Assert.Equal(2, after.Length);
+        Assert.Equal(["__Host-toolbox"], after.Intersect(before));
+        Assert.Equal(204, await second.EvaluateAsync<int>("fetch('/logout', { method: 'POST' }).then(r => r.status)"));
+        Assert.Empty(await CookieNamesAsync());
+    }
+
+    private async Task<string[]> CookieNamesAsync() => [.. (await Context.CookiesAsync()).Select(c => c.Name).Order()];
+
+    /// <summary>Über die Anmeldung, die auch der Nutzer benutzt.</summary>
+    private async Task SignInAsync(IPage page, string name)
+    {
+        Toolbox.Authelia.Subject = $"sub-{name}";
+        Toolbox.Authelia.Username = name;
+        await page.GotoAsync("/login?returnUrl=/api/me");
+        Assert.Equal(name, await NameAsync(page));
     }
 
     private async Task<IPage> OpenHoldingAsync(string browser)
