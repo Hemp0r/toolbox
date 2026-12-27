@@ -19,6 +19,27 @@ public static class ApiDocs
 
     private const string NonceKey = "docs-nonce";
 
+    private const string LoadingPath = "/docs/laden.js";
+
+    // Scalar zeigt nach dem Laden die Beschreibung, die zuletzt ankommt, nicht die zuletzt gewählte. Darum nimmt die Seite nichts an,
+    // solange eine lädt: Zwei können sich so nicht überholen. Danach kommt der Fokus zurück, den "inert" der Auswahl nimmt.
+    private const string LoadingScript = """
+        const app = document.getElementById('app')
+        let chosen = false
+        app.inert = true
+        export default {
+          onDocumentSelect: () => {
+            app.inert = true
+          },
+          onLoaded: () => {
+            app.inert = false
+            if (chosen && document.activeElement === document.body)
+              app.querySelector('.document-selector button')?.focus()
+            chosen = true
+          },
+        }
+        """;
+
     // Der Browser lädt für diese Seite nichts von fremden Hosts, auch wenn das Skript es versucht,
     // und zeigt sie nicht eingebettet in anderen Seiten. Jedes Skript braucht die Nonce dieser Antwort: Käme aus der
     // Beschreibung eines Moduls doch HTML durch, liefe es nicht. Ohne 'self', denn auch Module antworten unter dieser Adresse.
@@ -53,6 +74,7 @@ public static class ApiDocs
             foreach (var anonymous in endpoint.Metadata.OfType<IAllowAnonymous>().ToList())
                 endpoint.Metadata.Remove(anonymous);
         });
+        docs.MapGet(LoadingPath, () => Results.Text(LoadingScript, "text/javascript")).ExcludeFromDescription();
         docs.MapScalarApiReference("/docs", async (options, http) =>
         {
             var services = http.RequestServices;
@@ -70,6 +92,7 @@ public static class ApiDocs
         => options
             .WithTitle("Toolbox API")
             .WithNonce(nonce)
+            .WithJavaScriptConfiguration(LoadingPath)
             // Sonst lädt die Seite Schriften von fonts.scalar.com.
             .DisableDefaultFonts()
             // Alles, was auf die Dienste von Scalar zeigt.

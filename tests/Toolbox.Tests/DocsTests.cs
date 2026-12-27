@@ -16,6 +16,7 @@ public sealed class DocsTests : IDisposable
     [InlineData("/openapi/v1.json")]
     [InlineData("/docs")]
     [InlineData("/docs/scalar.js")]
+    [InlineData("/docs/laden.js")]
     public async Task Docs_and_openapi_require_a_session(string path)
     {
         var anonymous = await _factory.CreateAnonymousClient().GetAsync(path, Ct);

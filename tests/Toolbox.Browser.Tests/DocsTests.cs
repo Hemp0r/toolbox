@@ -80,6 +80,89 @@ public sealed class DocsTests(Browsers browsers) : BrowserTest(browsers)
         Assert.All(seen, line => Assert.Matches($"^(GET|POST) {Origin}/", line));
     }
 
+    /// <summary>
+    /// Scalar zeigt sonst die Beschreibung, die zuletzt ankommt, nicht die zuletzt gewählte. Unter der Auswahl "Snippets" stünde
+    /// dann die Toolbox.
+    /// </summary>
+    [Theory, InBoth]
+    public async Task Docs_show_the_last_choice_when_the_first_description_is_slow(string browser)
+    {
+        var (page, release) = await OpenWithSlowAsync(browser, "/openapi/v1.json");
+
+        var choice = ChooseAsync(page, "Toolbox", "Probe ‹b›");
+        await release();
+        await choice;
+
+        await AssertStaysAsync(page, "^Boese", "^Toolbox.Host");
+    }
+
+    [Theory, InBoth]
+    public async Task Docs_show_the_last_choice_when_a_module_description_is_slow(string browser)
+    {
+        var (page, release) = await OpenWithSlowAsync(browser, "/openapi/modules/probe.json");
+        await Heading(page, "^Toolbox.Host").WaitForAsync();
+
+        await ChooseAsync(page, "Toolbox", "Probe ‹b›");
+        var back = ChooseAsync(page, "Probe ‹b›", "Toolbox");
+        await release();
+        await back;
+
+        await AssertStaysAsync(page, "^Toolbox.Host", "^Boese");
+    }
+
+    [Theory, InBoth]
+    public async Task Docs_stay_usable_when_a_description_is_missing(string browser)
+    {
+        var page = await OpenAsync(browser, "/docs/", prepare: () => Context.RouteAsync("**/openapi/v1.json", route => route.AbortAsync()));
+
+        await ChooseAsync(page, "Toolbox", "Probe ‹b›");
+
+        await Heading(page, "^Boese").WaitForAsync();
+    }
+
+    [Theory, InBoth]
+    public async Task Docs_keep_the_focus_on_the_choice_after_a_slow_description(string browser)
+    {
+        var (page, release) = await OpenWithSlowAsync(browser, "/openapi/modules/probe.json");
+        await Heading(page, "^Toolbox.Host").WaitForAsync();
+
+        await ChooseAsync(page, "Toolbox", "Probe ‹b›");
+        await release();
+
+        await Heading(page, "^Boese").WaitForAsync();
+        await page.WaitForFunctionAsync("() => document.activeElement.innerText === 'Probe ‹b›'");
+    }
+
+    /// <returns>Die Seite, dazu eine Funktion, die der Seite eine Sekunde zum Überholen lässt und die Antwort dann durchlässt.</returns>
+    private async Task<(IPage Page, Func<Task> Release)> OpenWithSlowAsync(string browser, string path)
+    {
+        var gate = new TaskCompletionSource();
+        var page = await OpenAsync(browser, "/docs/", prepare: () => Context.RouteAsync("**" + path, async route =>
+        {
+            await gate.Task;
+            await route.ContinueAsync();
+        }));
+        return (page, async () =>
+        {
+            await Task.Delay(1000, Ct);
+            var answer = page.WaitForResponseAsync("**" + path);
+            gate.SetResult();
+            await (await answer).FinishedAsync();
+        });
+    }
+
+    private static async Task AssertStaysAsync(IPage page, string expected, string other)
+    {
+        await Heading(page, expected).WaitForAsync();
+        // Zeit für eine Beschreibung, die sich noch davorschiebt.
+        await Task.Delay(500, Ct);
+        Assert.True(await Heading(page, expected).IsVisibleAsync());
+        Assert.Equal(0, await Heading(page, other).CountAsync());
+    }
+
+    private static ILocator Heading(IPage page, string pattern)
+        => page.GetByRole(AriaRole.Heading, new() { NameRegex = new(pattern) }).First;
+
     /// <returns>Die Seite und alles, was sie anfragt oder als Fehler meldet, auch die CSP.</returns>
     private async Task<(IPage Page, IReadOnlyCollection<string> Seen)> OpenDocsAsync(string browser)
     {
