@@ -44,6 +44,7 @@ Der Admin trägt ein, was er im Browser sieht: `https://github.com/berta/toolbox
 - Der Kern lädt `<adresse>/raw/<branch>/toolbox.json`, ohne Branch steht dort `HEAD`. Geprüft am 27.12.2026: GitHub, GitLab, Gitea und Codeberg (Forgejo) liefern so eine Datei aus, teils nach einer Weiterleitung.
 - Nur `https`, auch nach Weiterleitungen, höchstens fünf. `.git` und `/` am Ende fallen weg, Groß- und Kleinschreibung im Hostnamen zählt nicht. Name, Passwort oder `?` in der Adresse lehnt der Kern ab, `git@…` mit dem Hinweis auf die `https`-Adresse.
 - Adressen im eigenen Netz sind erlaubt, denn viele betreiben ihr Gitea zu Hause. Meldungen nennen nie den Inhalt einer Antwort.
+- **Niemand schickt die Toolbox ins Heimnetz** (Nachtrag vom 27.12.2026, vom Nutzer freigegeben). Weiterleitungen, Pakete und Downloads einer Quelle dürfen nicht ins Heimnetz oder auf den Server selbst führen. Ausgenommen ist nur der Server, dessen Adresse der Admin selbst eingetragen hat und der schon beim Eintragen im Heimnetz lag. Geprüft wird die IP beim Verbinden, nicht der Name.
 
 ## `toolbox.json`
 
