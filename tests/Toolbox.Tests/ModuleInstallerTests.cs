@@ -65,7 +65,8 @@ public sealed class ModuleInstallerTests : IDisposable
 
         using var stop = new CancellationTokenSource();
         var seen = false;
-        var answers = 0;
+        var before = 0;
+        var after = 0;
         var callers = Enumerable.Range(0, 20).Select(_ => Task.Run(async () =>
         {
             while (!stop.IsCancellationRequested)
@@ -78,22 +79,32 @@ public sealed class ModuleInstallerTests : IDisposable
                 Assert.True(version == "1.1.0" || version == "1.0.0" && !updated, version);
                 if (version == "1.1.0")
                     Volatile.Write(ref seen, true);
-                Interlocked.Increment(ref answers);
+                Interlocked.Increment(ref version == "1.1.0" ? ref after : ref before);
             }
         })).ToList();
-        await Task.Delay(100, Ct);
+        // Auf Antworten warten statt auf die Uhr: Ein langsamer Rechner schafft in fester Zeit zu wenige.
+        await Answers(() => Volatile.Read(ref before));
         await Done(Installer.Update(await Prepare("1.1.0", 2), Anna));
-        await Task.Delay(100, Ct);
+        await Answers(() => Volatile.Read(ref after));
         await stop.CancelAsync();
         await Task.WhenAll(callers);
 
-        Assert.True(seen);
-        Assert.True(answers > 40, $"{answers}");
-        Assert.Equal(Enumerable.Range(0, 20).Select(i => $"{i}"), await Notes(client));
+        // Notizen aus derselben Millisekunde haben keine feste Reihenfolge.
+        Assert.Equal(Enumerable.Range(0, 20), (await Notes(client)).Select(int.Parse).Order());
         Assert.StartsWith("pre-migration-", Path.GetFileName(Assert.Single(Directory.GetFiles(Backups))));
         var state = PackageState.Read(Folder)!;
         Assert.Equal(("1.1.0", "1.0.0", null), (state.Current!.Version, state.Previous!.Version, state.Pending));
         Assert.Equal(2, Directory.GetDirectories(Path.Combine(Folder, "packages")).Length);
+
+        async Task Answers(Func<int> count)
+        {
+            // Endet ein Aufrufer vorzeitig, ist er gescheitert, und sein Fehler sagt mehr als die Anzahl.
+            for (var i = 0; i < 3000 && count() <= 40 && !callers.Exists(caller => caller.IsCompleted); i++)
+                await Task.Delay(10, Ct);
+            if (callers.Find(caller => caller.IsCompleted) is { } failed)
+                await failed;
+            Assert.True(count() > 40, $"{count()}");
+        }
     }
 
     [Theory]
