@@ -85,7 +85,7 @@ public sealed class ProtectionTests : IDisposable, ILogger
     {
         TestPackages.Install(Path.Combine(_folder, "m"), "probe", "upload", json =>
         {
-            foreach (var field in (string[])["run", "dataVersion", "cleanupHours"])
+            foreach (var field in (string[])["run", "dataVersion", "cleanupHours", "heavy"])
                 json.Remove(field);
         });
         Assert.Null(Load(Protection.None).Error);

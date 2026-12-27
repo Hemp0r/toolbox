@@ -220,7 +220,7 @@ public sealed class PackageModuleTests : IDisposable
             Packages = ["probe"],
             Manifest = json =>
             {
-                foreach (var field in (string[])["run", "dataVersion", "cleanupHours"])
+                foreach (var field in (string[])["run", "dataVersion", "cleanupHours", "heavy"])
                     json.Remove(field);
             },
         };
@@ -236,7 +236,7 @@ public sealed class PackageModuleTests : IDisposable
         var image = Directory.CreateTempSubdirectory("toolbox-tests-").FullName;
         try
         {
-            var file = TestPackages.Zip(image, "neu", dataVersion: null, manifest: json => json.Remove("run"));
+            var file = TestPackages.Zip(image, "neu", dataVersion: null, manifest: json => { json.Remove("run"); json.Remove("heavy"); });
             using (var package = ZipFile.OpenRead(file))
                 Assert.Equal(["module.json", "web/index.html"], package.Entries.Select(entry => entry.FullName));
 
