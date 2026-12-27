@@ -12,9 +12,9 @@ public sealed class DateienModule : IModule
 
     public void ConfigureServices(IServiceCollection services, IConfiguration config)
     {
-        var settings = FileSettings.Read(config);
-        services.AddSingleton(settings);
-        services.AddSingleton(new FileStore(settings.Directory));
+        services.AddSingleton(FileSettings.Read(config));
+        services.AddSingleton(provider => new FileStore(
+            Path.Combine(provider.GetRequiredService<ModulePaths>().Data, "dateien")));
         // Freie Bytes auf der Platte dieses Ordners; ein Test gibt sie vor.
         services.AddKeyedSingleton<Func<string, long>>(
             Id, (_, _) => directory => new DriveInfo(directory).AvailableFreeSpace);

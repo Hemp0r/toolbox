@@ -56,7 +56,7 @@ internal sealed class FileService(
                 409);
         // Was andere schon angekündigt haben, ist auch vergeben.
         var promised = await db.Files.Where(f => f.ExpiresAt > now).SumAsync(f => f.Size - f.Received, ct);
-        if (freeBytes(settings.Directory) - promised - file.Size < KeepFree)
+        if (freeBytes(store.Directory) - promised - file.Size < KeepFree)
             throw new RejectedException(T($"There is not enough space for this file on the server."), 507);
 
         store.Create(file.Id);

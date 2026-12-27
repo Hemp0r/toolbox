@@ -3,7 +3,10 @@ using Toolbox.Abstractions;
 
 namespace Toolbox.Dateien;
 
-/// <summary>Löscht Abgelaufenes und danach jeden Inhalt, zu dem es keinen Eintrag mehr gibt.</summary>
+/// <summary>
+/// Löscht Abgelaufenes und danach alles, dem die andere Hälfte fehlt. Das passiert vor allem, wenn jemand eine Sicherung
+/// zurückspielt: Darin stehen nur die Einträge.
+/// </summary>
 internal sealed class FileCleanup(DateienDbContext db, FileStore store, TimeProvider time) : ICleanupTask
 {
     public async Task RunAsync(CancellationToken ct)
@@ -16,5 +19,9 @@ internal sealed class FileCleanup(DateienDbContext db, FileStore store, TimeProv
         var known = await db.Files.Select(f => f.Id).ToHashSetAsync(ct);
         foreach (var id in stored.Where(id => !known.Contains(id)))
             store.Delete(id);
+
+        // Kein Abstand nötig: Einen Eintrag gibt es erst nach seiner Datei, und gelöscht wird er vor ihr.
+        foreach (var id in known.Where(id => !store.Exists(id)))
+            await db.Files.Where(f => f.Id == id).ExecuteDeleteAsync(ct);
     }
 }

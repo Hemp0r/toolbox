@@ -8,26 +8,18 @@ internal sealed class FileStore
 {
     private const string Extension = ".datei";
 
-    private readonly string _directory;
     private readonly ConcurrentDictionary<Guid, bool> _writing = new();
 
-    /// <summary>Legt den Ordner an und prüft, ob er beschreibbar ist.</summary>
+    /// <summary>Legt den Ordner an.</summary>
     public FileStore(string directory)
     {
-        _directory = directory;
-        try
-        {
-            Directory.CreateDirectory(directory);
-            var probe = Path.Combine(directory, $".write-test-{Guid.NewGuid():n}");
-            File.WriteAllBytes(probe, []);
-            File.Delete(probe);
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-        {
-            throw new InvalidOperationException(
-                $"The folder \"{directory}\" is not writable. Please check its owner and permissions.", ex);
-        }
+        Directory = directory;
+        System.IO.Directory.CreateDirectory(directory);
     }
+
+    public string Directory { get; }
+
+    public bool Exists(Guid id) => File.Exists(PathOf(id));
 
     public void Create(Guid id) => new FileStream(PathOf(id), FileMode.CreateNew).Dispose();
 
@@ -68,7 +60,7 @@ internal sealed class FileStore
 
     /// <param name="before">Nur Dateien, die seitdem nicht mehr geändert wurden.</param>
     public Guid[] List(DateTime before)
-        => [.. Directory.EnumerateFiles(_directory, $"*{Extension}")
+        => [.. System.IO.Directory.EnumerateFiles(Directory, $"*{Extension}")
             .Where(path => File.GetLastWriteTimeUtc(path) < before)
             .Select(path => Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "n", out var id) ? id : (Guid?)null)
             .OfType<Guid>()];
@@ -87,7 +79,7 @@ internal sealed class FileStore
         }
     }
 
-    private string PathOf(Guid id) => Path.Combine(_directory, $"{id:n}{Extension}");
+    private string PathOf(Guid id) => Path.Combine(Directory, $"{id:n}{Extension}");
 
     private sealed class Lock(FileStore store, Guid id) : IDisposable
     {

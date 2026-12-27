@@ -11,8 +11,8 @@ using Toolbox.Dateien;
 namespace Toolbox.Dateien.Migrations;
 
 [DbContext(typeof(DateienDbContext))]
-[Migration("20261224230031_Initial")]
-partial class _20261224230031_Initial
+[Migration("20261227234506_Initial")]
+partial class _20261227234506_Initial
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
