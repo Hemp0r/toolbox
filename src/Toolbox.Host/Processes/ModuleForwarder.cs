@@ -105,6 +105,12 @@ public sealed class ModuleForwarder(
         }
         else
         {
+            // Auch ein leerer Body hat einen Typ, und das Modul unterscheidet danach.
+            if (http.Request.ContentType is not null)
+            {
+                request.Content = new ByteArrayContent([]);
+                CopyHeaders(http.Request.Headers, request);
+            }
             limit.CancelAfter(AnswerWithin);
         }
 

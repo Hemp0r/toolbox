@@ -1,0 +1,10 @@
+{
+  "contract": "1.0",
+  "id": "snippets",
+  "name": "Snippets",
+  "description": "Text von einem Gerät senden und auf einem anderen holen.",
+  "version": "1.0.0",
+  "run": "Toolbox.Snippets.dll",
+  "dataVersion": 1,
+  "cleanupHours": 24
+}

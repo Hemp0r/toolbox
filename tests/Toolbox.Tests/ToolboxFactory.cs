@@ -39,10 +39,12 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     private readonly string _sockets = ShortTemp.Create();
     private readonly InProcessLauncher _launcher;
 
+    /// <param name="modules">Module des Kerns und Pakete aus src/Packages, sonst steht der Name für das Testmodul.</param>
     public ToolboxFactory(string[]? modules = null, string? dataDirectory = null)
     {
         _modules = modules ?? ["good"];
         _launcher = new InProcessLauncher(module => CreateModule?.Invoke(module.Id)
+            ?? (PackageModules.Contains(module.Id) ? PackageModules.Create(module.Id) : null)
             ?? new ProbeModule(module.Id, Counts, module.Manifest!.Version.ToString()), Clock);
         DataDirectory = dataDirectory ?? Path.Combine(_temp, "data");
         ClientOptions.BaseAddress = new Uri("https://localhost");
@@ -263,6 +265,11 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     {
         var tasks = Services.GetRequiredService<CleanupTasks>();
         var catalog = Services.GetRequiredService<ModuleCatalog>();
+        if (catalog.Find(module)?.Installed is { } installed)
+        {
+            await Services.GetRequiredService<ModuleCalls>().CleanupAsync(installed, TestContext.Current.CancellationToken);
+            return;
+        }
         var own = tasks.Registrations.Where(task => catalog.OwnerOf(task)?.Id == module).ToList();
         Assert.NotEmpty(own);
         foreach (var task in own)
@@ -299,7 +306,7 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
         var settings = new Dictionary<string, string>
         {
             ["Data:Directory"] = DataDirectory,
-            ["Modules:Paths:0"] = ModuleFolders.CreateRoot(_temp, _modules),
+            ["Modules:Paths:0"] = ModuleFolders.CreateRoot(_temp, [.. _modules.Where(id => !PackageModules.Contains(id))]),
             ["Modules:Directory"] = ModulesDirectory,
             ["Modules:TempDirectory"] = _sockets,
             ["Auth:Authority"] = FakeAuthelia.Issuer,
@@ -322,6 +329,10 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
                     json.Remove("cleanupHours");
                     Manifest?.Invoke(json);
                 }, complete: RealProcesses);
+
+        foreach (var id in _modules.Where(PackageModules.Contains))
+            if (!Directory.Exists(Path.Combine(ModulesDirectory, id)))
+                PackageModules.Install(ModulesDirectory, id, complete: RealProcesses);
 
         // UseSetting, weil Program die Werte schon vor Build() liest.
         foreach (var (key, value) in settings)

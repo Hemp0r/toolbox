@@ -421,6 +421,25 @@ public sealed class SnippetTests : IDisposable
         Assert.Equal(50, await StoredCount());
     }
 
+    /// <summary>Sonst läse jede Anfrage zum Anlegen alle Inhalte des Nutzers.</summary>
+    [Theory]
+    [InlineData("SELECT SUM(Size) FROM snippets_snippets WHERE UserId = 'u'")]
+    [InlineData("SELECT COUNT(*) FROM snippets_snippets WHERE UserId = 'u'")]
+    public async Task Snippet_usage_is_answered_by_an_index(string sql)
+    {
+        await Create(await Client(), new CreateSnippet("x", null, false, null));
+        await using var connection = new SqliteConnection($"Data Source={DatabaseFile};Pooling=False");
+        await connection.OpenAsync(Ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"EXPLAIN QUERY PLAN {sql}";
+        await using var plan = await command.ExecuteReaderAsync(Ct);
+
+        Assert.True(await plan.ReadAsync(Ct));
+        Assert.Contains("USING COVERING INDEX", plan.GetString(3));
+    }
+
+    private string DatabaseFile => Path.Combine(_factory.ModulesDirectory, "snippets", "data", "module.db");
+
     private Task<HttpClient> Client(string name = "anna") => _factory.CreateTokenClient(name, "snippets");
 
     private static ByteArrayContent Body(byte[] bytes, string? contentType)
@@ -454,8 +473,7 @@ public sealed class SnippetTests : IDisposable
 
     private async Task<long> StoredCount()
     {
-        await using var connection = new SqliteConnection(
-            $"Data Source={Path.Combine(_factory.DataDirectory, "toolbox.db")}");
+        await using var connection = new SqliteConnection($"Data Source={DatabaseFile};Pooling=False");
         await connection.OpenAsync(Ct);
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT COUNT(*) FROM snippets_snippets";

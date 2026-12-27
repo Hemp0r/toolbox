@@ -114,6 +114,7 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
     [Theory]
     [InlineData("GET", null)]
     [InlineData("POST", "daten")]
+    [InlineData("POST", "")]
     [InlineData("PUT", "daten")]
     [InlineData("PATCH", "daten")]
     [InlineData("DELETE", null)]

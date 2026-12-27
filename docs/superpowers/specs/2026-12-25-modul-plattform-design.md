@@ -152,7 +152,8 @@ Dazu kommt, was .NET selbst braucht. Für jedes Modul gilt eine Obergrenze von 2
 
 Liste der Werkzeuge und API-Beschreibung holt der Kern einmal bei der Installation und hebt sie auf, damit sie kein schlafendes Modul weckt. Werkzeuge sind ab jetzt
 freiwillig. Für ihre Namen gelten die Regeln von heute. `/docs` zeigt die Module als eigene Beschreibungen, nur die, die der Nutzer benutzen darf. Das kommt
-mit PR 5: Dort laufen Skripte mit der Sitzung des Nutzers, die Texte eines Moduls brauchen also eine eigene Prüfung.
+mit PR 5: Dort laufen Skripte mit der Sitzung des Nutzers. Der Kern übernimmt deshalb nur geprüfte Teile der Beschreibung, und die CSP von `/docs` erlaubt Skripte nur mit Nonce statt mit
+`'unsafe-inline'`.
 
 ### SDK für das Backend
 
@@ -171,7 +172,7 @@ Repository, ein NuGet-Paket kommt mit dem Katalog.
 **Modul:**
 - Es geht nur aufwärts. Dieselbe Version mit anderem Inhalt lehnt der Kern beim Upload ab.
 - **Ausnahme sind Pakete aus dem Image:** Das Image wird wöchentlich neu gebaut, um Sicherheitsupdates von .NET, EF Core und SQLite mitzunehmen. Ist ein Modul aus dem Image installiert und dort bei gleicher Version der Inhalt ein
-  anderer, tauscht der Kern das Paket gleich nach dem Start im Hintergrund aus. Bis dahin antwortet das alte. Niemand muss dafür eine Nummer erhöhen. `dataVersion`, Rechte und Downloads müssen gleich sein, das prüft der Build.
+  anderer, tauscht der Kern das Paket gleich nach dem Start im Hintergrund aus. Bis dahin antwortet das alte. Niemand muss dafür eine Nummer erhöhen. Zusätzliche Rechte und Downloads hält er auf wie bei jedem Update, eine höhere `dataVersion` spielt er mit Sicherung ein.
 - `dataVersion` steigt mit jeder Änderung an den Daten und sinkt nie. Ist sie im Paket kleiner als der Stand in `module.db`, wird es abgelehnt.
 - Die vorige Version bleibt liegen. „Zurück auf 1.3.2“ geht, solange beide dieselbe `dataVersion` haben. Sonst bleibt die Sicherung, zurückgespielt nach Anleitung. Nach „Zurück“ kommt die
   übersprungene Version nicht von selbst wieder, auch nicht aus dem Image. Erst eine höhere spielt der Kern wieder von allein ein.
@@ -262,7 +263,7 @@ Dokumente 1.4.0 installieren?
 - **Pakete im Image:** Bringt ein neues Image eine neuere Version mit, spielt der Kern sie gleich nach dem Start im Hintergrund ein, außer sie will zusätzliche Rechte oder neue Downloads. Dann wartet sie auf den Admin.
 - **Aktualisieren** fragt nur nach, wenn Rechte oder Downloads dazukommen.
 - **Abschalten:** API und Werkzeuge geben 404, die Seite verschwindet, der Prozess endet, Aufräumen ruht. Daten, Rechte und Tokens bleiben.
-- **Entfernen** löscht die Pakete. Daten, Sicherungen und Rechte bleiben, außer man setzt den Haken „Auch alle Daten löschen“. Auch `state.json` bleibt dann, mit dem Vermerk „entfernt“. Reste entfernter Module zeigt die Seite mit Größe und „Daten löschen“. Ein entferntes Modul
+- **Entfernen** löscht die Pakete. Daten, Sicherungen und Rechte bleiben, außer man setzt den Haken „Auch alle Daten löschen“. `state.json` bleibt in beiden Fällen, mit dem Vermerk „entfernt“. Reste entfernter Module zeigt die Seite mit Größe und „Daten löschen“. Ein entferntes Modul
   aus dem Image kommt nicht von selbst wieder, sondern steht als „installierbar“ in der Liste.
 - Jede Aktion steht mit Nutzer, Modul und Version im Log. Je Modul zeigt die Seite die letzten 50 Zeilen seiner Ausgabe, nur im Arbeitsspeicher gehalten.
 
@@ -371,6 +372,7 @@ Das Backend bleibt bis auf `Main`. Die Adressen unter `/api/snippets`, die Werkz
 entsteht mit dem Baukasten neu und kann danach alles, was sie heute kann.
 
 **Beim ersten Start**, noch bevor der Kern Anfragen annimmt, installiert er Snippets aus dem Image, solange es keinen Katalog gibt, mit Zugriff für alle. Hat ein Admin es entfernt, bleibt es weg.
+Das gilt für jedes Paket im Image, das weder Rechte noch Downloads will. Alle anderen stehen als „installierbar“ in der Verwaltung.
 
 **Alte Daten übernimmt er nicht** (vom Nutzer am 26.12.2026 entschieden): Die Toolbox war nirgends im Einsatz. Tabellen `snippets_…` in einer vorhandenen `toolbox.db` lässt der Kern unberührt liegen.
 
