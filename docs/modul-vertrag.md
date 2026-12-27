@@ -390,10 +390,103 @@ Seite liegen:
 <None Include="…/Toolbox.Kit/*" Link="web/kit/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
 ```
 
-`kit.css` bringt die Klassen mit, `kit.js` vier Funktionen: `el` baut Elemente, und Text darin bleibt immer Text. `copyButton`
-kopiert und zeigt sonst den Text mit einem zweiten Knopf. `confirmButton` fragt vorher nach. `message` zeigt eine Meldung und
-liest sie vor. Heißen mehrere Knöpfe gleich, etwa in jeder Zeile einer Liste, nehmen `copyButton` und `confirmButton` als
-`describedBy` die `id` des Textes, der sagt, worum es geht. Wie das zusammenspielt, zeigt `tests/Toolbox.TestPackage/web`.
+`kit.css` bringt die Klassen mit, `kit.js` die Funktionen:
+
+| Funktion | |
+|---|---|
+| `el(name, attribute, …inhalt)` | baut ein Element. Text darin bleibt immer Text, `on…` nimmt nur Funktionen |
+| `message(text, { error })` | eine Meldung, die auch vorgelesen wird |
+| `copyButton(lesen, { label, describedBy })` | kopiert. Klappt es nicht, zeigt er den Text mit einem zweiten Knopf |
+| `confirmButton(name, frage, lauf, { describedBy })` | fragt vorher nach |
+| `tabs([{ path, label }], { label })` | Reiter für die Unterseiten. Der aktive folgt `navigate` |
+| `dropZone({ label, hint, accept, multiple, paste, onFiles })` | Dateien auswählen, hineinziehen oder einfügen |
+| `progress(label)` | ein Fortschrittsbalken: `{ element, set(fertig, gesamt), wait(), finish(text, { error }) }` |
+| `size(bytes)` | `1.5 KB`, auf Deutsch `1,5 KB` |
+
+| Klasse | |
+|---|---|
+| `kit-button`, dazu `primary` oder `danger` | Knopf. `disabled` und `aria-disabled="true"` sehen gleich aus |
+| `kit-buttons` | mehrere Knöpfe nebeneinander |
+| `kit-form`, `kit-field` | Formular, und darin ein `<label>` mit Eingabefeld |
+| `kit-choice` | `<fieldset>` mit Radioknöpfen oder Haken, jeder in seinem `<label>` |
+| `kit-list`, `kit-text` | Liste, und darin der Text, der den Platz bekommt |
+| `kit-note` | kleiner grauer Text, in `kit-choice` als Erklärung darunter |
+| `kit-reader` | nur für Vorleser, etwa ein `<legend>`, den man nicht zu sehen braucht |
+
+```html
+<fieldset class="kit-choice">
+  <legend>Target format</legend>
+  <label><input type="radio" name="format" checked aria-describedby="keep">As before</label>
+  <label><input type="radio" name="format">JPEG</label>
+  <span class="kit-note" id="keep">“As before” leaves JPEG, PNG and WebP as they are.</span>
+</fieldset>
+```
+
+Reiter, Ablage, Fortschritt und Größe zusammen:
+
+```js
+import { api, on } from './_toolbox/v1/sdk.js';
+import { dropZone, el, progress, size, tabs } from './kit/kit.js';
+
+const list = el('ul', { class: 'kit-list' });
+const zone = dropZone({
+  label: 'Choose PDFs',
+  hint: 'or drag them here, up to 30 MB each',
+  accept: '.pdf,application/pdf',
+  onFiles: files => files.forEach(upload),
+});
+document.body.prepend(
+  tabs([{ path: '', label: 'Upload' }, { path: 'settings', label: 'Settings' }], { label: 'Tools' }), zone, list);
+on('navigate', path => { zone.hidden = path === 'settings'; });
+
+async function upload(file) {
+  const bar = progress(file.name);
+  list.append(el('li', null, el('div', { class: 'kit-text' }, bar.element)));
+  try {
+    await api.upload('files', file, { onProgress: bar.set });
+    bar.finish(`${file.name}, ${size(file.size)}`);
+  } catch (error) {
+    bar.finish(error.detail, { error: true });
+  }
+}
+```
+
+- **Ausblenden:** `hidden` wirkt bei jeder Klasse.
+- **Mehrere gleiche Knöpfe,** etwa in jeder Zeile einer Liste: `describedBy` ist die `id` des Textes, der sagt, worum es geht.
+- **`tabs`** wechselt nur die Adresse. Was darunter steht, tauscht die Seite in `on('navigate', …)` aus. Bau die Reiter einmal und lass sie stehen: Einmal
+  entfernt, folgen sie der Adresse nicht mehr.
+- **`onFiles`** bekommt immer ein Array mit mindestens einer Datei. Ordner und falsche Typen lehnt die Ablage selbst ab und sagt es. `accept` nennt am
+  besten Endungen **und** MIME-Typen. Kennt der Browser den Typ einer Datei nicht, geht sie durch: Prüfen muss das Backend ohnehin.
+- **`multiple: false`** gilt nur für den Dialog. Hineingezogen oder eingefügt kommen auch mehrere an, damit die Seite sagen kann, ob die erste gilt oder
+  keine.
+- **Einfügen** gilt für die ganze Seite und geht an die erste sichtbare Ablage. Text in einem Textfeld bleibt, was er ist. `paste: false` schaltet es ab.
+- **`hint`** darf auch ein Element sein, dessen Text sich später ändert. Den Knopf der Ablage gibt `zone.querySelector('button')`, etwa für den Fokus.
+- **Arbeitet ein Knopf gerade,** nimm `aria-disabled="true"` und übergeh weitere Klicks im Skript. Mit `disabled` verlöre er den Fokus.
+- **`wait()`** zeigt „Wartet, eine andere Aufgabe läuft gerade“, für 503 mit `retryAfter`. Vorgelesen wird es je Balken nur einmal, `set` beendet die Anzeige.
+  Warten und wiederholen muss die Seite selbst, und zwar **ohne** `onProgress`: Der Kern hält auch den nächsten Versuch bis zu 30 Sekunden fest, und
+  mit Prozenten vom Hochladen wäre „Wartet“ so lange weg. Wann sie dran ist, erfährt die Seite nicht, „Wartet“ bleibt deshalb bis zur Antwort stehen:
+
+  ```js
+  async function convert(file, bar, signal) {
+    for (;;) {
+      try {
+        return await api.post('convert', file, { signal });
+      } catch (error) {
+        if (error.status !== 503 || !error.retryAfter)
+          throw error;
+        bar.wait();
+        await new Promise(done => setTimeout(done, error.retryAfter * 1000));
+      }
+    }
+  }
+  ```
+
+  Bricht der Nutzer mit `signal` ab, endet die Schleife beim nächsten Versuch. `bar.finish('Cancelled')` darf die Seite sofort zeigen.
+- **`set`** geht auch rückwärts, `gesamt` ist `null`, solange es unbekannt ist. Vorgelesen wird in Schritten von 25 %. **`finish`** gehört
+  immer ans Ende, auch nach Fehler und Abbruch: Es ersetzt den Balken durch den Text und liest ihn vor. Danach ändert sich nichts mehr, ein neuer Versuch nimmt
+  einen neuen Balken.
+
+Meldungen, Kopieren und Rückfragen auf einer ganzen Seite zeigt `tests/Toolbox.TestPackage/web`.
 
 ### Was offen bleibt
 

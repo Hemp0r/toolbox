@@ -10,6 +10,8 @@
 }
 
 *, ::before, ::after { box-sizing: border-box; }
+/* Sonst gewänne jede Klasse mit eigenem "display". */
+[hidden] { display: none !important; }
 
 /* Dieselben Abstände wie auf den Seiten der Toolbox. */
 body { max-width: 1000px; margin: 0; padding: 24px 20px 40px; background: var(--kit-background); color: var(--kit-text); font: 16px/1.45 system-ui, sans-serif; }
@@ -25,7 +27,7 @@ a { color: var(--kit-accent); }
     border: 1px solid var(--kit-line); border-radius: 8px; background: var(--kit-surface); color: var(--kit-text);
     font: inherit; font-weight: 500; text-decoration: none; cursor: pointer;
 }
-.kit-button:disabled { opacity: .6; cursor: default; }
+.kit-button:is(:disabled, [aria-disabled=true]) { opacity: .6; cursor: default; }
 .kit-button.primary { padding: 0 20px; border-color: var(--kit-accent); background: var(--kit-accent); color: var(--kit-surface); font-weight: 600; }
 .kit-button.danger { border-color: var(--kit-danger); color: var(--kit-danger); }
 .kit-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -37,6 +39,17 @@ a { color: var(--kit-accent); }
     background: var(--kit-surface); color: var(--kit-text); font: inherit; font-size: 16px;
 }
 .kit-field > textarea { padding: 12px; resize: vertical; }
+
+/* Radioknöpfe und Haken, als <fieldset>. */
+.kit-choice { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 0 20px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.kit-choice > legend { padding: 0; color: var(--kit-muted); font-size: 14px; }
+.kit-choice > label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.kit-choice > label > input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--kit-accent); }
+.kit-choice:disabled > label { color: var(--kit-muted); }
+.kit-choice > .kit-note { flex-basis: 100%; }
+.kit-note { color: var(--kit-muted); font-size: 14px; }
+/* Unsichtbar, aber anders als mit "display: none" für Vorleser da. Auch als Überschrift einer Auswahl. */
+.kit-reader.kit-reader { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .kit-list { margin: 0; padding: 0; border: 1px solid var(--kit-line); border-radius: 10px; background: var(--kit-surface); list-style: none; }
 /* Sonst zeigt sie beim Laden einen Strich. */
@@ -51,3 +64,33 @@ a { color: var(--kit-accent); }
 .kit-copy.open { flex-basis: 100%; }
 /* Sonst rutscht nur "Abbrechen" in die nächste Zeile. */
 @media (max-width: 600px) { .kit-confirm > span:not(.kit-confirm) { flex-basis: 100%; } }
+
+.kit-tabs { display: flex; flex-wrap: wrap; gap: 0 clamp(2px, 1.2vw, 16px); margin: 0 0 20px; border-bottom: 1px solid var(--kit-line); }
+.kit-tabs > button {
+    min-height: 44px; margin: 0 0 -1px; padding: 3px 6px 0; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--kit-muted);
+    font: inherit; font-size: 15px; font-weight: 500; cursor: pointer;
+}
+.kit-tabs > [aria-current] { border-bottom-color: var(--kit-accent); color: var(--kit-accent); font-weight: 600; }
+
+.kit-progress { color: var(--kit-muted); font-size: 14px; overflow-wrap: anywhere; }
+.kit-progress.error { color: var(--kit-danger); }
+.kit-progress > [role=progressbar] { height: 10px; margin-top: 6px; overflow: hidden; border: 1px solid var(--kit-line); border-radius: 5px; background: var(--kit-background); }
+.kit-progress > [role=progressbar] > span { display: block; width: 30%; height: 100%; background: var(--kit-accent); }
+/* Unbekannt, wie viel es wird: ein Stück wandert. Wer keine Bewegung möchte, sieht einen gestreiften Balken. */
+.kit-progress > [role=progressbar]:not([aria-valuenow]) > span { animation: kit-progress 1.6s ease-in-out infinite alternate; }
+@keyframes kit-progress { to { transform: translateX(233%); } }
+@media (prefers-reduced-motion: reduce) {
+    .kit-progress > [role=progressbar]:not([aria-valuenow]) > span { width: 100%; animation: none; background: repeating-linear-gradient(135deg, var(--kit-accent) 0 6px, var(--kit-surface) 6px 12px); }
+}
+/* Im Kontrastmodus von Windows fallen eigene Hintergründe weg. */
+@media (forced-colors: active) { .kit-progress > [role=progressbar] > span { background: Highlight; } }
+
+.kit-drop {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 20px 16px;
+    border: 1px dashed color-mix(in srgb, var(--kit-muted) 65%, var(--kit-surface)); border-radius: 10px; background: var(--kit-surface);
+}
+.kit-drop.over { border-color: var(--kit-accent); background: color-mix(in srgb, var(--kit-accent) 12%, var(--kit-surface)); }
+.kit-drop-hint { flex: 1 1 240px; min-width: 0; color: var(--kit-muted); font-size: 14px; }
+.kit-drop-problem { flex-basis: 100%; min-width: 0; }
+.kit-drop-problem:empty { display: none; }
+.kit-drop-problem > .kit-message { margin: 0; }
