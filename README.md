@@ -35,6 +35,7 @@ New tools are added as modules, so the toolbox can grow without touching its cor
 **For more than one person**
 
 - **Admins** choose on the website who may use which module, for single users or whole groups, and can switch modules off.
+- New modules and updates come from a catalog. Nothing is installed until an admin agrees.
 
 **Under the hood**
 

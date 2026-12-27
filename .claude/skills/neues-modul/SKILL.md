@@ -25,7 +25,7 @@ Antwort das Modul grundlegend ändert.
   `user.HasRole("bearbeiten")`.
 - **Soll etwas ohne Anmeldung erreichbar sein?** Das können Pakete noch nicht. Dann ist es ein Modul im Kern, siehe
   „Module im Kern“ in `docs/modul-schreiben.md`; das Skript legt so eines nicht an.
-- **Gehört es zur Toolbox?** Alles unter `src/Packages` kommt ins Image. Für ein eigenes Modul, das nur als Paket
+- **Gehört es zur Toolbox?** Alles unter `src/Packages` kommt ins Image und in den Katalog. Für ein eigenes Modul, das nur als Paket
   hochgeladen wird, siehe „Ausliefern“ in `docs/modul-schreiben.md`.
 
 ## MCP immer mitdenken
@@ -56,7 +56,8 @@ Für jede Funktion, auch wenn sie später zu einem bestehenden Modul dazukommt, 
 
 **Bestehendes Modul erweitern:** Schritt 1 entfällt, das Skript legt nur neue an. Dienst, Route, Werkzeug, Seite und Test
 ergänzen, bei neuen Feldern eine weitere Migration, dann prüfen (Schritt 5). In `module.json` steigt `version`:
-Zwei Stände mit derselben lassen sich nicht auseinanderhalten. Liegt es unter `src/Modules`, gilt „Module im Kern“ in
+Erst damit kommt es nach dem Merge in den Katalog und zu den Nutzern. Das gilt auch, wenn sich nur eine mitgebrachte
+Bibliothek ändert, etwa wegen einer Lücke in EF Core oder SQLite. Liegt es unter `src/Modules`, gilt „Module im Kern“ in
 `docs/modul-schreiben.md`.
 
 Alle Befehle im Hauptordner des Repositorys.

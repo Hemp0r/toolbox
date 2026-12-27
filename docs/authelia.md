@@ -239,6 +239,7 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
 | `Modules__Enabled__0`, `__1`, … | nur diese der Module laden, die im Kern laufen (`bilder`, `dateien`, `dokumente`); ohne Eintrag alle. Gilt nicht für Module im [eigenen Prozess](modul-vertrag.md) wie Snippets, die schaltet ein Admin auf der Seite „Module“ ab |
 | `Modules__Directory` | Ordner für Module im eigenen Prozess, Vorgabe `/data/modules`. Er muss auf einer lokalen Platte liegen, und Programme darin müssen starten dürfen (kein `noexec`) |
+| `Modules__Catalog` | `false` schaltet den [Katalog](#der-katalog) ab, eine `https`-Adresse nimmt einen anderen; Vorgabe ist der Katalog der Toolbox |
 | `Modules__AllowUpload` | `true` lässt Admins eigene [Module hochladen](#module-installieren); Vorgabe `false` |
 | `Modules__AllowUnprotected` | `true` lässt hochgeladene Module auch laufen, wenn der Server sie nicht [abschotten](modul-vertrag.md#schutz) kann. Sie können dann alles lesen und ändern, was die Toolbox kann; Vorgabe `false` |
 | `Mcp__AllowedNetworks__0`, `__1`, … | Rechner, von denen KI-Agenten zugreifen dürfen; ohne Eintrag aus, siehe [mcp.md](mcp.md) |
@@ -447,6 +448,23 @@ wieder aus; installierte Module laufen weiter. Installiere nur, wem du vertraust
 - **Reverse Proxy:** Er muss wie in [Schritt 6](#6-reverse-proxy) 32 MB durchlassen, Pakete kommen in Teilen von 20 MB an.
 - **Downloads:** Manche Pakete laden beim Installieren Programme nach, etwa von GitHub. Dafür braucht der Container
   Verbindung nach außen.
+
+### Der Katalog
+
+Auf der Seite „Module“ stehen auch Module und neuere Versionen aus dem Katalog der Toolbox. **Von selbst installiert sich
+daraus nichts**, das macht immer ein Admin. So kommt ein Update für Snippets auch ohne neues Image an.
+
+- **Verbindungen:** Einmal am Tag fragt der Server nach der Liste, Pakete lädt er erst auf „Ansehen“. Er muss dafür
+  `github.com`, `raw.githubusercontent.com` und `release-assets.githubusercontent.com` über https erreichen (Stand Dezember
+  2026). Ohne Internet läuft alles weiter, nur neue Angebote fehlen.
+- **Was GitHub erfährt:** die Adresse deines Servers und dass dort eine Toolbox läuft. Welche Module und Nutzer es gibt, steht in
+  keiner Anfrage. Wer ein Paket ansieht, lädt es dort herunter.
+- **Prüfung:** Ein Paket muss genau die Prüfsumme haben, die in der Liste steht.
+- **Abschalten:** `Modules__Catalog: "false"`. Installierte Module laufen weiter.
+- **Eigener Katalog:** `Modules__Catalog: "https://example.com/toolbox.json"`. Er ersetzt den der Toolbox. Trage nur eine Adresse ein,
+  der du vertraust: Ihre Module laufen auf deinem Server.
+- **Zurück zu einem älteren Image:** Images von vor dem Katalog starten Module nicht, die von dort kamen. Die Daten bleiben
+  liegen, und mit dem neueren Image laufen sie wieder.
 
 ## Nutzer sperren
 
