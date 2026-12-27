@@ -17,7 +17,7 @@ Wer ein Modul schreibt, veröffentlicht es in seinem eigenen Repository und muss
 - wenn die Toolbox ohne Internet schlechter läuft als heute.
 
 **Nicht dabei:** Bewertungen und Downloadzahlen, eine Suche über alle Community-Module, private Repositories mit Anmeldung, automatische Updates aus dem Katalog, Signaturen, der Umzug von
-Bilder, Dateien und Dokumente, öffentliche Routen (Vertrag 1.1).
+Bilder, Dateien und Dokumente, öffentliche Routen (Vertrag 1.2).
 
 **Was das am Anfang heißt:** Im Katalog steht zuerst nur Snippets, denn mehr Pakete gibt es noch nicht. Er füllt sich mit dem Umzug der übrigen Module. Community-Module gehen sofort.
 
@@ -161,6 +161,15 @@ Erst kommt das Paket, dann der Eintrag. Eine schon eingetragene Version ändert 
 
 **Dafür brauchen wir dich:** ein Konto auf nuget.org und dort einmal die Freigabe für das CI (Trusted Publishing, ohne gespeicherten Schlüssel).
 
+## Sprache
+
+Nachtrag vom 27.12.2026, vom Nutzer entschieden: Englisch ist die erste Sprache, Deutsch die zweite. Es gilt immer, was der Client bevorzugt.
+
+- Die erste Sprache aus der Liste des Clients, die Englisch oder Deutsch ist, gewinnt. Sonst Englisch. Eine Umschaltung gibt es nicht.
+- Das gilt für Webseite, Desktop-App, Meldungen des Servers und öffentliche Seiten. Logs, API-Beschreibung und MCP-Beschreibungen sind nur Englisch, die Anleitungen bleiben vorerst Deutsch.
+- Module bringen Übersetzungen in `module.json` und `toolbox.json` als `translations` mit. Das macht den Vertrag zu 1.1. Die öffentlichen Routen, bisher als 1.1 geplant, werden 1.2.
+- Die deutschen Texte in diesem Entwurf sind die deutsche Fassung.
+
 ## Fertig, wenn
 
 1. Eine neue Version von Snippets auf `main` erscheint ohne Handarbeit im Katalog. Eine laufende Toolbox zeigt sie an, ein Admin aktualisiert, die Daten bleiben.
@@ -174,11 +183,12 @@ Erst kommt das Paket, dann der Eintrag. Eine schon eingetragene Version ändert 
 
 ## Umfang
 
-Drei PRs nacheinander, jeder für sich lauffähig:
+Vier PRs nacheinander, jeder für sich lauffähig. Der Sprach-PR kam nachträglich dazu und liegt zwischen 1 und 2:
 
 | PR | Inhalt | Danach sichtbar |
 |---|---|---|
 | 1 | `toolbox.json` lesen, Herkunft, Installieren und Updates aus dem Katalog, Veröffentlichen im CI | Snippets im Katalog, Updates ohne neues Image |
+| Sprache | Englisch und Deutsch nach Wunsch des Clients, Vertrag 1.1 mit Übersetzungen | alles in der eigenen Sprache |
 | 2 | Adressen eintragen, Schalter, Regeln für gleiche IDs, Hinweise | Community-Module |
 | 3 | NuGet, Vorlage, Ablauf für GitHub Actions, Anleitung | Module schreiben ohne dieses Repository |
 

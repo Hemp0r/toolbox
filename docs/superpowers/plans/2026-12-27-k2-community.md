@@ -8,13 +8,16 @@
 
 **Technik:** wie PR 1, keine neuen Pakete.
 
-**Entwurf:** [Katalog und Community-Module](../specs/2026-12-27-katalog-design.md). Dieser Plan ist **PR 2 von 3**.
+**Entwurf:** [Katalog und Community-Module](../specs/2026-12-27-katalog-design.md). Dieser Plan ist **PR 2**, nach dem Sprach-PR und vor PR 3.
 
-**Branch:** `feat/community`, von `origin/main` (`807e96f`) abgezweigt.
+**Voraussetzung:** [S1 Englisch und Deutsch](2026-12-27-s1-sprachen.md) ist gemergt.
+
+**Branch:** `feat/community`, danach von `origin/main` abgezweigt.
 
 ## Grenzen
 
-- Texte deutsch, per Du. Warnungen sind Fehler. Öffentliches Repository: in Beispielen `example.com` und „berta“.
+- **Sprache:** Jeder Text ist ein `Text` mit Englisch im Code und Deutsch in `de.json`. Angezeigt wird, was der Client bevorzugt. Dieser Plan nennt die deutschen Fassungen, per Du, die wichtigsten englischen stehen unten. Logs nur Englisch.
+- Warnungen sind Fehler. Öffentliches Repository: in Beispielen `example.com` und „berta“.
 - Höchstens 20 Adressen. Sonst gelten die Grenzen aus PR 1 je Quelle: Liste 1 MB und 20 Sekunden, Paket 200 MB und 10 Minuten, nur `https`, höchstens fünf Weiterleitungen.
 - `Modules__AllowCommunity` ist voreingestellt `false`. Installiert wird nur, was ein Admin mit Browser-Sitzung bestätigt.
 - Meldungen nennen nie den Inhalt einer Antwort. Anfragen nennen nur `User-Agent: Toolbox`.
@@ -52,6 +55,22 @@
 | Community B | nein | ja | nein: „Schon aus einer anderen Quelle installiert“ |
 
 Zu jedem „andere Quelle“ gehört der Satz „Entferne das Modul zuerst.“ Regeln für Version, Inhalt, Architektur und Datenstand gelten danach unverändert.
+
+## Texte in beiden Sprachen
+
+Englisch ist die erste Sprache. Für alles, woran jemand eine Entscheidung festmacht, gilt dieser Wortlaut:
+
+| Englisch (im Code) | Deutsch (`de.json`) |
+|---|---|
+| Nobody from Toolbox has reviewed this code. Only install it if you trust the source. | Diesen Code hat niemand von der Toolbox geprüft. Installiere nur, wem du vertraust. |
+| Already installed from another source. Remove the module first. | Schon aus einer anderen Quelle installiert. Entferne das Modul zuerst. |
+| The ID “{0}” belongs to Toolbox. | Die ID „{0}“ gehört zur Toolbox. |
+| Takes over the data of “{0}” from {1}. | Übernimmt die Daten von „{0}“ aus {1}. |
+| If you don’t want that, cancel and delete it first under “Data of removed modules”. | Willst du das nicht, brich ab und lösche sie zuerst unter „Reste entfernter Module“. |
+| Modules from there keep running but no longer get updates. | Module von dort laufen weiter, bekommen aber keine Updates mehr. |
+| Modules from other repositories can be enabled by the operator with {0}. | Module aus fremden Repositories erlaubt der Betreiber mit {0}. |
+
+Name und Beschreibung aus `toolbox.json` erscheinen in der Sprache des Clients, wenn der Autor sie mit `translations` mitbringt, sonst wie geschrieben.
 
 ## Worauf beim Prüfen achten
 
@@ -188,7 +207,7 @@ public sealed class CatalogSources : IDisposable
     public CatalogSource? Toolbox { get; }                      // null: ausgeschaltet
     public IReadOnlyList<CatalogSource> Active { get; }         // Community nur, wenn erlaubt
     public IReadOnlyList<string> Addresses { get; }             // eingetragen, auch wenn Community aus ist
-    public string? Error { get; }                               // quellen.json ist nicht lesbar
+    public Text? Error { get; }                                 // quellen.json ist nicht lesbar
     public Task<CatalogSource> AddAsync(string? input, JobOwner by, CancellationToken ct);
     public void Remove(string address, JobOwner by);
     public Task RefreshAsync(CancellationToken ct);             // alle gleichzeitig
@@ -198,7 +217,8 @@ public sealed class CatalogSources : IDisposable
 - **`AddAsync`:** prüft Schalter (403), Adresse (400), doppelt (409) und 20 Adressen (409), holt die Liste und speichert erst danach. Zwischen Prüfen und Speichern liegt das Netz, darum wird unter dem Schloss noch einmal auf doppelt und Anzahl geprüft. Ist sie nicht lesbar: 400 mit dem Grund, nichts bleibt liegen.
 - **`quellen.json`** schreibt der Kern wie `state.json` erst daneben und benennt dann um: `{"addresses":["https://…"]}`. Ist sie beschädigt, bleibt sie liegen, `Error` nennt den Grund, Hinzufügen und Entfernen antworten mit 409. Ein einzelner falscher Eintrag fehlt nur und steht im Log.
 - **`Remove`:** nimmt die Adresse heraus, beendet ihre Abfrage, löscht die gemerkte Liste und lässt ein ladendes Paket von dort fallen. Eine Abfrage, die noch läuft, schreibt danach nichts mehr. Unbekannte Adresse: 404. Entfernen geht auch, wenn Community aus ist.
-- **Log** je Änderung: „Quelle {Address} hinzugefügt, von {UserName} ({UserId})“, ebenso „entfernt“.
+- **Log** je Änderung: `Source {Address} added by {UserName} ({UserId})`, ebenso `removed`.
+- `CatalogSources.Error` und die Fehler der Quellen sind `Text`: Sie entstehen im Hintergrund, die Sprache steht erst bei der Anfrage fest.
 - `CatalogRefresh` fragt jede Quelle zu ihrer eigenen Zeit, mit den Regeln aus PR 1. Eine langsame hält die anderen nicht auf.
 - Gemerkte Listen lädt der Kern erst beim ersten Zugriff.
 
@@ -259,8 +279,8 @@ Quellen                                          [Nach Updates suchen]
 - **Übernahme**, bei jeder Herkunft: „Übernimmt die Daten von „Wetter“ aus github.com/berta/toolbox-wetter.“, sonst „… aus der Toolbox“, „… aus einem hochgeladenen Paket“ oder „… aus unbekannter Quelle“. Darunter: „Willst du das nicht, brich ab und lösche sie zuerst unter „Reste entfernter Module“.“
 - **Karte:** „aus github.com/berta/toolbox-wetter“, ohne `HasUpdates` „· ohne Updates“.
 
-- [ ] Zuerst rot, bUnit: Quellen (hinzufügen, Fehler, entfernen, Fokus, aus, unlesbare Datei), zwei Angebote mit gleicher ID ohne gemeinsamen Dialog, jede Warnung und jeder Übernahmetext mit `InlineData`, `Confirming_sends_address_and_taken_data`, `Text_from_a_source_stays_text`, Karte mit und ohne Updates.
-- [ ] Browser (Chromium und WebKit, 1280 und 390 px, nur Tastatur): Adresse eintragen, ansehen, installieren, Modul öffnen, Adresse entfernen. Der Fokus geht nie verloren, eine Adresse mit 300 Zeichen erzeugt kein seitliches Scrollen.
+- [ ] Zuerst rot, bUnit: Quellen (hinzufügen, Fehler, entfernen, Fokus, aus, unlesbare Datei), zwei Angebote mit gleicher ID ohne gemeinsamen Dialog, jede Warnung und jeder Übernahmetext mit `InlineData`, `Confirming_sends_address_and_taken_data`, `Text_from_a_source_stays_text`, `Warnings_are_shown_in_the_language_of_the_client` (beide Sprachen, Wortlaut aus der Tabelle), Karte mit und ohne Updates.
+- [ ] Browser (Chromium und WebKit, 1280 und 390 px, nur Tastatur): Adresse eintragen, ansehen, installieren, Modul öffnen, Adresse entfernen. Der Fokus geht nie verloren, eine Adresse mit 300 Zeichen erzeugt kein seitliches Scrollen, beides auf Englisch und Deutsch.
 - [ ] Umsetzen, grün. Commit: `feat: Quellen auf der Seite „Module“`
 
 ## Aufgabe 7: Am echten Image, Doku
@@ -270,7 +290,7 @@ Quellen                                          [Nach Updates suchen]
 - [ ] `katalog-testen.py`, zweiter Kern gleichzeitig zum ersten: Testmodul über eine Adresse installieren, auf 1.1.0 aktualisieren, Daten sind da; Adresse entfernen, Neustart, Modul läuft. `snippets` von derselben Adresse wird abgelehnt. Ohne `Modules__AllowCommunity` antwortet das Eintragen mit 403. Zusammen höchstens 2 Minuten.
 - [ ] `authelia.md`: Schalter und warum er aus ist, was eine Quelle erfährt, Wechsel des Besitzers eines Repositorys, Rückweg: Ein Image von vor diesem PR zeigt Community-Module als gestört, ihre Daten bleiben. `oberflaeche.md`: Quellen, Herkunft, Übernahme. `modul-schreiben.md` und `modul-vertrag.md`: Format von `toolbox.json` und Aufbau der Adresse, von Hand geschrieben, Ablauf folgt mit PR 3.
 - [ ] Von Hand am echten Image: Tastatur in Chrome, Safari im iPhone-Simulator, einmal ohne Netz.
-- [ ] Rückweg wirklich starten: Image von `807e96f` auf Daten mit einem Community-Modul. Der Kern ist da, das Modul gestört, die Daten unverändert. Danach mit dem neuen Image läuft es wieder.
+- [ ] Rückweg wirklich starten: Image von `main` vor diesem PR auf Daten mit einem Community-Modul. Der Kern ist da, das Modul gestört, die Daten unverändert. Danach mit dem neuen Image läuft es wieder.
 - [ ] Leerlauf und Start gegen `main` messen, je 24-mal abwechselnd, ohne Quellen und mit 20 gemerkten Listen. Ziel ohne Quellen: höchstens 1 MB mehr, Start gleich schnell.
 - [ ] Ganze Suite in Release, alle Image-Skripte. Eine frische Durchsicht des ganzen Branches, Wichtiges beheben.
 - [ ] Commit: `docs: Community-Module`. Pushen und PR gegen `main` öffnen, mit Abweichungen, Messwerten, Rückweg und dem, was nicht geprüft wurde. Nicht mergen.
