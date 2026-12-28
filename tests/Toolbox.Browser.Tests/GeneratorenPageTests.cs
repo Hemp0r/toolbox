@@ -296,6 +296,131 @@ public sealed class GeneratorenPageTests(Browsers browsers) : GeneratorenTest(br
     }
 
     [Theory, InBoth]
+    public async Task Saving_again_clears_the_message_and_a_second_failure_is_heard_too(string browser)
+    {
+        const string message = "Das Speichern hat nicht geklappt. Lade die Seite neu und versuch es noch einmal.";
+        var frame = await OpenGeneratorsAsync(browser, QrPath);
+        await Address(frame).FillAsync("a.de");
+        await ShowsAsync(frame, "https://a.de");
+        await ListenAsync(frame.Page);
+        await frame.Page.EvaluateAsync("""
+            () => { const real = URL.createObjectURL; window.heal = () => { URL.createObjectURL = real; }; URL.createObjectURL = () => { throw new Error('nein'); }; }
+            """);
+
+        await Button(frame, "Als PNG speichern").ClickAsync();
+        await frame.GetByText(message).WaitForAsync();
+        await Button(frame, "Als PNG speichern").ClickAsync();
+        await frame.Page.WaitForFunctionAsync("text => heard.filter(heard => heard === text).length === 2", message);
+
+        await frame.Page.EvaluateAsync("heal()");
+        await SaveAsync(frame, () => Button(frame, "Als PNG speichern").ClickAsync());
+        Assert.Equal(0, await frame.Locator(".kit-message").CountAsync());
+    }
+
+    /// <summary>Ein Fehler nimmt die Knöpfe weg, auch wenn gerade einer den Fokus hat. Die Tastatur finge sonst ganz oben an.</summary>
+    [Theory]
+    [InlineData(Browsers.Chromium, 400, "text")]
+    [InlineData(Browsers.WebKit, 400, "text")]
+    [InlineData(Browsers.Chromium, 503, "Noch einmal versuchen")]
+    [InlineData(Browsers.WebKit, 503, "Noch einmal versuchen")]
+    public async Task Focus_stays_when_the_buttons_disappear(string browser, int status, string expected)
+    {
+        var frame = await OpenGeneratorsAsync(browser, QrPath);
+        await ChooseAsync(frame, "Text");
+        await frame.Locator("textarea").FillAsync("kurz");
+        await ShowsAsync(frame, "kurz");
+        var gate = new TaskCompletionSource();
+        await frame.Page.RouteAsync("**/api/generatoren/qr", async route =>
+        {
+            await gate.Task;
+            await route.FulfillAsync(new()
+            {
+                Status = status, ContentType = "application/problem+json", Body = $$"""{"status":{{status}},"detail":"Geht nicht."}""",
+            });
+        });
+
+        await frame.Locator("textarea").FillAsync("lang");
+        await Button(frame, "Als PNG speichern").FocusAsync();
+        await frame.Page.Keyboard.PressAsync("Enter");
+        gate.SetResult();
+        await frame.GetByText("Geht nicht.").WaitForAsync();
+
+        await NoCodeAsync(frame);
+        Assert.Equal(expected, await frame.EvaluateAsync<string>("document.activeElement.name || document.activeElement.textContent.trim()"));
+    }
+
+    /// <summary>Andersherum bleibt der Fokus, wo er ist: Der neue Code nimmt die Knöpfe nicht weg.</summary>
+    [Theory, InBoth]
+    public async Task Focus_stays_on_the_button_when_the_new_code_arrives(string browser)
+    {
+        var frame = await OpenGeneratorsAsync(browser, QrPath);
+        await Address(frame).FillAsync("a.de");
+        await ShowsAsync(frame, "https://a.de");
+
+        await Address(frame).FillAsync("b.de");
+        await Button(frame, "Als SVG speichern").FocusAsync();
+        await ShowsAsync(frame, "https://b.de");
+
+        Assert.Equal("Als SVG speichern", await frame.EvaluateAsync<string>("document.activeElement.textContent"));
+    }
+
+    [Theory, InBoth]
+    public async Task Typing_while_saving_waits_saves_the_last_input(string browser)
+    {
+        var frame = await OpenGeneratorsAsync(browser, QrPath);
+        await Address(frame).FillAsync("alt.de");
+        await ShowsAsync(frame, "https://alt.de");
+        var gate = new TaskCompletionSource();
+        var held = 0;
+        await frame.Page.RouteAsync("**/api/generatoren/qr", async route =>
+        {
+            if (route.Request.PostData!.Contains("mitte"))
+            {
+                Interlocked.Increment(ref held);
+                await gate.Task;
+            }
+            await route.ContinueAsync();
+        });
+
+        await Address(frame).FillAsync("mitte.de");
+        var (_, saved) = await SaveAsync(frame, async () =>
+        {
+            await Button(frame, "Als SVG speichern").ClickAsync();
+            await EventuallyAsync(() => Volatile.Read(ref held) == 1, "Es wurde nicht gefragt.");
+            await Address(frame).FillAsync("neu.de");
+        });
+        gate.SetResult();
+
+        Assert.Equal((await CodeAsync("https://neu.de")).Svg, Encoding.UTF8.GetString(Convert.FromHexString(saved)));
+    }
+
+    /// <summary>Sonst käme der Code mit dem WLAN-Passwort noch in die Seite, die niemand mehr sieht.</summary>
+    [Theory, InBoth]
+    public async Task Answer_after_leaving_is_dropped(string browser)
+    {
+        var frame = await OpenGeneratorsAsync(browser, QrPath);
+        var gate = new TaskCompletionSource();
+        var held = 0;
+        await frame.Page.RouteAsync("**/api/generatoren/qr", async route =>
+        {
+            Interlocked.Increment(ref held);
+            await gate.Task;
+            await route.ContinueAsync();
+        });
+        await ChooseAsync(frame, "WLAN");
+        await Field(frame, "Name des WLANs").FillAsync("Heim");
+        await Field(frame, "Passwort").FillAsync("wortgeheim");
+        await EventuallyAsync(() => Volatile.Read(ref held) == 1, "Es wurde nicht gefragt.");
+
+        await Button(frame, "Passwort").ClickAsync();
+        await frame.Locator("#passwort").WaitForAsync();
+        gate.SetResult();
+        await Task.Delay(1000, Ct);
+
+        Assert.Equal((null, ""), (await frame.Locator("img.code").GetAttributeAsync("src"), await frame.Locator(".inhalt").TextContentAsync()));
+    }
+
+    [Theory, InBoth]
     public async Task Failed_answer_can_be_tried_again(string browser)
     {
         var frame = await OpenGeneratorsAsync(browser, QrPath);

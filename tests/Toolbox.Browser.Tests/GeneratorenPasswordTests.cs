@@ -208,6 +208,119 @@ public sealed class GeneratorenPasswordTests(Browsers browsers) : GeneratorenTes
         Assert.True(await Button(frame, "Kopieren").IsVisibleAsync());
     }
 
+    /// <summary>Erst lehnt der Browser ab, dann nicht mehr. Kopiert wird, was dasteht, auch wenn der Klick es selbst noch ändert.</summary>
+    [Theory]
+    [InlineData(Browsers.Chromium, "Länge")]
+    [InlineData(Browsers.WebKit, "Länge")]
+    [InlineData(Browsers.Chromium, "Wörter")]
+    [InlineData(Browsers.WebKit, "Wörter")]
+    public async Task Copying_again_straight_from_the_field_takes_what_is_shown(string browser, string number)
+    {
+        var frame = await OpenGeneratorsAsync(browser, PasswordPath);
+        if (number == "Wörter")
+            await ChoosePassphraseAsync(frame);
+        await frame.EvaluateAsync("() => { navigator.clipboard.write = () => Promise.reject(new Error('nein')); }");
+        await frame.Page.EvaluateAsync("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('nein')); }");
+        await Button(frame, "Kopieren").ClickAsync();
+        await Button(frame, "Noch einmal kopieren").WaitForAsync();
+        await AllowCopyingAsync(frame);
+        var old = await ShownAsync(frame);
+
+        await Field(frame, number).FillAsync("999");
+        await Button(frame, "Noch einmal kopieren").ClickAsync();
+
+        await Button(frame, "Kopiert").WaitForAsync();
+        Assert.NotEqual(old, await ShownAsync(frame));
+        Assert.Equal(await ShownAsync(frame), await frame.EvaluateAsync<string>("copied"));
+        Assert.Equal(0, await Field(frame, "Text zum Kopieren").CountAsync());
+
+        // Auch solange noch „Kopiert“ dasteht.
+        await Field(frame, number).FillAsync("1");
+        await frame.EvaluateAsync("""
+            () => {
+                const button = document.querySelector('.kit-copy button');
+                button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+                window.was = button.textContent;
+                button.click();
+            }
+            """);
+        await frame.WaitForFunctionAsync("() => copied === document.querySelector('.erzeugt').textContent");
+        Assert.Equal("Kopiert", await frame.EvaluateAsync<string>("was"));
+        await Button(frame, "Kopiert").WaitForAsync();
+        Assert.Equal(number == "Länge" ? 8 : 4, number == "Länge" ? (await ShownAsync(frame)).Length : (await ShownAsync(frame)).Split('-').Length);
+    }
+
+    /// <summary>Etwa, während der Browser noch nach der Erlaubnis fragt.</summary>
+    [Theory, InBoth]
+    public async Task Refusal_for_an_old_password_does_not_bring_it_back(string browser)
+    {
+        var frame = await OpenGeneratorsAsync(browser, PasswordPath);
+        await frame.EvaluateAsync("() => { navigator.clipboard.write = () => new Promise((_, no) => window.refuse = () => no(new Error('nein'))); }");
+        await frame.Page.EvaluateAsync("() => { navigator.clipboard.writeText = () => Promise.reject(new Error('nein')); }");
+        await Button(frame, "Kopieren").ClickAsync();
+        await frame.WaitForFunctionAsync("() => window.refuse");
+        var old = await ShownAsync(frame);
+
+        await Button(frame, "Neu").ClickAsync();
+        await frame.EvaluateAsync("refuse()");
+        await Task.Delay(500, Ct);
+
+        Assert.Equal(0, await Field(frame, "Text zum Kopieren").CountAsync());
+        Assert.DoesNotContain(old, await ShownAsync(frame));
+        await AllowCopyingAsync(frame);
+        await Button(frame, "Kopieren").ClickAsync();
+        await Button(frame, "Kopiert").WaitForAsync();
+        Assert.Equal(await ShownAsync(frame), await frame.EvaluateAsync<string>("copied"));
+    }
+
+    private static Task AllowCopyingAsync(IFrame frame) => frame.EvaluateAsync("""
+        () => { navigator.clipboard.write = async ([item]) => { window.copied = await (await item.getType('text/plain')).text(); }; }
+        """);
+
+    [Theory, InBoth]
+    public async Task Numbers_start_again_after_leaving(string browser)
+    {
+        var frame = await OpenGeneratorsAsync(browser, PasswordPath);
+        await EnterAsync(frame, "Länge", "30");
+        await ChoosePassphraseAsync(frame);
+        await EnterAsync(frame, "Wörter", "9");
+        Assert.Equal(9, (await ShownAsync(frame)).Split('-').Length);
+
+        await Button(frame, "QR-Code").ClickAsync();
+        await frame.Locator("#qr").WaitForAsync();
+        await Button(frame, "Passwort").ClickAsync();
+        await frame.Locator("#passwort").WaitForAsync();
+
+        Assert.Equal(("20", 20), (await Field(frame, "Länge").InputValueAsync(), (await ShownAsync(frame)).Length));
+        await ChoosePassphraseAsync(frame);
+        Assert.Equal(("6", 6), (await Field(frame, "Wörter").InputValueAsync(), (await ShownAsync(frame)).Split('-').Length));
+    }
+
+    [Theory, InBoth]
+    public async Task Passphrase_that_comes_too_late_is_dropped(string browser)
+    {
+        var frame = await OpenGeneratorsAsync(browser, PasswordPath);
+        var gate = new TaskCompletionSource();
+        await Context.RouteAsync("**/de-7776-v1.txt", async route =>
+        {
+            await gate.Task;
+            await route.ContinueAsync();
+        });
+        var asked = frame.Page.WaitForRequestAsync("**/de-7776-v1.txt");
+        await Field(frame, "Passphrase").CheckAsync();
+        await asked;
+        await Field(frame, "Passwort").CheckAsync();
+        var password = await ShownAsync(frame);
+
+        var answered = frame.Page.WaitForResponseAsync("**/de-7776-v1.txt");
+        gate.SetResult();
+        await (await answered).FinishedAsync();
+        await Task.Delay(500, Ct);
+
+        Assert.Equal(20, password.Length);
+        Assert.Equal(password, await ShownAsync(frame));
+    }
+
     /// <summary>
     /// Nicht an den Server, nicht in die Adresse, nicht in den Entwurf oder die Einstellungen, und nach dem Verlassen ist es weg. Das
     /// Modul läuft dafür nicht einmal.

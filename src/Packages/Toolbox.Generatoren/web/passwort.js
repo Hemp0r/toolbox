@@ -32,6 +32,7 @@ function numberIn(field, [min, max], changed) {
         value = next;
         if (different)
             changed();
+        return different;
     };
     field.addEventListener('input', () => {
         const now = typed();
@@ -41,10 +42,11 @@ function numberIn(field, [min, max], changed) {
     field.addEventListener('change', settle);
     return { get value() { return value; }, settle, reset: () => value = Number(field.defaultValue) };
 
+    /** Liefert, ob sich die Zahl dabei geändert hat. */
     function settle() {
         const next = Math.trunc(Math.min(max, Math.max(min, typed() ?? value)));
         field.value = next;
-        set(next);
+        return set(next);
     }
 }
 
@@ -56,6 +58,8 @@ export function createPasswordPage(form) {
     const length = numberIn(fields.namedItem('length'), LIMITS.length, renew);
     const count = numberIn(fields.words, LIMITS.words, renew);
     let secret = '';
+    // Ob der Knopf schon ein Passwort hergegeben hat. Danach gehört er zu diesem: Er zeigt „Kopiert“ oder den Text zum Kopieren.
+    let given;
     let copy = newCopyButton();
     // Das wievielte es ist: Das erste Mal wartet eine Passphrase auf die Wörter.
     let number = 0;
@@ -67,9 +71,16 @@ export function createPasswordPage(form) {
         if (event.target.closest('button') && document.activeElement?.type === 'number')
             event.preventDefault();
     });
-    buttons.addEventListener('click', () => {
-        if (document.activeElement?.type === 'number')
-            (document.activeElement === fields.words ? count : length).settle();
+    buttons.addEventListener('click', event => {
+        if (document.activeElement?.type !== 'number')
+            return;
+        const old = given && copy.contains(event.target);
+        if (!(document.activeElement === fields.words ? count : length).settle() || !old)
+            return;
+        // Der angeklickte Knopf kopierte noch das alte Passwort. Der Klick gilt dem, was jetzt dasteht.
+        event.stopPropagation();
+        replaceCopyButton();
+        copy.querySelector('button').click();
     }, true);
     find('#neu').addEventListener('click', renew);
     form.addEventListener('change', ({ target }) => {
@@ -88,7 +99,17 @@ export function createPasswordPage(form) {
     };
 
     function newCopyButton() {
-        return copyButton(() => secret, { label: t('Copy') });
+        given = false;
+        return copyButton(() => {
+            given = true;
+            return secret;
+        }, { label: t('Copy') });
+    }
+
+    function replaceCopyButton() {
+        const next = newCopyButton();
+        copy.replaceWith(next);
+        copy = next;
     }
 
     async function renew() {
@@ -130,13 +151,9 @@ export function createPasswordPage(form) {
         strength.textContent = made ? `${t('{0} bits.', made.bits)} ${ratingOf(made.bits)}` : '';
         place.hidden = strength.hidden = !made;
         problem.replaceChildren(...error ? [message(error, { error: true })] : []);
-        // „Kopiert“ und ein zum Kopieren gezeigtes Passwort gehören zum alten. Ist nichts davon zu sehen, bleibt der Knopf: Vielleicht wird
-        // er gerade angeklickt.
-        if (copy.textContent !== t('Copy')) {
-            const next = newCopyButton();
-            copy.replaceWith(next);
-            copy = next;
-        }
+        // Ein unbenutzter Knopf bleibt: Vielleicht wird er gerade angeklickt.
+        if (given)
+            replaceCopyButton();
         copy.hidden = !made;
     }
 }

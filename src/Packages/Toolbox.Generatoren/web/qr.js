@@ -113,6 +113,8 @@ export function createQrPage(form) {
         } while (mine !== current);
         if (!code)
             return;
+        // Die Meldung vom letzten Versuch gilt nicht mehr. Scheitert auch dieser, liest ein Vorleser sie so noch einmal.
+        explain(null);
         try {
             await save(...fileOf(code));
         } catch {
@@ -122,7 +124,8 @@ export function createQrPage(form) {
     }
 
     function show({ code = null, text = '', lacking = null, error = null, again = false }) {
-        const focused = problem.contains(document.activeElement);
+        // Dieser Knopf mit dem Fokus verschwindet gleich; sonst finge die Tastatur wieder ganz oben an.
+        const lost = problem.contains(document.activeElement) || !code && buttons.contains(document.activeElement);
         result.classList.remove('veraltet');
         result.hidden = buttons.hidden = !code;
         if (code)
@@ -133,9 +136,8 @@ export function createQrPage(form) {
         missing.hidden = !lacking;
         missing.textContent = lacking || '';
         explain(error, again);
-        // Der Knopf mit dem Fokus ist weg; sonst finge die Tastatur wieder ganz oben an.
-        if (focused)
-            (problem.querySelector('button') ?? find('#png')).focus();
+        if (lost)
+            (problem.querySelector('button') ?? find(code ? '#png' : '.felder:not([hidden]) :is(input, textarea)')).focus();
     }
 
     function explain(error, again = false) {
