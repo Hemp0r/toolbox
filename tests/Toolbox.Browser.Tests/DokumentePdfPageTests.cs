@@ -251,6 +251,22 @@ public sealed class DokumentePdfPageTests(Browsers browsers) : DokumenteTest(bro
         }
     }
 
+    /// <summary>Dateisysteme nehmen höchstens 255 Zeichen. Die Endung muss dabei erhalten bleiben, und kein Zeichen darf halb übrig bleiben.</summary>
+    [Theory, InBoth]
+    public async Task Long_name_is_cut_before_the_ending(string browser)
+    {
+        const string ending = "-gedreht.pdf";
+        Answer();
+        var frame = await OpenDocumentsAsync(browser);
+        await AddAsync(frame, new string('a', 199 - ending.Length) + "😀" + new string('b', 30) + ".pdf");
+        await ChooseAsync(frame, "Drehen");
+        await StartAsync(frame);
+
+        var (name, _) = await DownloadAsync(frame, () => Button(frame, "Herunterladen").ClickAsync());
+
+        Assert.Equal(new string('a', 199 - ending.Length) + ending, name);
+    }
+
     [Theory, InBoth]
     public async Task Bad_range_is_never_sent(string browser)
     {
@@ -410,7 +426,7 @@ public sealed class DokumentePdfPageTests(Browsers browsers) : DokumenteTest(bro
     }
 
     [Theory, InBoth]
-    public async Task Nothing_can_be_added_while_it_runs(string browser)
+    public async Task Nothing_can_be_added_or_moved_while_it_runs(string browser)
     {
         var gate = new TaskCompletionSource();
         Answer(gate: gate.Task);
@@ -422,6 +438,7 @@ public sealed class DokumentePdfPageTests(Browsers browsers) : DokumenteTest(bro
 
         await AlertsAsync(frame, "Solange es läuft, kommt nichts dazu.");
         Assert.Equal(["a.pdf", "b.pdf"], await NamesAsync(frame));
+        Assert.Equal(0, await frame.Locator("#pdf li[draggable=true]").CountAsync());
         gate.SetResult();
         await Button(frame, "Herunterladen").WaitForAsync();
         Assert.Equal(0, await Alert(frame).CountAsync());
@@ -579,6 +596,29 @@ public sealed class DokumentePdfPageTests(Browsers browsers) : DokumenteTest(bro
         await frame.GetByRole(AriaRole.Heading, new() { Name = "PDF" }).WaitForAsync();
 
         Assert.Equal(["a.pdf"], await NamesAsync(frame));
+    }
+
+    /// <summary>Der Kern rechnet nur eine Aufgabe zugleich. Schickte die Seite zwei, stünde sie sich selbst im Weg.</summary>
+    [Theory, InBoth]
+    public async Task Both_tools_never_send_at_the_same_time(string browser)
+    {
+        var gate = new TaskCompletionSource();
+        Answer(gate: gate.Task);
+        var frame = await OpenDocumentsAsync(browser);
+        await AddAsync(frame, "a.pdf", "b.pdf");
+        await Button(frame, "Start").ClickAsync();
+        await EventuallyAsync(() => !Sent.IsEmpty, "Die erste Aufgabe wurde nie geschickt.");
+        await Button(frame, "Metadaten").ClickAsync();
+
+        await frame.Locator("#metadaten input[type=file]").SetInputFilesAsync(Pdf("c.pdf", [1, 2, 3]));
+
+        await frame.Locator("#metadaten").GetByText("Wartet, eine andere Aufgabe läuft gerade").WaitForAsync();
+        Assert.StartsWith("pdf/merge", Assert.Single(Sent).Url, StringComparison.Ordinal);
+        Answer(body: """{"type":"pdf","values":[],"remaining":[]}"""u8.ToArray(), type: "application/json");
+        gate.SetResult();
+        await frame.Locator("#leer").WaitForAsync();
+        Assert.Equal("metadata", Sent.Last().Url);
+        Assert.Equal(0, await frame.GetByText("Wartet, eine andere Aufgabe läuft gerade").CountAsync());
     }
 
     [Theory, InBoth]
