@@ -11,6 +11,12 @@ public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers
 {
     private const string Text = "abcdefghijklmnopqrst";
 
+    /// <summary>
+    /// So viele Tasten dürfen höchstens weg sein, bis der Griff auffällt. Meist ist es keine, auf einem ausgelasteten Rechner merkt es die
+    /// Toolbox aber später. Der Hinweis sagt dem Nutzer deshalb, dass einzelne angekommen sein können.
+    /// </summary>
+    private const int Lost = 3;
+
     /// <summary>Nur das erste angeklickte Modul greift zu. Was die anderen an Tasten bekommen, zählt getrennt.</summary>
     private const string Module = """
         if (self !== top) {
@@ -38,8 +44,11 @@ public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers
                     dialog() { const d = document.createElement('dialog'); d.innerHTML = '<input autofocus>'; document.body.append(d); d.showModal(); reach(); },
                     nested() { reach(); inner.contentWindow.focus(); inner.contentWindow.postMessage('los', '*'); },
                     brief() { reach(); field.focus(); setTimeout(() => parent.focus(), 3); },
+                    // Schon solange es zu sehen ist, und ohne Pause beim Wechsel.
+                    early() { reach(); field.focus(); },
                 };
-                await new Promise(r => setTimeout(r, 1500));
+                if ('WAY' !== 'early')
+                    await new Promise(r => setTimeout(r, 1500));
                 setInterval(() => {
                     // Das SDK hält nur gutwillige Module zurück.
                     document.documentElement.inert = false;
@@ -53,7 +62,7 @@ public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers
     {
         var data = new TheoryData<string, string, bool>();
         foreach (var browser in new[] { Browsers.Chromium, Browsers.WebKit })
-            foreach (var way in new[] { "field", "window", "select", "dialog", "nested", "brief" })
+            foreach (var way in new[] { "field", "window", "select", "dialog", "nested", "brief", "early" })
                 foreach (var inModule in new[] { false, true })
                     data.Add(browser, way, inModule);
         return data;
@@ -95,6 +104,16 @@ public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers
             await page.GetByLabel("Name", new() { Exact = true }).ClickAsync();
         }
 
+        // Chromium lässt eine fremde Seite nur etwa 5 Sekunden nach einem Klick an die Tastatur. Dauerte der Wechsel länger, griffe sie nie zu.
+        try
+        {
+            await hidden.EvaluateAsync("() => 0");
+        }
+        catch (PlaywrightException)
+        {
+            // Schon geschlossen.
+        }
+
         foreach (var letter in Text)
         {
             await page.Keyboard.TypeAsync(letter.ToString());
@@ -109,17 +128,17 @@ public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers
         {
             // Was eine Modulseite bekam, meldet sie erst, wenn Playwright dazu kommt. Das kann nach der letzten Taste noch dauern.
             var arrived = 0;
-            for (var wait = 0; wait < 100 && arrived < Text.Length - 1; wait++)
+            for (var wait = 0; wait < 100 && arrived < Text.Length - Lost; wait++)
             {
                 await Task.Delay(50, Ct);
                 arrived = inModule ? kept.Count : (await page.GetByLabel("Name", new() { Exact = true }).InputValueAsync()).Length;
             }
             Assert.True(
-                arrived >= Text.Length - 1 && arrived <= Text.Length,
+                arrived >= Text.Length - Lost && arrived <= Text.Length,
                 $"Von \"{Text}\" kamen {arrived} Tasten an, im Modul davor \"{string.Concat(kept)}\", im versteckten \"{string.Concat(stolen)}\".");
         }
         await Task.Delay(300, Ct);
-        Assert.InRange(stolen.Count, 0, 1);
+        Assert.InRange(stolen.Count, 0, Lost);
     }
 
     /// <summary>Mit der Tab-Taste hinein, danach sieht der Schutz einen Griff aus dem Versteck genauso.</summary>

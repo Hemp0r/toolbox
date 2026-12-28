@@ -700,10 +700,11 @@ export function attach(iframe, blazor, page) {
             iframe.remove();
             close();
             blazor.invokeMethodAsync('Grabbed');
-            // In WebKit läuft das Skript der Seite noch bis zu seinem Ende und nähme sie sich dabei wieder.
-            setTimeout(giveKeyboardBack);
+            giveKeyboardBack();
         }
-        giveKeyboardBack();
+        // Während "blur" bewirkt "window.focus" nichts. Danach nennte "activeElement" das Feld des Nutzers, die Tasten bekäme aber weiter die
+        // unsichtbare Seite, und "guard" sähe es nie. In WebKit läuft außerdem ihr Skript noch bis zu seinem Ende und nähme sie sich wieder.
+        setTimeout(giveKeyboardBack);
     }
 
     function close() {
