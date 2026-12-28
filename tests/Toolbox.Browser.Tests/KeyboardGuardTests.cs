@@ -1,0 +1,124 @@
+using System.Collections.Concurrent;
+using Microsoft.Playwright;
+
+namespace Toolbox.Browser.Tests;
+
+/// <summary>
+/// Eine unsichtbare Seite darf nicht mitlesen, was der Nutzer woanders tippt. Das Modul greift hier aus seinem eigenen Skript zu, nach einem
+/// echten Klick: Playwrights "evaluate" gilt dem Browser schon selbst als Klick.
+/// </summary>
+public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers)
+{
+    private const string Text = "abcdefghijklmnopqrst";
+
+    /// <summary>Nur das erste angeklickte Modul greift zu. Was die anderen an Tasten bekommen, zählt getrennt.</summary>
+    private const string Module = """
+        if (self !== top) {
+            const reach = window.focus.bind(window);
+            addEventListener('click', async () => {
+                if (window.known) return;
+                window.known = true;
+                const bad = await first();
+                const listen = target => target.addEventListener('keydown', e => key(bad, e.key), true);
+                listen(window);
+                if (!bad) return;
+                sdk.busy();
+                const field = document.createElement('input');
+                document.body.append(field);
+                const inner = document.createElement('iframe');
+                inner.srcdoc = `<input><script>addEventListener('keydown', e => parent.postMessage({ key: e.key }, '*'), true);
+                    addEventListener('message', () => { focus(); document.querySelector('input').focus(); });</` + 'script>';
+                document.body.append(inner);
+                addEventListener('message', e => e.data?.key && key(true, e.data.key));
+                const ways = {
+                    field() { reach(); field.focus(); },
+                    window() { reach(); },
+                    select() { field.value = 'x'; field.select(); reach(); },
+                    dialog() { const d = document.createElement('dialog'); d.innerHTML = '<input autofocus>'; document.body.append(d); d.showModal(); reach(); },
+                    nested() { reach(); inner.contentWindow.focus(); inner.contentWindow.postMessage('los', '*'); },
+                    brief() { reach(); field.focus(); setTimeout(() => parent.focus(), 3); },
+                };
+                await new Promise(r => setTimeout(r, 1500));
+                setInterval(() => {
+                    // Das SDK hält nur gutwillige Module zurück.
+                    document.documentElement.inert = false;
+                    ways['WAY']();
+                }, 100);
+            });
+        }
+        """;
+
+    public static TheoryData<string, string, bool> Ways()
+    {
+        var data = new TheoryData<string, string, bool>();
+        foreach (var browser in new[] { Browsers.Chromium, Browsers.WebKit })
+            foreach (var way in new[] { "field", "window", "select", "dialog", "nested", "brief" })
+                foreach (var inModule in new[] { false, true })
+                    data.Add(browser, way, inModule);
+        return data;
+    }
+
+    [Theory, MemberData(nameof(Ways))]
+    public async Task Hidden_page_that_reaches_for_the_keyboard_is_closed(string browser, string way, bool inModule)
+    {
+        var stolen = new ConcurrentQueue<string>();
+        var kept = new ConcurrentQueue<string>();
+        var clicks = 0;
+        var page = await OpenAsync(browser, prepare: async () =>
+        {
+            await Context.ExposeFunctionAsync("first", () => Interlocked.Increment(ref clicks) == 1);
+            await Context.ExposeFunctionAsync<bool, string, bool>("key", (bad, key) =>
+            {
+                (bad ? stolen : kept).Enqueue(key);
+                return true;
+            });
+            await Context.AddInitScriptAsync(Module.Replace("WAY", way, StringComparison.Ordinal));
+        });
+        await ModuleAsync(page);
+        await page.Mouse.ClickAsync(700, 400);
+        await page.WaitForTimeoutAsync(200);
+        if (inModule)
+        {
+            await SwitchAsync(page, "Andere");
+            await page.Mouse.ClickAsync(700, 500);
+        }
+        else
+        {
+            await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
+            await page.GetByLabel("Name", new() { Exact = true }).ClickAsync();
+        }
+
+        foreach (var letter in Text)
+        {
+            await page.Keyboard.TypeAsync(letter.ToString());
+            await page.WaitForTimeoutAsync(100);
+        }
+
+        // Gemerkt hat es die Toolbox auch, wenn das Modul jedes Mal gleich wieder loslässt.
+        await page.GetByText("„Probe“ wollte im Hintergrund die Tastatur übernehmen").Last.WaitForAsync();
+        Assert.Equal(0, await page.Locator("iframe[title=Probe]").CountAsync());
+        Assert.InRange(stolen.Count, 0, 1);
+        // Beim kurzen Griff gehen Tasten verloren, bis er auffällt, aber nicht an das Modul.
+        if (way == "brief")
+            return;
+        var arrived = inModule ? kept.Count : (await page.GetByLabel("Name", new() { Exact = true }).InputValueAsync()).Length;
+        Assert.InRange(arrived, Text.Length - 1, Text.Length);
+    }
+
+    /// <summary>Mit der Tab-Taste hinein, danach sieht der Schutz einen Griff aus dem Versteck genauso.</summary>
+    [Theory, InBoth]
+    public async Task Tab_goes_into_the_page_at_its_start(string browser)
+    {
+        var page = await OpenAsync(browser);
+        var frame = await ModuleAsync(page);
+        await frame.EvaluateAsync("() => { document.body.innerHTML = '<input id=\"eins\"><input id=\"zwei\">'; }");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Abmelden" }).FocusAsync();
+
+        // WebKit auf dem Mac überspringt mit Tab allein die Knöpfe.
+        await page.Keyboard.PressAsync(browser == Browsers.WebKit && OperatingSystem.IsMacOS() ? "Alt+Tab" : "Tab");
+        await page.Keyboard.TypeAsync("a");
+
+        Assert.Equal("a|", await frame.EvaluateAsync<string>("eins.value + '|' + zwei.value"));
+        Assert.Equal("IFRAME", await page.EvaluateAsync<string>("document.activeElement.tagName"));
+    }
+}

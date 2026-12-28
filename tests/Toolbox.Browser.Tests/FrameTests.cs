@@ -81,6 +81,33 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
         await ModuleAsync(page);
     }
 
+    /// <summary>Knapp daneben losgelassen, öffnete der Browser die Datei, manche im selben Tab. Was in der Seite lief, wäre dann weg.</summary>
+    [Theory, InBoth]
+    public async Task File_dropped_beside_the_frame_does_nothing(string browser)
+    {
+        const string stopped = """
+            async kind => {
+                const data = new DataTransfer();
+                if (kind === 'Datei') data.items.add(new File(['x'], 'a.txt')); else data.setData('text/plain', 'x');
+                return ['dragover', 'drop'].map(type => {
+                    const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data });
+                    document.querySelector('.leiste').dispatchEvent(event);
+                    return event.defaultPrevented;
+                }).join();
+            }
+            """;
+        var page = await OpenAsync(browser);
+        await ModuleAsync(page);
+
+        Assert.Equal("true,true", await page.EvaluateAsync<string>(stopped, "Datei"));
+        Assert.Equal("false,false", await page.EvaluateAsync<string>(stopped, "Text"));
+
+        // Die übrigen Seiten kümmern sich selbst darum.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
+        await page.WaitForFunctionAsync("() => !document.querySelector('iframe')");
+        Assert.Equal("false,false", await page.EvaluateAsync<string>(stopped, "Datei"));
+    }
+
     [Theory, InBoth]
     public async Task Frame_fills_the_window(string browser)
     {

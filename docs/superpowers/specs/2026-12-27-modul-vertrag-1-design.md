@@ -232,8 +232,15 @@ Alles kommt zu `_toolbox/v1/sdk.js` dazu, `PROTOCOL` bleibt 1.
 - Wechselt der Nutzer innerhalb der Toolbox auf eine andere Seite, bleibt eine beschäftigte Seite samt ihren Anfragen unsichtbar offen. Kommt er zurück, sieht er dieselbe Seite, ohne
   neu zu laden, und sie bekommt `navigate` mit der aktuellen Unterseite.
 - Sobald sie nicht mehr beschäftigt ist, wird eine unsichtbare Seite geschlossen. Nicht beschäftigte schließen sofort, wie bisher.
-- Unsichtbar darf sie `navigate`, `openLink` und `copy` nicht: Fehler 409. `announce` und Aktionen haben dann keine Wirkung. `save` und `download` gehen.
-- Abmelden, Benutzerwechsel und ein abgeschaltetes Modul schließen sie sofort.
+- Unsichtbar darf sie `navigate`, `openLink`, `copy` und `download` nicht: Fehler 409. `announce` und Aktionen haben dann keine Wirkung. `save` geht.
+- Unsichtbar bekommt sie keine Tastatur. `hidden` und `inert` am Rahmen verhindern das nicht: Eine Seite, in die der Nutzer einmal geklickt hat, kann sich den Fokus holen und mitlesen,
+  was er woanders tippt. Der Rahmen sieht deshalb alle 10 ms nach. Greift eine zu, schließt er sie, gibt die Tastatur zurück und meldet es sichtbar. Ganz ausschließen lässt es sich im
+  Browser nicht: Eine Taste genau zwischen Griff und Nachsehen kann noch ankommen.
+- Lädt sie sich neu oder wechselt das Dokument, ist sie nicht mehr beschäftigt.
+- Abmelden schließt sie sofort. Benutzerwechsel in einem anderen Tab und ein abgeschaltetes Modul schließen sie, sobald die Toolbox es erfährt, spätestens wenn der Tab wieder zu
+  sehen ist. Anfragen für den falschen Nutzer lehnt der Kern schon vorher ab, mit 409.
+- Höchstens drei Seiten arbeiten unsichtbar. Bei der vierten schließt die, die am längsten unsichtbar ist, mit einer sichtbaren Meldung, die stehen bleibt. Die Seite, zu der der
+  Nutzer gerade zurückkommt, zählt nicht mit.
 - Solange eine Seite beschäftigt ist, fragt der Browser vor dem Schließen des Tabs nach.
 
 ### Baukasten
@@ -297,6 +304,20 @@ der Entwurf geändert und nicht umgangen.
 | Ein Download aus dem Rahmen klappt in Chromium und WebKit trotz der Kopfzeile `Content-Security-Policy: sandbox`, die der Kern Antworten von Modulen gibt | bei Antworten mit `Content-Disposition: attachment` zusätzlich `allow-downloads` |
 | Ein versteckter iframe lädt in Chromium und WebKit weiter hoch und runter | aus dem Bild schieben statt `display: none` |
 | Paket `bilder` für beide Architekturen bleibt unter 200 MB | `arch` je Paket, dann muss `katalog.py` zwei Pakete bauen |
+
+**Ergebnis der Versuche zu Seiten (Paket E, 27.12.2026, Chromium und WebKit von Playwright, HTTPS, über den ganzen Kern):**
+
+- **Download: hält.** Die CSP `sandbox` an der Antwort stört nicht, `allow-downloads` ist nicht nötig. 1 GB mit `Content-Length` kommt ganz an, in Chromium in 11 s, in
+  WebKit in 36 s, der Download beginnt nach höchstens 0,2 s. Nennt die Antwort mit `attachment` einen Namen, geht er dem aus dem Aufruf vor.
+- **Neu gefunden:** Leitet das Modul einen Download zu einer fremden Adresse um, verlässt der ganze Tab die Toolbox, in beiden Browsern. Deshalb steckt der Link in einem eigenen,
+  versteckten iframe der Toolbox. Dort sperrt die vorhandene CSP `frame-src 'self'` das Ziel, bevor es angefragt wird. Das allein genügt nicht: WebKit beendet dabei manchmal
+  seinen Netzwerkprozess und reißt Uploads in anderen Tabs mit. Deshalb reicht der Kern Umleitungen eines Moduls bei einer Browser-Sitzung gar nicht erst weiter (502), der iframe
+  bleibt als zweite Sicherung.
+- **Antwortet das Modul mit einem Fehler,** meldet Chromium einen gescheiterten Download. WebKit speichert die Fehlermeldung als Datei.
+- **Versteckter iframe: hält.** Fünf Minuten mit `display: none`, Teile zu 1 MB nacheinander: Chromium 6595 Teile, längste Lücke 0,5 s, WebKit 7058 Teile, längste Lücke 0,8 s, kein
+  Fehler. Uhren laufen weiter wie sichtbar (10 je Sekunde), nur `requestAnimationFrame` steht in Chromium still.
+- **Tab im Hintergrund, Chromium: hält.** 300 s lang 38 MB/s, längste Lücke 1,3 s; in den 120 s danach 3,8 MB/s, längste Lücke 6,2 s. Kein Fehler. Ob das Drosselung oder die Last auf dem Rechner war, ist offen. `setInterval` feuert dort aber nur noch einmal je Sekunde und später einmal je Minute. Ein Upload darf
+  seinen Takt also nicht aus Uhren nehmen. In WebKit nicht geprüft, Playwright kennt dort keine Tabs im Hintergrund.
 
 ## Fertig, wenn
 

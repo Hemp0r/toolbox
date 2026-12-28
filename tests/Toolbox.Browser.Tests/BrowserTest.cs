@@ -128,7 +128,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     /// </summary>
     protected static async Task<IFrame> ModuleAsync(IPage page)
     {
-        var iframe = await page.WaitForSelectorAsync("iframe[title]");
+        var iframe = await page.WaitForSelectorAsync(".modul:not([hidden]) > iframe[title]");
         var frame = (await iframe!.ContentFrameAsync())!;
         await frame.WaitForFunctionAsync("() => window.sdk && window.loaded?.then(() => true)");
         return frame;

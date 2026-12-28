@@ -188,6 +188,25 @@ public sealed class MainLayoutTests : WebTest
         Assert.Empty(images.Items);
     }
 
+    /// <summary>Ein Modul, das im Hintergrund weiterarbeitet, bekommt 401, noch bevor das Abmelden fertig ist.</summary>
+    [Fact]
+    public async Task Signing_out_does_not_lead_back_to_the_login()
+    {
+        var answer = new TaskCompletionSource();
+        Api.Delay = line => line.Contains("logout", StringComparison.Ordinal) ? answer.Task : Task.CompletedTask;
+        var session = Services.GetRequiredService<Session>();
+        var layout = RenderLoaded();
+        var before = Address;
+
+        Button(layout, "Abmelden").Click();
+        Assert.Equal("Abgemeldet", await session.SignInAgainAsync());
+        answer.SetResult();
+        layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
+
+        Assert.Equal("Abgemeldet", await session.SignInAgainAsync());
+        Assert.Equal(before, Address);
+    }
+
     [Fact]
     public async Task One_failing_state_does_not_keep_the_others()
     {
@@ -427,5 +446,33 @@ public sealed class MainLayoutTests : WebTest
         // Vorleser melden nur Änderungen, deshalb muss auch dieselbe Meldung ein neues Element sein.
         layout.WaitForAssertion(() => Assert.True(layout.RenderCount > renders));
         Assert.Equal("Kopiert", layout.Find("[role=status]").TextContent);
+    }
+
+    /// <summary>Ein Upload bricht ab: Das darf nicht nur ein Vorleser sagen.</summary>
+    [Fact]
+    public void Closed_module_is_visible_until_dismissed()
+    {
+        var channel = JSInterop.SetupModule("./frame.js").SetupModule("attach", _ => true);
+        channel.SetupVoid("close").SetVoidResult();
+        var frames = Services.GetRequiredService<OpenFrames>();
+        var layout = RenderLoaded();
+        Assert.Empty(layout.FindAll("main .hinweis"));
+        foreach (var name in new[] { "A", "B" })
+            layout.InvokeAsync(() => frames.Show(name, new(name, "1.0.0", "/m-files/x/index.html", Api.User.Id, "anna", []), ""));
+        // Ohne Arbeit ging "A" beim Wechsel still zu.
+        Assert.Empty(layout.FindAll("main .hinweis"));
+
+        layout.InvokeAsync(() => frames.CloseForGrabbing("B"));
+
+        layout.WaitForAssertion(() => Assert.StartsWith("„B“ wollte im Hintergrund", layout.Find("main .hinweis span").TextContent));
+        Assert.Equal(layout.Find("main .hinweis span").TextContent, layout.Find("[role=status]").TextContent);
+        Assert.Contains("Inhalt der Seite", layout.Markup);
+        // Vorgelesen wird es schon oben.
+        Assert.Null(layout.Find("main .hinweis").GetAttribute("role"));
+
+        Button(layout, "Schließen").Click();
+
+        layout.WaitForAssertion(() => Assert.Empty(layout.FindAll("main .hinweis")));
+        JSInterop.VerifyFocusAsyncInvoke();
     }
 }
