@@ -210,6 +210,29 @@ public sealed class DateienUploadTests(Browsers browsers) : DateienTest(browsers
         Assert.Equal([Complete(file)], await StoredAsync());
     }
 
+    /// <summary>Die Zeile mit dem zuletzt benutzten Knopf verschwindet, während der Nutzer schon in der Leiste ist.</summary>
+    [Theory, InBoth]
+    public async Task Finished_upload_leaves_the_keyboard_where_the_user_is(string browser)
+    {
+        var frame = await OpenFilesAsync(browser);
+        var gate = new TaskCompletionSource();
+        Intercept = async (http, next) =>
+        {
+            if (IsPart(http))
+                await gate.Task;
+            await next();
+        };
+        await ChooseAsync(frame, OwnFile("a.bin", 5));
+        await Button(Uploads(frame), "Abbrechen").FocusAsync();
+        await frame.Page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).FocusAsync();
+
+        gate.SetResult();
+        await ShowsAsync(frame, "dateien", "a.bin: 5 Byte, gerade eben, noch 7 Tage");
+        await ShowsAsync(frame, "uploads");
+
+        Assert.Equal("Tokens", await frame.Page.EvaluateAsync<string>("() => document.activeElement.textContent.trim()"));
+    }
+
     [Theory, InBoth]
     public async Task Upload_continues_after_the_module_was_switched_off(string browser)
     {
