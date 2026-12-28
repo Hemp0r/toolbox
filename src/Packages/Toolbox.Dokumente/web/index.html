@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Documents</title>
+    <link rel="stylesheet" href="kit/kit.css">
+    <link rel="stylesheet" href="stil.css">
+    <script type="module" src="seite.js"></script>
+</head>
+<body hidden>
+    <section id="pdf" hidden>
+        <div class="neu">
+            <h1>PDF</h1>
+            <div class="ablage"></div>
+            <fieldset class="kit-choice">
+                <legend data-t>What should happen?</legend>
+                <label><input type="radio" name="task" value="merge" autocomplete="off" checked><span data-t>Merge</span></label>
+                <label><input type="radio" name="task" value="split" autocomplete="off"><span data-t>Split</span></label>
+                <label><input type="radio" name="task" value="rotate" autocomplete="off"><span data-t>Rotate</span></label>
+                <label><input type="radio" name="task" value="compress" autocomplete="off"><span data-t>Compress</span></label>
+            </fieldset>
+            <fieldset class="kit-choice" data-task="split" hidden>
+                <legend data-t>Which pages?</legend>
+                <label><input type="radio" name="pages" value="all" autocomplete="off" checked><span data-t>Every page on its own</span></label>
+                <label><input type="radio" name="pages" value="some" autocomplete="off"><span data-t>Only certain pages</span></label>
+            </fieldset>
+            <fieldset class="kit-choice" data-task="rotate" hidden>
+                <legend data-t>Direction</legend>
+                <label><input type="radio" name="angle" value="90" autocomplete="off" checked><span data-t>To the right</span></label>
+                <label><input type="radio" name="angle" value="270" autocomplete="off"><span data-t>To the left</span></label>
+                <label><input type="radio" name="angle" value="180" autocomplete="off"><span data-t>By 180°</span></label>
+            </fieldset>
+            <label class="kit-field" hidden><span></span><input type="text" name="range" placeholder="1-3, 7" autocomplete="off" spellcheck="false"></label>
+            <span class="kit-note" data-task="split" hidden data-t>Form fields become fixed text.</span>
+            <span class="kit-note" data-task="compress" hidden data-t>Without visible loss. Scans hardly get smaller.</span>
+            <span class="kit-note" data-t>Any change makes a digital signature invalid.</span>
+            <div class="fehler"></div>
+            <div class="wartet"></div>
+            <div class="neu-fuss">
+                <span class="kit-note"></span>
+                <div class="kit-buttons">
+                    <button type="button" class="kit-button" id="abbrechen" hidden data-t>Cancel</button>
+                    <button type="button" class="kit-button" id="leeren" hidden data-t>Clear list</button>
+                    <button type="button" class="kit-button primary" id="start" data-t>Start</button>
+                </div>
+            </div>
+        </div>
+        <div class="ergebnis" role="group" aria-label="Result" hidden></div>
+        <div class="kasten" role="group" aria-label="Chosen PDFs" tabindex="-1" hidden><ul class="kit-list"></ul></div>
+    </section>
+    <section id="metadaten" hidden>
+        <div class="neu">
+            <h1 data-t>Metadata</h1>
+            <div class="ablage"></div>
+            <span class="kit-note" data-t>Toolbox does not check metadata of pictures inside the document. It does not store documents.</span>
+            <div class="fehler"></div>
+            <div class="wartet"></div>
+        </div>
+        <section class="dokument" aria-labelledby="dokument" hidden>
+            <div class="zeile">
+                <div class="kopf">
+                    <div class="kit-text"><h2 id="dokument"><bdi></bdi></h2><div class="kit-note" id="zustand"></div></div>
+                    <div class="kit-buttons">
+                        <button type="button" class="kit-button" id="aufhoeren" aria-describedby="dokument" hidden data-t>Cancel</button>
+                        <button type="button" class="kit-button primary" id="entfernen" aria-describedby="dokument" hidden data-t>Remove all</button>
+                    </div>
+                </div>
+                <p class="kit-note" id="folgen" hidden></p>
+                <p class="uebrig" hidden></p>
+            </div>
+            <div class="zeile ergebnis" role="group" aria-label="Result" hidden>
+                <strong></strong>
+                <div class="kit-note" data-t>The original on your device still contains the metadata.</div>
+            </div>
+            <p class="zeile" id="keine" hidden data-t>This document contains no metadata.</p>
+            <div class="zeile" id="felder" hidden></div>
+        </section>
+    </section>
+    <template id="hoch"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></svg></template>
+    <template id="runter"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></svg></template>
+</body>
+</html>
