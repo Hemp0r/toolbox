@@ -40,8 +40,6 @@ public sealed partial class WebsiteTests : IDisposable
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/teilen")]
-    [InlineData("/teilen/x")]
     [InlineData("/tokens")]
     [InlineData("/module")]
     [InlineData("/setup")]
@@ -73,8 +71,6 @@ public sealed partial class WebsiteTests : IDisposable
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/teilen")]
-    [InlineData("/teilen/x")]
     [InlineData("/tokens")]
     [InlineData("/module")]
     [InlineData("/setup")]
@@ -152,6 +148,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/bilder/x.js")]
     [InlineData("/bilder/a/b")]
     [InlineData("/connect/a")]
+    [InlineData("/tokens/a")]
+    [InlineData("/teilen")]
     [InlineData("/setup/a")]
     [InlineData("/_framework/gibtsnicht.js")]
     [InlineData("/_framework/..%2F..%2Fappsettings.json")]
@@ -166,7 +164,7 @@ public sealed partial class WebsiteTests : IDisposable
         Assert.True(response.Headers.CacheControl!.NoStore);
     }
 
-    /// <summary>Lesezeichen von vor dem Umzug. Jeder Umzug schaltet seine Weiterleitung ein, indem er seine Zeile in Areas.cs löscht.</summary>
+    /// <summary>Lesezeichen von vor dem Umzug.</summary>
     [Theory]
     [InlineData("bilder", "groesse")]
     [InlineData("dateien", null)]
@@ -177,15 +175,9 @@ public sealed partial class WebsiteTests : IDisposable
         var client = await _factory.CreateSessionClient("anna");
         foreach (var path in new[] { $"/{id}", $"/{id}?x=1&y=%C3%A4", tool is null ? $"/{id}/" : $"/{id}/{tool}?x=1" })
         {
-            Assert.Equal($"/m{path}", Website.MovedTo(path, []));
+            Assert.Equal($"/m{path}", Website.MovedTo(path));
 
             var response = await client.GetAsync(path, Ct);
-            if (Areas.All.Any(area => area.Path == id))
-            {
-                Assert.Null(Website.MovedTo(path));
-                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-                continue;
-            }
             Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
             Assert.Equal($"/m{path}", response.Headers.Location!.OriginalString);
             Assert.True(response.Headers.CacheControl!.NoStore);
@@ -207,7 +199,7 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("//bilder")]
     [InlineData("/bilder\n")]
     [InlineData("https://example.com/bilder")]
-    public void Other_addresses_stay(string path) => Assert.Null(Website.MovedTo(path, []));
+    public void Other_addresses_stay(string path) => Assert.Null(Website.MovedTo(path));
 
     [Fact]
     public async Task Files_do_not_renew_the_session()
@@ -284,8 +276,6 @@ public sealed partial class WebsiteTests : IDisposable
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/teilen")]
-    [InlineData("/teilen/x")]
     [InlineData("/tokens")]
     [InlineData("/module")]
     [InlineData("/setup")]
@@ -318,8 +308,6 @@ public sealed partial class WebsiteTests : IDisposable
     /// <summary>Cloudflare speichert .js und .css von sich aus; ein Cookie darin bekäme jeder.</summary>
     [Theory]
     [InlineData("/")]
-    [InlineData("/teilen")]
-    [InlineData("/teilen/x")]
     [InlineData("/tokens")]
     [InlineData("/module")]
     [InlineData("/setup")]

@@ -396,6 +396,8 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         page.Close += (_, _) => closed.SetResult();
         await frame.EvaluateAsync("() => { setTimeout(done, 0); }");
         await NoFrameAsync(page);
+        // Hört niemand auf das Ereignis, schließt WebKit hier gar nicht, auch keine leere Seite.
+        await page.EvaluateAsync("() => { window.addEventListener('beforeunload', () => { }); }");
         await page.CloseAsync(new() { RunBeforeUnload = true });
         await closed.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
     }

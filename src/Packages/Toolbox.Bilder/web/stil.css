@@ -1,0 +1,62 @@
+/* Was der Baukasten nicht hat. Farben kommen aus ihm, damit sie zur Toolbox passen. */
+h1, .kit-message, .neu > .kit-note { margin: 0; }
+::placeholder { color: var(--kit-muted); opacity: 1; }
+
+.neu { display: flex; flex-direction: column; gap: 12px; }
+.felder { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.fuss { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.fuss > .kit-note { flex: 1 1 260px; }
+.stand { flex: 1 1 260px; min-width: 0; color: var(--kit-muted); font-size: 14px; }
+.meldungen:empty, .arbeit:empty { display: none; }
+.arbeit { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.arbeit > .kit-progress { flex: 1 1 260px; }
+
+.kit-list { margin-top: 16px; }
+.kit-list:focus, .kasten:focus { outline: none; }
+strong { font-weight: 600; overflow-wrap: anywhere; }
+.kit-text > .error { color: var(--kit-danger); }
+
+/* Ein Bild und was darin steht. */
+.kasten { overflow: hidden; border: 1px solid var(--kit-line); border-radius: 10px; background: var(--kit-surface); }
+.kasten > :is(.kopf, .leer, details) { padding: 14px 16px; }
+.kasten > ul { margin: 0; padding: 0; list-style: none; }
+.kasten li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px; }
+.kasten :is(li, .leer, details) { border-top: 1px solid var(--kit-line); }
+.kasten > .leer { margin: 0; color: var(--kit-muted); }
+.fuss.leer { display: none; }
+/* Der Ort verrät am meisten, deshalb fällt er auf. */
+.ort { background: color-mix(in srgb, var(--kit-accent) 12%, var(--kit-surface)); }
+.ort .kit-copy > .kit-button:first-child { min-width: 104px; border-color: var(--kit-accent); color: var(--kit-accent); font-weight: 600; }
+
+summary { display: flex; align-items: center; min-height: 44px; margin: -10px 0; font-weight: 600; cursor: pointer; }
+summary::before { content: "▸"; width: 20px; }
+details[open] > summary::before { content: "▾"; }
+summary::-webkit-details-marker { display: none; }
+dl { margin: 12px 0 0; }
+dl > div + div { margin-top: 10px; }
+dt { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
+dd { margin: 0; overflow-wrap: anywhere; }
+
+/* So hoch, dass daneben oder darunter noch Platz zum Blättern bleibt: Auf dem Bild selbst zieht der Finger. */
+.bild { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
+canvas { display: block; max-width: 100%; max-height: 70vh; }
+/* Nichts wird abgeschnitten, sonst fehlten am Rand des Bildes die Griffe. */
+svg {
+    position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; cursor: crosshair;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+svg.gesperrt { pointer-events: none; opacity: .6; }
+
+/* Der Rand liegt ganz innen, sonst sähe etwas verdeckt aus, das es in der Datei nicht ist. Deshalb doppelt so breit. Die Farben sind fest,
+   denn sie müssen auf jedem Bild zu sehen sein. */
+rect { fill: #000000; fill-opacity: .7; stroke: #FFFFFF; stroke-width: 4px; vector-effect: non-scaling-stroke; clip-path: inset(0) fill-box; }
+.verpixeln rect { fill: #5B6B86; fill-opacity: .6; }
+rect[tabindex] { cursor: move; outline: none; }
+rect.gewaehlt { stroke-width: 6px; }
+rect:focus-visible { stroke: #FFD54A; stroke-width: 10px; }
+.griff, .griff-rand { fill: none; stroke: #FFFFFF; stroke-width: 12px; stroke-linecap: round; vector-effect: non-scaling-stroke; pointer-events: none; }
+.griff-rand { stroke: var(--kit-accent); stroke-width: 18px; }
+/* Solange gezogen wird. Mit "visibility" verlöre die Stelle den Fokus. */
+rect[data-unterwegs], svg[data-zieht] path { opacity: 0; }
+.gezogen { pointer-events: none; }
+svg:not([data-zieht]) .gezogen { visibility: hidden; }

@@ -237,7 +237,7 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Auth__Groups` | `true` liest die Gruppen der Nutzer aus Authelia, siehe [Admins und Gruppen](#admins-und-gruppen); Vorgabe `false` |
 | `Auth__AdminGroup` | wer in dieser Gruppe ist, ist Admin; nur zusammen mit `Auth__Groups` |
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
-| `Modules__Enabled__0`, `__1`, … | nur diese der Module laden, die im Kern laufen (`bilder`, `dateien`, `dokumente`); ohne Eintrag alle. Gilt nicht für Module im [eigenen Prozess](modul-vertrag.md) wie Snippets, die schaltet ein Admin auf der Seite „Module“ ab |
+| `Modules__Enabled__0`, `__1`, … | nur diese der Module laden, die unter `/modules` eingebunden sind und [im Kern](modul-schreiben.md#module-im-kern) laufen; ohne Eintrag alle. Die mitgelieferten schaltet ein Admin auf der Seite „Module“ ab |
 | `Modules__Directory` | Ordner für Module im eigenen Prozess, Vorgabe `/data/modules`. Er muss auf einer lokalen Platte liegen, und Programme darin müssen starten dürfen (kein `noexec`) |
 | `Modules__Catalog` | `false` schaltet den [Katalog](#der-katalog) ab, eine `https`-Adresse nimmt einen anderen; Vorgabe ist der Katalog der Toolbox |
 | `Modules__AllowCommunity` | `true` lässt Admins [fremde Repositories](#module-aus-fremden-repositories) eintragen; Vorgabe `false` |
@@ -274,9 +274,12 @@ falsch geschriebenen Namen nennt das Log beim Start als Warnung, dann gilt die V
 Die früheren Namen `Dateien__MaxFileMegabytes`, `Dateien__MaxUserMegabytes` und `Dateien__Days` wirken nicht mehr, `Dateien__Directory`
 entfällt ganz. Sind sie noch gesetzt, nennt das Log den neuen Namen.
 
-**Platz für Dateien:** Abgelegte Dateien liegen in `/data/dateien`, je Nutzer bis zu 10 GB. Sollen sie auf eine andere
-Platte, dort einen Ordner mit denselben Rechten wie in Schritt 3 anlegen und in `compose.yml` zusätzlich nach
-`/data/dateien` einbinden. Blieben auf der Platte weniger als 1 GB frei, lehnt die Toolbox neue Dateien ab.
+**Platz für Dateien:** Abgelegte Dateien liegen in `/data/modules/dateien/data/dateien`, je Nutzer bis zu 10 GB. Einen eigenen Ort dafür
+gibt es nicht. Reicht die Platte nicht, bekommt ganz `/data` eine größere, lokale. Blieben weniger als 1 GB frei, lehnt die Toolbox neue
+Dateien ab.
+
+**Dateien von früher:** Bis zu diesem Update lagen sie in `/data/dateien`. Das neue Modul fängt leer an und übernimmt sie nicht. Lade
+vorher herunter, was du noch brauchst. Danach fasst die Toolbox den Ordner nicht mehr an. Ist alles da, kannst du ihn löschen.
 
 Der Container muss Authelia unter derselben öffentlichen https-Adresse erreichen wie der
 Browser. Ein Name, der nur von außen auflöst, reicht nicht.

@@ -34,17 +34,6 @@ public sealed class LanguageTests : WebTest
     }
 
     [Theory]
-    [InlineData("de-DE", "24.12.2026, 15:04 (UTC)")]
-    [InlineData("en-US", "12/24/2026, 3:04 PM (UTC)")]
-    [InlineData("en-GB", "24/12/2026, 15:04 (UTC)")]
-    public void Dates_follow_the_language(string language, string expected)
-    {
-        Speak(language);
-        // Je nach Betriebssystem steht vor PM ein schmales Leerzeichen.
-        Assert.Equal(expected, DocumentDate.Text("2026-12-24T15:04:05Z").Replace('\u202f', ' '));
-    }
-
-    [Theory]
     [InlineData("de-DE", "gerade eben", "vor 5 Min.", "gestern", "vor 3 Tagen", "6 Tage", "in 6 Tagen")]
     [InlineData("en-US", "just now", "5 min ago", "yesterday", "3 days ago", "6 days", "in 6 days")]
     public void Times_follow_the_language(

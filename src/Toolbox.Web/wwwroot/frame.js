@@ -327,7 +327,8 @@ export function attach(iframe, blazor, page) {
                 reported = event.timeStamp;
                 progress([event.loaded, event.total]);
             };
-            request.onerror = () => fail(new TypeError('No connection'));
+            // Lehnt der Kern ab, bevor alles oben ist, kommt in WebKit statt seiner Antwort nur ein Abbruch an.
+            request.onerror = () => checkSession().then(() => fail(new TypeError('No connection')), fail);
             request.onabort = () => fail(signal.reason);
             request.onload = async () => {
                 try {

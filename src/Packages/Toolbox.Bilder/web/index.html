@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pictures</title>
+    <link rel="stylesheet" href="kit/kit.css">
+    <link rel="stylesheet" href="stil.css">
+    <script type="module" src="seite.js"></script>
+</head>
+<body hidden>
+    <!-- Hier steht, was jede Unterseite für sich hat. Ablage, Meldungen, Fortschritt und Liste bauen stapel.js und einzeln.js. -->
+    <form id="convert" class="neu" autocomplete="off" hidden>
+        <h1 data-t>Convert pictures</h1>
+        <fieldset class="kit-choice">
+            <legend data-t>Target format</legend>
+            <label><input type="radio" name="format" value="jpeg" checked>JPEG</label>
+            <label><input type="radio" name="format" value="png">PNG</label>
+            <label><input type="radio" name="format" value="webp">WebP</label>
+        </fieldset>
+        <fieldset class="kit-choice">
+            <legend class="kit-reader" data-t>Metadata</legend>
+            <label><input type="checkbox" name="strip" aria-describedby="convert-strip"><span data-t>Remove metadata?</span></label>
+            <span class="kit-note" id="convert-strip" data-t>If unchecked, the date taken, camera and GPS location stay in the pictures.</span>
+        </fieldset>
+    </form>
+    <form id="resize" class="neu" autocomplete="off" hidden>
+        <h1 data-t>Resize pictures</h1>
+        <fieldset class="felder">
+            <legend class="kit-reader" data-t>Size</legend>
+            <label class="kit-field"><span data-t>Width in pixels</span><input type="text" name="width" inputmode="numeric" placeholder="e.g. 1920" autocomplete="off"></label>
+            <label class="kit-field"><span data-t>Height in pixels</span><input type="text" name="height" inputmode="numeric" placeholder="e.g. 1080" autocomplete="off"></label>
+        </fieldset>
+        <fieldset class="kit-choice">
+            <legend data-t>Fit</legend>
+            <label><input type="radio" name="fit" value="inside" aria-describedby="fit" checked><span data-t>Fit inside</span></label>
+            <label><input type="radio" name="fit" value="cover" aria-describedby="fit"><span data-t>Crop</span></label>
+            <span class="kit-note" id="fit">
+                <span data-fit="inside" data-t>The whole picture stays; one of the two values is enough. Pictures are never enlarged.</span>
+                <span data-fit="cover" data-t>Fills the width and height and cuts off what sticks out. Pictures are never enlarged.</span>
+            </span>
+        </fieldset>
+        <fieldset class="kit-choice">
+            <legend data-t>Target format</legend>
+            <label><input type="radio" name="format" value="keep" aria-describedby="keep" checked><span data-t>As before</span></label>
+            <label><input type="radio" name="format" value="jpeg">JPEG</label>
+            <label><input type="radio" name="format" value="png">PNG</label>
+            <label><input type="radio" name="format" value="webp">WebP</label>
+            <span class="kit-note" id="keep" data-t>“As before” leaves JPEG, PNG and WebP as they are; everything else becomes JPEG.</span>
+        </fieldset>
+        <fieldset class="kit-choice">
+            <legend class="kit-reader" data-t>Metadata</legend>
+            <label><input type="checkbox" name="strip" aria-describedby="resize-strip"><span data-t>Remove metadata?</span></label>
+            <span class="kit-note" id="resize-strip" data-t>If unchecked, the date taken, camera and GPS location stay in the pictures.</span>
+        </fieldset>
+    </form>
+    <form id="redact" class="neu" autocomplete="off" hidden>
+        <h1 data-t>Hide areas</h1>
+        <p class="kit-note geladen" id="handling" hidden data-t>Drag a rectangle over the area. You can then move it and resize it at the corners. With the keyboard: arrow keys move it, with Shift they resize it, Delete removes it.</p>
+        <div class="bild geladen" hidden>
+            <canvas width="0" height="0" role="img" aria-label="Preview of the picture"></canvas>
+            <svg viewBox="0 0 100000 100000" preserveAspectRatio="none" role="group" aria-label="Areas in the picture">
+                <path class="griff-rand"/>
+                <path class="griff"/>
+                <!-- Die Stelle, solange gezogen wird. -->
+                <rect class="gezogen"/>
+            </svg>
+        </div>
+        <div class="kit-buttons geladen" hidden>
+            <button type="button" class="kit-button" name="add" data-t>Add area</button>
+            <button type="button" class="kit-button danger" name="delete" hidden></button>
+        </div>
+        <fieldset class="kit-choice geladen" hidden>
+            <legend data-t>Kind</legend>
+            <label><input type="radio" name="mode" value="black" aria-describedby="kind" checked><span data-t>Black out</span></label>
+            <label><input type="radio" name="mode" value="pixelate" aria-describedby="kind"><span data-t>Pixelate</span></label>
+            <span class="kit-note" id="kind" data-t>Better black out text and numbers; pixelated ones can sometimes be guessed.</span>
+        </fieldset>
+        <div class="fuss geladen" hidden>
+            <span class="kit-note" id="result" data-t>The picture still shows through in the preview, but not in the finished file. Metadata is always removed there, and only the first picture of an animation stays.</span>
+            <button type="button" class="kit-button primary" name="download" aria-describedby="result"></button>
+        </div>
+    </form>
+    <form id="metadata" class="neu" autocomplete="off" hidden>
+        <h1 data-t>View metadata</h1>
+        <div class="fuss geladen" hidden>
+            <span class="kit-note" id="saved"></span>
+            <button type="button" class="kit-button primary" name="strip" aria-describedby="saved"></button>
+        </div>
+    </form>
+</body>
+</html>

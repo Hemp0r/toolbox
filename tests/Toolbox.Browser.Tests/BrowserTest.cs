@@ -49,7 +49,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     /// <summary>Die Sprache des Browsers. Vor <see cref="OpenAsync"/> setzen.</summary>
     protected string Language { get; set; } = "de-DE";
 
-    public ValueTask InitializeAsync()
+    public virtual ValueTask InitializeAsync()
     {
         Toolbox.ReplaceServices = services => services.AddSingleton<IStartupFilter>(new Recorder(_requests, Toolbox.Authelia));
         Toolbox.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen =>
@@ -108,6 +108,29 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         var page = await _context.NewPageAsync();
         await page.GotoAsync(path);
         return page;
+    }
+
+    /// <summary>
+    /// Der Dateidialog, den die Handlung öffnet. Playwright fängt ihn erst ab, wenn jemand darauf wartet, und sagt das dem Browser, ohne auf
+    /// ihn zu warten. Ist der gerade langsam, öffnet sich der Dialog davor, und niemand erfährt davon. Deshalb zuerst anmelden und die Seite
+    /// etwas fragen: Ihre Antwort kommt erst nach der Anmeldung.
+    /// </summary>
+    protected static async Task<IFileChooser> ChooserAsync(IFrame frame, Func<Task> open)
+    {
+        frame.Page.FileChooser += Ignore;
+        try
+        {
+            await frame.EvaluateAsync("() => 0");
+            return await frame.Page.RunAndWaitForFileChooserAsync(open);
+        }
+        finally
+        {
+            frame.Page.FileChooser -= Ignore;
+        }
+
+        static void Ignore(object? sender, IFileChooser chooser)
+        {
+        }
     }
 
     /// <summary>Dieselbe Person wie bei einer Anmeldung über Authelia mit "sub-" vor dem Namen.</summary>

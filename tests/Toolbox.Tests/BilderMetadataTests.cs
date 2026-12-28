@@ -723,7 +723,7 @@ public sealed class BilderMetadataTests(BilderTests.Toolbox toolbox) : IClassFix
         await Rejects(tooMany.ToByteArray(MagickFormat.Png), HttpStatusCode.BadRequest,
             "Das Bild hat zu viele Pixel (10000 × 5001). Erlaubt sind 50 Megapixel.");
         await Rejects(new byte[30_000_001], HttpStatusCode.RequestEntityTooLarge,
-            "Die Datei ist zu groß. Erlaubt sind 30 MB je Bild.");
+            "Die Anfrage ist zu groß, erlaubt sind 30 MB.");
     }
 
     [Fact]

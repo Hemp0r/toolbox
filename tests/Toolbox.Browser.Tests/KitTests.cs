@@ -446,14 +446,14 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         var button = frame.GetByRole(AriaRole.Button, new() { Name = "Dateien auswählen" });
         Assert.Equal("oder hierher ziehen", await button.EvaluateAsync<string>("b => document.getElementById(b.getAttribute('aria-describedby')).textContent"));
 
-        var chooser = await frame.Page.RunAndWaitForFileChooserAsync(() => button.ClickAsync());
+        var chooser = await ChooserAsync(frame, () => button.ClickAsync());
         Assert.True(chooser.IsMultiple);
         await chooser.SetFilesAsync([Payload("a.txt"), Payload("b.txt")]);
         await frame.WaitForFunctionAsync("() => got.length === 1");
         // Steht die Auswahl noch im Feld, meldet der Browser dieselbe Datei kein zweites Mal. Playwright meldet sie immer.
         Assert.Equal(0, await frame.EvaluateAsync<int>("zone.querySelector('input').files.length"));
         // Dieselbe Datei noch einmal, diesmal mit der Tastatur.
-        chooser = await frame.Page.RunAndWaitForFileChooserAsync(() => button.PressAsync("Enter"));
+        chooser = await ChooserAsync(frame, () => button.PressAsync("Enter"));
         await chooser.SetFilesAsync([Payload("a.txt"), Payload("b.txt")]);
         await frame.WaitForFunctionAsync("() => got.length === 2");
 
@@ -554,7 +554,7 @@ public sealed class KitTests(Browsers browsers) : BrowserTest(browsers)
         var frame = await OpenKitAsync(browser);
         await ShowZoneAsync(frame, "{ multiple: false }");
 
-        var chooser = await frame.Page.RunAndWaitForFileChooserAsync(() => frame.GetByRole(AriaRole.Button, new() { Name = "Dateien auswählen" }).ClickAsync());
+        var chooser = await ChooserAsync(frame, () => frame.GetByRole(AriaRole.Button, new() { Name = "Dateien auswählen" }).ClickAsync());
         Assert.False(chooser.IsMultiple);
         await chooser.SetFilesAsync(Payload("a.txt"));
         await frame.WaitForFunctionAsync("() => got.length === 1");

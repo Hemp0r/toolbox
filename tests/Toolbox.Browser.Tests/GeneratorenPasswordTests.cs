@@ -225,6 +225,8 @@ public sealed class GeneratorenPasswordTests(Browsers browsers) : GeneratorenTes
         await Button(frame, "Noch einmal kopieren").WaitForAsync();
         await AllowCopyingAsync(frame);
         var old = await ShownAsync(frame);
+        // „Kopiert“ soll noch dastehen, auch wenn der Rechner gerade langsam ist.
+        await frame.EvaluateAsync("() => { const wait = window.setTimeout; window.setTimeout = (run, ms, ...rest) => wait(run, ms >= 1000 ? 60_000 : ms, ...rest); }");
 
         await Field(frame, number).FillAsync("999");
         await Button(frame, "Noch einmal kopieren").ClickAsync();

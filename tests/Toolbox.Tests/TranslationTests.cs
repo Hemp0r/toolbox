@@ -142,7 +142,7 @@ public partial class TranslationTests
     [GeneratedRegex(@"\bt\('([^']+)'|data-t>([^<]+)<|(?:placeholder|aria-label)=""([^""]+)""")]
     private static partial Regex PageText();
 
-    [GeneratedRegex(@"\{l:T '(?<text>[^']*)'\}|^@attribute \[ToolPage\(""\w*"", ""(?<text>[^""]*)""", RegexOptions.Multiline)]
+    [GeneratedRegex(@"\{l:T '(?<text>[^']*)'\}")]
     private static partial Regex Markup();
 
     [GeneratedRegex(@"^\s*//[^\n]*|/\*.*?\*/", RegexOptions.Multiline | RegexOptions.Singleline)]

@@ -194,4 +194,18 @@ public sealed class SdkApiTests(Browsers browsers) : BrowserTest(browsers)
         await page.GetByText("Die Toolbox wurde aktualisiert.").WaitForAsync(new() { State = WaitForSelectorState.Detached });
         await ModuleAsync(page);
     }
+
+    /// <summary>Der Kern lehnt ab, bevor alles oben ist. WebKit meldet das als abgebrochene Verbindung, und daran wäre das Netz schuld.</summary>
+    [Theory, InBoth]
+    public async Task Ended_session_is_no_network_error_when_uploading(string browser)
+    {
+        var page = await OpenAsync(browser);
+        var frame = await ModuleAsync(page);
+        page.Dialog += (_, dialog) => _ = dialog.DismissAsync();
+        await frame.Locator("body").ClickAsync();
+        await frame.EvaluateAsync("() => { sdk.busy(); }");
+        EndSession();
+
+        Assert.StartsWith("401 ", await ErrorAsync(frame, "sdk.api.upload('echo/a', new Blob([new Uint8Array(20_000_000)]))"));
+    }
 }

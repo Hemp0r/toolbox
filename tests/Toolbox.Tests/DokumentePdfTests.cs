@@ -2,9 +2,15 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using ModelContextProtocol.Protocol;
+using Toolbox.Abstractions;
+using Toolbox.Module;
 
 namespace Toolbox.Tests;
 
@@ -486,7 +492,7 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
     [InlineData("merge?sizes=15000000-15000001")]
     public async Task More_than_30_megabytes_are_rejected(string route)
         => await Rejects(route, new byte[30_000_001], HttpStatusCode.RequestEntityTooLarge,
-            "Das ist zu viel auf einmal. Erlaubt sind zusammen 30 MB.");
+            "Die Anfrage ist zu groß, erlaubt sind 30 MB.");
 
     /// <summary>Während die Antwort schon läuft, wird qpdf beendet, wie wenn der Speicher ausgeht.</summary>
     [Theory]
@@ -510,8 +516,14 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         running.ForEach(p => p.Kill());
 
         await Assert.ThrowsAsync<HttpRequestException>(() => response.Content.ReadAsByteArrayAsync(Ct));
-        // Der Platz ist wieder frei.
-        await Pdf("compress", Five);
+        // Der Platz ist wieder frei, zwei Sekunden nach dem Abbruch. Wann er zu zählen beginnt, sieht man von außen nicht.
+        var next = Pdf("compress", Five);
+        for (var second = 0; second < 25 && !next.IsCompleted; second++)
+        {
+            toolbox.Factory.Clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.WhenAny(next, Task.Delay(200, Ct));
+        }
+        await next;
     }
 
     private static int[] Children(int process)
@@ -545,6 +557,62 @@ public sealed class DokumentePdfTests(DokumentePdfTests.Toolbox toolbox) : IClas
         Assert.Equal(50, json.RootElement.GetProperty("maxFiles").GetInt32());
         Assert.Equal(500, json.RootElement.GetProperty("maxSplitPages").GetInt32());
     }
+
+    /// <summary>Fehlt eine Route unter "heavy", rechnet sie neben anderen, und die Anfrage scheitert mit 500.</summary>
+    [Fact]
+    public async Task Every_route_that_computes_waits_for_its_turn()
+    {
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(AppContext.BaseDirectory, "package-modules", "dokumente", "module.json"), Ct));
+        await using var app = Build(PackageModules.Create("dokumente"), ShortTemp.Create());
+
+        var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+            .Where(route => route.RoutePattern.RawText!.StartsWith("/api/dokumente/", StringComparison.Ordinal))
+            .Select(route => $"{Assert.Single(route.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods)} "
+                + route.RoutePattern.RawText!["/api/dokumente".Length..])
+            .Order().ToList();
+
+        Assert.Equal(7, routes.Count);
+        Assert.All(routes, route => Assert.StartsWith("POST ", route));
+        var heavy = manifest.RootElement.TryGetProperty("heavy", out var named) ? named.EnumerateArray().Select(h => h.GetString()) : [];
+        Assert.Equal(routes, heavy.Order());
+    }
+
+    /// <summary>Ohne die Meldung hieße jedes PDF beschädigt.</summary>
+    [Fact]
+    public async Task Missing_program_is_named()
+    {
+        var folder = ShortTemp.Create();
+        var module = (IModule)Activator.CreateInstance(PackageModules.Create("dokumente").GetType(), [false])!;
+        await using var app = Build(module, folder);
+        await app.StartAsync(Ct);
+        using var http = new HttpClient(new SocketsHttpHandler
+        {
+            ConnectCallback = async (_, ct) =>
+            {
+                var connection = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                await connection.ConnectAsync(new UnixDomainSocketEndPoint(Path.Combine(folder, "s")), ct);
+                return new NetworkStream(connection, ownsSocket: true);
+            },
+        }) { BaseAddress = new Uri("http://localhost") };
+        http.DefaultRequestHeaders.Add("Toolbox-Secret", "geheim");
+        http.DefaultRequestHeaders.Add("Toolbox-User", Guid.NewGuid().ToString("D"));
+        http.DefaultRequestHeaders.Add("Toolbox-User-Name", "berta");
+        http.DefaultRequestHeaders.Add("Toolbox-Caller", "session");
+        http.DefaultRequestHeaders.AcceptLanguage.ParseAdd("de");
+
+        foreach (var route in new[] { "pdf/compress", "metadata" })
+        {
+            using var response = await http.PostAsync($"/api/dokumente/{route}", new ByteArrayContent(Five), Ct);
+            Assert.Equal((HttpStatusCode.ServiceUnavailable,
+                "qpdf fehlt. Am Mac: brew install qpdf. Unter Ubuntu und Debian: apt install qpdf"), (response.StatusCode, await Detail(response)));
+        }
+        await app.StopAsync(Ct);
+    }
+
+    private static WebApplication Build(IModule module, string folder)
+        => ModuleHost.Build(module, new ModuleSettings(
+            "dokumente", "1.0.0", null, ModuleProtocol.ModeServe, Path.Combine(folder, "s"), "geheim", folder, folder));
 
     [Theory]
     [InlineData("merge?sizes=1-1")]

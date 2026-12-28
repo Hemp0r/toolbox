@@ -23,7 +23,6 @@ public abstract class WebTest : BunitContext
         Services.AddScoped<Rights>();
         Services.AddScoped<BrowserPage>();
         Services.AddPageStates(typeof(App).Assembly);
-        Services.AddSingleton(_ => new Navigation(typeof(App).Assembly.GetTypes()));
         JSInterop.SetupVoid("sessionStorage.setItem", _ => true).SetVoidResult();
         JSInterop.Setup<string?>("sessionStorage.getItem", SetupKey).SetResult(null);
         JSInterop.SetupVoid("sessionStorage.removeItem", SetupKey).SetVoidResult();
@@ -32,8 +31,6 @@ public abstract class WebTest : BunitContext
         JSInterop.SetupVoid("toolbox.restore").SetVoidResult();
         foreach (var function in new[] { "attach", "detach", "abort", "remove", "forgetResult", "clear", "download" })
             JSInterop.SetupVoid($"toolbox.images.{function}", _ => true).SetVoidResult();
-        foreach (var function in new[] { "attach", "detach", "remove" })
-            JSInterop.SetupVoid($"toolbox.files.{function}", _ => true).SetVoidResult();
         JSInterop.SetupVoid("sessionStorage.removeItem", "toolbox-modul-entwuerfe").SetVoidResult();
         FocusedRow(null);
     }

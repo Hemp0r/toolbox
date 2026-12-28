@@ -453,7 +453,7 @@ public sealed class DokumenteMetadataTests(DokumentePdfTests.Toolbox toolbox) : 
         await Rejects(route, TestPdf.Protect(TestPdf.Create([100]), ""), HttpStatusCode.BadRequest, "Das PDF ist geschützt.");
         await Rejects(route, "%PDF-1.7 kaputt"u8.ToArray(), HttpStatusCode.BadRequest, "Das PDF ist beschädigt.");
         await Rejects(route, [], HttpStatusCode.BadRequest, "Die Datei ist leer.");
-        await Rejects(route, new byte[30_000_001], HttpStatusCode.RequestEntityTooLarge, "Das Dokument ist zu groß. Erlaubt sind 30 MB.");
+        await Rejects(route, new byte[30_000_001], HttpStatusCode.RequestEntityTooLarge, "Die Anfrage ist zu groß, erlaubt sind 30 MB.");
     }
 
     [Theory]

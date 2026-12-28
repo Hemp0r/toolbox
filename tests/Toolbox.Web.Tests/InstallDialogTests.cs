@@ -129,8 +129,8 @@ public sealed class InstallDialogTests : WebTest
     [InlineData("de", PackageSource.Catalog, null, "Übernimmt die Daten von „Dokumente“ aus der Toolbox.")]
     [InlineData("de", PackageSource.Upload, null, "Übernimmt die Daten von „Dokumente“ aus einem hochgeladenen Paket.")]
     [InlineData("de", PackageSource.Community, "https://example.com/carl/x", "Übernimmt die Daten von „Dokumente“ aus example.com/carl/x.")]
-    [InlineData("en", null, null, "Takes over the data of “Documents” from an unknown source.")]
-    [InlineData("en", PackageSource.Community, "https://example.com/carl/x", "Takes over the data of “Documents” from example.com/carl/x.")]
+    [InlineData("en", null, null, "Takes over the data of “Dokumente” from an unknown source.")]
+    [InlineData("en", PackageSource.Community, "https://example.com/carl/x", "Takes over the data of “Dokumente” from example.com/carl/x.")]
     public void Data_of_someone_else_is_named(string language, PackageSource? source, string? address, string sentence)
     {
         Speak(language);

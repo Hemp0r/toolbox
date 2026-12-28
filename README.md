@@ -84,9 +84,8 @@ flowchart LR
 
     subgraph server["Your server: one container"]
         core["Core<br/>sessions, tokens, access,<br/>module management, backups"]
-        snippets["Snippets<br/>own process"]
+        included["Included modules<br/>own process each"]
         more["Modules you install<br/>own process each"]
-        inside["Images, documents, files<br/>still inside the core"]
         data[("/data<br/>SQLite and files")]
     end
 
@@ -95,9 +94,8 @@ flowchart LR
     scripts -->|API| core
     agents -->|MCP, own port| core
     core <-->|OpenID Connect| login
-    core -->|private socket| snippets
+    core -->|private socket| included
     core -->|private socket| more
-    core --- inside
     core --- data
 ```
 
@@ -119,7 +117,6 @@ flowchart LR
 | **Website** | Navigation, administration and a frame around each module page | `src/Toolbox.Web` |
 | **Desktop app** | Sits in the tray and exchanges snippets with your server | `src/Toolbox.Desktop` |
 | **Module packages** | One folder per module that runs in its own process | `src/Packages` |
-| **Modules in the core** | Images, documents and files, which have not moved out yet | `src/Modules` |
 | **Module SDK** | Everything a C# module needs to talk to the core | `src/Toolbox.Module`, `src/Toolbox.Abstractions` |
 | **UI kit** | Shared look and controls, copied into each package at build time | `src/Toolbox.Kit` |
 | **Starter** | Locks a module in before it starts | `src/Toolbox.Starter` |
@@ -133,8 +130,8 @@ flowchart LR
 
 A module's page runs in a sandboxed frame. It cannot read your session and reaches only its own module, through a small
 JavaScript SDK. Where the Linux kernel supports Landlock, the module's process is locked in too and cannot open the files
-of the core or of other modules. The administration page shows what your server can enforce. Images, documents and
-files still run inside the core and therefore have its full rights.
+of the core or of other modules. The administration page shows what your server can enforce. This also applies to the modules that
+come with Toolbox.
 
 What the core promises to modules, and what it expects from them, is the [module contract](docs/modul-vertrag.md). It has a
 version number, so a module knows whether it fits.
@@ -154,10 +151,8 @@ The app is a companion to the website, not a replacement: it opens the website f
 
 None of this exists yet.
 
-- **Contract 1.0:** Images, documents, files and the generators become packages like Snippets, so no tool of ours runs inside the core
-  any more. Module pages are written in JavaScript, their functions in C#.
-  ([design](docs/superpowers/specs/2026-12-27-modul-vertrag-1-design.md), in German)
-- **Public links:** modules will be able to offer single addresses without sign-in, for short links or one-time secrets.
+- **Public links:** modules can already offer single addresses without sign-in. Tools that use it, such as short links or one-time
+  secrets, are still to come.
 - **Local mode:** the desktop app starts its own Toolbox on your computer, without a server. It is an environment of its own with its own
   data and does not sync. On Windows and macOS, modules are not isolated there, and the app will say so. Modules state which systems they support,
   and those that only make sense on a server are not offered.
