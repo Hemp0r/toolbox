@@ -77,6 +77,9 @@ alles() {
     teil "Browser Rest" $browser --filter-not-class "$browser.S*"
 }
 
+# Das Repository der Module benutzt dieses Skript auch und teilt seine Tests anders auf.
+if [ -f tests/teile.sh ]; then . tests/teile.sh; fi
+
 runde=0
 while [ $runde -lt "$runden" ]; do
     runde=$((runde + 1))
