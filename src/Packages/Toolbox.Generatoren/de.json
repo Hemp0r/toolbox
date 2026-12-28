@@ -1,0 +1,10 @@
+{
+  "Enter a name.": "Gib einen Namen ein.",
+  "Enter a text.": "Gib einen Text ein.",
+  "Enter an address.": "Gib eine Adresse ein.",
+  "Enter the name of the Wi-Fi.": "Gib den Namen des WLANs ein.",
+  "Enter the password. If the Wi-Fi has none, choose “None”.": "Gib das Passwort ein. Hat das WLAN keins, wähle „Keine“.",
+  "The format is svg or png.": "Als Format gibt es svg und png.",
+  "The kind is address, wifi, contact or text.": "Als Art gibt es address, wifi, contact und text.",
+  "This is too much for a QR code. Shorten the text.": "Das ist zu viel für einen QR-Code. Kürze den Text."
+}

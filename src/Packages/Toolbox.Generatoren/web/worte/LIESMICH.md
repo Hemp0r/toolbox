@@ -8,4 +8,4 @@
 - **Lizenz:** CC0. Das Projekt bietet wahlweise Unlicense, CC0 oder BSD-3 an, hier gilt CC0.
 
 Die Zahl der Wörter bestimmt die angezeigte Stärke. Wer die Liste austauscht, prüft die Tests in
-`PasswordGeneratorTests.cs`.
+`tests/Toolbox.Browser.Tests/GeneratorenPasswordTests.cs`.

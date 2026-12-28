@@ -1,0 +1,15 @@
+{
+  "contract": "1.0",
+  "id": "generatoren",
+  "name": "Generators",
+  "description": "Creates QR codes, passwords and passphrases.",
+  "version": "1.0.0",
+  "run": "Toolbox.Generatoren.dll",
+  "page": "web/index.html",
+  "translations": {
+    "de": {
+      "name": "Generatoren",
+      "description": "Erstellt QR-Codes, Passwörter und Passphrasen."
+    }
+  }
+}

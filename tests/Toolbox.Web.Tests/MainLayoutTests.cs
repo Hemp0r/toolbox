@@ -27,7 +27,7 @@ public sealed class MainLayoutTests : WebTest
         var layout = RenderLoaded();
 
         layout.WaitForAssertion(() => Assert.DoesNotContain("Bilder", Links(layout, "Bereiche")));
-        Assert.Subset(Links(layout, "Bereiche").ToHashSet(), new HashSet<string> { "Snippets", "Dateien", "Generatoren", "Tokens" });
+        Assert.Subset(Links(layout, "Bereiche").ToHashSet(), new HashSet<string> { "Snippets", "Dateien", "Tokens" });
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public sealed class MainLayoutTests : WebTest
         var layout = RenderLoaded();
 
         layout.WaitForAssertion(() => Assert.Equal(
-            ["Snippets", "Dateien", "Bilder", "Dokumente", "Generatoren", "Äpfel", "Wetter", "Tokens"], Links(layout, "Bereiche")));
+            ["Snippets", "Dateien", "Bilder", "Dokumente", "Äpfel", "Wetter", "Tokens"], Links(layout, "Bereiche")));
         Assert.Equal("m/a1", Link(layout, "Wetter").GetAttribute("href"));
         Assert.Equal("Wetter", Assert.Single(layout.FindAll("nav a.active")).TextContent);
         Assert.Equal("Wetter", layout.Find(".aktuell").TextContent);
@@ -308,7 +308,7 @@ public sealed class MainLayoutTests : WebTest
     }
 
     [Theory]
-    [InlineData("Generatoren")]
+    [InlineData("Snippets")]
     [InlineData("Dateien")]
     [InlineData("Tokens")]
     public void Menu_closes_after_choosing_even_the_current_area(string area)

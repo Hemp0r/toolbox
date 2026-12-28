@@ -1,6 +1,7 @@
 using Net.Codecrete.QrCodeGenerator;
+using Toolbox.Generatoren;
 
-namespace Toolbox.Web.Tests;
+namespace Toolbox.Tests;
 
 public sealed class QrContentTests
 {

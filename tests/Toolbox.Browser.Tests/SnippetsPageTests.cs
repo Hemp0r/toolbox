@@ -134,7 +134,7 @@ public sealed class SnippetsPageTests(Browsers browsers) : SnippetsTest(browsers
         var frame = await OpenSnippetsAsync(browser);
         var page = frame.Page;
         await Field(frame).FillAsync("halb\ngetippt");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Generatoren" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Snippets" }).ClickAsync();
         frame = await SnippetsAsync(page);
         await frame.WaitForFunctionAsync("() => document.querySelector('textarea').value === 'halb\\ngetippt'");
@@ -172,7 +172,7 @@ public sealed class SnippetsPageTests(Browsers browsers) : SnippetsTest(browsers
         var frame = await SnippetsAsync(page);
         Assert.Equal("neu", await Field(frame).InputValueAsync());
         await Field(frame).FillAsync("alt");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Generatoren" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Snippets" }).ClickAsync();
         await (await SnippetsAsync(page)).WaitForFunctionAsync("() => document.querySelector('textarea').value === 'alt\\n\\nneu'");
     }
