@@ -343,11 +343,13 @@ public sealed class BilderUmwandelnTests(Browsers browsers) : BilderTest(browser
         await AnswerAsync(new(503, "Die Toolbox ist gerade beschäftigt.", RetryAfter: 1), new(503, "Noch immer.", RetryAfter: 1), new(Body: Jpeg(), Gate: gate.Task));
         await ListenAsync(frame.Page);
         await PickAsync(frame, "a.heic");
+        Assert.True(await HasAsync(frame, "Entfernen"));
 
         await Button(frame, "Start").ClickAsync();
 
         await frame.GetByText(Waits).WaitForAsync();
         await RowsAreAsync(frame, "a.heic: Wartet");
+        Assert.False(await HasAsync(frame, "Entfernen"));
         await EventuallyAsync(() => Asked.Length == 3, "Die Seite hat es nicht noch einmal versucht.");
         Assert.True(await frame.GetByText(Waits).IsVisibleAsync());
         Assert.Single(await HeardAsync(frame.Page), text => text.StartsWith(Waits, StringComparison.Ordinal));
