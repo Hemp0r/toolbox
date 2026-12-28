@@ -191,7 +191,7 @@ public sealed class DateienPageTests(Browsers browsers) : DateienTest(browsers)
         var page = frame.Page;
         await frame.EvaluateAsync("() => { document.querySelector('.kit-drop button').focus(); }");
 
-        var chooser = await page.RunAndWaitForFileChooserAsync(() => page.Keyboard.PressAsync("Enter"));
+        var chooser = await ChooserAsync(frame, () => page.Keyboard.PressAsync("Enter"));
         Assert.True(chooser.IsMultiple);
         Intercept = async (http, next) =>
         {

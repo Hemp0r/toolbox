@@ -47,6 +47,7 @@ Fehlerleiste beim schnellen Weiterklicken auf.
 | Lauf hängt ohne Ende | `evaluate` im Browser hat keine Frist | `BrowserTest` benutzen, es begrenzt jeden Test |
 | Seite eines Moduls vergisst manchmal, was der Test eben gewählt hat | nach dem Klick auf einen Reiter nicht auf die neue Unterseite gewartet, die Datei landet auf der alten | auf die Unterseite warten. Nachstellen: in einer Kopie des Testordners den Wechsel in `seite.js` um 400 ms verzögern |
 | Eine Anfrage zu wenig nach Abbrechen oder Dateiwechsel | die Seite zeigt „Wird konvertiert …“, bevor die Anfrage abgeht, denn erst liest sie die Datei | auf die Anfrage warten (`AskedAsync`), nicht auf den Text. Nachstellen: nach `slice(0, 1).arrayBuffer()` 400 ms warten |
+| Kein `FileChooser`, obwohl der Knopf den Klick bekam | Playwright fängt den Dialog erst ab, wenn jemand wartet, und ein langsamer Chromium erfährt das zu spät | `ChooserAsync(frame, …)` statt `RunAndWaitForFileChooserAsync`. Nachstellen: Chromium über CDP mit `Emulation.setCPUThrottlingRate` 30 bremsen |
 | Mit `-stopOnFail` scheitern auch Unbeteiligte mit `TaskCanceledException` | der erste rote Test bricht alle gleichzeitigen ab | bei Gegenproben nur die Tests starten, die es fangen sollen, ohne `-stopOnFail` |
 
 Neue Ursache gefunden und bewiesen? Eine Zeile hier ergänzen.
