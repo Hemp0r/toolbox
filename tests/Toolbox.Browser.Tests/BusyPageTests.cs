@@ -241,6 +241,39 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         Assert.Equal(0, await page.Locator("main .modul-hinweise .hinweis").CountAsync());
     }
 
+    /// <summary>
+    /// Manche Seite holt den Cursor zurück, sobald er ihr Feld verlässt. Beim Wechsel weiß sie noch nicht, dass sie unsichtbar ist: Die Tastatur
+    /// bekommt sie nicht, geschlossen wird sie dafür aber nicht.
+    /// </summary>
+    [Theory, InBoth]
+    public async Task Reaching_briefly_while_disappearing_is_forgiven(string browser)
+    {
+        var page = await OpenAsync(browser, "/tokens");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Probe" }).ClickAsync();
+        var frame = await StartAsync(page);
+        await frame.EvaluateAsync("""
+            () => {
+                document.body.innerHTML = '<input>';
+                const reach = window.focus.bind(window);
+                const field = document.querySelector('input');
+                window.reached = 0;
+                // Das erste Mal verlässt die Tastatur sie vielleicht schon, bevor sie unsichtbar ist.
+                addEventListener('blur', () => reached < 2 && setTimeout(() => { reached++; reach(); field.focus(); }));
+            }
+            """);
+        await frame.ClickAsync("input");
+
+        await page.EvaluateAsync("history.back()");
+        await page.WaitForURLAsync("**/tokens");
+        await UntilAsync(frame, "() => reached > 0");
+        await page.WaitForFunctionAsync("() => document.activeElement.tagName !== 'IFRAME'");
+        await page.Keyboard.TypeAsync("geheim", new() { Delay = 50 });
+
+        Assert.Equal("", await frame.EvaluateAsync<string>("document.querySelector('input').value"));
+        Assert.Equal(1, await page.Locator("iframe[title=Probe]").CountAsync());
+        Assert.Equal(0, await page.Locator("main .modul-hinweise .hinweis").CountAsync());
+    }
+
     /// <summary>Danach meldet sich vielleicht kein SDK mehr, und die Seite bliebe bis zum Abmelden offen.</summary>
     [Theory, InBoth]
     public async Task Going_to_another_document_ends_the_work(string browser)
