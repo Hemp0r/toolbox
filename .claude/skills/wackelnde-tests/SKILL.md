@@ -52,6 +52,7 @@ Fehlerleiste beim schnellen Weiterklicken auf.
 | WebKit unter Linux: Unterstrich statt Leerzeichen im Dateinamen, ein PUT kommt doppelt an | beides macht der Browser selbst, das PUT über HTTP/1.1 auch Chromium | `SavedAs(browser, …)`, `RepeatsItself` in `DateienUploadTests` |
 | Nur unter Linux: Der Empfänger liest, trotzdem kommt lange nichts nach | Linux vergrößert den Sendepuffer auf mehrere MB und schreibt erst weiter, wenn ein Drittel frei ist | im Test `SendBufferSize` am lauschenden Socket festlegen |
 | Über HTTP/1.1 erfährt der Server nichts vom Abbruch eines Uploads | er merkt es erst, wenn er gelesen hat, was unterwegs war | im Test den Inhalt lesen, dann auf `RequestAborted` warten |
+| Ein verlassenes Modul ist weg statt unsichtbar | `sdk.busy()` war noch unterwegs zur Toolbox, als der Test die Seite verließ | vorher eine Anfrage des Moduls abwarten (`sdk.api.get`), sie nimmt denselben Weg |
 | Mit `-stopOnFail` scheitern auch Unbeteiligte mit `TaskCanceledException` | der erste rote Test bricht alle gleichzeitigen ab | bei Gegenproben nur die Tests starten, die es fangen sollen, ohne `-stopOnFail` |
 
 Neue Ursache gefunden und bewiesen? Eine Zeile hier ergänzen.

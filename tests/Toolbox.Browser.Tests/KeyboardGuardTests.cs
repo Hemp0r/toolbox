@@ -77,8 +77,10 @@ public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers
         });
         var hidden = await ModuleAsync(page);
         await page.Mouse.ClickAsync(700, 400);
-        // Meldet es sich erst nach dem Verlassen beschäftigt, ist es schon geschlossen und greift nie.
+        // Erfährt die Toolbox erst nach dem Verlassen, dass es beschäftigt ist, hat sie es schon geschlossen, und es greift nie. Die Anfrage
+        // nimmt denselben Weg wie "busy", ist also erst danach fertig.
         await hidden.WaitForFunctionAsync("() => window.listens");
+        Assert.Equal("ok", await ErrorAsync(hidden, "sdk.api.get('ping')"));
         await page.WaitForTimeoutAsync(200);
         if (inModule)
         {
