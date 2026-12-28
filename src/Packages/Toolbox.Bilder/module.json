@@ -5,6 +5,7 @@
   "description": "Converts and resizes pictures, hides areas and shows metadata.",
   "version": "1.0.0",
   "run": "Toolbox.Bilder.dll",
+  "page": "web/index.html",
   "heavy": [
     "POST /convert",
     "POST /redact",
