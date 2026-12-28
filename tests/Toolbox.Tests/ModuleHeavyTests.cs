@@ -48,7 +48,11 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
     public ModuleHeavyTests()
     {
         foreach (var id in (string[])["eins", "zwei"])
-            TestPackages.Install(Path.Combine(_folder, "m"), id, manifest: json => json.Remove("cleanupHours"));
+            TestPackages.Install(Path.Combine(_folder, "m"), id, manifest: json =>
+            {
+                json.Remove("cleanupHours");
+                json["heavy"]!.AsArray().Add("GET /redirect");
+            });
         var modules = InstalledModules.Load(
             new ModuleStorage(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), Protection.None, false), NullLogger.Instance);
         _launcher = new InProcessLauncher(m => new ProbeModule(m.Id, CountsOf(m.Id)), _clock);
@@ -69,7 +73,7 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
             context.User = new ClaimsPrincipal(new ClaimsIdentity(
                 [
                     new Claim(ToolboxClaims.UserId, Guid.Empty.ToString("D")), new Claim(ToolboxClaims.Name, "anna"),
-                    new Claim(ToolboxClaims.Kind, ToolboxClaims.Token),
+                    new Claim(ToolboxClaims.Kind, context.Request.Headers.ContainsKey("Test-Session") ? ToolboxClaims.Session : ToolboxClaims.Token),
                 ],
                 "test"));
             return next(context);
@@ -269,6 +273,21 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
         _processes.SetEnabled("zwei", false);
         Assert.Equal(HttpStatusCode.NotFound, (await call).StatusCode);
         await FreeAfterTwoSecondsAsync("eins");
+    }
+
+    /// <summary>Den Inhalt der Umleitung liest der Kern nicht, das Modul rechnet also vielleicht noch.</summary>
+    [Theory]
+    [InlineData("Test-Session")]
+    [InlineData(ModuleForwarder.PageHeader)]
+    public async Task A_refused_redirect_gives_the_turn_back_two_seconds_later(string header)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/eins/redirect?status=302&to=https%3A%2F%2Fexample.com%2F");
+        request.Headers.Add(header, Guid.Empty.ToString("D"));
+        using var refused = await _http.SendAsync(request, Ct);
+        Assert.Equal(HttpStatusCode.BadGateway, refused.StatusCode);
+        Assert.Null(refused.Headers.Location);
+
+        await FreeAfterTwoSecondsAsync("zwei");
     }
 
     [Fact]

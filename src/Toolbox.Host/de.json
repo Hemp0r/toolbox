@@ -115,7 +115,7 @@
   "The module needs contract {0}, this Toolbox has {1}.": "Das Modul braucht Vertrag {0}, dieser Kern hat {1}.",
   "The module reports itself as \"{0}\" {1}, but \"{2}\" {3} is installed.": "Das Modul meldet sich als \"{0}\" {1}, installiert ist \"{2}\" {3}.",
   "The module reports the ID \"{0}\", but the folder is called \"{1}\".": "Modul meldet die ID \"{0}\", der Ordner heißt \"{1}\".",
-  "The module tried to redirect. That does not work on its page.": "Das Modul wollte weiterleiten. Auf seiner Webseite geht das nicht.",
+  "The module tried to redirect. That does not work in the browser.": "Das Modul wollte weiterleiten. Im Browser geht das nicht.",
   "The module was not ready after 20 seconds.": "Das Modul war nach 20 Sekunden nicht bereit.",
   "The module “{0}” does not exist.": "Das Modul „{0}“ gibt es nicht.",
   "The module “{0}” is not active.": "Das Modul „{0}“ ist nicht aktiv.",

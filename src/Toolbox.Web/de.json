@@ -483,5 +483,7 @@
   "{0}: {1} entries found": "{0}: {1} Angaben gefunden",
   "{0}: {1} of {2}": "{0}: {1} von {2}",
   "· Access: {0}": "· Zugriff: {0}",
-  "“As before” leaves JPEG, PNG and WebP as they are; everything else becomes JPEG.": "„Wie bisher“ lässt JPEG, PNG und WebP, wie sie sind, alles andere wird JPEG."
+  "“As before” leaves JPEG, PNG and WebP as they are; everything else becomes JPEG.": "„Wie bisher“ lässt JPEG, PNG und WebP, wie sie sind, alles andere wird JPEG.",
+  "“{0}” tried to take over the keyboard in the background and has been closed. Single keystrokes may have reached it.": "„{0}“ wollte im Hintergrund die Tastatur übernehmen und wurde geschlossen. Einzelne Tasten können dort angekommen sein.",
+  "“{0}” was still working in the background and has been closed. At most {1} modules can do that at a time.": "„{0}“ hat im Hintergrund noch gearbeitet und wurde geschlossen. Das können höchstens {1} Module zugleich."
 }
