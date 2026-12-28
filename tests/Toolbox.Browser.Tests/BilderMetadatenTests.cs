@@ -262,11 +262,17 @@ public sealed class BilderMetadatenTests(Browsers browsers) : BilderTest(browser
     public async Task Late_answer_for_the_old_picture_is_ignored(string browser)
     {
         var late = new TaskCompletionSource();
-        var frame = await OpenAsync(browser, Found(Full, late.Task), Found(Nothing with { Camera = "Neu" }));
+        var next = new TaskCompletionSource();
+        var frame = await OpenAsync(browser, Found(Full, late.Task), Found(Nothing with { Camera = "Neu" }, next.Task));
         await PickAsync(frame, "alt.jpg");
         await frame.GetByText("Liest …").WaitForAsync();
 
         await PickAsync(frame, "neu.jpg");
+        await Task.Delay(300, Ct);
+        // Das Ende des alten räumt nicht auf, was schon zum neuen gehört.
+        Assert.True(await frame.GetByText("Liest …").IsVisibleAsync());
+        Assert.True(await HasAsync(frame, "Abbrechen"));
+        next.SetResult();
         late.SetResult();
 
         await RowsAreAsync(frame, "Kamera: Neu");
