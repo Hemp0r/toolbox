@@ -10,6 +10,8 @@ const hint = el('span', null, t('or drag them here.'));
 const load = createList(document.getElementById('dateien'), { loaded: showLimits });
 const add = createUploads(document.getElementById('uploads'), { leave: () => zone.querySelector('button').focus(), completed: load });
 const zone = dropZone({ label: t('Choose files'), hint, onFiles: add });
+// Die eine Sache, für die diese Seite da ist.
+zone.querySelector('button').classList.add('primary');
 document.getElementById('ablage').append(zone);
 
 document.addEventListener('visibilitychange', () => {
