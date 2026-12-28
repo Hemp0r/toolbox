@@ -43,20 +43,20 @@ public sealed class StartPageTests : WebTest
     [Fact]
     public void Snippets_comes_first()
     {
-        Api.OtherModules.AddRange([new("dokumente", true), new("a1", true, Name: "Äpfel", HasPage: true)]);
+        Api.OtherModules.AddRange([new("bilder", true), new("a1", true, Name: "Äpfel", HasPage: true)]);
 
         LeadsTo("m/snippets");
         Assert.Equal(
-            ["m/snippets", "dokumente", "m/a1"],
+            ["m/snippets", "bilder", "m/a1"],
             Services.GetRequiredService<Rights>().Entries(Services.GetRequiredService<Navigation>()).Select(e => e.Address));
     }
 
     [Fact]
     public void Switched_off_snippets_opens_the_next_entry()
     {
-        Api.Module = new("dokumente", true);
+        Api.Module = new("bilder", true);
 
-        LeadsTo("dokumente");
+        LeadsTo("bilder");
     }
 
     [Fact]

@@ -8,7 +8,7 @@ namespace Toolbox.Web.Tests;
 
 public sealed class MainLayoutTests : WebTest
 {
-    public MainLayoutTests() => Api.OtherModules.AddRange([new("bilder", true), new("dokumente", true)]);
+    public MainLayoutTests() => Api.OtherModules.AddRange([new("bilder", true), new("dokumente", true, Name: "Dokumente", HasPage: true, Version: "1.0")]);
 
     private IRenderedComponent<MainLayout> RenderLoaded()
     {
@@ -21,13 +21,22 @@ public sealed class MainLayoutTests : WebTest
     public void Unusable_modules_disappear_from_the_sidebar()
     {
         Api.OtherModules.RemoveAll(m => m.Id == "bilder");
-        // Ein fehlerhaftes bleibt: seine Seite sagt, was los ist.
-        Api.OtherModules[0] = new("dokumente", false, "Kaputt.");
 
         var layout = RenderLoaded();
 
         layout.WaitForAssertion(() => Assert.DoesNotContain("Bilder", Links(layout, "Bereiche")));
         Assert.Subset(Links(layout, "Bereiche").ToHashSet(), new HashSet<string> { "Snippets", "Dokumente", "Tokens" });
+    }
+
+    /// <summary>Seine Seite sagt, was los ist.</summary>
+    [Fact]
+    public void Broken_modules_stay_in_the_sidebar()
+    {
+        Api.OtherModules[0] = new("bilder", false, "Kaputt.");
+
+        var layout = RenderLoaded();
+
+        layout.WaitForAssertion(() => Assert.Contains("Bilder", Links(layout, "Bereiche")));
     }
 
     [Fact]
@@ -40,7 +49,7 @@ public sealed class MainLayoutTests : WebTest
         var layout = RenderLoaded();
 
         layout.WaitForAssertion(() => Assert.Equal(
-            ["Snippets", "Bilder", "Dokumente", "Äpfel", "Wetter", "Tokens"], Links(layout, "Bereiche")));
+            ["Snippets", "Bilder", "Äpfel", "Dokumente", "Wetter", "Tokens"], Links(layout, "Bereiche")));
         Assert.Equal("m/a1", Link(layout, "Wetter").GetAttribute("href"));
         Assert.Equal("Wetter", Assert.Single(layout.FindAll("nav a.active")).TextContent);
         Assert.Equal("Wetter", layout.Find(".aktuell").TextContent);

@@ -5,6 +5,7 @@
   "description": "Merges, splits, rotates and compresses PDFs and removes metadata from PDF and DOCX.",
   "version": "1.0.0",
   "run": "Toolbox.Dokumente.dll",
+  "page": "web/index.html",
   "heavy": [
     "POST /metadata",
     "POST /metadata/remove",

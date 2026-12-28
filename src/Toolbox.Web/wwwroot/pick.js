@@ -1,4 +1,4 @@
-// Dateien auswählen oder hineinziehen, für "Bilder" und "Dokumente".
+// Dateien auswählen oder hineinziehen, für "Bilder".
 (() => {
     // Den Klick reicht das Skript selbst weiter: Safari öffnet die Auswahl nur direkt darin.
     // Ergibt die Funktion, die alles wieder abmeldet.

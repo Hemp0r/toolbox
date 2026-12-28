@@ -6,7 +6,6 @@ public sealed partial record Area
     public string Title => Path switch
     {
         "bilder" => T($"Pictures"),
-        "dokumente" => T($"Documents"),
         "teilen" => T($"Share"),
         "tokens" => T($"Tokens"),
         "module" => T($"Modules"),

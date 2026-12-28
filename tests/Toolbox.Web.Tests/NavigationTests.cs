@@ -4,8 +4,8 @@ namespace Toolbox.Web.Tests;
 
 public sealed class NavigationTests
 {
-    [Route("/dokumente"), ToolPage("dokumente", "Dokumente")]
-    private sealed class Documents;
+    [Route("/tokens"), ToolPage("tokens", "Tokens")]
+    private sealed class Token;
 
     [Route("/bilder"), ToolPage("bilder", "Konvertieren")]
     private sealed class Convert;
@@ -42,19 +42,19 @@ public sealed class NavigationTests
     [Fact]
     public void Only_areas_with_a_page_appear_in_fixed_order()
         => Assert.Equal(
-            ["Bilder", "Dokumente", "Teilen"],
-            new Navigation([typeof(Share), typeof(WithoutArea), typeof(Convert), typeof(Documents)]).Areas.Select(a => a.Title));
+            ["Bilder", "Teilen", "Tokens"],
+            new Navigation([typeof(Share), typeof(WithoutArea), typeof(Convert), typeof(Token)]).Areas.Select(a => a.Title));
 
     [Fact]
     public void Tabs_are_sorted_by_order()
         => Assert.Equal(
             [new("bilder", "Konvertieren"), new("bilder/groesse", "Größe"), new("bilder/ausschnitt", "Ausschnitt")],
-            new Navigation([typeof(Crop), typeof(Convert), typeof(Resize), typeof(Documents)]).Tabs("bilder"));
+            new Navigation([typeof(Crop), typeof(Convert), typeof(Resize), typeof(Token)]).Tabs("bilder"));
 
     [Fact]
     public void Single_page_has_no_tabs()
     {
-        var navigation = new Navigation([typeof(Documents), typeof(Convert), typeof(Resize), typeof(Share)]);
+        var navigation = new Navigation([typeof(Token), typeof(Convert), typeof(Resize), typeof(Share)]);
 
         Assert.Empty(navigation.Tabs("teilen"));
         Assert.Empty(navigation.Tabs(""));
@@ -82,7 +82,7 @@ public sealed class NavigationTests
     public void Broken_pages_are_named(Type page)
     {
         var error = Assert.Throws<InvalidOperationException>(
-            () => new Navigation([typeof(Documents), typeof(Convert), page]));
+            () => new Navigation([typeof(Token), typeof(Convert), page]));
 
         Assert.Contains(page.Name, error.Message);
     }
@@ -104,11 +104,11 @@ public sealed class NavigationTests
         => Assert.Contains(
             nameof(Resize), Assert.Throws<InvalidOperationException>(() => new Navigation([typeof(Resize)])).Message);
 
-    /// <summary>Nennt nur diese drei, damit neue Bereiche hier nichts ändern müssen.</summary>
+    /// <summary>Nennt nur diese zwei, damit neue Bereiche hier nichts ändern müssen.</summary>
     [Fact]
     public void The_real_pages_are_valid()
     {
-        string[] first = ["Bilder", "Dokumente", "Tokens"];
+        string[] first = ["Bilder", "Tokens"];
 
         Assert.Equal(first, new Navigation(typeof(App).Assembly.GetTypes()).Areas.Select(a => a.Title).Intersect(first));
     }

@@ -49,7 +49,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     /// <summary>Die Sprache des Browsers. Vor <see cref="OpenAsync"/> setzen.</summary>
     protected string Language { get; set; } = "de-DE";
 
-    public ValueTask InitializeAsync()
+    public virtual ValueTask InitializeAsync()
     {
         Toolbox.ReplaceServices = services => services.AddSingleton<IStartupFilter>(new Recorder(_requests, Toolbox.Authelia));
         Toolbox.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen =>

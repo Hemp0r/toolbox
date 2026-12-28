@@ -19,7 +19,7 @@ public sealed partial class LanguageTests(Browsers browsers) : BrowserTest(brows
             folder = Path.GetDirectoryName(folder)!;
         var pages = Directory.GetFiles(Path.Combine(folder, "src/Toolbox.Web/Pages"), "*.razor")
             .SelectMany(file => Route().Matches(File.ReadAllText(file))).Select(match => match.Groups[1].Value).Where(page => !page.Contains('{'));
-        return [.. pages, "/m/dateien", "/m/snippets", "/m/generatoren", "/m/generatoren/passwort", "/m/gibtsnicht", $"/connect?port=50000&state={new string('a', 43)}&challenge={new string('b', 43)}&name=Laptop"];
+        return [.. pages, "/m/dateien", "/m/dokumente", "/m/dokumente/metadaten", "/m/snippets", "/m/generatoren", "/m/generatoren/passwort", "/m/gibtsnicht", $"/connect?port=50000&state={new string('a', 43)}&challenge={new string('b', 43)}&name=Laptop"];
     }
 
     [Theory]

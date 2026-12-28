@@ -14,7 +14,6 @@ public static class Areas
     public static IReadOnlyList<Area> All { get; } =
     [
         new("bilder", "bilder"),
-        new("dokumente", "dokumente"),
         new("teilen"),
         new("tokens", Below: true),
         new("module", AdminOnly: true, Below: true),

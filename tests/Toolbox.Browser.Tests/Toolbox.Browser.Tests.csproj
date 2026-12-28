@@ -10,7 +10,7 @@
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
     <!-- Derselbe Kern wie in den übrigen Tests, nur mit echtem Port. -->
-    <Compile Include="..\Toolbox.Tests\ToolboxFactory.cs;..\Toolbox.Tests\FakeAuthelia.cs;..\Toolbox.Tests\InProcessLauncher.cs;..\Toolbox.Tests\TestPackages.cs;..\Toolbox.Tests\PackageModules.cs;..\Toolbox.Tests\ShortTemp.cs;..\Toolbox.Tests\ModuleFolders.cs;..\Toolbox.Tests\DescribedModule.cs;..\Toolbox.Tests\FakeCatalog.cs;..\Toolbox.Tests\FakeInternet.cs" LinkBase="Kern" />
+    <Compile Include="..\Toolbox.Tests\ToolboxFactory.cs;..\Toolbox.Tests\FakeAuthelia.cs;..\Toolbox.Tests\InProcessLauncher.cs;..\Toolbox.Tests\TestPackages.cs;..\Toolbox.Tests\PackageModules.cs;..\Toolbox.Tests\ShortTemp.cs;..\Toolbox.Tests\ModuleFolders.cs;..\Toolbox.Tests\DescribedModule.cs;..\Toolbox.Tests\FakeCatalog.cs;..\Toolbox.Tests\FakeInternet.cs;..\Toolbox.Tests\TestPdf.cs" LinkBase="Kern" />
   </ItemGroup>
 
   <Import Project="..\Testmodule.targets" />

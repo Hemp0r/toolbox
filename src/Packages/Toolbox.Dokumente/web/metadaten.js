@@ -147,7 +147,7 @@ export function createMetadataPage(section) {
         const rest = found?.remaining ?? [];
         find('.uebrig').hidden = rest.length === 0;
         find('.uebrig').textContent = t('Not removed: {0}. They can contain names.', remainingText(rest));
-        find('#keine').hidden = !found || fields.length > 0;
+        find('#leer').hidden = !found || fields.length > 0;
         find('#felder').hidden = fields.length === 0;
         const more = fields.filter(({ known }) => !known);
         find('#felder').replaceChildren(table(fields.filter(({ known }) => known)),
