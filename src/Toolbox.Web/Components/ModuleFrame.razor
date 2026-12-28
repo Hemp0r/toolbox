@@ -183,6 +183,9 @@
     [JSInvokable]
     public void SetBusy(bool busy) => Open.SetBusy(Frame.Id, busy);
 
+    [JSInvokable]
+    public void Grabbed() => Open.CloseForGrabbing(Frame.Id);
+
     /// <summary>Der Tab ist wieder zu sehen, diese Seite aber nicht: Darf sie noch offen sein?</summary>
     [JSInvokable]
     public Task CheckAsync() => Rights.LoadAsync();

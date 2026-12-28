@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -107,6 +108,72 @@ public sealed class SdkDownloadTests(Browsers browsers) : BrowserTest(browsers)
         Assert.Equal($"{Origin}/m/probe", page.Url);
         Assert.Single(Context.Pages);
         Assert.Equal("ok", await ErrorAsync(frame, "sdk.api.get('file')"));
+    }
+
+    /// <summary>Leitet jeden Download um, noch vor der Sperre im Kern.</summary>
+    private sealed class Redirecting : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, pipeline) =>
+            {
+                if (context.Request.Path != "/api/probe/file")
+                    return pipeline(context);
+                context.Response.Redirect("https://example.com/x");
+                return Task.CompletedTask;
+            });
+            next(app);
+        };
+    }
+
+    /// <summary>Der Kern lässt keine Weiterleitung durch. Käme doch eine, bliebe sie in dem iframe, in dem der Link steht.</summary>
+    [Theory, InBoth]
+    public async Task Even_past_the_core_a_redirect_stays_in_its_iframe(string browser)
+    {
+        var replace = Toolbox.ReplaceServices!;
+        Toolbox.ReplaceServices = services =>
+        {
+            replace(services);
+            services.AddSingleton<IStartupFilter>(new Redirecting());
+        };
+        var page = await OpenAsync(browser);
+        var frame = await ModuleAsync(page);
+        await Context.RouteAsync("https://example.com/**", route => route.FulfillAsync(new() { ContentType = "text/html", Body = "<p>Fremd" }));
+
+        await frame.EvaluateAsync("sdk.download('file', 'a.txt')");
+        await EventuallyAsync(() => Requests.Contains("GET /api/probe/file"), "Nichts wurde angefragt.");
+        await page.WaitForTimeoutAsync(1000);
+
+        Assert.Equal($"{Origin}/m/probe", page.Url);
+        Assert.Single(Context.Pages);
+        Assert.Equal("ok", await ErrorAsync(frame, "sdk.api.get('named')"));
+    }
+
+    [Theory, InBoth]
+    public async Task Only_a_few_start_at_the_same_time(string browser)
+    {
+        var page = await OpenAsync(browser);
+        var frame = await ModuleAsync(page);
+        var downloads = 0;
+        page.Download += (_, _) => Interlocked.Increment(ref downloads);
+        var go = new TaskCompletionSource();
+        await Context.RouteAsync("**/api/me", async route =>
+        {
+            await go.Task;
+            await route.ContinueAsync();
+        });
+
+        await frame.EvaluateAsync("() => { window.first = Promise.all(Array.from({ length: 10 }, () => sdk.download('named'))); }");
+        Assert.Equal("429 Höchstens 10 Downloads können zugleich beginnen.", await ErrorAsync(frame, "sdk.download('named')"));
+        go.SetResult();
+        await frame.EvaluateAsync("first.then(() => 0)");
+        await EventuallyAsync(() => downloads == 10, "Es kamen nicht alle an.");
+
+        // Danach geht es weiter, ohne dass sich im Dokument der Toolbox etwas ansammelt.
+        for (var i = 0; i < 15; i++)
+            Assert.Equal("ok", await ErrorAsync(frame, "sdk.download('named')"));
+        Assert.Equal(20, await page.Locator("body > iframe").CountAsync());
+        await EventuallyAsync(() => downloads == 25, "Es kamen nicht alle an.");
     }
 
     [Theory, InBoth]

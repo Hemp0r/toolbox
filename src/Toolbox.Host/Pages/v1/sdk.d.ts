@@ -82,13 +82,14 @@ export function save(name: string, data: Body): Promise<void>;
 
 /**
  * Der Browser lädt eine Datei der eigenen API herunter, ohne sie in den Speicher zu holen. "name" gilt nur, wenn die Antwort keinen
- * nennt. Fertig ist das Versprechen, sobald der Browser beginnt; was danach schiefgeht, zeigt nur er.
+ * nennt. Fertig ist das Versprechen, sobald der Browser beginnt; was danach schiefgeht, zeigt nur er. Höchstens zehn beginnen zugleich.
  */
 export function download(path: string, name?: string): Promise<void>;
 
 /**
  * Meldet die Seite als beschäftigt: Wechselt der Nutzer in der Toolbox zu einer anderen Seite, arbeitet diese unsichtbar weiter, bis
- * alle Aufrufe beendet sind. Zurück kommt die Funktion, die diesen beendet. Unsichtbar ergeben navigate, openLink und copy den Fehler 409.
+ * alle Aufrufe beendet sind. Zurück kommt die Funktion, die diesen beendet. Unsichtbar ergeben navigate, openLink, copy und download den
+ * Fehler 409, und "focus()" hat keine Wirkung.
  */
 export function busy(): () => void;
 

@@ -7,14 +7,21 @@ const PROTOCOL = 1;
 const MAX_BODY = 30_000_000;
 const MAX_REQUESTS = 32;
 const MAX_STREAMS = 4;
+const MAX_DOWNLOADS = 10;
 const MAX_STORAGE = 64 * 1024;
 const MAX_DRAFT = 1024 * 1024;
 const MAX_ACTIONS = 10;
 const ACTION_TIME = 30_000;
 // Bis die Antwort beginnt, vergehen höchstens 90 Sekunden, dazu kommt das Wecken des Moduls.
 const DOWNLOAD_STARTS = 180_000;
+// So viele warten höchstens darauf. Beginnt der älteste dann immer noch nicht, bricht ihn Chromium ab.
+const MAX_STARTING = 20;
 // So lange braucht der Weg zur Anmeldung höchstens. Ist die Seite dann noch da, wollte der Nutzer bleiben.
 const LEAVES_WITHIN = 10_000;
+// So oft wird nachgesehen, ob eine unsichtbare Seite die Tastatur hat. Niemand tippt schneller.
+const GUARD_EVERY = 10;
+// So lange nach dem Verschwinden weiß die Seite vielleicht noch nichts davon.
+const HIDING = 200;
 const DRAFTS = 'toolbox-modul-entwuerfe';
 const ANSWER_HEADERS = ['Content-Type', 'Content-Disposition', 'Content-Language', 'ETag', 'Last-Modified', 'Retry-After'];
 
@@ -96,6 +103,9 @@ export function clearDrafts() {
     }
 }
 
+// In jedem beginnt gerade ein Download, der älteste zuerst.
+let starting = [];
+
 // Alle Seiten mit laufender Arbeit, auch unsichtbare.
 const working = new Set();
 
@@ -117,7 +127,66 @@ function setWorking(frame, busy) {
         window.removeEventListener('beforeunload', keepTab);
 }
 
-export const showDialog = dialog => dialog.showModal();
+// Unsichtbare Seiten und was geschieht, wenn eine nach der Tastatur greift. Weder "hidden" noch "inert" hindern sie daran, und dann läse
+// sie mit, was der Nutzer woanders tippt.
+const hiddenFrames = new Map();
+// Wer die Tastatur zuletzt zu Recht hatte.
+let holder = null;
+let guarding = 0;
+
+function guard() {
+    const active = document.activeElement;
+    const grabbed = hiddenFrames.get(active);
+    if (grabbed)
+        grabbed();
+    // Die Seite selbst zählt nicht: Greift ein Modul nur kurz zu und lässt wieder los, ist die Tastatur danach dort.
+    else if (active !== document.body)
+        holder = active;
+}
+
+/** Zwischen den Rahmen zweier Module gibt es kein Ereignis dafür, deshalb die Uhr. */
+function setGuarded(iframe, grabbed) {
+    if (grabbed)
+        hiddenFrames.set(iframe, grabbed);
+    else
+        hiddenFrames.delete(iframe);
+    clearInterval(guarding);
+    window.removeEventListener('blur', guard);
+    if (hiddenFrames.size === 0)
+        return;
+    guarding = setInterval(guard, GUARD_EVERY);
+    window.addEventListener('blur', guard);
+}
+
+function giveKeyboardBack() {
+    window.focus();
+    if (!holder?.isConnected || holder.closest('[inert]'))
+        return;
+    if (holder.tagName === 'IFRAME')
+        focusFrame(holder);
+    else
+        holder.focus({ preventScroll: true });
+}
+
+/**
+ * Gibt der Seite im iframe die Tastatur. Nicht mit "iframe.focus()": Danach nennt "activeElement" ihn auch dann noch, wenn sich längst
+ * ein anderer die Tastatur geholt hat, und "guard" sähe es nicht.
+ */
+function focusFrame(iframe) {
+    iframe.blur();
+    iframe.contentWindow.focus();
+}
+
+// Kommt die Tastatur anders in einen iframe, etwa über einen Vorleser.
+document.addEventListener('focusin', ({ target }) => target.tagName === 'IFRAME' && focusFrame(target));
+
+export function showDialog(dialog) {
+    // An ein Element gibt der Browser den Fokus danach selbst zurück, an die Seite in einem iframe nicht.
+    const before = document.activeElement;
+    if (before?.tagName === 'IFRAME')
+        dialog.addEventListener('close', () => before.isConnected && !before.closest('[inert]') && focusFrame(before), { once: true });
+    dialog.showModal();
+}
 
 export const closeDialog = dialog => dialog.close();
 
@@ -146,8 +215,10 @@ export function attach(iframe, blazor, page) {
     let asking = null;
     let linkOpen = false;
     let hidden = false;
+    let hiddenSince = 0;
     const busy = new Set();
     let running = 0;
+    let preparing = 0;
     const waiting = [];
     const calls = new Map();
     const streams = new Map();
@@ -336,10 +407,10 @@ export function attach(iframe, blazor, page) {
     const notVisible = () => new Refusal(409, toolbox.say('The page is not visible right now.', 'Die Seite ist gerade nicht zu sehen.'));
 
     /** Was in die Seite eingreift, auf der der Nutzer gerade ist. */
-    const onlyVisible = run => args => {
+    const onlyVisible = run => (args, signal) => {
         if (hidden)
             throw notVisible();
-        return run(args);
+        return run(args, signal);
     };
 
     async function setBusy(change) {
@@ -424,6 +495,37 @@ export function attach(iframe, blazor, page) {
      */
     async function download({ path: file, name }, signal) {
         const target = resolve(api, file);
+        if (preparing >= MAX_DOWNLOADS)
+            throw new Refusal(429, toolbox.say(`At most ${MAX_DOWNLOADS} downloads can start at the same time.`,
+                `Höchstens ${MAX_DOWNLOADS} Downloads können zugleich beginnen.`));
+        preparing++;
+        try {
+            await checkUser(signal);
+        } finally {
+            preparing--;
+        }
+        if (hidden)
+            throw notVisible();
+        // Aus einem eigenen iframe: Leitet das Modul zu einer fremden Adresse um, zeigt der Browser sie dort, wo der Link steht. In der
+        // Toolbox selbst wäre sie damit verlassen, einem iframe verbietet es die CSP ("frame-src").
+        const start = document.createElement('iframe');
+        start.hidden = true;
+        document.body.append(start);
+        starting.push(start);
+        if (starting.length > MAX_STARTING)
+            starting.shift().remove();
+        const link = start.contentDocument.createElement('a');
+        link.href = location.origin + target;
+        link.download = name ?? '';
+        start.contentDocument.body.append(link);
+        link.click();
+        setTimeout(() => {
+            start.remove();
+            starting = starting.filter(other => other !== start);
+        }, DOWNLOAD_STARTS);
+    }
+
+    async function checkUser(signal) {
         const me = await fetch('/api/me', { signal, cache: 'no-store' });
         if (me.status === 401)
             await checkSession();
@@ -432,17 +534,6 @@ export function attach(iframe, blazor, page) {
         if ((await me.json()).id !== page.userId)
             throw new Refusal(409, toolbox.say('Someone else is signed in to this browser now. Reload the page.', 'In diesem Browser ist jetzt jemand anderes angemeldet. Lade die Seite neu.'));
         signal.throwIfAborted();
-        // Aus einem eigenen iframe: Leitet das Modul zu einer fremden Adresse um, zeigt der Browser sie dort, wo der Link steht. In der
-        // Toolbox selbst wäre sie damit verlassen, einem iframe verbietet es die CSP ("frame-src").
-        const start = document.createElement('iframe');
-        start.hidden = true;
-        document.body.append(start);
-        const link = start.contentDocument.createElement('a');
-        link.href = location.origin + target;
-        link.download = name ?? '';
-        start.contentDocument.body.append(link);
-        link.click();
-        setTimeout(() => start.remove(), DOWNLOAD_STARTS);
     }
 
     const showActions = () => blazor.invokeMethodAsync('ShowActions', [...actions].map(([id, name]) => ({ id, name })));
@@ -487,7 +578,7 @@ export function attach(iframe, blazor, page) {
         }],
         copy: [{ text: value => typeof value === 'string' }, onlyVisible(copy)],
         save: [{ name: isName(200), data: isBody }, save],
-        download: [{ path: isText(2000), name: optional(isName(200)) }, download],
+        download: [{ path: isText(2000), name: optional(isName(200)) }, onlyVisible(download)],
         announce: [{ text: isName(200) }, ({ text }) => blazor.invokeMethodAsync('Announce', text)],
         register: [{ id: isName(40), name: isName(40) }, register],
         unregister: [{ id: isName(40) }, async ({ id }) => {
@@ -507,6 +598,11 @@ export function attach(iframe, blazor, page) {
         if (data.f === 'abort') {
             calls.get(data.args.call)?.abort(new DOMException('Aborted', 'AbortError'));
             finish(data.args.call);
+            return;
+        }
+        // Die Seite lädt sich neu oder geht woandershin. Was dann kommt, meldet sich vielleicht nie wieder, also arbeitet hier nichts mehr.
+        if (data.f === 'leaving') {
+            disconnect();
             return;
         }
         const call = new AbortController();
@@ -567,7 +663,7 @@ export function attach(iframe, blazor, page) {
         const style = getComputedStyle(document.documentElement);
         const color = name => style.getPropertyValue(name).trim();
         source.postMessage({
-            toolbox: 'port', path,
+            toolbox: 'port', path, hidden,
             user: { name: page.userName, roles: page.roles },
             theme: {
                 mode: 'light',
@@ -582,7 +678,32 @@ export function attach(iframe, blazor, page) {
     // Wie der Router auf die Überschrift: Wer mit der Tastatur kommt, soll nicht wieder durch die Leiste müssen.
     function takeFocus() {
         if (!hidden && (document.activeElement === document.body || document.activeElement?.closest('.leiste')))
-            iframe.focus();
+            focusFrame(iframe);
+    }
+
+    /** Die unsichtbare Seite hat die Tastatur. Sie nur wegzunehmen genügt nicht, die Seite holte sie sich gleich wieder. */
+    function grabbed() {
+        if (performance.now() - hiddenSince >= HIDING) {
+            iframe.remove();
+            close();
+            blazor.invokeMethodAsync('Grabbed');
+            // In WebKit läuft das Skript der Seite noch bis zu seinem Ende und nähme sie sich dabei wieder.
+            setTimeout(giveKeyboardBack);
+        }
+        giveKeyboardBack();
+    }
+
+    function close() {
+        setGuarded(iframe, null);
+        window.removeEventListener('message', onHello);
+        document.removeEventListener('visibilitychange', onVisible);
+        document.removeEventListener('dragover', stopDrop);
+        document.removeEventListener('drop', stopDrop);
+        // Blazor hört ab hier nicht mehr zu.
+        actions.clear();
+        busy.clear();
+        setWorking(busy, false);
+        disconnect();
     }
 
     // Die Seite, auf der der Nutzer ist, fragt nicht unbedingt selbst nach.
@@ -614,12 +735,20 @@ export function attach(iframe, blazor, page) {
             port?.postMessage({ event: 'navigate', value: path });
             if (hidden) {
                 hidden = false;
+                setGuarded(iframe, null);
                 takeFocus();
+                port?.postMessage({ event: 'hidden', value: false });
             }
         },
         /** Der Nutzer ist woanders, die Seite arbeitet weiter. */
         hide() {
             hidden = true;
+            hiddenSince = performance.now();
+            port?.postMessage({ event: 'hidden', value: true });
+            setGuarded(iframe, grabbed);
+            // Nach "Zurück" im Browser war der Nutzer eben noch in dieser Seite.
+            if (document.activeElement === iframe)
+                window.focus();
         },
         /** Führt eine Aktion des Moduls aus und wartet, bis es fertig ist. */
         async run(id) {
@@ -633,16 +762,6 @@ export function attach(iframe, blazor, page) {
             });
             runs.delete(run);
         },
-        close() {
-            window.removeEventListener('message', onHello);
-            document.removeEventListener('visibilitychange', onVisible);
-            document.removeEventListener('dragover', stopDrop);
-            document.removeEventListener('drop', stopDrop);
-            // Blazor hört ab hier nicht mehr zu.
-            actions.clear();
-            busy.clear();
-            setWorking(busy, false);
-            disconnect();
-        },
+        close,
     };
 }

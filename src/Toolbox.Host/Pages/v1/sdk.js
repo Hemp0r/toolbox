@@ -34,8 +34,10 @@ const connected = new Promise((resolve, reject) => {
             return;
         window.removeEventListener('message', onPort);
         ports[0].onmessage = receive;
+        setHidden(data.hidden);
         emit('theme', data.theme);
         emit('navigate', data.path);
+        window.addEventListener('pagehide', () => ports[0].postMessage({ id: nextId++, f: 'leaving', args: {} }));
         resolve({ port: ports[0], user: data.user });
     });
     window.parent.postMessage({ toolbox: 'hello', protocol: PROTOCOL }, '*');
@@ -55,6 +57,8 @@ function emit(event, value) {
 function receive({ data }) {
     if (data.event === 'action') {
         runAction(data.value);
+    } else if (data.event === 'hidden') {
+        setHidden(data.value);
     } else if (data.event) {
         // Ein Ereignis, das eine neuere Toolbox kennt und dieses SDK nicht.
         if (Object.hasOwn(handlers, data.event))
@@ -69,6 +73,37 @@ function receive({ data }) {
         else
             call?.resolve(data.ok);
     }
+}
+
+const focusWindow = window.focus;
+let hidden = false;
+let focused = null;
+// Chromium verlässt das Feld schon, bevor die Seite erfährt, dass sie unsichtbar ist.
+window.addEventListener('focusin', ({ target }) => focused = target);
+
+/**
+ * Greift eine unsichtbare Seite nach der Tastatur, schließt die Toolbox sie. Damit das einem "focus()" nach dem Hochladen nicht passiert,
+ * hat es solange keine Wirkung.
+ */
+function setHidden(now) {
+    if (now === hidden)
+        return;
+    hidden = now;
+    document.documentElement.inert = now;
+    window.focus = now ? () => { } : focusWindow;
+    // Zurück in das Feld, in dem der Nutzer war. In Chromium kommt die Tastatur etwas später als diese Nachricht.
+    window.removeEventListener('focus', focusAgain);
+    if (now)
+        return;
+    if (document.hasFocus())
+        focusAgain();
+    else
+        window.addEventListener('focus', focusAgain, { once: true });
+}
+
+function focusAgain() {
+    if (focused?.isConnected && document.activeElement === document.body)
+        focused.focus({ preventScroll: true });
 }
 
 async function runAction({ id, run }) {
@@ -214,7 +249,7 @@ export const draft = {
 export async function copy(text) {
     // Safari erlaubt es nur direkt im Klick. Deshalb bekommt der Browser sofort ein Versprechen auf den Text.
     const later = Promise.resolve(text).then(String);
-    if (navigator.clipboard?.write && window.ClipboardItem) {
+    if (!hidden && navigator.clipboard?.write && window.ClipboardItem) {
         const blob = later.then(value => new Blob([value], { type: 'text/plain' }));
         // Lehnt der Browser schon vorher ab, wartet niemand mehr darauf.
         blob.catch(() => { });

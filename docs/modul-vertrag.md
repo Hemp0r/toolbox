@@ -447,6 +447,9 @@ try {
 - Mit `Content-Length` zeigt der Browser, wie weit er ist, und es gibt keine Grenze. Ohne endet die Antwort nach 10 Minuten.
 - Ist die Sitzung zu Ende, führt die Toolbox zur Anmeldung. Ist inzwischen jemand anderes angemeldet, kommt 409. Geladen wird dann nichts.
 - Leite nicht um, auch nicht zur eigenen API. Daraus wird ein Fehler 502.
+- Höchstens zehn beginnen zugleich, der nächste Aufruf ergibt 429. Antworte bald: Fängt nach 20 weiteren die Antwort noch nicht an, bricht
+  der Browser sie ab, spätestens nach 3 Minuten.
+- Ist die Seite gerade unsichtbar, kommt 409.
 
 Was die Seite selbst erzeugt hat, speichert `save()`.
 
@@ -472,13 +475,18 @@ try {
 - **`done()` kommt zuletzt.** Ist die Seite gerade unsichtbar, schließt die Toolbox sie damit sofort. Was der Nutzer noch sehen oder
   abholen soll, hält sie offen, bis er es hat. Folgt gleich die nächste Aufgabe, meldet die Seite erst diese und beendet dann die alte.
 - Kommt der Nutzer zurück, sieht er dieselbe Seite wie vorher, und sie bekommt `navigate` mit der aktuellen Unterseite.
-- **Unsichtbar** ergeben `navigate`, `openLink` und `copy` den Fehler 409. `announce` hat keine Wirkung, Knöpfe aus `actions` sind erst
-  wieder da, wenn die Seite es ist. Alles andere geht, auch `save` und `download`.
+- **Unsichtbar** ergeben `navigate`, `openLink`, `copy` und `download` den Fehler 409. `announce` hat keine Wirkung, Knöpfe aus `actions`
+  sind erst wieder da, wenn die Seite es ist. Alles andere geht, auch `save`.
+- **Unsichtbar bekommt die Seite keine Tastatur.** Mit dem SDK hat `focus()` dann keine Wirkung, und kommt der Nutzer zurück, ist er wieder in
+  dem Feld, in dem er war. Holt sich eine Seite die Tastatur trotzdem, schließt die Toolbox sie sofort und sagt es dem Nutzer: Sie läse
+  sonst mit, was er woanders tippt.
+- Lädt die Seite sich neu oder wechselt zu einer anderen Datei, ist sie nicht mehr beschäftigt.
 - Solange etwas läuft, fragt der Browser nach, bevor er den Tab schließt oder neu lädt. Endet die Sitzung und der Nutzer bleibt auf diese
   Frage hin da, bekommt der Aufruf 401. Nach einer Anmeldung in einem anderen Tab geht es weiter.
 - Meldet sich der Nutzer ab, meldet sich jemand anderes an oder ist das Modul abgeschaltet, schließt die Toolbox auch beschäftigte Seiten,
   sobald sie es erfährt. Anfragen für den falschen Nutzer lehnt sie immer ab, mit 409.
-- Höchstens drei Seiten arbeiten unsichtbar. Bei der vierten schließt die Toolbox die, die am längsten unsichtbar ist, und meldet es.
+- Höchstens drei Seiten arbeiten unsichtbar. Bei der vierten schließt die Toolbox die, die am längsten unsichtbar ist, und sagt es
+  dem Nutzer. Die, zu der er gerade zurückkommt, zählt nicht mit.
 - In einem Tab im Hintergrund laufen Anfragen weiter, `setTimeout` und `setInterval` aber nur noch selten, in Chromium nach einigen Minuten
   einmal je Minute. Der Takt eines Uploads kommt deshalb aus den Antworten und nicht aus einer Uhr.
 

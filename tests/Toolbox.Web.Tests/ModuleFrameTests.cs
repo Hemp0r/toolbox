@@ -299,4 +299,36 @@ public sealed class ModuleFrameTests : WebTest
         _script.VerifyInvoke("clearDrafts");
         JSInterop.VerifyInvoke("sessionStorage.removeItem");
     }
+
+    /// <summary>Vier arbeiten, und der Nutzer geht zu der zurück, die am längsten unsichtbar ist.</summary>
+    [Fact]
+    public async Task Returning_to_the_oldest_page_finds_it_as_it_was()
+    {
+        _channel.SetupVoid("hide").SetVoidResult();
+        var frames = Services.GetRequiredService<OpenFrames>();
+        var said = Announcements();
+        var page = Open();
+        foreach (var id in new[] { "zwei", "drei", "vier", "probe" })
+        {
+            Offer(id, id);
+            await page.InvokeAsync(() => frames.SetBusy(frames.All.Single(frame => frame.Visible).Id, true));
+            GoTo($"m/{id}");
+            page.Render(parameters => parameters.Add(p => p.Id, id));
+            page.WaitForAssertion(() => Assert.True(frames.Find(id)?.Visible));
+        }
+
+        Assert.Equal(["probe", "zwei", "drei", "vier"], frames.All.Select(frame => frame.Id));
+        Assert.Equal(4, page.FindComponents<ModuleFrame>().Count);
+        Assert.Empty(said);
+    }
+
+    [Fact]
+    public async Task Page_that_grabbed_the_keyboard_is_closed()
+    {
+        var frame = OpenFrame();
+
+        await frame.InvokeAsync(frame.Instance.Grabbed);
+
+        Assert.StartsWith("„Probe“ wollte im Hintergrund", Assert.Single(Services.GetRequiredService<OpenFrames>().Notices).Text);
+    }
 }

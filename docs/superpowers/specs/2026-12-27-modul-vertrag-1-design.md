@@ -232,10 +232,15 @@ Alles kommt zu `_toolbox/v1/sdk.js` dazu, `PROTOCOL` bleibt 1.
 - Wechselt der Nutzer innerhalb der Toolbox auf eine andere Seite, bleibt eine beschäftigte Seite samt ihren Anfragen unsichtbar offen. Kommt er zurück, sieht er dieselbe Seite, ohne
   neu zu laden, und sie bekommt `navigate` mit der aktuellen Unterseite.
 - Sobald sie nicht mehr beschäftigt ist, wird eine unsichtbare Seite geschlossen. Nicht beschäftigte schließen sofort, wie bisher.
-- Unsichtbar darf sie `navigate`, `openLink` und `copy` nicht: Fehler 409. `announce` und Aktionen haben dann keine Wirkung. `save` und `download` gehen.
+- Unsichtbar darf sie `navigate`, `openLink`, `copy` und `download` nicht: Fehler 409. `announce` und Aktionen haben dann keine Wirkung. `save` geht.
+- Unsichtbar bekommt sie keine Tastatur. `hidden` und `inert` am Rahmen verhindern das nicht: Eine Seite, in die der Nutzer einmal geklickt hat, kann sich den Fokus holen und mitlesen,
+  was er woanders tippt. Der Rahmen sieht deshalb alle 10 ms nach. Greift eine zu, schließt er sie, gibt die Tastatur zurück und meldet es sichtbar. Ganz ausschließen lässt es sich im
+  Browser nicht: Eine Taste genau zwischen Griff und Nachsehen kann noch ankommen.
+- Lädt sie sich neu oder wechselt das Dokument, ist sie nicht mehr beschäftigt.
 - Abmelden schließt sie sofort. Benutzerwechsel in einem anderen Tab und ein abgeschaltetes Modul schließen sie, sobald die Toolbox es erfährt, spätestens wenn der Tab wieder zu
   sehen ist. Anfragen für den falschen Nutzer lehnt der Kern schon vorher ab, mit 409.
-- Höchstens drei Seiten arbeiten unsichtbar. Bei der vierten schließt die, die am längsten unsichtbar ist, mit einer Meldung.
+- Höchstens drei Seiten arbeiten unsichtbar. Bei der vierten schließt die, die am längsten unsichtbar ist, mit einer sichtbaren Meldung, die stehen bleibt. Die Seite, zu der der
+  Nutzer gerade zurückkommt, zählt nicht mit.
 - Solange eine Seite beschäftigt ist, fragt der Browser vor dem Schließen des Tabs nach.
 
 ### Baukasten

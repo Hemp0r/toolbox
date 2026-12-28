@@ -156,12 +156,13 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
     {
         var page = await OpenAsync(browser);
         var frame = await StartAsync(page);
-        // Sonst nähme das SDK den direkten Weg, wenn der Browser ihn erlaubt.
-        await frame.EvaluateAsync("() => { navigator.clipboard.write = () => Promise.reject(new Error('gesperrt')); }");
+        // Kurz nach einem Klick erlaubte WebKit dem SDK den direkten Weg.
+        await frame.EvaluateAsync("() => { window.copied = 0; navigator.clipboard.write = () => { copied++; return Promise.resolve(); }; }");
         await LeaveAsync(page);
 
-        foreach (var call in new[] { "sdk.navigate('berlin')", "sdk.copy('x')", "sdk.openLink('https://example.com/')" })
+        foreach (var call in new[] { "sdk.navigate('berlin')", "sdk.copy('x')", "sdk.openLink('https://example.com/')", "sdk.download('ping')" })
             Assert.Equal("409 Die Seite ist gerade nicht zu sehen.", await ErrorAsync(frame, call));
+        Assert.Equal(0, await frame.EvaluateAsync<int>("copied"));
         await frame.EvaluateAsync("() => { sdk.announce('Aus dem Off'); sdk.actions.register('a', 'Knopf', () => { }); }");
         await ErrorAsync(frame, "sdk.storage.get('x')");
         await page.WaitForTimeoutAsync(300);
@@ -173,12 +174,87 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
 
         var saved = await page.RunAndWaitForDownloadAsync(() => frame.EvaluateAsync("sdk.save('a.txt', 'fertig')"));
         Assert.Equal("a.txt", saved.SuggestedFilename);
-        var loaded = await page.RunAndWaitForDownloadAsync(() => frame.EvaluateAsync("sdk.download('ping', 'b.txt')"));
-        Assert.Equal("b.txt", loaded.SuggestedFilename);
 
         // Der Knopf wartet, bis die Seite wieder da ist.
         await ReturnAsync(page);
         await page.GetByRole(AriaRole.Button, new() { Name = "Knopf" }).WaitForAsync();
+        Assert.Equal("ok", await ErrorAsync(frame, "sdk.copy('x')"));
+        Assert.Equal(1, await frame.EvaluateAsync<int>("copied"));
+    }
+
+    /// <summary>
+    /// Ein gutwilliges Modul setzt den Cursor nach dem Hochladen ins nächste Feld. Das darf dem Nutzer nicht die Tastatur nehmen, und die
+    /// Toolbox darf es nicht für einen Angriff halten.
+    /// </summary>
+    [Theory, InBoth]
+    public async Task Hidden_it_cannot_take_the_keyboard(string browser)
+    {
+        var page = await OpenAsync(browser);
+        var frame = await StartAsync(page);
+        await frame.EvaluateAsync("""
+            () => {
+                document.body.innerHTML = '<input id="eins"><input id="zwei">';
+                addEventListener('keydown', e => window.keys = (window.keys ?? '') + e.key);
+            }
+            """);
+        await frame.ClickAsync("#eins");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
+        var name = page.GetByLabel("Name", new() { Exact = true });
+        await name.ClickAsync();
+        await UntilAsync(frame, "() => document.documentElement.inert");
+
+        await frame.EvaluateAsync("() => { window.focus(); document.querySelector('#zwei').focus(); }");
+        await page.Keyboard.TypeAsync("abc", new() { Delay = 50 });
+
+        Assert.Equal("abc", await name.InputValueAsync());
+        Assert.Null(await frame.EvaluateAsync<string?>("window.keys"));
+        await ReturnAsync(page);
+        Assert.Same(frame, await ModuleAsync(page));
+        // Der Nutzer tippt dort weiter, wo er war.
+        await page.WaitForFunctionAsync("() => document.activeElement.tagName === 'IFRAME'");
+        await UntilAsync(frame, "() => !document.documentElement.inert");
+        await UntilAsync(frame, "() => document.activeElement.id === 'eins'");
+        await page.Keyboard.TypeAsync("d");
+        Assert.Equal("d|", await frame.EvaluateAsync<string>("eins.value + '|' + zwei.value"));
+        await frame.EvaluateAsync("() => { window.focus(); document.querySelector('#zwei').focus(); }");
+        await page.Keyboard.TypeAsync("e");
+        Assert.Equal("d|e", await frame.EvaluateAsync<string>("eins.value + '|' + zwei.value"));
+    }
+
+    /// <summary>Mit „Zurück“ geht der Nutzer, während die Tastatur noch in der Seite ist. Dafür kann sie nichts.</summary>
+    [Theory, InBoth]
+    public async Task Leaving_with_the_keyboard_inside_keeps_it(string browser)
+    {
+        var page = await OpenAsync(browser, "/tokens");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Probe" }).ClickAsync();
+        var frame = await StartAsync(page);
+        await frame.EvaluateAsync("() => { document.body.innerHTML = '<input>'; }");
+        await frame.ClickAsync("input");
+
+        await page.EvaluateAsync("history.back()");
+        await page.WaitForURLAsync("**/tokens");
+        await page.WaitForFunctionAsync("() => document.activeElement.tagName !== 'IFRAME'");
+        await page.Keyboard.TypeAsync("geheim");
+
+        Assert.Equal("", await frame.EvaluateAsync<string>("document.querySelector('input').value"));
+        Assert.Equal(1, await page.Locator("iframe[title=Probe]").CountAsync());
+        Assert.Equal(0, await page.Locator("main .modul-hinweise .hinweis").CountAsync());
+    }
+
+    /// <summary>Danach meldet sich vielleicht kein SDK mehr, und die Seite bliebe bis zum Abmelden offen.</summary>
+    [Theory, InBoth]
+    public async Task Going_to_another_document_ends_the_work(string browser)
+    {
+        var page = await OpenAsync(browser);
+        var frame = await StartAsync(page);
+
+        await frame.EvaluateAsync("() => { setTimeout(() => location.href = 'gibtsnicht.html', 0); }");
+        await page.WaitForResponseAsync(response => response.Url.EndsWith("/gibtsnicht.html", StringComparison.Ordinal));
+        await LeaveAsync(page);
+
+        await NoFrameAsync(page);
+        page.Dialog += (_, dialog) => Assert.Fail(dialog.Type);
+        await page.ReloadAsync();
     }
 
     /// <summary>Ein Dialog des Browsers sperrt sonst die ganze Toolbox, auch wenn die Seite dahinter nicht mehr zu sehen ist.</summary>
