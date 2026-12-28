@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Baut und testet so, dass "grün" auch etwas heißt. Aufruf im Hauptordner des Repositorys:
 #   bash .claude/skills/testen/scripts/testen.sh                          alle Tests, in Teilen gleichzeitig
-#   bash .claude/skills/testen/scripts/testen.sh TokenTests PdfPageTests  nur diese Klassen, das Projekt findet es selbst
+#   bash .claude/skills/testen/scripts/testen.sh TokenTests KitTests  nur diese Klassen, das Projekt findet es selbst
 #   bash .claude/skills/testen/scripts/testen.sh -n 5 TokenTests          fünfmal nacheinander
 # Ende: 0 grün, 1 rot, 2 Bau oder Aufruf falsch, 3 Lauf zählt nicht
 set -uo pipefail

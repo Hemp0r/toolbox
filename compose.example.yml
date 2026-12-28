@@ -71,7 +71,7 @@ services:
       # Nicht mit "noexec" einbinden: Darin liegen auch die Programme der Module.
       - "<datenordner-auf-lokaler-platte>:/data"
       - "<datei-mit-client-secret>:/run/secrets/toolbox_client_secret:ro"
-      # Eigene Module, die im Kern laufen und seine vollen Rechte haben, je ein Unterordner (docs/modul-schreiben.md).
+      # Eigene Module, die im Kern laufen und seine vollen Rechte haben, je ein Unterordner (github.com/Hemp0r/toolbox-module, docs/modul-schreiben.md).
       # - "<modulordner>:/modules:ro"
 
 networks:

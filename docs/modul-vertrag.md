@@ -1,11 +1,12 @@
 # Vertrag für Module im eigenen Prozess
 
-Das ist Vertrag 1.0. Alle Module, die mit der Toolbox kommen, laufen danach. Ihr Quelltext liegt unter `src/Packages`.
+Das ist Vertrag 1.0. Alle Module, die mit der Toolbox kommen, laufen danach. Ihr Quelltext liegt in
+[toolbox-module](https://github.com/Hemp0r/toolbox-module).
 
 Ein Modul im eigenen Prozess ist ein Paket: ein Programm für .NET 11 und eine Datei `module.json`. Der Kern startet es, wenn
 jemand es braucht, spricht mit ihm HTTP über einen Unix-Socket und schottet es ab. Mit `Toolbox.Module` und
 `ModuleProgram.RunAsync` ist das alles schon erledigt, das Modul selbst schreibst du dann wie in
-[Ein Modul schreiben](modul-schreiben.md). Diese Seite beschreibt, was dahinter passiert, auch für Module ohne dieses SDK.
+[Ein Modul schreiben](https://github.com/Hemp0r/toolbox-module/blob/main/docs/modul-schreiben.md). Diese Seite beschreibt, was dahinter passiert, auch für Module ohne dieses SDK.
 
 **Installiere nur Module, denen du vertraust.** Der Schutz unten begrenzt Schaden, er macht aus einem bösartigen Modul kein
 harmloses.
@@ -31,7 +32,7 @@ dotnet publish Mein.Wetter -c Release -o paket
 (cd paket && zip -r ../wetter-1.4.0.zip .)
 ```
 
-Module im Ordner der Toolbox packt schon der [Build](modul-schreiben.md#4-ausliefern).
+Module in `toolbox-module` packt schon der [Build](https://github.com/Hemp0r/toolbox-module/blob/main/docs/modul-schreiben.md#4-ausliefern).
 
 Admins laden sie auf der Seite „Module“ hoch, wenn der Betreiber das
 [erlaubt hat](authelia.md#module-installieren). Vor dem Installieren sehen sie Name, Beschreibung, Rechte, Downloads und
@@ -286,14 +287,14 @@ bringt ein Update einen neuen oder ein höheres `maxBytes` mit, fragt die Toolbo
 
 **Öffentlich machen** darf nur, wer mit einer Sitzung im Browser da ist, nie ein Token oder ein KI-Agent. Das prüft das Modul selbst, bevor
 es etwas speichert: `Toolbox-Caller` ist `session`, und `TOOLBOX_PUBLIC_URL` ist gesetzt. Mit dem SDK ist das `RequireAllowed()`, siehe
-[Ein Modul schreiben](modul-schreiben.md#öffentliche-routen).
+[Ein Modul schreiben](https://github.com/Hemp0r/toolbox-module/blob/main/docs/modul-schreiben.md#öffentliche-routen).
 
 ## Sprachen
 
 Die Toolbox spricht Englisch und Deutsch. Es gilt die erste der beiden, die der Client in seiner Liste nennt, auch mit Region
 wie `de-AT`, sonst Englisch. Halte es im Modul genauso, dann passt alles zusammen:
 
-- **API:** Meldungen richten sich nach `Accept-Language`. Mit dem SDK für C# geht das [von selbst](modul-schreiben.md#sprachen).
+- **API:** Meldungen richten sich nach `Accept-Language`. Mit dem SDK für C# geht das [von selbst](https://github.com/Hemp0r/toolbox-module/blob/main/docs/modul-schreiben.md#sprachen).
 - **Webseite:** `language` aus dem SDK ist `en` oder `de`.
 - **Nur Englisch** sind Beschreibungen für KI-Agenten, die Beschreibung der API und Ausgaben fürs Log.
 - **`module.json`:** Englisch in `name`, `description` und `roles`, andere Sprachen in `translations`. Jeder Teil darf fehlen,

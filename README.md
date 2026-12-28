@@ -116,7 +116,8 @@ flowchart LR
 | **Core** | Checks every request before a module sees it, starts and stops modules, serves the website, the API and MCP | `src/Toolbox.Host` |
 | **Website** | Navigation, administration and a frame around each module page | `src/Toolbox.Web` |
 | **Desktop app** | Sits in the tray and exchanges snippets with your server | `src/Toolbox.Desktop` |
-| **Module packages** | One folder per module that runs in its own process | `src/Packages` |
+| **Included modules** | Each runs in its own process | [toolbox-module](https://github.com/Hemp0r/toolbox-module) |
+| **Module list** | Which versions of them come with the image | `src/Packages/module.sha256` |
 | **Module SDK** | Everything a C# module needs to talk to the core | `src/Toolbox.Module`, `src/Toolbox.Abstractions` |
 | **UI kit** | Shared look and controls, copied into each package at build time | `src/Toolbox.Kit` |
 | **Starter** | Locks a module in before it starts | `src/Toolbox.Starter` |
@@ -167,7 +168,7 @@ The website and the app are available in English and German. The guides are curr
 | [Setup](docs/authelia.md) | Authelia, reverse proxy, Unraid |
 | [Website and desktop app](docs/oberflaeche.md) | using both, building the app |
 | [AI agents](docs/mcp.md) | enabling MCP and connecting an agent |
-| [Writing a module](docs/modul-schreiben.md) | adding your own tool |
+| [Writing a module](https://github.com/Hemp0r/toolbox-module/blob/main/docs/modul-schreiben.md) | adding your own tool |
 | [Module contract](docs/modul-vertrag.md) | how modules run in their own process, for any language on .NET |
 
 ## Development
@@ -176,7 +177,14 @@ Toolbox is written in C# on .NET 11, with Blazor WebAssembly for the website and
 
 ```bash
 dotnet build
-dotnet test   # needs qpdf, on macOS: brew install qpdf
+dotnet test
+```
+
+The build downloads the included modules once, in the versions listed in `src/Packages/module.sha256`. Their code and tests are
+in [toolbox-module](https://github.com/Hemp0r/toolbox-module). To pick up new versions:
+
+```bash
+python3 src/Packages/aktualisieren.py
 ```
 
 ## Planned
