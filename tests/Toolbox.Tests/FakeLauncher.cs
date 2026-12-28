@@ -19,6 +19,9 @@ internal enum Behavior
     WrongVersion,
     LongVersion,
     HangsOnStop,
+
+    /// <summary>Endet auch nicht, wenn der Kern ihn hart beendet.</summary>
+    NeverEnds,
 }
 
 /// <summary>Stellt Prozesse nach, die nur "/_toolbox/info" beantworten. "migrate" schreibt nur die dataVersion.</summary>
@@ -85,14 +88,15 @@ internal sealed class FakeProcess(FakeLauncher owner, ModuleLaunch launch, Behav
             _ = EndAsync(0);
             throw new InvalidOperationException("Testfehler beim Beenden");
         }
-        if (behavior != Behavior.HangsOnStop)
+        if (behavior is not (Behavior.HangsOnStop or Behavior.NeverEnds))
             _ = EndAsync(0);
     }
 
     public void Kill()
     {
         Killed = true;
-        _ = EndAsync(137);
+        if (behavior != Behavior.NeverEnds)
+            _ = EndAsync(137);
     }
 
     public void Begin()

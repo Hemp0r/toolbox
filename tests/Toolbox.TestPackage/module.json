@@ -7,5 +7,6 @@
   "run": "Toolbox.TestPackage.dll",
   "page": "web/index.html",
   "dataVersion": 1,
-  "cleanupHours": 24
+  "cleanupHours": 24,
+  "heavy": ["GET /heavy/wait", "POST /heavy/wait", "POST /heavy/echo"]
 }
