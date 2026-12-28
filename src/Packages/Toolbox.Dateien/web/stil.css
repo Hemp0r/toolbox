@@ -1,0 +1,16 @@
+/* Was der Baukasten nicht hat. Farben kommen aus ihm, damit sie zur Toolbox passen. */
+section + section { margin-top: 28px; }
+/* Nach dem Löschen landet der Fokus hier, damit die Tastatur an dieser Stelle weitermacht. */
+#dateien:focus { outline: none; }
+.stand:empty { display: none; }
+.stand > p { margin: 0; padding: 28px 16px; border: 1px solid var(--kit-line); border-radius: 10px; background: var(--kit-surface); color: var(--kit-muted); }
+.stand > .laden { text-align: center; }
+.stand > .kit-message.error { color: var(--kit-danger); }
+/* Meldet ein Laden einen Fehler, bleibt die Liste darunter stehen. */
+.stand:not(:empty) + .kit-list { margin-top: 12px; }
+
+.kit-text strong { font-weight: 600; }
+.kit-text .kit-message { margin: 0; font-size: 14px; }
+/* Name und Prozent stehen schon darüber, mit den Größen. */
+.kit-text .kit-progress > div:first-child { display: none; }
+.kit-list > li > .kit-message { flex-basis: 100%; margin: 0; }
