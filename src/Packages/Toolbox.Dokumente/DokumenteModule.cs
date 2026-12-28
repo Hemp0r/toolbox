@@ -11,15 +11,22 @@ using Toolbox.Abstractions;
 namespace Toolbox.Dokumente;
 
 /// <summary>Ordnet PDFs und entfernt Metadaten aus PDF und DOCX. Gespeichert wird nichts; gerechnet wird in einem eigenen Prozess (<see cref="Worker"/>).</summary>
-public sealed class DokumenteModule : IModule
+/// <param name="hasQpdf">Ob es das Programm auf diesem Rechner gibt.</param>
+public sealed class DokumenteModule(bool hasQpdf) : IModule
 {
+
     // Etwas mehr als erlaubt, damit die Ablehnung vom Modul kommt und einen verständlichen Text hat.
     private const int MaxRequestBytes = PdfLimits.MaxBytes + 1_000_000;
 
+    public DokumenteModule() : this(Qpdf.IsInstalled)
+    {
+    }
+
     public string Id => "dokumente";
 
-    // Ohne qpdf ginge nichts. So steht der Grund auf der Webseite, statt dass jedes PDF als beschädigt gilt.
-    public void ConfigureServices(IServiceCollection services, IConfiguration config) => _ = Qpdf.Program;
+    public void ConfigureServices(IServiceCollection services, IConfiguration config)
+    {
+    }
 
     public void MapEndpoints(RouteGroupBuilder group)
     {
@@ -40,7 +47,11 @@ public sealed class DokumenteModule : IModule
                     },
                 };
                 return Task.CompletedTask;
-            });
+            })
+            // Ohne qpdf ginge nichts. So steht der Grund auf der Webseite, statt dass jedes PDF als beschädigt gilt.
+            .AddEndpointFilter((context, next) => hasQpdf ? next(context) : throw new RejectedException(
+                T($"qpdf is missing. On a Mac: brew install qpdf. On Ubuntu and Debian: apt install qpdf"),
+                StatusCodes.Status503ServiceUnavailable));
         files.MapPost("/metadata", MetadataAsync);
         files.MapPost("/metadata/remove", RemoveMetadataAsync);
         var pdf = files.MapGroup("/pdf");

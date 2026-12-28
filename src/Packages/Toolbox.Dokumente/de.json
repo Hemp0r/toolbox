@@ -28,5 +28,6 @@
   "The type is missing or invalid. Possible are: pdf, docx.": "Der Typ fehlt oder ist ungültig. Möglich sind: pdf, docx.",
   "This is too much at once. The limit is 30 MB in total.": "Das ist zu viel auf einmal. Erlaubt sind zusammen 30 MB.",
   "This takes too long. Try fewer pages.": "Das dauert zu lange. Versuch es mit weniger Seiten.",
-  "page-{0:000}.pdf": "seite-{0:000}.pdf"
+  "page-{0:000}.pdf": "seite-{0:000}.pdf",
+  "qpdf is missing. On a Mac: brew install qpdf. On Ubuntu and Debian: apt install qpdf": "qpdf fehlt. Am Mac: brew install qpdf. Unter Ubuntu und Debian: apt install qpdf"
 }

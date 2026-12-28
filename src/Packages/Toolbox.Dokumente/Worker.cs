@@ -14,7 +14,7 @@ internal static class Worker
     private const int PagesAtOnce = 25;
 
     /// <param name="args">Die Aufgabe, was sie braucht, und was <see cref="WorkerProgram"/> selbst braucht.</param>
-    public static int Main(string[] args) => WorkerProgram.Run(args, (own, data, result) =>
+    public static int Run(string[] args) => WorkerProgram.Run(args, (own, data, result) =>
     {
         switch (own)
         {

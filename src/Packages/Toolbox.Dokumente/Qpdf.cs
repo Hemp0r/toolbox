@@ -24,10 +24,9 @@ internal static class Qpdf
     // Fest, damit nichts anderes mit diesem Namen startet.
     private static readonly string[] Places = ["/usr/bin/qpdf", "/opt/homebrew/bin/qpdf", "/usr/local/bin/qpdf"];
 
-    /// <exception cref="InvalidOperationException">Es ist nicht installiert.</exception>
-    public static string Program
-        => Array.Find(Places, File.Exists)
-            ?? throw new InvalidOperationException("qpdf is missing. On a Mac: brew install qpdf. On Ubuntu and Debian: apt install qpdf");
+    private static readonly string? Program = Array.Find(Places, File.Exists);
+
+    public static bool IsInstalled => Program is not null;
 
     /// <summary>Stellt eine Frage zu einem PDF. Bei den Fehlern stehen auch Warnungen.</summary>
     public static (int Code, string Answer, string Errors) Ask(string question, string file)
@@ -162,7 +161,7 @@ internal static class Qpdf
 
     private static (int Code, string Errors) Run(Action<Stream> read, string[] arguments)
     {
-        var start = new ProcessStartInfo(Program)
+        var start = new ProcessStartInfo(Program!)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
