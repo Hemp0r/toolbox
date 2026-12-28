@@ -60,6 +60,33 @@ public sealed class DateienAwayTests(Browsers browsers) : DateienTest(browsers)
         Assert.Empty(await StoredAsync("berta"));
     }
 
+    /// <summary>Inzwischen kann ein anderes Gerät etwas abgelegt haben.</summary>
+    [Theory, InBoth]
+    public async Task Coming_back_to_a_running_upload_shows_the_current_list(string browser)
+    {
+        var frame = await OpenFilesAsync(browser);
+        var (arrived, gate) = (new TaskCompletionSource(), new TaskCompletionSource());
+        Intercept = async (http, next) =>
+        {
+            if (IsPart(http))
+            {
+                arrived.TrySetResult();
+                await gate.Task;
+            }
+            await next();
+        };
+        await ChooseAsync(frame, OwnFile("a.bin", 5));
+        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        await LeaveAsync(frame.Page);
+        await AddAsync(new Stored("b.txt", "zwei"u8.ToArray()));
+
+        Assert.Same(frame, await ReturnAsync(frame.Page));
+
+        await ShowsAsync(frame, "dateien", "b.txt: 4 Byte, gerade eben, noch 7 Tage");
+        gate.SetResult();
+        await ShowsAsync(frame, "uploads");
+    }
+
     [Theory, InBoth]
     public async Task Cancelled_upload_is_deleted_and_the_next_one_starts(string browser)
     {
