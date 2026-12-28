@@ -93,6 +93,13 @@
       },
       "versions": [
         {
+          "version": "1.2.0",
+          "contract": "1.0",
+          "url": "https://github.com/Hemp0r/toolbox/releases/download/modul-snippets-1.2.0/snippets-1.2.0.zip",
+          "sha256": "93291e5bb5647bea4c1cc2686d294e36c80cd59980cf18e56e276ac09f14550f",
+          "size": 4311163
+        },
+        {
           "version": "1.1.0",
           "contract": "1.1",
           "url": "https://github.com/Hemp0r/toolbox/releases/download/modul-snippets-1.1.0/snippets-1.1.0.zip",
