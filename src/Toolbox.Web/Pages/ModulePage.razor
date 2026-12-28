@@ -60,7 +60,7 @@
         }
         _id = Id;
         _page = null;
-        Frames.Hide();
+        Frames.Hide(except: Id);
         return LoadAsync();
     }
 

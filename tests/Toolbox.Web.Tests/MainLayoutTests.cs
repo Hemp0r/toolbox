@@ -447,4 +447,32 @@ public sealed class MainLayoutTests : WebTest
         layout.WaitForAssertion(() => Assert.True(layout.RenderCount > renders));
         Assert.Equal("Kopiert", layout.Find("[role=status]").TextContent);
     }
+
+    /// <summary>Ein Upload bricht ab: Das darf nicht nur ein Vorleser sagen.</summary>
+    [Fact]
+    public void Closed_module_is_visible_until_dismissed()
+    {
+        var channel = JSInterop.SetupModule("./frame.js").SetupModule("attach", _ => true);
+        channel.SetupVoid("close").SetVoidResult();
+        var frames = Services.GetRequiredService<OpenFrames>();
+        var layout = RenderLoaded();
+        Assert.Empty(layout.FindAll("main .hinweis"));
+        foreach (var name in new[] { "A", "B" })
+            layout.InvokeAsync(() => frames.Show(name, new(name, "1.0.0", "/m-files/x/index.html", Api.User.Id, "anna", []), ""));
+        // Ohne Arbeit ging "A" beim Wechsel still zu.
+        Assert.Empty(layout.FindAll("main .hinweis"));
+
+        layout.InvokeAsync(() => frames.CloseForGrabbing("B"));
+
+        layout.WaitForAssertion(() => Assert.StartsWith("„B“ wollte im Hintergrund", layout.Find("main .hinweis span").TextContent));
+        Assert.Equal(layout.Find("main .hinweis span").TextContent, layout.Find("[role=status]").TextContent);
+        Assert.Contains("Inhalt der Seite", layout.Markup);
+        // Vorgelesen wird es schon oben.
+        Assert.Null(layout.Find("main .hinweis").GetAttribute("role"));
+
+        Button(layout, "Schließen").Click();
+
+        layout.WaitForAssertion(() => Assert.Empty(layout.FindAll("main .hinweis")));
+        JSInterop.VerifyFocusAsyncInvoke();
+    }
 }

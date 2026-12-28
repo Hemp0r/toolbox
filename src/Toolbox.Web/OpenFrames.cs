@@ -20,6 +20,13 @@ public sealed class OpenFrame(string id, ModulePage page, string path)
     internal int HiddenAs { get; set; }
 }
 
+/// <summary>Warum die Toolbox eine Seite geschlossen hat, die noch arbeitete. Steht da, bis der Nutzer es wegklickt.</summary>
+public sealed class FrameNotice(string text, Guid userId)
+{
+    public string Text { get; } = text;
+    internal Guid UserId { get; } = userId;
+}
+
 /// <summary>
 /// Welche Modulseiten offen sind. Gezeichnet werden sie im Layout und nicht auf ihrer Seite, denn ein iframe lädt neu, sobald er im
 /// Dokument woanders hinkommt.
@@ -30,6 +37,7 @@ public sealed class OpenFrames : IPageState, IDisposable
     public const int MaxHidden = 3;
 
     private readonly List<OpenFrame> _all = [];
+    private readonly List<FrameNotice> _notices = [];
     private readonly Rights _rights;
     private readonly Session _session;
     private int _hidden;
@@ -45,6 +53,8 @@ public sealed class OpenFrames : IPageState, IDisposable
     /// <summary>In der Reihenfolge, in der sie aufgingen. Sie darf sich nicht ändern, sonst lüden die iframes neu.</summary>
     public IReadOnlyList<OpenFrame> All => _all;
 
+    public IReadOnlyList<FrameNotice> Notices => _notices;
+
     public OpenFrame? Find(string moduleId) => _all.Find(frame => frame.Id == moduleId);
 
     /// <summary>Öffnet die Seite, holt sie zurück oder wechselt in der offenen zu dieser Unterseite.</summary>
@@ -52,18 +62,21 @@ public sealed class OpenFrames : IPageState, IDisposable
     public void Show(string moduleId, ModulePage page, string path)
     {
         _all.RemoveAll(frame => frame.Page.UserId != page.UserId);
-        Leave(frame => frame.Id != moduleId);
+        _notices.RemoveAll(notice => notice.UserId != page.UserId);
         if (Find(moduleId) is { } open)
             (open.Path, open.Visible) = (path, true);
         else
             _all.Add(new(moduleId, page, path));
+        // Erst danach, sonst zählte die Seite, zu der er gerade zurückkommt, noch als unsichtbar.
+        Leave(moduleId);
         Changed?.Invoke();
     }
 
     /// <summary>Der Nutzer ist woanders. Schließt, was nicht beschäftigt ist.</summary>
-    public void Hide()
+    /// <param name="except">Dorthin ist er unterwegs. Diese Seite bleibt, auch wenn sie am längsten unsichtbar ist.</param>
+    public void Hide(string? except = null)
     {
-        if (Leave(_ => true))
+        if (Leave(except))
             Changed?.Invoke();
     }
 
@@ -78,8 +91,25 @@ public sealed class OpenFrames : IPageState, IDisposable
 
     public void Close(string moduleId) => Remove(frame => frame.Id == moduleId);
 
+    /// <summary>Eine unsichtbare Seite hat sich die Tastatur geholt. Sie läse mit, was der Nutzer woanders tippt.</summary>
+    public void CloseForGrabbing(string moduleId)
+    {
+        if (Find(moduleId) is not { } frame)
+            return;
+        _all.Remove(frame);
+        Tell(frame, T($"“{frame.Page.Name}” tried to take over the keyboard in the background and has been closed. Single keystrokes may have reached it."));
+        Changed?.Invoke();
+    }
+
+    public void Dismiss(FrameNotice notice)
+    {
+        if (_notices.Remove(notice))
+            Changed?.Invoke();
+    }
+
     public Task ClearAsync()
     {
+        _notices.Clear();
         Remove(_ => true);
         return Task.CompletedTask;
     }
@@ -88,13 +118,20 @@ public sealed class OpenFrames : IPageState, IDisposable
 
     // In einem anderen Fenster hat sich jemand anderes angemeldet: Von der alten Seite darf nichts stehen bleiben. Ob es das Modul noch
     // gibt, fragt bei der sichtbaren ihre Seite selbst nach.
-    private void OnRightsChanged() => Remove(frame => _rights.Me is { } me
-        && (me.Id != frame.Page.UserId || !frame.Visible && _rights.Find(frame.Id) is not { HasPage: true }));
+    private void OnRightsChanged()
+    {
+        if (_rights.Me is not { } me)
+            return;
+        var gone = _notices.RemoveAll(notice => notice.UserId != me.Id)
+            + _all.RemoveAll(frame => me.Id != frame.Page.UserId || !frame.Visible && _rights.Find(frame.Id) is not { HasPage: true });
+        if (gone > 0)
+            Changed?.Invoke();
+    }
 
     /// <returns>Ob sich etwas geändert hat.</returns>
-    private bool Leave(Predicate<OpenFrame> which)
+    private bool Leave(string? except)
     {
-        var left = _all.FindAll(frame => frame.Visible && which(frame));
+        var left = _all.FindAll(frame => frame.Visible && frame.Id != except);
         foreach (var frame in left)
         {
             if (frame.Busy)
@@ -102,13 +139,20 @@ public sealed class OpenFrames : IPageState, IDisposable
             else
                 _all.Remove(frame);
         }
-        var hidden = _all.Where(frame => !frame.Visible).OrderBy(frame => frame.HiddenAs).ToList();
-        foreach (var frame in hidden.SkipLast(MaxHidden))
+        var tooMany = _all.Where(frame => !frame.Visible && frame.Id != except).OrderBy(frame => frame.HiddenAs).SkipLast(MaxHidden).ToList();
+        foreach (var frame in tooMany)
         {
             _all.Remove(frame);
-            _session.Announce(T($"“{frame.Page.Name}” was still working in the background and has been closed. At most {MaxHidden} modules can do that at a time."));
+            Tell(frame, T($"“{frame.Page.Name}” was still working in the background and has been closed. At most {MaxHidden} modules can do that at a time."));
         }
-        return left.Count > 0;
+        return left.Count + tooMany.Count > 0;
+    }
+
+    // Vorgelesen wird es über das Layout, zu sehen ist es in FrameNotices.
+    private void Tell(OpenFrame frame, string text)
+    {
+        _notices.Add(new(text, frame.Page.UserId));
+        _session.Announce(text);
     }
 
     private void Remove(Predicate<OpenFrame> which)

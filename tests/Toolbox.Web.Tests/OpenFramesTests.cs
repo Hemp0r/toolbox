@@ -37,6 +37,74 @@ public sealed class OpenFramesTests : WebTest
         Assert.Equal(["a", "c", "d"], _frames.All.Select(frame => frame.Id));
         Assert.All(_frames.All, frame => Assert.False(frame.Visible));
         Assert.Equal("„B“ hat im Hintergrund noch gearbeitet und wurde geschlossen. Das können höchstens 3 Module zugleich.", Assert.Single(said));
+        Assert.Equal(said, _frames.Notices.Select(notice => notice.Text));
+    }
+
+    /// <summary>Wer nach seinem Upload sieht, will ihn nicht damit beenden. Unsichtbar sind danach nur drei.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public void Returning_to_the_oldest_never_closes_it(bool leavingFirst)
+    {
+        var said = Announcements();
+        var oldest = OpenBusy("a");
+        foreach (var id in new[] { "b", "c", "d" })
+            OpenBusy(id);
+
+        // Die Seite versteckt die alte schon, während sie noch nach der neuen fragt.
+        if (leavingFirst)
+            _frames.Hide(except: "a");
+        _frames.Show("a", Page("a"), "x");
+
+        Assert.Same(oldest, _frames.Find("a"));
+        Assert.Equal((true, "x"), (oldest.Visible, oldest.Path));
+        Assert.Equal(["b", "c", "d"], _frames.All.Where(frame => !frame.Visible).Select(frame => frame.Id));
+        Assert.Empty(said);
+        Assert.Empty(_frames.Notices);
+    }
+
+    /// <summary>Er wollte zur ältesten zurück und hat es sich anders überlegt.</summary>
+    [Fact]
+    public void Turning_back_on_the_way_still_leaves_only_three()
+    {
+        foreach (var id in new[] { "a", "b", "c", "d" })
+            OpenBusy(id);
+        _frames.Hide(except: "a");
+        Assert.Equal(4, _frames.All.Count);
+        var changed = 0;
+        _frames.Changed += () => changed++;
+
+        _frames.Hide();
+
+        Assert.Equal(["b", "c", "d"], _frames.All.Select(frame => frame.Id));
+        Assert.Equal(1, changed);
+    }
+
+    [Fact]
+    public async Task Notice_stays_until_it_is_dismissed_or_someone_else_comes()
+    {
+        var said = Announcements();
+        OpenBusy("a", "A");
+        OpenBusy("b", "B");
+        _frames.Hide();
+
+        _frames.CloseForGrabbing("a");
+        _frames.CloseForGrabbing("b");
+        // Schon weg: nichts, was man melden müsste.
+        _frames.CloseForGrabbing("a");
+
+        Assert.Empty(_frames.All);
+        Assert.Equal(
+            ["„A“ wollte im Hintergrund die Tastatur übernehmen und wurde geschlossen. Einzelne Tasten können dort angekommen sein.",
+                "„B“ wollte im Hintergrund die Tastatur übernehmen und wurde geschlossen. Einzelne Tasten können dort angekommen sein."],
+            _frames.Notices.Select(notice => notice.Text));
+        Assert.Equal(_frames.Notices.Select(notice => notice.Text), said);
+
+        _frames.Dismiss(_frames.Notices[0]);
+        Assert.StartsWith("„B“", Assert.Single(_frames.Notices).Text);
+        await Services.GetRequiredService<Rights>().LoadAsync();
+        Assert.Single(_frames.Notices);
+        Api.User = Api.User with { Id = Guid.NewGuid() };
+        await Services.GetRequiredService<Rights>().LoadAsync();
+        Assert.Empty(_frames.Notices);
     }
 
     [Fact]
@@ -107,9 +175,11 @@ public sealed class OpenFramesTests : WebTest
     {
         OpenBusy("a");
         OpenBusy("b");
+        _frames.CloseForGrabbing("a");
 
         await _frames.ClearAsync();
 
         Assert.Empty(_frames.All);
+        Assert.Empty(_frames.Notices);
     }
 }

@@ -1,0 +1,31 @@
+@* Sagt, welche Module die Toolbox geschlossen hat, obwohl sie noch arbeiteten. Vorgelesen wird es schon über das Layout, deshalb hier
+   ohne "role". *@
+@implements IDisposable
+@inject OpenFrames Frames
+
+@* Immer da: Hierhin kommt der Fokus, wenn der angeklickte Knopf verschwindet. *@
+<div class="modul-hinweise" tabindex="-1" @ref="_place">
+    @foreach (var notice in Frames.Notices)
+    {
+        <div class="hinweis" @key="notice">
+            <span><bdi>@notice.Text</bdi></span>
+            <button type="button" class="knopf-rand" @onclick="() => DismissAsync(notice)">@T($"Close")</button>
+        </div>
+    }
+</div>
+
+@code {
+    private ElementReference _place;
+
+    protected override void OnInitialized() => Frames.Changed += Refresh;
+
+    public void Dispose() => Frames.Changed -= Refresh;
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task DismissAsync(FrameNotice notice)
+    {
+        Frames.Dismiss(notice);
+        await _place.FocusAsync();
+    }
+}
