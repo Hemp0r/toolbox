@@ -63,6 +63,26 @@
       ]
     },
     {
+      "id": "generatoren",
+      "name": "Generators",
+      "description": "Creates QR codes, passwords and passphrases.",
+      "translations": {
+        "de": {
+          "name": "Generatoren",
+          "description": "Erstellt QR-Codes, Passwörter und Passphrasen."
+        }
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "contract": "1.0",
+          "url": "https://github.com/Hemp0r/toolbox/releases/download/modul-generatoren-1.0.0/generatoren-1.0.0.zip",
+          "sha256": "8e5f75dc69837926713e6141461764d5474f1f72fd5df36380f7909f70245105",
+          "size": 4466867
+        }
+      ]
+    },
+    {
       "id": "snippets",
       "name": "Snippets",
       "description": "Send text from one device and get it on another.",
