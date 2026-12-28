@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Net.Codecrete.QrCodeGenerator;
 
-namespace Toolbox.Web;
+namespace Toolbox.Generatoren;
 
 /// <summary>Der Text, der im QR-Code steht, in der Form, die Handys verstehen.</summary>
 public static partial class QrContent
