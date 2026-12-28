@@ -199,6 +199,21 @@ public sealed class BilderMetadatenTests(Browsers browsers) : BilderTest(browser
         await Shown(frame, "#location").WaitForAsync();
     }
 
+    /// <summary>Verschoben oder gelöscht, sähe es ohne eigenen Text aus, als wäre die Toolbox nicht erreichbar.</summary>
+    [Theory, InBoth]
+    public async Task File_that_is_gone_is_explained(string browser)
+    {
+        var frame = await OpenPicturesAsync(browser, MetadataPath);
+        await frame.EvaluateAsync("""
+            () => { File.prototype.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('weg', 'NotFoundError')) }); }
+            """);
+
+        await PickAsync(frame, "a.heic");
+
+        await ErrorIsAsync(frame, "Der Browser kann diese Datei nicht mehr lesen. Wähl sie noch einmal aus.");
+        Assert.DoesNotContain(Requests, request => request.StartsWith("POST /api/bilder/", StringComparison.Ordinal));
+    }
+
     [Theory, InBoth]
     public async Task Second_try_can_work(string browser)
     {

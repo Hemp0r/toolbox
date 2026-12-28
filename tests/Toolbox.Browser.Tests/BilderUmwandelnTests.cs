@@ -348,6 +348,20 @@ public sealed class BilderUmwandelnTests(Browsers browsers) : BilderTest(browser
         await RowsAreAsync(frame, "a.heic: 4,1 MB → JPEG, 3,2 MB");
     }
 
+    /// <summary>Kommt die Absage immer sofort, läuft keine andere Aufgabe: Das Modul startet nicht.</summary>
+    [Theory, InBoth]
+    public async Task It_does_not_wait_forever(string browser)
+    {
+        var frame = await OpenPicturesAsync(browser);
+        await AnswerAsync([.. Enumerable.Repeat(new Answer(503, "Das Modul startet gerade.", RetryAfter: 1), 7)]);
+        await PickAsync(frame, "a.heic");
+
+        await Button(frame, "Start").ClickAsync();
+
+        await RowsAreAsync(frame, "a.heic: Das Modul startet gerade.");
+        Assert.Equal(6, Asked.Length);
+    }
+
     [Theory, InBoth]
     public async Task Waiting_can_be_cancelled(string browser)
     {
