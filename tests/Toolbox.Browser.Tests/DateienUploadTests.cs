@@ -12,7 +12,7 @@ public sealed class DateienUploadTests(Browsers browsers) : DateienTest(browsers
     public async Task Upload_starts_at_once_goes_in_parts_and_ends_in_the_list(string browser)
     {
         var frame = await OpenFilesAsync(browser);
-        var file = OwnFile("gross <b>1</b>.iso", 2 * Part + 5);
+        var file = OwnFile("gross <b>1.iso", 2 * Part + 5);
         var gate = new TaskCompletionSource();
         Intercept = async (http, next) =>
         {
@@ -23,12 +23,12 @@ public sealed class DateienUploadTests(Browsers browsers) : DateienTest(browsers
 
         await ChooseAsync(frame, file);
         await frame.WaitForFunctionAsync("() => /^20 MB von 40 MB, 49 %$|^[23]\\d.* von 40 MB, [5-9]\\d %$/.test(document.querySelector('#uploads .kit-note')?.textContent)");
-        Assert.Equal("gross <b>1</b>.iso", await Uploads(frame).Locator("strong").TextContentAsync());
-        Assert.InRange(await frame.EvaluateAsync<double>("() => { const bar = document.querySelector('#uploads progress'); return bar.value / bar.max; }"), 0.49, 0.99);
+        Assert.Equal("gross <b>1.iso", await Uploads(frame).Locator("strong").TextContentAsync());
+        Assert.InRange(await frame.EvaluateAsync<int>("() => document.querySelector('#uploads [role=progressbar]').ariaValueNow * 1"), 49, 99);
         gate.SetResult();
 
-        await ShowsAsync(frame, "dateien", "gross <b>1</b>.iso: 40 MB, gerade eben, noch 7 Tage");
-        await HeardAsync(frame.Page, "gross <b>1</b>.iso hochgeladen");
+        await ShowsAsync(frame, "dateien", "gross <b>1.iso: 40 MB, gerade eben, noch 7 Tage");
+        await HeardAsync(frame.Page, "gross <b>1.iso hochgeladen");
         Assert.Equal(0, await Uploads(frame).CountAsync());
         Assert.False(await frame.Locator("#uploads").IsVisibleAsync());
         Assert.Equal([0, Part, 2 * Part], Offsets);

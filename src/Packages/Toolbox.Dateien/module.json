@@ -5,6 +5,7 @@
   "description": "Store files for a few days and get them on another device.",
   "version": "1.0.0",
   "run": "Toolbox.Dateien.dll",
+  "page": "web/index.html",
   "dataVersion": 1,
   "cleanupHours": 1,
   "settings": [

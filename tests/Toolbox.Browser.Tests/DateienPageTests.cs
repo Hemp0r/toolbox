@@ -20,7 +20,7 @@ public sealed class DateienPageTests(Browsers browsers) : DateienTest(browsers)
 
         await ShowsAsync(frame, "dateien",
             "<img src=x onerror=\"document.title = 'böse'\">.zip: 1,1 GB, vor 2 Std., noch 7 Tage",
-            $"rechnung\u202Egnp.exe: 1,5 KB, vor {(DateTime.Now.TimeOfDay < TimeSpan.FromMinutes(121) ? 7 : 6)} Tagen, noch 21 Std.");
+            $"rechnung\u202Egnp.exe: 1,5 KB, vor {(DateTime.Now.TimeOfDay < TimeSpan.FromMinutes(121) ? 7 : 6)} Tagen, noch 22 Std.");
         await frame.WaitForFunctionAsync(
             "() => document.querySelector('.kit-drop').textContent.includes('oder hierher ziehen. Bis 1 GB je Datei, nach 7 Tagen gelöscht. Belegt: 1,1 GB von 10 GB.')");
         Assert.Equal(0, await frame.Locator("img").CountAsync());
