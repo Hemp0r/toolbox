@@ -40,8 +40,8 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
 
     private static async Task LeaveAsync(IPage page)
     {
-        await page.GetByRole(AriaRole.Link, new() { Name = "Generatoren" }).ClickAsync();
-        await page.WaitForURLAsync("**/generatoren");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
+        await page.WaitForURLAsync("**/tokens");
         await page.GetByRole(AriaRole.Heading, new() { Level = 1 }).WaitForAsync();
     }
 
@@ -167,7 +167,7 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         await ErrorAsync(frame, "sdk.storage.get('x')");
         await page.WaitForTimeoutAsync(300);
 
-        Assert.EndsWith("/generatoren", page.Url);
+        Assert.EndsWith("/tokens", page.Url);
         Assert.Equal(0, await page.Locator("dialog").CountAsync());
         Assert.DoesNotContain("Aus dem Off", await page.Locator(".nur-vorleser[role=status]").TextContentAsync());
         Assert.Equal(0, await page.GetByRole(AriaRole.Button, new() { Name = "Knopf" }).CountAsync());
@@ -299,7 +299,7 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         await frame.EvaluateAsync("() => { window.answer = sdk.openLink('https://example.com/'); }");
         await page.GetByRole(AriaRole.Dialog).WaitForAsync();
 
-        await page.EvaluateAsync("Blazor.navigateTo('/generatoren')");
+        await page.EvaluateAsync("Blazor.navigateTo('/tokens')");
 
         Assert.False(await frame.EvaluateAsync<bool>("answer"));
         await page.WaitForFunctionAsync("() => !document.querySelector('dialog')");
