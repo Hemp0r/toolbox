@@ -41,6 +41,20 @@ Fehlerleiste beim schnellen Weiterklicken auf.
 | Ein früher Klick geht verloren | Skript der Seite noch nicht bereit | auf ein Zeichen warten, das erst das Skript setzt |
 | Abmelden wirkt nicht | nur das Cookie gelöscht, eine laufende Antwort setzt es neu | Sitzung auf dem Server beenden |
 | Nur unter Linux: Zugriff verweigert | AppArmor oder Tests als root | erlaubte Dateiendungen nehmen, ohne root testen |
+| Große Antworten eines Moduls dauern nur auf dem Mac lange, unter Last ein Vielfaches | Ein Unix-Socket fasst dort 8 KB statt gut 200 wie unter Linux | `InProcessLauncher` vergrößert ihn; das zählt für den, der sendet |
+| `/login` gibt unter Last 503, oder `/signin-oidc` kommt nie | Ein Nachbau rechnete in der Antwort, etwa einen RSA-Schlüssel, und das zählte zur Frist des Kerns | alles Teure vorher und einmal je Prozess, wie der Schlüssel in `FakeAuthelia` |
+| WebKit schließt die Seite nach `CloseAsync` mit `RunBeforeUnload` nie | Playwright schließt dort nur, wenn jemand auf `beforeunload` hört | im Test einen Lauscher anmelden, der nichts tut |
 | Lauf hängt ohne Ende | `evaluate` im Browser hat keine Frist | `BrowserTest` benutzen, es begrenzt jeden Test |
+| Seite eines Moduls vergisst manchmal, was der Test eben gewählt hat | nach dem Klick auf einen Reiter nicht auf die neue Unterseite gewartet, die Datei landet auf der alten | auf die Unterseite warten. Nachstellen: in einer Kopie des Testordners den Wechsel in `seite.js` um 400 ms verzögern |
+| Eine Anfrage zu wenig nach Abbrechen oder Dateiwechsel | die Seite zeigt „Wird konvertiert …“, bevor die Anfrage abgeht, denn erst liest sie die Datei | auf die Anfrage warten (`AskedAsync`), nicht auf den Text. Nachstellen: nach `slice(0, 1).arrayBuffer()` 400 ms warten |
+| Kein `FileChooser`, obwohl der Knopf den Klick bekam | Playwright fängt den Dialog erst ab, wenn jemand wartet, und ein langsamer Chromium erfährt das zu spät | `ChooserAsync(frame, …)` statt `RunAndWaitForFileChooserAsync`. Nachstellen: Chromium über CDP mit `Emulation.setCPUThrottlingRate` 30 bremsen |
+| WebKit schließt den Tab, ohne zu fragen | es wartet dabei keine 300 ms auf die Seite, auch auf eine leere | die Rückfrage beim Neuladen prüfen |
+| WebKit unter Linux: je nach Rechner Unterstrich statt Leerzeichen im Dateinamen, ein PUT kommt doppelt an | beides macht der Browser selbst, das PUT über HTTP/1.1 auch Chromium | `SavedAs(browser, …)` um beide Namen, `RepeatsItself` in `DateienUploadTests` |
+| Nur unter Linux: Der Empfänger liest, trotzdem kommt lange nichts nach | Linux vergrößert den Sendepuffer auf mehrere MB und schreibt erst weiter, wenn ein Drittel frei ist | im Test `SendBufferSize` am lauschenden Socket festlegen |
+| Über HTTP/1.1 erfährt der Server nichts vom Abbruch eines Uploads | er merkt es erst, wenn er gelesen hat, was unterwegs war | im Test den Inhalt lesen, dann auf `RequestAborted` warten |
+| Ein verlassenes Modul ist weg statt unsichtbar | `sdk.busy()` war noch unterwegs zur Toolbox, als der Test die Seite verließ | vorher eine Anfrage des Moduls abwarten (`sdk.api.get`), sie nimmt denselben Weg |
+| Nach einem abgebrochenen Upload kommt von der Seite nichts mehr an, nur WebKit unter Linux | Der Server las den Upload noch nicht ganz. WebKit für Linux bleibt dann oft stehen, auch auf einer leeren Seite, das auf dem Mac nicht | den Body lesen, bevor der Test abbricht |
+| Ein Modul greift nie nach der Tastatur, nur Chromium auf langsamen Rechnern | Chromium erlaubt es einer fremden Seite nur etwa 5 Sekunden nach einem Klick | kurz vorher `EvaluateAsync` im Rahmen, das zählt als Klick |
+| Mit `-stopOnFail` scheitern auch Unbeteiligte mit `TaskCanceledException` | der erste rote Test bricht alle gleichzeitigen ab | bei Gegenproben nur die Tests starten, die es fangen sollen, ohne `-stopOnFail` |
 
 Neue Ursache gefunden und bewiesen? Eine Zeile hier ergänzen.

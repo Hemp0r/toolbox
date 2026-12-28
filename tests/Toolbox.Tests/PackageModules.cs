@@ -37,6 +37,9 @@ internal static class PackageModules
         {
             var relative = Path.GetRelativePath(Source(id), file);
             var parts = relative.Split(Path.DirectorySeparatorChar);
+            // Der Build legt auch für ein Modul nur mit Seite eine leere DLL hin, im Paket ist sie nicht.
+            if (manifest["run"] is null && parts[0] != "web")
+                continue;
             // Native Bibliotheken anderer Systeme sind groß und hier nutzlos.
             if (parts is ["runtimes", var system, ..] ? !complete || system != RuntimeInformation.RuntimeIdentifier
                 : !complete && parts[0] != "web")
@@ -62,7 +65,8 @@ internal static class PackageModules
         using var zip = ZipFile.Open(file, ZipArchiveMode.Create);
         foreach (var page in Directory.GetFiles(Path.Combine(Source(id), "web"), "*", SearchOption.AllDirectories))
             zip.CreateEntryFromFile(page, Path.GetRelativePath(Source(id), page).Replace(Path.DirectorySeparatorChar, '/'));
-        zip.CreateEntry(manifest["run"]!.GetValue<string>());
+        if (manifest["run"] is { } run)
+            zip.CreateEntry(run.GetValue<string>());
         using var writer = new StreamWriter(zip.CreateEntry("module.json").Open());
         writer.Write(manifest.ToJsonString());
         return file;

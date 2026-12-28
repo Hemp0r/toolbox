@@ -28,9 +28,10 @@ export const api: {
   post(path: string, body?: Body, options?: RequestOptions): Promise<Response>;
   put(path: string, body?: Body, options?: RequestOptions): Promise<Response>;
   patch(path: string, body?: Body, options?: RequestOptions): Promise<Response>;
-  /** Mit POST. Meldet, wie viele Bytes schon hinaus sind. */
+  /** Mit POST, wenn "method" nichts anderes sagt. Meldet, wie viele Bytes schon hinaus sind. */
   upload(
-    path: string, file: Body, options?: RequestOptions & { onProgress?(sent: number, total: number): void }): Promise<Response>;
+    path: string, file: Body,
+    options?: RequestOptions & { method?: "POST" | "PUT"; onProgress?(sent: number, total: number): void }): Promise<Response>;
   /** Der Inhalt der Antwort kommt Stück für Stück. Höchstens 4 zugleich; nach 10 Minuten endet jede. */
   stream(path: string, options?: RequestOptions): Promise<Response>;
 };
@@ -41,7 +42,7 @@ export function file(path: string): Promise<ArrayBuffer>;
 /** Ein klassischer Worker aus einer Datei des Pakets. Er darf kein "import" enthalten. */
 export function worker(path: string): Promise<Worker>;
 
-/** In welcher Sprache die Toolbox gerade erscheint. Seit Vertrag 1.1. */
+/** In welcher Sprache die Toolbox gerade erscheint. */
 export const language: "en" | "de";
 
 /** Nur für die Anzeige. Rechte prüft das Backend des Moduls. */
@@ -78,6 +79,19 @@ export function copy(text: string | Promise<string>): Promise<void>;
 
 /** Speichert eine Datei beim Nutzer. Ein Link mit "download" geht hier in Safari nicht. */
 export function save(name: string, data: Body): Promise<void>;
+
+/**
+ * Der Browser lädt eine Datei der eigenen API herunter, ohne sie in den Speicher zu holen. "name" gilt nur, wenn die Antwort keinen
+ * nennt. Fertig ist das Versprechen, sobald der Browser beginnt; was danach schiefgeht, zeigt nur er. Höchstens zehn beginnen zugleich.
+ */
+export function download(path: string, name?: string): Promise<void>;
+
+/**
+ * Meldet die Seite als beschäftigt: Wechselt der Nutzer in der Toolbox zu einer anderen Seite, arbeitet diese unsichtbar weiter, bis
+ * alle Aufrufe beendet sind. Zurück kommt die Funktion, die diesen beendet. Unsichtbar ergeben navigate, openLink, copy und download den
+ * Fehler 409, und "focus()" hat keine Wirkung.
+ */
+export function busy(): () => void;
 
 /** Eine Meldung für Vorleser, höchstens 200 Zeichen. */
 export function announce(text: string): void;

@@ -1,0 +1,27 @@
+@* Zeichnet die offenen Webseiten der Module. Steht im Layout, denn hier bleibt ein iframe beim Seitenwechsel, wo er ist. *@
+@implements IDisposable
+@inject OpenFrames Frames
+@inject Rights Rights
+
+@foreach (var frame in Frames.All)
+{
+    <ModuleFrame @key="frame" Frame="frame" Updated="@(Rights.Find(frame.Id) is { } now && now.Version != frame.Page.Version)" />
+}
+
+@code {
+    protected override void OnInitialized()
+    {
+        Frames.Changed += Refresh;
+        Rights.Changed += Refresh;
+    }
+
+    public void Dispose()
+    {
+        Frames.Changed -= Refresh;
+        Rights.Changed -= Refresh;
+        // Mit dem Layout sind auch die iframes weg.
+        _ = Frames.ClearAsync();
+    }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+}

@@ -67,7 +67,7 @@ public sealed class ModuleManifestTests
         Assert.Equal(new ModuleRole("editor", Texts.Text.Verbatim("Bearbeiten"), Texts.Text.Verbatim("Darf ändern")), Assert.Single(manifest.Roles));
         Assert.Equal(2, manifest.Downloads.Count);
         Assert.Equal(
-            new ModuleDownload("qpdf", "amd64", new Uri("https://example.com/a.zip"), Hash, 8_000_000), manifest.Downloads[0]);
+            new ModuleDownload("qpdf", "amd64", "linux", new Uri("https://example.com/a.zip"), Hash, 8_000_000), manifest.Downloads[0]);
     }
 
     [Fact]
@@ -81,6 +81,14 @@ public sealed class ModuleManifestTests
         Assert.Empty(manifest.Rights);
     }
 
+    [Fact]
+    public void Contract_1_1_is_refused()
+    {
+        var error = Assert.Throws<PackageException>(() => Parse(With("""{"contract": "1.1"}""")));
+
+        Assert.Equal("The module needs contract 1.1, this Toolbox has 1.0.", error.Explanation.In(English));
+    }
+
     [Theory]
     [InlineData("1.2")]
     [InlineData("2.0")]
@@ -90,7 +98,7 @@ public sealed class ModuleManifestTests
         var error = Assert.Throws<PackageException>(
             () => Parse(With($$$"""{"contract": "{{{contract}}}", "future": {"a": 1}}""")));
 
-        Assert.Equal($"Das Modul braucht Vertrag {contract}, dieser Kern hat 1.1.", error.Message);
+        Assert.Equal($"Das Modul braucht Vertrag {contract}, dieser Kern hat 1.0.", error.Message);
     }
 
     [Theory]
@@ -145,7 +153,6 @@ public sealed class ModuleManifestTests
     [InlineData("dataVersion", """{"dataVersion": 0}""")]
     [InlineData("cleanupHours", """{"cleanupHours": 0}""")]
     [InlineData("cleanupHours", """{"cleanupHours": 169}""")]
-    [InlineData("rights", """{"rights": ["public"]}""")]
     [InlineData("rights", """{"rights": ["network", "network"]}""")]
     [InlineData("rights", """{"rights": null}""")]
     [InlineData("roles", """{"roles": [{"id": "a", "name": "A", "description": "A"}, {"id": "a", "name": "B", "description": "B"}]}""")]
@@ -239,6 +246,287 @@ public sealed class ModuleManifestTests
         => Assert.Contains("256 KB", Assert.Throws<PackageException>(
             () => Parse(Example + new string(' ', 256 * 1024))).Message);
 
+    [Fact]
+    public void Example_of_contract_1_0_is_read()
+    {
+        // Wie im Entwurf unter „Manifest“.
+        var manifest = Parse("""
+            {
+              "contract": "1.0",
+              "id": "beispiel",
+              "name": "Example",
+              "description": "Shows every new field.",
+              "version": "1.0.0",
+              "run": "Toolbox.Beispiel.dll",
+              "page": "web/index.html",
+              "os": ["linux"],
+              "serverOnly": true,
+              "rights": ["public"],
+              "heavy": ["POST /convert"],
+              "settings": [
+                { "id": "maxFileMegabytes", "type": "number", "min": 1, "max": 1048576, "default": 1024 }
+              ],
+              "public": [
+                { "method": "GET", "path": "/s/{key}" },
+                { "method": "POST", "path": "/hook/{key}", "maxBytes": 262144 }
+              ]
+            }
+            """);
+
+        Assert.Equal(["linux"], manifest.Os);
+        Assert.True(manifest.ServerOnly);
+        Assert.Equal((true, false), (manifest.IsPublic, manifest.Network));
+        Assert.Equal([new HeavyRoute("POST", "/convert")], manifest.Heavy);
+        Assert.Equal([new ManifestSetting("maxFileMegabytes", 1, 1048576, 1024)], manifest.Settings);
+        Assert.Equal([new PublicRoute("GET", "/s/{key}", 4096), new PublicRoute("POST", "/hook/{key}", 262144)], manifest.Public);
+    }
+
+    [Fact]
+    public void Without_the_new_fields_nothing_is_special()
+    {
+        var manifest = Parse(Example);
+        Assert.Equal(["linux"], manifest.Os);
+        Assert.Equal((false, false), (manifest.ServerOnly, manifest.IsPublic));
+        Assert.Empty(manifest.Heavy);
+        Assert.Empty(manifest.Settings);
+        Assert.Empty(manifest.Public);
+        // Eine Seite allein läuft überall.
+        Assert.Equal(["linux", "windows", "macos"], ParsePage("").Os);
+    }
+
+    [Theory]
+    [InlineData("""["linux"]""", true)]
+    [InlineData("""["macos", "linux", "windows"]""", true)]
+    [InlineData("[]", false)]
+    [InlineData("""["linux", "linux"]""", false)]
+    [InlineData("""["Linux"]""", false)]
+    [InlineData("""["linux", "freebsd"]""", false)]
+    [InlineData("""["linux", null]""", false)]
+    [InlineData("\"linux\"", false)]
+    [InlineData("null", false)]
+    public void Os(string value, bool valid) => Check("os", value, valid);
+
+    [Fact]
+    public void Program_without_linux_does_not_run_here()
+    {
+        var error = Assert.Throws<PackageException>(() => Parse(With("""{"os": ["macos"]}""")));
+        Assert.Equal("This module does not run on Linux.", error.Explanation.In(English));
+        Assert.Equal(["macos"], ParsePage(""","os":["macos"]""").Os);
+    }
+
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", true)]
+    [InlineData("\"true\"", false)]
+    [InlineData("null", false)]
+    public void Server_only(string value, bool valid) => Check("serverOnly", value, valid);
+
+    [Theory]
+    [InlineData("[]", true)]
+    [InlineData("""["GET /a", "POST /a", "PUT /a", "PATCH /a", "DELETE /a"]""", true)]
+    [InlineData("""["POST /", "POST /pdf/merge-2"]""", true)]
+    [InlineData("""["post /convert"]""", false)]
+    [InlineData("""["HEAD /convert"]""", false)]
+    [InlineData("""["POST convert"]""", false)]
+    [InlineData("""["POST  /convert"]""", false)]
+    [InlineData("""["/convert"]""", false)]
+    [InlineData("""["POST /a/{id}"]""", false)]
+    [InlineData("""["POST /Convert"]""", false)]
+    [InlineData("""["POST /convert?x=1"]""", false)]
+    [InlineData("""["POST /%63onvert"]""", false)]
+    [InlineData("""["POST /convert\n"]""", false)]
+    // Verglichen wird ohne Schrägstrich am Ende: Diese Einträge träfen nie, und die Route liefe ohne Sperre.
+    [InlineData("""["POST /convert/"]""", false)]
+    [InlineData("""["POST //convert"]""", false)]
+    [InlineData("""["POST /convert", "GET /a", "POST /convert"]""", false)]
+    [InlineData("""[null]""", false)]
+    [InlineData("""{"POST": "/convert"}""", false)]
+    public void Heavy(string value, bool valid) => Check("heavy", value, valid);
+
+    [Theory]
+    [InlineData("[]", true)]
+    [InlineData("""[{"id": "a", "type": "number", "min": 1, "max": 1, "default": 1}]""", true)]
+    [InlineData("""[{"id": "aB3", "type": "number", "min": -5, "max": 9007199254740991, "default": 0}]""", true)]
+    [InlineData("""[{"id": "abcdefghijklmnopqrstuvwxyzABCDEF", "type": "number", "min": 1, "max": 9, "default": 9}]""", true)]
+    [InlineData("""[{"id": "abcdefghijklmnopqrstuvwxyzABCDEFG", "type": "number", "min": 1, "max": 9, "default": 9}]""", false)]
+    [InlineData("""[{"id": "Days", "type": "number", "min": 1, "max": 9, "default": 9}]""", false)]
+    [InlineData("""[{"id": "a:b", "type": "number", "min": 1, "max": 9, "default": 9}]""", false)]
+    [InlineData("""[{"id": "a__b", "type": "number", "min": 1, "max": 9, "default": 9}]""", false)]
+    [InlineData("""[{"type": "number", "min": 1, "max": 9, "default": 9}]""", false)]
+    [InlineData("""[{"id": "a", "type": "text", "min": 1, "max": 9, "default": 9}]""", false)]
+    [InlineData("""[{"id": "a", "min": 1, "max": 9, "default": 9}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "min": 1, "max": 9, "default": 0}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "min": 1, "max": 9, "default": 10}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "min": 9, "max": 1, "default": 5}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "max": 9, "default": 9}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "min": 1, "default": 9}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "min": 1, "max": 9}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "min": 1, "max": 9007199254740992, "default": 9}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "min": -9007199254740992, "max": 9, "default": 9}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "min": 1, "max": 9, "default": 1.5}]""", false)]
+    [InlineData("""[{"id": "a", "type": "number", "min": 1, "max": 9, "default": "5"}]""", false)]
+    [InlineData("""[{"id": "days", "type": "number", "min": 1, "max": 9, "default": 9}, {"id": "daYs", "type": "number", "min": 1, "max": 9, "default": 9}]""", false)]
+    [InlineData("[null]", false)]
+    public void Settings(string value, bool valid) => Check("settings", value, valid);
+
+    [Theory]
+    [InlineData("-9007199254740992", "9")]
+    [InlineData("1", "9007199254740992")]
+    public void Settings_name_both_limits(string min, string max)
+    {
+        var error = Assert.Throws<PackageException>(() => Parse(With(
+            $$"""{"settings": [{"id": "a", "type": "number", "min": {{min}}, "max": {{max}}, "default": 5}]}""")));
+        Assert.Contains("zwischen -9007199254740991 und 9007199254740991", error.Message);
+        Assert.Contains("from -9007199254740991 to 9007199254740991", error.Explanation.In(English));
+    }
+
+    [Theory]
+    [InlineData("""{"method": "GET", "path": "/{name}"}""", true)]
+    [InlineData("""{"method": "GET", "path": "/robots.txt"}""", true)]
+    [InlineData("""{"method": "GET", "path": "/a/b-1/{c}/d/{e}"}""", true)]
+    [InlineData("""{"method": "POST", "path": "/a", "maxBytes": 1}""", true)]
+    [InlineData("""{"method": "POST", "path": "/a", "maxBytes": 1000000}""", true)]
+    [InlineData("""{"method": "GET", "path": "/s/{key}"}, {"method": "POST", "path": "/s/{id}"}""", true)]
+    [InlineData("""{"method": "GET", "path": "/s"}, {"method": "GET", "path": "/{name}"}""", true)]
+    [InlineData("""{"method": "GET", "path": "/"}""", false)]
+    [InlineData("""{"method": "GET", "path": ""}""", false)]
+    [InlineData("""{"method": "GET", "path": "a"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a/"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a/b/c/d/e/f"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/{**rest}"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/{id:guid}"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/{id?}"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/{id=a}"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/{}"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/{Id}"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a{id}"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/{a}/{a}"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/.."}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a/."}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a//b"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/A"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a%2fb"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a\n"}""", false)]
+    [InlineData("""{"method": "GET"}""", false)]
+    [InlineData("""{"path": "/a"}""", false)]
+    [InlineData("""{"method": "get", "path": "/a"}""", false)]
+    [InlineData("""{"method": "PUT", "path": "/a"}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a", "maxBytes": 10}""", false)]
+    [InlineData("""{"method": "POST", "path": "/a", "maxBytes": 0}""", false)]
+    // Sonst gälte es wie weggelassen, also 4096.
+    [InlineData("""{"method": "POST", "path": "/a", "maxBytes": null}""", false)]
+    [InlineData("""{"method": "GET", "path": "/a", "maxBytes": null}""", false)]
+    [InlineData("""{"method": "POST", "path": "/a", "maxBytes": 1000001}""", false)]
+    [InlineData("""{"method": "GET", "path": "/s/{key}"}, {"method": "GET", "path": "/s/{id}"}""", false)]
+    [InlineData("null", false)]
+    [InlineData("", false)]
+    public void Public_routes(string routes, bool valid)
+    {
+        var changes = $$"""{"rights": ["public"], "public": [{{routes}}]}""";
+        if (valid)
+            Assert.NotEmpty(Parse(With(changes)).Public);
+        else
+            Assert.Contains("\"public\"", Assert.Throws<PackageException>(() => Parse(With(changes))).Message);
+    }
+
+    [Theory]
+    [InlineData("""{"rights": ["public"]}""")]
+    [InlineData("""{"public": [{"method": "GET", "path": "/a"}]}""")]
+    [InlineData("""{"public": []}""")]
+    [InlineData("""{"rights": ["network"], "public": [{"method": "GET", "path": "/a"}]}""")]
+    public void Public_routes_and_the_right_belong_together(string changes)
+        => Assert.Contains("\"public\"", Assert.Throws<PackageException>(() => Parse(With(changes))).Message);
+
+    [Theory]
+    [InlineData("""["network", "public"]""", true)]
+    [InlineData("""["public", "public"]""", false)]
+    [InlineData("""["Public"]""", false)]
+    public void Rights(string rights, bool valid)
+    {
+        var json = With($$"""{"rights": {{rights}}, "public": [{"method": "GET", "path": "/a"}]}""");
+        if (valid)
+            Assert.True(Parse(json) is { IsPublic: true, Network: true });
+        else
+            Assert.Contains("\"rights\"", Assert.Throws<PackageException>(() => Parse(json)).Message);
+    }
+
+    [Theory]
+    [InlineData("heavy", "\"GET /a{0}\"")]
+    [InlineData("settings", """{{"id": "a{0}", "type": "number", "min": 1, "max": 1, "default": 1}}""")]
+    [InlineData("public", """{{"method": "GET", "path": "/a{0}"}}""")]
+    public void At_most_twenty_entries(string field, string entry)
+    {
+        Parse(Many(20));
+        Assert.Contains($"\"{field}\"", Assert.Throws<PackageException>(() => Parse(Many(21))).Message);
+
+        string Many(int count)
+        {
+            var entries = string.Join(',', Enumerable.Range(0, count).Select(i => string.Format(CultureInfo.InvariantCulture, entry, i)));
+            return With($$"""{"{{field}}": [{{entries}}], "rights": [{{(field == "public" ? "\"public\"" : "")}}]}""");
+        }
+    }
+
+    [Theory]
+    [InlineData("heavy", """["GET /a"]""")]
+    [InlineData("settings", """[{"id": "a", "type": "number", "min": 1, "max": 1, "default": 1}]""")]
+    [InlineData("public", """[{"method": "GET", "path": "/a"}],"rights":["public"]""")]
+    public void New_fields_of_the_process_need_a_process(string field, string value)
+        => Assert.Contains($"\"{field}\"", Assert.Throws<PackageException>(() => ParsePage($",\"{field}\":{value}")).Message);
+
+    [Theory]
+    [InlineData("settings", """{"id": "a", "type": "number", "min": 1, "max": 9, "default": 5}""")]
+    [InlineData("downloads", """{"name": "a", "arch": "amd64", "os": "linux", "url": "https://example.com/a", "sha256": "HASH", "size": 1}""")]
+    public void Null_is_refused_in_every_field_of_an_entry(string field, string json)
+    {
+        var entry = JsonNode.Parse(json.Replace("HASH", Hash))!.AsObject();
+        Parse(Changed(entry));
+        foreach (var name in entry.Select(p => p.Key).ToList())
+        {
+            var changed = entry.DeepClone().AsObject();
+            changed[name] = null;
+            Assert.Contains($"\"{field}\"", Assert.Throws<PackageException>(() => Parse(Changed(changed))).Message);
+        }
+
+        string Changed(JsonObject value) => With($$"""{"{{field}}": [{{value.ToJsonString()}}]}""");
+    }
+
+    [Fact]
+    public void Only_downloads_for_linux_count_here()
+    {
+        const string Download = """{"name": "NAME", "arch": "ARCH", "os": "OS", "url": "https://example.com/a", "sha256": "HASH", "size": 1}""";
+        string[] all =
+        [
+            For("a", "amd64", "linux"), For("a", "arm64", "linux"), For("a", "amd64", "windows"), For("b", "arm64", "macos"),
+            For("b", "amd64", "macos"),
+        ];
+        var manifest = Parse(With($$"""{"downloads": [{{string.Join(',', all)}}]}"""));
+
+        Assert.Equal(5, manifest.Downloads.Count);
+        Assert.Equal([("a", "linux")], manifest.OwnDownloads.Select(download => (download.Name, download.Os)));
+        // "b" gibt es für Linux gar nicht, also fehlt es hier auch nicht.
+        Assert.Null(PackageDownloads.FindMissing(manifest.Downloads, "amd64"));
+
+        foreach (var wrong in (string[])[$"{For("a", "amd64", "linux")},{Download.Replace("\"os\": \"OS\", ", "")
+            .Replace("NAME", "a").Replace("ARCH", "amd64").Replace("HASH", Hash)}", For("a", "amd64", "Linux"), For("a", "amd64", "")])
+            Assert.Contains("\"downloads\"", Assert.Throws<PackageException>(() => Parse(With($$"""{"downloads": [{{wrong}}]}"""))).Message);
+
+        static string For(string name, string arch, string os)
+            => Download.Replace("NAME", name).Replace("ARCH", arch).Replace("\"OS\"", $"\"{os}\"").Replace("HASH", Hash);
+    }
+
+    private static void Check(string field, string value, bool valid)
+    {
+        var json = With($$"""{"{{field}}": {{value}}}""");
+        if (valid)
+            Parse(json);
+        else
+            Assert.Contains($"\"{field}\"", Assert.Throws<PackageException>(() => Parse(json)).Message);
+    }
+
+    /// <summary>Ein Modul nur mit Seite.</summary>
+    private static ModuleManifest ParsePage(string more)
+        => Parse($$"""{"contract":"1.0","id":"qr","name":"QR","description":"QR-Codes","version":"0.1.0","page":"web/index.html"{{more}}}""");
+
     /// <summary>Das Beispiel mit geänderten oder zusätzlichen Feldern.</summary>
     private static string With(string changes)
     {
@@ -251,11 +539,11 @@ public sealed class ModuleManifestTests
     private static ModuleManifest Parse(string json) => ModuleManifest.Parse(Encoding.UTF8.GetBytes(json));
 
     [Fact]
-    public void Partly_translated_module_falls_back_per_field()
+    public void Translations_work_with_contract_1_0()
     {
         var manifest = Parse("""
             {
-              "contract": "1.1", "id": "qr", "name": "QR codes", "description": "Creates QR codes", "version": "0.1.0", "page": "web/index.html",
+              "contract": "1.0", "id": "qr", "name": "QR codes", "description": "Creates QR codes", "version": "0.1.0", "page": "web/index.html",
               "roles": [{"id": "admin", "name": "Admin", "description": "May change everything"}, {"id": "guest", "name": "Guest", "description": "May look"}],
               "translations": {
                 "de": {"description": "Erstellt QR-Codes", "roles": {"admin": {"description": "Darf alles ändern"}}},
@@ -273,17 +561,16 @@ public sealed class ModuleManifestTests
     }
 
     [Theory]
-    [InlineData("1.0", """{"de": {"name": "QR"}}""", "\"contract\": \"1.1\"")]
-    [InlineData("1.1", """{"de": {"name": ""}}""", "1 bis 40")]
-    [InlineData("1.1", """{"de": null}""", "1 bis 40")]
-    [InlineData("1.1", """{"de": {"title": "QR"}}""", "Feld \"title\"")]
-    [InlineData("1.1", """{"de": {"roles": {"admin": {"name": "Admin"}}}}""", "keine Rolle \"admin\"")]
-    [InlineData("1.1", "null", "null")]
-    [InlineData("1.1", "[]", "translations")]
-    public void Wrong_translations_are_refused(string contract, string translations, string error)
+    [InlineData("""{"de": {"name": ""}}""", "1 bis 40")]
+    [InlineData("""{"de": null}""", "1 bis 40")]
+    [InlineData("""{"de": {"title": "QR"}}""", "Feld \"title\"")]
+    [InlineData("""{"de": {"roles": {"admin": {"name": "Admin"}}}}""", "keine Rolle \"admin\"")]
+    [InlineData("null", "null")]
+    [InlineData("[]", "translations")]
+    public void Wrong_translations_are_refused(string translations, string error)
     {
         var refused = Assert.Throws<PackageException>(() => Parse($$"""
-            {"contract":"{{contract}}","id":"qr","name":"QR","description":"QR-Codes","version":"0.1.0","page":"web/index.html","translations":{{translations}}}
+            {"contract":"1.0","id":"qr","name":"QR","description":"QR-Codes","version":"0.1.0","page":"web/index.html","translations":{{translations}}}
             """));
 
         Assert.Contains(error, refused.Message);

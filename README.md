@@ -8,7 +8,7 @@ Moving a bit of text between two computers or turning a HEIC photo into a JPEG o
 gets to see your text and your photos. Toolbox puts these tools on your own server instead: no third-party web
 service, no ads, no extra account per tool.
 
-New tools are added as modules, so the toolbox can grow without touching its core.
+New tools are added as modules, so the toolbox can grow without touching its core. [How it works](#architecture) explains the idea.
 
 ## Features
 
@@ -69,9 +69,97 @@ Then open `https://toolbox.<domain>`. Details are in the [starter kit guide](doc
 
 The image is `ghcr.io/hemp0r/toolbox:latest`.
 
+## Architecture
+
+Toolbox is **one server with a small core and many modules**. The core knows who you are and what you may do. The modules
+do the actual work. The website, the desktop app, scripts and AI agents are different doors to the same server.
+
+```mermaid
+flowchart LR
+    browser["Browser<br/>desktop and phone"]
+    app["Desktop app<br/>tray, shortcuts"]
+    scripts["Scripts<br/>API token"]
+    agents["AI agents<br/>agent token"]
+    login["Authelia<br/>sign-in"]
+
+    subgraph server["Your server: one container"]
+        core["Core<br/>sessions, tokens, access,<br/>module management, backups"]
+        included["Included modules<br/>own process each"]
+        more["Modules you install<br/>own process each"]
+        data[("/data<br/>SQLite and files")]
+    end
+
+    browser -->|website and API| core
+    app -->|API| core
+    scripts -->|API| core
+    agents -->|MCP, own port| core
+    core <-->|OpenID Connect| login
+    core -->|private socket| included
+    core -->|private socket| more
+    core --- data
+```
+
+### What makes it a toolbox
+
+- **The core stays small.** It takes on only what a module cannot do for itself, or must not decide for itself: sign-in,
+  access, isolation, updates, backups.
+- **A module is a complete tool.** It brings its own page, its own API under `/api/<id>` and its own tools for AI agents.
+  Leave one out and nothing else breaks.
+- **Modules do not know each other.** They call neither each other nor the core. The core calls them.
+- **Your data stays with you.** Sign-in runs through your own Authelia. The server contacts the module catalog on GitHub once a day,
+  and you can switch that off. A module package that needs the network has to say so, and an admin has to agree.
+
+### The parts
+
+| Part | What it does | Code |
+|---|---|---|
+| **Core** | Checks every request before a module sees it, starts and stops modules, serves the website, the API and MCP | `src/Toolbox.Host` |
+| **Website** | Navigation, administration and a frame around each module page | `src/Toolbox.Web` |
+| **Desktop app** | Sits in the tray and exchanges snippets with your server | `src/Toolbox.Desktop` |
+| **Module packages** | One folder per module that runs in its own process | `src/Packages` |
+| **Module SDK** | Everything a C# module needs to talk to the core | `src/Toolbox.Module`, `src/Toolbox.Abstractions` |
+| **UI kit** | Shared look and controls, copied into each package at build time | `src/Toolbox.Kit` |
+| **Starter** | Locks a module in before it starts | `src/Toolbox.Starter` |
+
+### What happens when you use a module
+
+1. The core checks your session or token, and whether you may use this module.
+2. If the module is asleep, the core starts it. After 10 minutes without a request it ends again and frees its memory.
+3. The core passes the request on and tells the module who is asking. Your cookie and token never reach it.
+4. The module answers from its own database, and the core lets only harmless headers through.
+
+A module's page runs in a sandboxed frame. It cannot read your session and reaches only its own module, through a small
+JavaScript SDK. Where the Linux kernel supports Landlock, the module's process is locked in too and cannot open the files
+of the core or of other modules. The administration page shows what your server can enforce. This also applies to the modules that
+come with Toolbox.
+
+What the core promises to modules, and what it expects from them, is the [module contract](docs/modul-vertrag.md). It has a
+version number, so a module knows whether it fits.
+
+### Web and desktop
+
+| | Website | Desktop app |
+|---|---|---|
+| Runs on | any current browser, also on a phone | macOS, Windows, Linux |
+| Can do | everything | send the clipboard, fetch and copy snippets |
+| Signs in | through Authelia | once through the browser, then with a token kept in the system's key store |
+| Needs a server | yes | yes |
+
+The app is a companion to the website, not a replacement: it opens the website for everything else.
+
+### Where it is heading
+
+None of this exists yet.
+
+- **Public links:** modules can already offer single addresses without sign-in. Tools that use it, such as short links or one-time
+  secrets, are still to come.
+- **Local mode:** the desktop app starts its own Toolbox on your computer, without a server. It is an environment of its own with its own
+  data and does not sync. On Windows and macOS, modules are not isolated there, and the app will say so. Modules state which systems they support,
+  and those that only make sense on a server are not offered.
+
 ## Documentation
 
-The website, the app and the guides are currently in German.
+The website and the app are available in English and German. The guides are currently in German.
 
 | Guide | Content |
 |---|---|

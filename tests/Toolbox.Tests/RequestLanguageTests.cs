@@ -134,7 +134,6 @@ public class RequestLanguageTests
             {
                 if (json["id"]!.GetValue<string>() == "alt")
                     return;
-                json["contract"] = "1.1";
                 json["name"] = "Weather";
                 json["roles"] = JsonNode.Parse("""[{"id": "editor", "name": "Editor", "description": "May change it"}]""");
                 json["translations"] = JsonNode.Parse(
@@ -145,7 +144,7 @@ public class RequestLanguageTests
 
         await Reads(client, "/api/modules", "\"Weather\"", "\"Wetter\"");
         await Reads(client, "/api/modules/admin", "May change it", "Darf es bearbeiten");
-        // Mit Vertrag 1.0 läuft es weiter und zeigt seine eigenen Texte.
+        // Ohne "translations" läuft es genauso und zeigt seine eigenen Texte.
         Assert.Contains("\"alt\"", await client.GetStringAsync("/api/modules", Ct));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/alt/ping", Ct)).StatusCode);
     }

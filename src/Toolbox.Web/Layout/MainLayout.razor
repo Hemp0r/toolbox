@@ -2,7 +2,6 @@
 @implements IDisposable
 @inject IEnumerable<IPageState> States
 @inject ILogger<MainLayout> Logger
-@inject Navigation Navigation
 @inject NavigationManager Manager
 @inject Rights Rights
 @inject Session Session
@@ -14,7 +13,7 @@
             <strong>Toolbox</strong>
             @if (!_signedOut)
             {
-                <span class="aktuell"><bdi>@(Navigation.AreaAt(Path)?.Title ?? Rights.Pages.FirstOrDefault(IsOpen)?.Title())</bdi></span>
+                <span class="aktuell"><bdi>@(Areas.At(Path)?.Title ?? Rights.Pages.FirstOrDefault(IsOpen)?.Title())</bdi></span>
                 <button type="button" class="menue" aria-expanded="@(_open ? "true" : "false")" aria-controls="bereiche" @ref="_menu" @onclick="ToggleMenuAsync">
                     <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
                     @(_open ? T($"Close") : T($"Menu"))
@@ -24,12 +23,12 @@
         @if (!_signedOut)
         {
             <nav id="bereiche" aria-label="@T($"Areas")" class="@(_open ? "offen" : null)">
-                @foreach (var entry in Rights.Entries(Navigation))
+                @foreach (var entry in Rights.Entries)
                 {
                     @LinkTo(entry)
                 }
                 <div class="unten">
-                    @foreach (var area in Navigation.Areas.Where(area => area.Below && Rights.Shows(area)))
+                    @foreach (var area in Areas.All.Where(Rights.Shows))
                     {
                         @LinkTo(new(area.Path, area.Title), area.AdminOnly ? Rights.Me!.Updates : 0)
                     }
@@ -45,22 +44,19 @@
         {
             <p class="fehler" role="alert">@_error</p>
         }
+        <FrameNotices />
         @if (_signedOut)
         {
             <h1>@T($"Signed out")</h1>
             @* Mit "target" überlässt der Router den Link dem Browser: den Login gibt es nur auf dem Server. *@
             <p><a class="knopf" href="login" target="_top">@T($"Sign in again")</a></p>
         }
-        else if (Navigation.AreaAt(Path) is { Module: { } module } area && !Rights.Shows(area))
-        {
-            <h1>@area.Title</h1>
-            <ModuleHint Id="@module" />
-        }
         else
         {
-            <ToolTabs Path="@Path" />
             @Body
         }
+        @* Immer an dieser Stelle, sonst lüden die Seiten der Module neu. *@
+        <FrameHost />
     </main>
 </div>
 
@@ -137,6 +133,7 @@
     {
         _busy = true;
         _error = null;
+        Session.SigningOut = true;
         try
         {
             await Toolbox.LogoutAsync(CancellationToken.None);
@@ -148,6 +145,7 @@
         }
         catch (ToolboxException ex)
         {
+            Session.SigningOut = false;
             _error = ex.Message;
         }
         finally
@@ -156,7 +154,7 @@
         }
     }
 
-    // Der Nächste an diesem Browser soll weder Entwürfe noch Bilder oder Uploads sehen.
+    // Der Nächste an diesem Browser soll weder Entwürfe noch offene Module sehen.
     private async Task SignedOutAsync()
     {
         _signedOut = true;

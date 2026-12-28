@@ -64,6 +64,9 @@ internal static class TestPackages
         foreach (var (name, text) in ((string, string)[])
             [("module.json", json.ToJsonString()), ("Toolbox.TestPackage.dll", content), ("web/index.html", "<p>")])
         {
+            // Ein Modul nur mit Seite hat keine Programmdateien.
+            if (name.EndsWith(".dll") && !json.ContainsKey("run"))
+                continue;
             using var writer = new StreamWriter(zip.CreateEntry(name).Open());
             writer.Write(text);
         }
@@ -71,9 +74,9 @@ internal static class TestPackages
     }
 
     /// <summary>Installiert das ganze Paket und beschreibt es, wie es der Kern täte.</summary>
-    public static InstalledModule InstallComplete(string root, string temp, string id)
+    public static InstalledModule InstallComplete(string root, string temp, string id, Action<JsonObject>? manifest = null)
     {
-        Install(root, id, complete: true);
+        Install(root, id, manifest: manifest, complete: true);
         var folder = Path.Combine(root, id);
         return new InstalledModule(
             id, folder, Path.Combine(temp, id),

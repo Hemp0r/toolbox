@@ -5,7 +5,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -85,6 +87,34 @@ public sealed class ModuleHostTests : IAsyncLifetime
         Assert.Empty((await Notes()));
     }
 
+    /// <summary>Zweite Sicherung: Der Kern schickt Besucher ohne Anmeldung nur unter "/public" und sonst niemanden dorthin.</summary>
+    [Theory]
+    [InlineData("public", "/public/s/abc", 200)]
+    [InlineData("public", "/PUBLIC/s/abc", 200)]
+    [InlineData("public", "/api/probe/ping", 403)]
+    [InlineData("public", "/public/../api/probe/ping", 403)]
+    [InlineData("public", "/public/%2e%2e/_toolbox/info", 403)]
+    [InlineData("public", "/publicity", 403)]
+    [InlineData("public", "/_toolbox/info", 403)]
+    [InlineData("session", "/public/s/abc", 403)]
+    [InlineData("token", "/public/s/abc", 403)]
+    [InlineData("agent", "/public/s/abc", 403)]
+    [InlineData("", "/public/s/abc", 403)]
+    [InlineData("session", "/public", 403)]
+    public async Task The_module_refuses_a_public_call_elsewhere_and_a_normal_call_there(string caller, string path, int status)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(
+            "http://localhost" + path, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }));
+        if (caller != "")
+            request.Headers.Add("Toolbox-Caller", caller);
+        Assert.Equal(status, (int)(await _http.SendAsync(request, Ct)).StatusCode);
+    }
+
+    /// <summary>Ein Nein wäre falsch, ein Ja gefährlich: Woanders kennt das Modul die Gesperrten nicht.</summary>
+    [Fact]
+    public async Task Only_public_routes_know_who_is_blocked()
+        => Assert.Equal(HttpStatusCode.InternalServerError, (await _http.SendAsync(AsUser("GET", "/api/probe/public-active"), Ct)).StatusCode);
+
     [Theory]
     [InlineData("viewer,editor", true)]
     [InlineData("editor", true)]
@@ -96,6 +126,43 @@ public sealed class ModuleHostTests : IAsyncLifetime
         request.Headers.TryAddWithoutValidation("Toolbox-Roles", roles);
         var me = await (await _http.SendAsync(request, Ct)).Content.ReadFromJsonAsync<WhoAmI>(Ct);
         Assert.Equal((User, "Jürgen ß", editor), (me!.Id, me.Name, me.Editor));
+    }
+
+    [Theory]
+    [InlineData("serve")]
+    [InlineData("migrate")]
+    public async Task Config_contains_exactly_the_settings(string mode)
+    {
+        IConfiguration? config = null;
+        var settings = Settings with
+        {
+            Mode = mode, Socket = Path.Combine(_folder, "s2"),
+            Settings = new Dictionary<string, long> { ["days"] = -7, ["maxFileMegabytes"] = 9007199254740991 },
+        };
+        await using (ModuleHost.Build(new ConfigModule(read => config = read), settings))
+            Assert.Equal(
+                new Dictionary<string, string?> { ["days"] = "-7", ["maxFileMegabytes"] = "9007199254740991" },
+                config!.AsEnumerable().ToDictionary());
+        // So steht es in der Anleitung.
+        Assert.Equal(-7, config!.GetValue<long>("days"));
+
+        await using (ModuleHost.Build(new ConfigModule(read => config = read), Settings with { Mode = mode, Socket = settings.Socket }))
+            Assert.Empty(config!.AsEnumerable());
+    }
+
+    private sealed class ConfigModule(Action<IConfiguration> read) : IModule
+    {
+        public string Id => "probe";
+
+        public void ConfigureServices(IServiceCollection services, IConfiguration config) => read(config);
+
+        public void MapEndpoints(RouteGroupBuilder group)
+        {
+        }
+
+        public void MapTools(ModuleTools tools)
+        {
+        }
     }
 
     [Fact]
@@ -210,6 +277,10 @@ public sealed class ModuleHostTests : IAsyncLifetime
         Assert.Contains("/api/probe/ping", paths);
         Assert.DoesNotContain(paths, path => path.StartsWith("/_toolbox"));
     }
+
+    [Fact]
+    public void Module_finds_its_folders()
+        => Assert.Equal(new ModulePaths(Path.Combine(_folder, "data"), _folder), _app.Services.GetRequiredService<ModulePaths>());
 
     [Fact]
     public void Wrong_id_stops_the_start()

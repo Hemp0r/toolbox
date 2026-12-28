@@ -19,7 +19,6 @@ builder.Services.AddScoped<Session>();
 builder.Services.AddScoped<Rights>();
 builder.Services.AddScoped<BrowserPage>();
 builder.Services.AddPageStates(typeof(App).Assembly);
-builder.Services.AddSingleton(_ => new Navigation(typeof(App).Assembly.GetTypes()));
 builder.Services.AddSingleton(TimeProvider.System);
 
 await builder.Build().RunAsync();

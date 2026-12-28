@@ -38,7 +38,7 @@ public sealed record JobOwner(string Name, Guid? Id = null)
 /// </remarks>
 public sealed class ModuleInstaller(
     ModuleStorage storage, ModuleCatalog catalog, ModuleProcesses processes, ModuleIntroducer introducer, ModuleBackups backups,
-    PackageDownloads downloads, ReservedIds reserved, IServiceScopeFactory scopes, ILogger<ModuleInstaller> logger) : IHostedService
+    PackageDownloads downloads, ReservedIds reserved, OperatorSettings settings, IServiceScopeFactory scopes, ILogger<ModuleInstaller> logger) : IHostedService
 {
     private readonly Lock _starting = new();
     private readonly CancellationTokenSource _stopping = new();
@@ -282,7 +282,7 @@ public sealed class ModuleInstaller(
         }
 
         // Alles, was auch beim nächsten Start gegen das Paket spräche.
-        if (InstalledModules.FindError(storage, manifest, version.Source) is { } error)
+        if ((InstalledModules.FindError(storage, manifest, version.Source) ?? settings.For(manifest).Error) is { } error)
             throw Conflict(error);
         if (DataVersionOf(InstalledModules.Describe(storage, id, NextState(package))) is { } data && data > (manifest.DataVersion ?? 0))
             throw Conflict(TooOld(manifest, data));
@@ -295,7 +295,7 @@ public sealed class ModuleInstaller(
         if (state is not { Previous: { } previous, Current: not null, Pending: null })
             throw Conflict(T($"There is no previous version of “{installed.Name}”."));
         var module = InstalledModules.Read(storage, id, state with { Current = previous });
-        if (module.Error is { } error)
+        if ((module.Error ?? settings.For(module.Manifest!).Error) is { } error)
             throw Conflict(error);
         if (installed.Manifest is { } manifest && manifest.DataVersion != module.Manifest!.DataVersion
             || DataVersionOf(module) > (module.Manifest!.DataVersion ?? 0))

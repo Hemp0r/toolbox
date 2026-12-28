@@ -21,9 +21,14 @@ concurrency:
 
 jobs:
   tests:
-    name: Tests
+    name: Tests (${{ matrix.teil }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Je Teil ein eigener Rechner: Zusammen dauern sie zu lange und nehmen sich die Rechenzeit weg, die Tests mit Browser und Uhr brauchen.
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: [Browser, Übrige]
+    timeout-minutes: 40
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       AVALONIA_TELEMETRY_OPTOUT: "1"
@@ -38,10 +43,23 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libfontconfig1 qpdf
       - run: dotnet build -c Release
       # Für die Seiten der Module. WebKit steht für Safari.
-      - run: pwsh tests/Toolbox.Browser.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium webkit
+      - if: matrix.teil == 'Browser'
+        run: pwsh tests/Toolbox.Browser.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chromium webkit
       # Ohne die JSON-Logzeilen des Kerns, sonst gehen die Fehlermeldungen darin unter.
       # "shell: bash" schaltet pipefail ein: das Ergebnis der Tests zählt, nicht das von grep.
-      - run: dotnet test --no-build -c Release --solution Toolbox.slnx | grep -v '^{"EventId"'
+      - if: matrix.teil == 'Browser'
+        run: dotnet test --no-build -c Release --project tests/Toolbox.Browser.Tests | grep -v '^{"EventId"'
+        shell: bash
+      # Alles andere, so fehlt nie ein Projekt, das später dazukommt.
+      - if: matrix.teil != 'Browser'
+        run: |
+          ende=0
+          for projekt in tests/*.Tests; do
+              [ "$projekt" != tests/Toolbox.Browser.Tests ] || continue
+              echo "== $projekt"
+              dotnet test --no-build -c Release --project "$projekt" | grep -v '^{"EventId"' || ende=1
+          done
+          exit $ende
         shell: bash
 
   image:

@@ -1,0 +1,6 @@
+<!-- Kommt nach der Projektdatei, aber bevor das SDK "OutputType" auswertet: Ein Modul nur mit Webseite hat kein "Main". -->
+<Project>
+  <PropertyGroup Condition="'$(PageOnly)' == 'true'">
+    <OutputType>Library</OutputType>
+  </PropertyGroup>
+</Project>

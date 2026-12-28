@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" GeneratePathProperty="true" />
+  </ItemGroup>
+  <!-- Die Lizenzen von ImageMagick, libheif und den übrigen Bibliotheken müssen mit ausgeliefert werden. -->
+  <ItemGroup>
+    <None Include="$(PkgMagick_NET-Q8-AnyCPU)\Notice.txt" Link="Magick.NET-Notice.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

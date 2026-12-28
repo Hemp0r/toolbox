@@ -155,7 +155,7 @@ public sealed class HomeNetworkTests : IAsyncLifetime
     public async Task Downloads_of_a_module_stay_out_of_the_home_network()
     {
         var package = Directory.CreateDirectory(Path.Combine(_temp, "paket")).FullName;
-        var download = new ModuleDownload("tool", "amd64", _home.Address, new string('a', 64), 5);
+        var download = new ModuleDownload("tool", "amd64", "linux", _home.Address, new string('a', 64), 5);
         var downloads = new PackageDownloads(_http);
         var refused = await Assert.ThrowsAsync<PackageException>(
             () => downloads.AddAsync(package, [download], "amd64", new PackageLimits(), null, NetworkReach.Internet, Ct));

@@ -51,12 +51,7 @@ public sealed class Rights(ToolboxClient toolbox)
         Changed?.Invoke();
     }
 
-    /// <summary>
-    /// Fehlerhafte Module bleiben sichtbar, denn ihre Seite sagt, was los ist. Solange nichts geladen ist, ist alles
-    /// sichtbar außer dem, was nur Admins angeht.
-    /// </summary>
-    public bool Shows(Area area)
-        => area.AdminOnly ? Me is { Admin: true } : !Loaded || area.Module is null || Find(area.Module) is not null;
+    public bool Shows(Area area) => !area.AdminOnly || Me is { Admin: true };
 
     /// <summary>null, wenn die Toolbox es diesem Nutzer nicht nennt.</summary>
     public ModuleInfo? Find(string id) => _modules.FirstOrDefault(m => m.Id == id);
@@ -65,16 +60,9 @@ public sealed class Rights(ToolboxClient toolbox)
     public IEnumerable<ModuleInfo> Pages => _modules.Where(m => m.HasPage)
         .OrderBy(m => m.Title(), StringComparer.Create(CultureInfo.CurrentCulture, ignoreCase: true));
 
-    /// <summary>
-    /// Die Einträge der Leiste in ihrer Reihenfolge: Snippets, die Bereiche, dann die übrigen Module nach Namen.
-    /// Der erste ist die Startseite.
-    /// </summary>
-    public IReadOnlyList<Entry> Entries(Navigation navigation)
-    {
-        var modules = Pages.ToLookup(m => m.Id == "snippets", m => new Entry(ModuleFrames.AddressOf(m.Id), m.Title()));
-        var areas = navigation.Areas.Where(area => !area.Below && Shows(area)).Select(area => new Entry(area.Path, area.Title));
-        return [.. modules[true], .. areas, .. modules[false]];
-    }
+    /// <summary>Die Module in der Leiste: Snippets, dann die übrigen nach Namen. Das erste ist die Startseite.</summary>
+    public IEnumerable<Entry> Entries
+        => Pages.OrderByDescending(m => m.Id == "snippets").Select(m => new Entry(ModuleFrames.AddressOf(m.Id), m.Title()));
 
     public void Clear()
     {

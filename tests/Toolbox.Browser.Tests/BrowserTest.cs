@@ -49,7 +49,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     /// <summary>Die Sprache des Browsers. Vor <see cref="OpenAsync"/> setzen.</summary>
     protected string Language { get; set; } = "de-DE";
 
-    public ValueTask InitializeAsync()
+    public virtual ValueTask InitializeAsync()
     {
         Toolbox.ReplaceServices = services => services.AddSingleton<IStartupFilter>(new Recorder(_requests, Toolbox.Authelia));
         Toolbox.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen =>
@@ -87,7 +87,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         string browser, string path = "/m/probe", int width = 1280, int height = 800, Func<Task>? prepare = null)
     {
         var instance = browsers.Get(browser);
-        if (browser == Browsers.WebKit && OperatingSystem.IsLinux() && !NeedsHttp2)
+        if (IsWebKitOnLinux(browser) && !NeedsHttp2)
             _protocols = HttpProtocols.Http1;
         Toolbox.StartServer();
         var address = Toolbox.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -110,6 +110,37 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         return page;
     }
 
+    /// <summary>
+    /// Um den Namen einer heruntergeladenen Datei gelegt, den erwarteten und den gemeldeten: WebKit für Linux macht je nach Rechner aus
+    /// jedem Leerzeichen einen Unterstrich, auch auf einer Seite ohne Toolbox. Das auf dem Mac, und damit Safari, lässt sie stehen.
+    /// </summary>
+    protected static string SavedAs(string browser, string name) => IsWebKitOnLinux(browser) ? name.Replace(' ', '_') : name;
+
+    protected static bool IsWebKitOnLinux(string browser) => browser == Browsers.WebKit && OperatingSystem.IsLinux();
+
+    /// <summary>
+    /// Der Dateidialog, den die Handlung öffnet. Playwright fängt ihn erst ab, wenn jemand darauf wartet, und sagt das dem Browser, ohne auf
+    /// ihn zu warten. Ist der gerade langsam, öffnet sich der Dialog davor, und niemand erfährt davon. Deshalb zuerst anmelden und die Seite
+    /// etwas fragen: Ihre Antwort kommt erst nach der Anmeldung.
+    /// </summary>
+    protected static async Task<IFileChooser> ChooserAsync(IFrame frame, Func<Task> open)
+    {
+        frame.Page.FileChooser += Ignore;
+        try
+        {
+            await frame.EvaluateAsync("() => 0");
+            return await frame.Page.RunAndWaitForFileChooserAsync(open);
+        }
+        finally
+        {
+            frame.Page.FileChooser -= Ignore;
+        }
+
+        static void Ignore(object? sender, IFileChooser chooser)
+        {
+        }
+    }
+
     /// <summary>Dieselbe Person wie bei einer Anmeldung über Authelia mit "sub-" vor dem Namen.</summary>
     protected async Task SignInAsync(string name)
     {
@@ -118,8 +149,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     }
 
     /// <summary>
-    /// Die Sitzung läuft auf dem Server ab. Nur das Cookie zu löschen genügt nicht: Eine Antwort, die noch unterwegs ist, setzt es
-    /// wieder.
+    /// Die Sitzung läuft auf dem Server ab, wie nach mehr als 8 Stunden ohne Nutzung. Das Cookie bleibt dabei im Browser liegen.
     /// </summary>
     protected void EndSession() => Toolbox.Clock.Advance(TimeSpan.FromHours(9));
 
@@ -129,7 +159,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     /// </summary>
     protected static async Task<IFrame> ModuleAsync(IPage page)
     {
-        var iframe = await page.WaitForSelectorAsync("iframe[title]");
+        var iframe = await page.WaitForSelectorAsync(".modul:not([hidden]) > iframe[title]");
         var frame = (await iframe!.ContentFrameAsync())!;
         await frame.WaitForFunctionAsync("() => window.sdk && window.loaded?.then(() => true)");
         return frame;

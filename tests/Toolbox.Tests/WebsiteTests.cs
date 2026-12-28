@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.WebUtilities;
+using Toolbox.Host.Endpoints;
+using Toolbox.Web;
 
 namespace Toolbox.Tests;
 
@@ -38,10 +40,6 @@ public sealed partial class WebsiteTests : IDisposable
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/bilder")]
-    [InlineData("/bilder/groesse")]
-    [InlineData("/dateien")]
-    [InlineData("/teilen")]
     [InlineData("/tokens")]
     [InlineData("/module")]
     [InlineData("/setup")]
@@ -67,16 +65,12 @@ public sealed partial class WebsiteTests : IDisposable
         Assert.DoesNotMatch("<script(?![^>]*src=)", html);
         Assert.DoesNotContain("//", html);
         // Benutzen verlängert die Sitzung, und mit Cookie darf nichts in einen Cache.
-        Assert.Contains("__Host-toolbox=", Assert.Single(response.Headers.GetValues("Set-Cookie")));
+        Assert.StartsWith("__Host-toolbox-activity.", Assert.Single(response.Headers.GetValues("Set-Cookie")));
         Assert.True(response.Headers.CacheControl!.NoStore);
     }
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/bilder")]
-    [InlineData("/bilder/groesse")]
-    [InlineData("/dateien")]
-    [InlineData("/teilen")]
     [InlineData("/tokens")]
     [InlineData("/module")]
     [InlineData("/setup")]
@@ -134,8 +128,6 @@ public sealed partial class WebsiteTests : IDisposable
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/bilder")]
-    [InlineData("/dateien")]
     [InlineData("/tokens")]
     [InlineData("/module")]
     [InlineData("/setup")]
@@ -156,6 +148,8 @@ public sealed partial class WebsiteTests : IDisposable
     [InlineData("/bilder/x.js")]
     [InlineData("/bilder/a/b")]
     [InlineData("/connect/a")]
+    [InlineData("/tokens/a")]
+    [InlineData("/teilen")]
     [InlineData("/setup/a")]
     [InlineData("/_framework/gibtsnicht.js")]
     [InlineData("/_framework/..%2F..%2Fappsettings.json")]
@@ -169,6 +163,43 @@ public sealed partial class WebsiteTests : IDisposable
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         Assert.True(response.Headers.CacheControl!.NoStore);
     }
+
+    /// <summary>Lesezeichen von vor dem Umzug.</summary>
+    [Theory]
+    [InlineData("bilder", "groesse")]
+    [InlineData("dateien", null)]
+    [InlineData("dokumente", "metadaten")]
+    [InlineData("generatoren", "passwort")]
+    public async Task Old_addresses_lead_to_the_module(string id, string? tool)
+    {
+        var client = await _factory.CreateSessionClient("anna");
+        foreach (var path in new[] { $"/{id}", $"/{id}?x=1&y=%C3%A4", tool is null ? $"/{id}/" : $"/{id}/{tool}?x=1" })
+        {
+            Assert.Equal($"/m{path}", Website.MovedTo(path));
+
+            var response = await client.GetAsync(path, Ct);
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Equal($"/m{path}", response.Headers.Location!.OriginalString);
+            Assert.True(response.Headers.CacheControl!.NoStore);
+            var anonymous = await _factory.CreateAnonymousClient().GetAsync(path, Ct);
+            Assert.Equal($"https://localhost/login?ReturnUrl={Uri.EscapeDataString(path)}", anonymous.Headers.Location!.OriginalString);
+        }
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/teilen")]
+    [InlineData("/snippets")]
+    [InlineData("/m/bilder")]
+    [InlineData("/bildern")]
+    [InlineData("/bilder/a/b")]
+    [InlineData("/bilder/x.js")]
+    [InlineData("/bilder/..")]
+    [InlineData("/bilder//example.com")]
+    [InlineData("//bilder")]
+    [InlineData("/bilder\n")]
+    [InlineData("https://example.com/bilder")]
+    public void Other_addresses_stay(string path) => Assert.Null(Website.MovedTo(path));
 
     [Fact]
     public async Task Files_do_not_renew_the_session()
@@ -245,10 +276,6 @@ public sealed partial class WebsiteTests : IDisposable
 
     [Theory]
     [InlineData("/")]
-    [InlineData("/bilder")]
-    [InlineData("/bilder/groesse")]
-    [InlineData("/dateien")]
-    [InlineData("/teilen")]
     [InlineData("/tokens")]
     [InlineData("/module")]
     [InlineData("/setup")]
@@ -281,10 +308,6 @@ public sealed partial class WebsiteTests : IDisposable
     /// <summary>Cloudflare speichert .js und .css von sich aus; ein Cookie darin bekäme jeder.</summary>
     [Theory]
     [InlineData("/")]
-    [InlineData("/bilder")]
-    [InlineData("/bilder/groesse")]
-    [InlineData("/dateien")]
-    [InlineData("/teilen")]
     [InlineData("/tokens")]
     [InlineData("/module")]
     [InlineData("/setup")]
@@ -306,7 +329,7 @@ public sealed partial class WebsiteTests : IDisposable
     {
         var anna = await _factory.CreateSessionClient("anna");
         var ended = await _factory.CreateSessionClient("bert");
-        // Ein Cookie, das nicht mehr gilt: die Antwort löscht es.
+        // Ein Cookie, das nicht mehr gilt.
         await (await _factory.CreateSessionClient("bert")).PostAsync("/logout", null, Ct);
 
         foreach (var client in new[] { anna, ended, _factory.CreateAnonymousClient() })

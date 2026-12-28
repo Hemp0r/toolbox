@@ -270,6 +270,15 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Programs_for_other_systems_are_not_loaded()
+    {
+        var download = Offer("tool", "hallo"u8.ToArray());
+        await Add(download with { Os = "windows" }, download with { Os = "macos", Name = "anderes" });
+        Assert.Empty(_requests);
+        Assert.False(Directory.Exists(Path.Combine(Package, "bin")));
+    }
+
+    [Fact]
     public async Task Cancelling_leaves_nothing()
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
@@ -287,7 +296,7 @@ public sealed class PackageDownloadsTests : IAsyncLifetime
     private ModuleDownload Offer(string file, byte[] content, string name = "tool")
     {
         _answers["/" + file] = http => http.Response.Body.WriteAsync(content, Ct).AsTask();
-        return new ModuleDownload(name, "amd64", new Uri($"{_url}/{file}"), Hash(content), content.Length);
+        return new ModuleDownload(name, "amd64", "linux", new Uri($"{_url}/{file}"), Hash(content), content.Length);
     }
 
     private Task Add(params ModuleDownload[] downloads)

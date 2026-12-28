@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Toolbox.Abstractions;
@@ -12,12 +14,13 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     private readonly string _folder = ShortTemp.Create();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private readonly FakeLauncher _launcher = new();
+    private readonly WarningLog _log = new();
     private readonly ModuleProcesses _processes;
 
     private readonly ModuleCatalog _catalog = ModuleCatalog.Load([], [], [], NullLogger.Instance);
 
     public ModuleProcessesTests()
-        => _processes = new ModuleProcesses(_catalog, _launcher, new ModuleBackups(Path.Combine(_folder, "b"), TimeProvider.System), _clock, NullLogger<ModuleProcesses>.Instance);
+        => _processes = new ModuleProcesses(_catalog, _launcher, new ModuleBackups(Path.Combine(_folder, "b"), TimeProvider.System), _clock, _log);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -26,7 +29,7 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         foreach (var process in _launcher.Served)
-            process.Kill();
+            process.Crash();
         await _processes.StopAsync(CancellationToken.None);
         Directory.Delete(_folder, recursive: true);
     }
@@ -371,6 +374,188 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         Assert.Equal(ModuleState.Running, _processes.StateOf("a"));
     }
 
+    [Fact]
+    public async Task Idle_modules_sleep_before_a_heavy_job()
+    {
+        foreach (var id in (string[])["a", "b", "c"])
+            (await Acquire(Module(id), Ct)).Dispose();
+
+        using (await Turn(768).EnterAsync("a", Ct))
+        {
+            Assert.Equal(ModuleState.Running, _processes.StateOf("a"));
+            Assert.Equal(ModuleState.Asleep, _processes.StateOf("b"));
+            Assert.Equal(ModuleState.Asleep, _processes.StateOf("c"));
+            // Der Speicher ist schon frei, nicht erst bald.
+            Assert.Equal(2, _launcher.Served.Count(p => p.Exited.IsCompleted));
+        }
+
+        // Rechnet ein Modul im Kern, bleibt keines wach.
+        using (await Turn(768).EnterAsync(null, Ct))
+            Assert.Equal(ModuleState.Asleep, _processes.StateOf("a"));
+        Assert.DoesNotContain(_launcher.Served, p => p.Killed);
+    }
+
+    [Fact]
+    public async Task A_module_with_an_open_request_stays_awake()
+    {
+        using var open = await Acquire(Module("b"), Ct);
+        (await Acquire(Module("b"), Ct)).Dispose();
+
+        (await Turn(768).EnterAsync("a", Ct)).Dispose();
+
+        Assert.Equal(ModuleState.Running, _processes.StateOf("b"));
+        Assert.False(_launcher.Served[0].StopRequested);
+    }
+
+    [Fact]
+    public async Task With_enough_memory_all_modules_stay_awake()
+    {
+        (await Acquire(Module("b"), Ct)).Dispose();
+        (await Turn(8192).EnterAsync("a", Ct)).Dispose();
+        Assert.Equal(ModuleState.Running, _processes.StateOf("b"));
+    }
+
+    [Fact]
+    public async Task Without_a_known_limit_memory_counts_as_scarce()
+    {
+        (await Acquire(Module("b"), Ct)).Dispose();
+        (await Turn(null).EnterAsync("a", Ct)).Dispose();
+        Assert.Equal(ModuleState.Asleep, _processes.StateOf("b"));
+    }
+
+    [Fact]
+    public async Task A_request_while_falling_asleep_gets_a_new_process()
+    {
+        _launcher.Behaviors = [Behavior.HangsOnStop, Behavior.Ready];
+        (await Acquire(Module("b"), Ct)).Dispose();
+        var turn = Turn(768).EnterAsync("a", Ct);
+        await Until(() => _launcher.Served[0].StopRequested);
+        var call = Acquire(Module("b"), Ct);
+        await Task.Delay(100, Ct);
+        Assert.False(turn.IsCompleted);
+        Assert.False(call.IsCompleted);
+
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        (await turn).Dispose();
+        (await call).Dispose();
+        Assert.Equal(2, _launcher.Served.Count);
+        Assert.Equal(1, _launcher.MostAtOnce);
+    }
+
+    [Fact]
+    public async Task Leaving_while_modules_fall_asleep_gives_the_turn_back()
+    {
+        _launcher.Behaviors = [Behavior.HangsOnStop];
+        (await Acquire(Module("b"), Ct)).Dispose();
+        var turns = Turn(768);
+        using var leave = new CancellationTokenSource();
+        var leaving = turns.EnterAsync("a", leave.Token);
+        await Until(() => _launcher.Served[0].StopRequested);
+        await leave.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaving);
+
+        // Auch der Nächste wartet, bis der Speicher wirklich frei ist.
+        var next = turns.EnterAsync("a", Ct);
+        await Task.Delay(100, Ct);
+        Assert.False(next.IsCompleted);
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        (await next).Dispose();
+    }
+
+    /// <summary>Etwa ein Prozess, der im Kern von Linux feststeckt. Er darf nicht alle schweren Aufgaben mitreißen.</summary>
+    [Fact]
+    public async Task A_module_that_never_ends_does_not_keep_the_turn()
+    {
+        _launcher.Behaviors = [Behavior.NeverEnds];
+        (await Acquire(Module("b"), Ct)).Dispose();
+        var turns = Turn(768);
+        var turn = turns.EnterAsync("a", Ct);
+        await Until(() => _launcher.Served[0].StopRequested);
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        await Until(() => _launcher.Served[0].Killed);
+        _clock.Advance(TimeSpan.FromSeconds(4));
+        await Task.Delay(100, Ct);
+        Assert.False(turn.IsCompleted);
+        Assert.Empty(_log.Lines);
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        (await turn.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Dispose();
+        Assert.StartsWith("Modules b do not end", Assert.Single(_log.Lines));
+
+        // Die Zeit hat es schon gehabt. Sonst kostete es jede weitere Aufgabe wieder 15 Sekunden.
+        (await turns.EnterAsync("a", Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct)).Dispose();
+        _launcher.Served[0].Crash();
+    }
+
+    /// <summary>
+    /// Der Zwischenordner liegt im Arbeitsspeicher und ist für alle Module zusammen klein. Stirbt ein Modul mitten in einer schweren
+    /// Aufgabe, räumt sie ihre Dateien nicht selbst weg.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Files_of_a_heavy_job_go_with_the_process(bool crash)
+    {
+        var module = Module();
+        (await Acquire(module, Ct)).Dispose();
+        var left = Directory.CreateDirectory(Path.Combine(module.TempFolder, "toolbox-aufgabe-abc"));
+        await File.WriteAllTextAsync(Path.Combine(left.FullName, "datei"), "x", Ct);
+        var other = Path.Combine(module.TempFolder, "anderes");
+        await File.WriteAllTextAsync(other, "x", Ct);
+
+        if (crash)
+            _launcher.Served[0].Crash();
+        else
+            await _processes.StopAsync("a", Ct);
+
+        await Until(() => !Directory.Exists(left.FullName));
+        Assert.True(File.Exists(other));
+    }
+
+    /// <summary>Sonst träfe das Löschen den neuen Prozess, der gerade selbst eine Aufgabe beginnt.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_next_start_waits_until_the_files_are_gone(bool crash)
+    {
+        var module = Module();
+        (await Acquire(module, Ct)).Dispose();
+        Directory.CreateDirectory(Path.Combine(module.TempFolder, "toolbox-aufgabe-abc"));
+        using var deleting = new ManualResetEventSlim();
+        using var mayDelete = new ManualResetEventSlim();
+        _processes.DeleteFolder = folder =>
+        {
+            deleting.Set();
+            mayDelete.Wait(TimeSpan.FromSeconds(30));
+            Directory.Delete(folder, recursive: true);
+        };
+        try
+        {
+            var stop = Task.CompletedTask;
+            if (crash)
+                _launcher.Served[0].Crash();
+            else
+                stop = _processes.StopAsync("a", Ct);
+            await Until(() => deleting.IsSet);
+
+            var call = Acquire(module, Ct);
+            await Task.Delay(300, Ct);
+            Assert.False(call.IsCompleted);
+            Assert.Single(_launcher.Served);
+
+            mayDelete.Set();
+            await stop;
+            (await call).Dispose();
+            Assert.Equal(2, _launcher.Served.Count);
+        }
+        finally
+        {
+            mayDelete.Set();
+        }
+    }
+
+    private HeavyTurn Turn(long? megabytes) => new(_processes, new HostMemory(megabytes * 1024 * 1024), _clock);
+
     private Task<ModuleLease> Acquire(InstalledModule module, CancellationToken ct) => _processes.AcquireAsync(_catalog, module, ct);
 
     private InstalledModule Module(string id = "a", int? dataVersion = null)
@@ -388,5 +573,22 @@ public sealed class ModuleProcessesTests : IAsyncLifetime
         for (var i = 0; i < 500 && !condition(); i++)
             await Task.Delay(10, Ct);
         Assert.True(condition());
+    }
+
+    private sealed class WarningLog : ILogger<ModuleProcesses>
+    {
+        public ConcurrentQueue<string> Lines { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state,
+            Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+                Lines.Enqueue(formatter(state, exception));
+        }
     }
 }

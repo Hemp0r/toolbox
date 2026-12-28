@@ -29,40 +29,36 @@ public sealed class StartPageTests : WebTest
         Assert.True(Browser.History.First().Options.ReplaceHistoryEntry);
     }
 
-    private void NoAreas() => Services.AddSingleton(new Navigation([typeof(Tokens)]));
-
     [Fact]
     public void Start_page_opens_the_first_entry()
     {
         Api.Module = new("wetter", true, HasPage: true);
-        Api.OtherModules.Add(new("bilder", true));
+        Api.OtherModules.Add(new("bilder", true, HasPage: true));
 
-        LeadsTo("bilder");
+        LeadsTo("m/bilder");
     }
 
     [Fact]
     public void Snippets_comes_first()
     {
-        Api.OtherModules.AddRange([new("dateien", true), new("a1", true, Name: "Äpfel", HasPage: true)]);
+        Api.OtherModules.AddRange([new("bilder", true, HasPage: true), new("a1", true, Name: "Äpfel", HasPage: true)]);
 
         LeadsTo("m/snippets");
         Assert.Equal(
-            ["m/snippets", "dateien", "generatoren", "m/a1"],
-            Services.GetRequiredService<Rights>().Entries(Services.GetRequiredService<Navigation>()).Select(e => e.Address));
+            ["m/snippets", "m/a1", "m/bilder"], Services.GetRequiredService<Rights>().Entries.Select(e => e.Address));
     }
 
     [Fact]
     public void Switched_off_snippets_opens_the_next_entry()
     {
-        Api.Module = new("dateien", true);
+        Api.Module = new("bilder", true, HasPage: true);
 
-        LeadsTo("dateien");
+        LeadsTo("m/bilder");
     }
 
     [Fact]
     public void Only_a_module_with_a_page_is_opened()
     {
-        NoAreas();
         Api.Module = new("a1", true);
         Api.OtherModules.Add(new("b2", true, HasPage: true));
 
@@ -74,7 +70,6 @@ public sealed class StartPageTests : WebTest
     [InlineData(false)]
     public void Without_entries_the_start_page_says_so(bool admin)
     {
-        NoAreas();
         Api.Module = new("a1", true);
         Api.User = Api.User with { Admin = admin };
 
@@ -89,7 +84,6 @@ public sealed class StartPageTests : WebTest
     [Fact]
     public async Task Module_installed_meanwhile_is_opened()
     {
-        NoAreas();
         Api.Module = new("a1", true);
         var layout = Open();
         layout.WaitForAssertion(() => Assert.Equal("Noch kein Modul da", layout.Find("main h1").TextContent));

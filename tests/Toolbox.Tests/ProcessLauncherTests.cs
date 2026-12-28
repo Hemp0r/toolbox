@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Net.Http.Json;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Toolbox.Host.Modules;
 using Toolbox.Host.Packages;
 using Toolbox.Host.Processes;
+using Toolbox.Host.Share;
 using Toolbox.TestPackage;
 
 namespace Toolbox.Tests;
@@ -46,6 +48,55 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
         // TZ nur, wenn der Kern eine hat; die mit "__" setzt macOS selbst.
         Assert.Equal(expected, view.Variables.Where(name => name != "TZ" && !name.StartsWith("__")));
         Assert.EndsWith("/m/probe/packages/1.0.0-000000000000/Toolbox.TestPackage.dll", Assert.Single(view.Arguments));
+        Assert.Equal((0, null), (view.Settings.Count, view.PublicUrl));
+    }
+
+    [Fact]
+    public async Task Settings_and_public_address_arrive_if_there_are_any()
+    {
+        _launcher.Change = launch => launch with
+        {
+            Settings = new Dictionary<string, long> { ["maxFileMegabytes"] = 2048, ["days"] = 7 }, PublicUrl = "https://link.example.com",
+        };
+        var module = TestPackages.InstallComplete(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), "probe");
+
+        using var lease = await _processes.AcquireAsync(_catalog, module, Ct);
+        var view = (await GetAsync<ProcessView>(lease, "/api/probe/process"))!;
+
+        Assert.Contains("TOOLBOX_PUBLIC_URL", view.Variables);
+        Assert.Equal("""{"maxFileMegabytes":2048,"days":7}""", view.SettingsVariable);
+        Assert.Equal(new Dictionary<string, long> { ["maxFileMegabytes"] = 2048, ["days"] = 7 }, view.Settings);
+        Assert.Equal("https://link.example.com", view.PublicUrl);
+    }
+
+    /// <summary>Nur mit dem Recht: Ein Modul ohne öffentliche Wege braucht die Adresse nicht.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Public_address_only_reaches_modules_with_the_right(bool right)
+    {
+        var share = ShareSettings.Read(new ConfigurationBuilder()
+            .AddInMemoryCollection([new("Share:Url", ToolboxFactory.ShareUrl)]).Build());
+        var processes = new ModuleProcesses(
+            _catalog, _launcher, new ModuleBackups(Path.Combine(_folder, "b"), TimeProvider.System), TimeProvider.System,
+            NullLogger<ModuleProcesses>.Instance, share: share);
+        try
+        {
+            var module = TestPackages.InstallComplete(Path.Combine(_folder, "m"), Path.Combine(_folder, "t"), "probe", json =>
+            {
+                if (right)
+                    PublicPackage.Set(json, "GET /s/{key}");
+            });
+            using var lease = await processes.AcquireAsync(_catalog, module, Ct);
+            var view = (await GetAsync<ProcessView>(lease, "/api/probe/process"))!;
+
+            Assert.Equal(right, view.Variables.Contains("TOOLBOX_PUBLIC_URL"));
+            Assert.Equal(right ? ToolboxFactory.ShareUrl : null, view.PublicUrl);
+        }
+        finally
+        {
+            await processes.StopAsync(CancellationToken.None);
+        }
     }
 
     [Fact]
@@ -85,7 +136,9 @@ public sealed class ProcessLauncherTests : IAsyncLifetime
 
         public IModuleProcess? Last { get; private set; }
 
-        public IModuleProcess Start(ModuleLaunch launch, ModuleOutput output) => Last = _inner.Start(launch, output);
+        public Func<ModuleLaunch, ModuleLaunch> Change { get; set; } = launch => launch;
+
+        public IModuleProcess Start(ModuleLaunch launch, ModuleOutput output) => Last = _inner.Start(Change(launch), output);
     }
 
     private static async Task<T?> GetAsync<T>(ModuleLease lease, string path)

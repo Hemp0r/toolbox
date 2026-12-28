@@ -1,7 +1,7 @@
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.targets', '$(MSBuildThisFileDirectory)../'))" />
   <ItemGroup>
-    <ProjectReference Include="$(MSBuildThisFileDirectory)../Toolbox.Module/Toolbox.Module.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../Toolbox.Module/Toolbox.Module.csproj" Condition="'$(PageOnly)' != 'true'" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" Condition="'$(EfTools)' == 'true'" />
     <None Update="module.json;web/**" CopyToOutputDirectory="PreserveNewest" />
     <!-- Jede Seite bringt ihre eigene Kopie des Baukastens mit. -->
@@ -22,6 +22,12 @@
     </PropertyGroup>
     <ItemGroup>
       <_ModuleFile Remove="@(_ModuleFile)" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(PageOnly)' == 'true'">
+      <_ModuleFile Include="$(PublishDir)module.json" />
+      <_ModuleFile Include="$(PublishDir)web/**" Folder="web/" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(PageOnly)' != 'true'">
       <_ModuleFile Include="$(PublishDir)**" Exclude="$(PublishDir)runtimes/**" />
       <_ModuleFile Include="$(PublishDir)runtimes/unix/**" Folder="runtimes/unix/" />
       <_ModuleFile Include="$(PublishDir)runtimes/linux/**" Folder="runtimes/linux/" />

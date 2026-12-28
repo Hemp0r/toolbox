@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using Toolbox.Abstractions;
 
@@ -9,6 +10,12 @@ namespace Toolbox.Module;
 public sealed record ModuleSettings(
     string Id, string Version, int? DataVersion, string Mode, string Socket, string Secret, string DataFolder, string TempFolder)
 {
+    /// <summary>Alle Einstellungen aus module.json mit ihrem geltenden Wert.</summary>
+    public IReadOnlyDictionary<string, long> Settings { get; init; } = ReadOnlyDictionary<string, long>.Empty;
+
+    /// <summary>Unter welcher Adresse seine öffentlichen Wege erreichbar sind; null, wenn es keine gibt.</summary>
+    public string? PublicUrl { get; init; }
+
     /// <summary>Liest die Umgebung und module.json neben der DLL.</summary>
     /// <exception cref="InvalidOperationException">Eine Angabe fehlt, also hat nicht die Toolbox das Programm gestartet.</exception>
     public static ModuleSettings Read()
@@ -26,7 +33,13 @@ public sealed record ModuleSettings(
             root.GetProperty("id").GetString()!,
             root.GetProperty("version").GetString()!,
             root.TryGetProperty("dataVersion", out var version) ? version.GetInt32() : null,
-            mode, socket, secret, data, temp);
+            mode, socket, secret, data, temp)
+        {
+            Settings = Environment.GetEnvironmentVariable(ModuleProtocol.SettingsVariable) is { Length: > 0 } settings
+                ? JsonSerializer.Deserialize<Dictionary<string, long>>(settings)!
+                : ReadOnlyDictionary<string, long>.Empty,
+            PublicUrl = Environment.GetEnvironmentVariable(ModuleProtocol.PublicUrlVariable) is { Length: > 0 } url ? url : null,
+        };
     }
 
     private static string Variable(string name)

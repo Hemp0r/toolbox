@@ -11,7 +11,12 @@ public sealed class PackageDownloads(HttpsDownload http)
 
     /// <returns>Für welches Programm es auf dieser Architektur keine Datei gibt; null, wenn alles da ist.</returns>
     public static string? FindMissing(IReadOnlyList<ModuleDownload> downloads, string arch)
-        => downloads.Select(download => download.Name).Except(downloads.Where(d => d.Arch == arch).Select(d => d.Name)).FirstOrDefault();
+        => ForLinux(downloads).Select(download => download.Name)
+            .Except(ForLinux(downloads).Where(download => download.Arch == arch).Select(download => download.Name)).FirstOrDefault();
+
+    /// <summary>Was ein Programm nur für andere Systeme nennt, geht den Server nichts an.</summary>
+    private static IEnumerable<ModuleDownload> ForLinux(IEnumerable<ModuleDownload> downloads)
+        => downloads.Where(download => download.Os == ModuleManifest.ServerOs);
 
     /// <summary>Legt jedes Programm nach bin/&lt;name&gt;/. Bei einem Fehler bleibt von keinem etwas übrig.</summary>
     /// <param name="left">Was nach dem Paket selbst noch an Platz und Dateien erlaubt ist.</param>
@@ -25,7 +30,7 @@ public sealed class PackageDownloads(HttpsDownload http)
         if (FindMissing(downloads, arch) is { } missing)
             throw Missing(missing, arch);
         var added = new List<string>();
-        foreach (var download in downloads.Where(download => download.Arch == arch))
+        foreach (var download in ForLinux(downloads).Where(download => download.Arch == arch))
         {
             var programs = Path.Combine(packageFolder, ModuleManifest.ProgramFolder);
             PackageWriter.CreateFolder(programs);

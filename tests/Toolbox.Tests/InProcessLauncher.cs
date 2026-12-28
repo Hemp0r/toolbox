@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Abstractions;
 using Toolbox.Host.Packages;
@@ -38,10 +39,15 @@ internal sealed class InProcessLauncher(Func<InstalledModule, IModule> create, T
         var module = launch.Module;
         var settings = new ModuleSettings(
             module.Id, module.Manifest!.Version.ToString(), module.Manifest.DataVersion, launch.Mode, module.Socket,
-            launch.Secret, module.DataFolder, module.TempFolder);
+            launch.Secret, module.DataFolder, module.TempFolder)
+        {
+            Settings = launch.Settings, PublicUrl = launch.PublicUrl,
+        };
         var app = ModuleHost.Build(create(module), settings, services =>
         {
             services.AddSingleton(time);
+            if (OperatingSystem.IsMacOS())
+                services.Configure<SocketTransportOptions>(EnlargeBuffer);
             ReplaceServices?.Invoke(services);
         });
         if (launch.Mode == ModuleProtocol.ModeServe)
@@ -52,6 +58,22 @@ internal sealed class InProcessLauncher(Func<InstalledModule, IModule> create, T
         var process = new InProcess(app, settings, Gates.GetValueOrDefault(module.Id, Task.CompletedTask));
         process.Exited.ContinueWith(_ => Interlocked.Decrement(ref _running), TaskContinuationOptions.ExecuteSynchronously);
         return process;
+    }
+
+    /// <summary>
+    /// Ein Unix-Socket fasst auf dem Mac nur 8 KB, unter Linux, wo die Toolbox läuft, gut 200. Mit 8 KB kommt eine Antwort von 30 MB
+    /// in 3700 Stücken an und jedes wartet auf das vorige: auf einem ausgelasteten Rechner 10 Sekunden statt einer.
+    /// </summary>
+    private static void EnlargeBuffer(SocketTransportOptions options)
+    {
+        var create = options.CreateBoundListenSocket;
+        options.CreateBoundListenSocket = endpoint =>
+        {
+            var socket = create(endpoint);
+            // Jede angenommene Verbindung erbt ihn.
+            socket.SendBufferSize = 212_992;
+            return socket;
+        };
     }
 
     private sealed class InProcess : IModuleProcess

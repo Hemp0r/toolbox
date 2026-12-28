@@ -48,7 +48,7 @@ public sealed class PackageModuleTests : IDisposable
             .Append("runtimes/linux-arm64/native/libe_sqlite3.so")
             .Append("runtimes/linux-x64/native/libe_sqlite3.so");
 
-        using var package = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "packed", "snippets-1.1.0.zip"));
+        using var package = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "packed", "snippets-1.2.0.zip"));
 
         Assert.Equal(expected.Order(StringComparer.Ordinal),
             package.Entries.Select(entry => entry.FullName).Where(name => !name.EndsWith('/')).Order(StringComparer.Ordinal));
@@ -220,13 +220,42 @@ public sealed class PackageModuleTests : IDisposable
             Packages = ["probe"],
             Manifest = json =>
             {
-                foreach (var field in (string[])["run", "dataVersion", "cleanupHours"])
+                foreach (var field in (string[])["run", "dataVersion", "cleanupHours", "heavy"])
                     json.Remove(field);
             },
         };
         var client = await factory.CreateSessionClient("anna");
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/probe/ping", Ct)).StatusCode);
         Assert.Equal("Healthy", await client.GetStringAsync("/health", Ct));
+    }
+
+    /// <summary>Wie <c>PageOnly</c> es packt: module.json und web/, sonst nichts.</summary>
+    [Fact]
+    public async Task A_module_with_only_a_page_is_installed_and_shown()
+    {
+        var image = Directory.CreateTempSubdirectory("toolbox-tests-").FullName;
+        try
+        {
+            var file = TestPackages.Zip(image, "neu", dataVersion: null, manifest: json => { json.Remove("run"); json.Remove("heavy"); });
+            using (var package = ZipFile.OpenRead(file))
+                Assert.Equal(["module.json", "web/index.html"], package.Entries.Select(entry => entry.FullName));
+
+            using var factory = new ToolboxFactory { AllowInstalledModules = false, Settings = { ["Modules:Packages"] = image } };
+            var client = await factory.CreateSessionClient("anna");
+
+            var module = (await client.GetFromJsonAsync<List<Client.ModuleInfo>>("/api/modules", Ct))!.Single(m => m.Id == "neu");
+            Assert.Equal((true, true, null), (module.Active, module.HasPage, module.Error));
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/m/neu", Ct)).StatusCode);
+            var page = (await client.GetFromJsonAsync<Client.ModulePage>("/api/modules/neu/page", Ct))!;
+            Assert.Equal("<p>", await factory.CreateAnonymousClient().GetStringAsync(page.Url, Ct));
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/neu/ping", Ct)).StatusCode);
+            Assert.Equal(0, factory.ModuleStarts);
+            Assert.Equal("Healthy", await client.GetStringAsync("/health", Ct));
+        }
+        finally
+        {
+            Directory.Delete(image, recursive: true);
+        }
     }
 
     [Fact]

@@ -47,7 +47,7 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
         builder.Services.AddRouting().AddProblemDetails();
         _core = builder.Build();
         var forwarder = new ModuleForwarder(
-            _processes, new ModuleRoles(_core.Services.GetRequiredService<IServiceScopeFactory>(), new GroupSettings(false, null)), _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
+            _processes, new ModuleRoles(_core.Services.GetRequiredService<IServiceScopeFactory>(), new GroupSettings(false, null)), new HeavyTurn(_processes, new HostMemory(null), _clock), _core.Lifetime, _clock, NullLogger<ModuleForwarder>.Instance);
         _core.Use((context, next) =>
         {
             context.User = new ClaimsPrincipal(new ClaimsIdentity(
@@ -295,6 +295,38 @@ public sealed class ModuleForwarderTests : IAsyncLifetime
     {
         using var response = await _http.PostAsync("/api/probe/ignore", new ByteArrayContent(new byte[5_000_000]), Ct);
         Assert.Equal((HttpStatusCode)418, response.StatusCode);
+    }
+
+    /// <summary>
+    /// Das Modul lehnt sofort ab, der Nutzer lädt noch hoch. Kestrel im Modul wartet darauf nur 5 Sekunden und schließt dann die
+    /// Verbindung. Der Nutzer sah statt der Meldung, das Modul sei abgestürzt.
+    /// </summary>
+    [Fact]
+    public async Task Early_answer_arrives_after_a_slow_upload()
+    {
+        using var response = await _http.PostAsync("/api/probe/ignore", new SlowContent(TimeSpan.FromSeconds(7)), Ct);
+        Assert.Equal((HttpStatusCode)418, response.StatusCode);
+    }
+
+    /// <summary>Kommt nach und nach, aber nie so langsam, dass der Kern aufgibt.</summary>
+    private sealed class SlowContent(TimeSpan duration) : HttpContent
+    {
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            while (System.Diagnostics.Stopwatch.GetElapsedTime(start) < duration)
+            {
+                await stream.WriteAsync(new byte[10_000], Ct);
+                await stream.FlushAsync(Ct);
+                await Task.Delay(50, Ct);
+            }
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
     }
 
     [Fact]

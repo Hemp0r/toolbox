@@ -41,6 +41,10 @@ public sealed record PackageOrigin(
 /// <param name="From">null: Der Server weiß nicht, von wem.</param>
 public sealed record TakenData(PackageOrigin? From);
 
+/// <summary>Ein Weg, der ohne Anmeldung erreichbar ist.</summary>
+/// <param name="MaxBytes">So viel darf jeder dorthin schicken.</param>
+public sealed record PublicWay(string Method, string Path, int MaxBytes);
+
 public sealed record PackageDownload(string Name, string Host, long Size);
 
 /// <summary>Was ein Paket will, bevor es jemand bestätigt. Alle Texte darin stammen von seinem Autor.</summary>
@@ -50,11 +54,14 @@ public sealed record PackageDownload(string Name, string Host, long Size);
 /// <param name="Error">Warum es sich nicht einspielen lässt.</param>
 /// <param name="Address">Bei Community, von wo.</param>
 /// <param name="TakesOver">Daten von jemand anderem, die es bekäme.</param>
+/// <param name="Public">Wege ohne Anmeldung.</param>
+/// <param name="NewPublic">Davon neu oder mit höherer Grenze gegenüber dem installierten. Dann steht auch "public" in <paramref name="NewRights"/>.</param>
 public sealed record PackagePreview(
     string Id, string Name, string Description, string Version, PackageSource Source, string Content, string? Installed,
     IReadOnlyList<string> Rights, IReadOnlyList<PackageDownload> Downloads, IReadOnlyList<ModuleRole> Roles,
     IReadOnlyList<string> NewRights, IReadOnlyList<PackageDownload> NewDownloads, string? Error,
-    string? Address = null, TakenData? TakesOver = null);
+    string? Address = null, TakenData? TakesOver = null,
+    IReadOnlyList<PublicWay>? Public = null, IReadOnlyList<PublicWay>? NewPublic = null);
 
 /// <param name="Previous">Dahin geht es zurück; null, wenn das nicht geht.</param>
 /// <param name="Available">Eine neuere Version aus dem Image.</param>
@@ -162,16 +169,6 @@ public sealed record SnippetListItem(
 
 /// <param name="Total">Alle Snippets, nicht nur die dieser Seite.</param>
 public sealed record SnippetPage(IReadOnlyList<SnippetListItem> Items, int Page, int PageSize, int Total);
-
-/// <param name="Received">So viele Bytes sind auf dem Server; fertig ist die Datei bei <paramref name="Size"/>.</param>
-public sealed record StoredFile(
-    Guid Id, string Name, long Size, long Received, DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt);
-
-/// <param name="Items">Nur fertige Dateien, neueste zuerst.</param>
-/// <param name="UsedBytes">Zählt auch angefangene Uploads mit.</param>
-/// <param name="Days">So lange bleibt eine Datei liegen.</param>
-public sealed record StoredFiles(
-    IReadOnlyList<StoredFile> Items, long UsedBytes, long MaxUserBytes, long MaxFileBytes, int Days);
 
 /// <summary>Wofür ein Token gilt: für Skripte und die Desktop-App oder für KI-Agenten, nie für beides.</summary>
 [JsonConverter(typeof(TokenAccessConverter))]

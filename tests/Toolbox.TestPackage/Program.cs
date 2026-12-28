@@ -8,8 +8,11 @@ namespace Toolbox.TestPackage;
 internal static class PackageProgram
 {
     // Dasselbe Paket läuft in Tests unter mehreren IDs, sie steht dann nur in module.json.
-    private static async Task<int> Main()
+    private static async Task<int> Main(string[] args)
     {
+        // Dann ist es das Programm für eine schwere Aufgabe, siehe HeavyTasks.
+        if (args.Length > 0)
+            return HeavyTasks.Run(args);
         var mode = Environment.GetEnvironmentVariable(ModuleProtocol.ModeVariable);
         if (mode == ModuleProtocol.ModeMigrate)
             await DamageAsync(Environment.GetEnvironmentVariable(ModuleProtocol.DataVariable)!);

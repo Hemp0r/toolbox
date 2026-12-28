@@ -78,7 +78,6 @@ a { color: var(--akzent); }
 .neu { display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; }
 .umbrechen { overflow-wrap: anywhere; }
 .knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
-.neu-fuss { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .einleitung { max-width: 60ch; margin: 0; font-size: 16px; }
 
 textarea, input, select {
@@ -131,13 +130,6 @@ textarea { padding: 14px; font: 15px/1.5 ui-monospace, monospace; resize: vertic
 .meldung:focus { outline: none; }
 .meldung:empty { display: none; }
 .speichern { align-items: center; }
-
-.auswahl .erklaerung { flex-basis: 100%; }
-.auswahl:disabled label { color: var(--nebentext); }
-
-.ablage { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 20px 16px; border: 1px dashed #8A9B96; border-radius: 10px; background: #FFFFFF; }
-.ablage .nebentext { flex: 1 1 240px; }
-.ablage.darueber { border-color: var(--akzent); background: #E0EEEA; }
 .zeile-text .fehler { font-size: 14px; }
 .zeile-text progress { display: block; width: 100%; height: 8px; margin-top: 8px; accent-color: var(--akzent); }
 .kasten h2 { margin: 0; padding: 14px 16px; border-bottom: 1px solid #DCE4E1; font-size: 18px; font-weight: 600; }
@@ -172,7 +164,6 @@ code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 .zeile-text { flex: 1 1 240px; min-width: 0; }
 .zeile-info { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-bottom: 4px; color: var(--nebentext); font-size: 14px; }
 .zeile-info strong { min-width: 0; color: var(--text); font-size: 16px; }
-.zeile-knoepfe { display: flex; gap: 8px; }
 .herkunft { display: block; margin-top: 4px; font-size: 14px; overflow-wrap: anywhere; }
 .angebot { margin-top: 8px; }
 .quellen-kopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; padding: 8px 16px; border-bottom: 1px solid #DCE4E1; }
@@ -202,6 +193,11 @@ code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
     background: #FFFFFF;
 }
 
+/* Der Fokus kommt nur hierher, wenn ein Hinweis verschwindet. Zu sehen ist davon nichts. */
+.modul-hinweise { flex: none; outline: none; }
+.modul-hinweise > .hinweis { align-items: flex-start; margin-bottom: 12px; }
+.rahmen:has(.modul:not([hidden])) .modul-hinweise > .hinweis { margin: 12px; }
+
 .laden { margin: 0; padding: 28px 20px; color: var(--nebentext); text-align: center; }
 
 /* Blazor blendet das bei einem unerwarteten Fehler selbst ein. */
@@ -216,17 +212,18 @@ code { font: 14px/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 }
 
 /* Die Webseite eines Moduls füllt alles neben oder unter der Leiste. Scrollen soll nur sie selbst. */
-.rahmen:has(.modul) { height: 100vh; height: 100dvh; }
-.rahmen:has(.modul) > main { display: flex; flex-direction: column; max-width: none; min-height: 0; padding: 0; }
+.rahmen:has(.modul:not([hidden])) { height: 100vh; height: 100dvh; }
+.rahmen:has(.modul:not([hidden])) > main { display: flex; flex-direction: column; max-width: none; min-height: 0; padding: 0; }
 .modul { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.modul[hidden] { display: none; }
 .modul > iframe { display: block; flex: 1; width: 100%; min-height: 0; border: 0; }
 .modul > .hinweis { flex: none; margin: 12px; }
 .modul > .fehler { padding: 12px; }
 .modul-aktionen { display: flex; flex: none; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #B9C6C2; }
 @media (max-width: 799.98px) {
-    .rahmen:has(.modul) { display: flex; flex-direction: column; }
-    .rahmen:has(.modul) > .leiste { flex: none; }
-    .rahmen:has(.modul) > main { flex: 1; }
+    .rahmen:has(.modul:not([hidden])) { display: flex; flex-direction: column; }
+    .rahmen:has(.modul:not([hidden])) > .leiste { flex: none; }
+    .rahmen:has(.modul:not([hidden])) > main { flex: 1; }
 }
 
 .link-dialog { width: min(520px, calc(100vw - 32px)); padding: 20px; border: 1px solid #B9C6C2; border-radius: 8px; color: var(--text); }

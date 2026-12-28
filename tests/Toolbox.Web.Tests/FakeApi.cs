@@ -15,7 +15,6 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     public List<TokenInfo> Tokens { get; } = [];
 
     /// <summary>Fertige und angefangene, neueste zuerst.</summary>
-    public List<StoredFile> Files { get; } = [];
 
     /// <summary>Methode, Pfad und Inhalt jeder Anfrage.</summary>
     public List<string> Requests { get; } = [];
@@ -74,20 +73,6 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
 
     private DateTimeOffset Now => time.GetUtcNow() + ClockOffset;
 
-    public StoredFile AddFile(string name, long size, TimeSpan age = default)
-    {
-        var file = new StoredFile(Guid.NewGuid(), name, size, size, Now - age, Now - age + TimeSpan.FromDays(7));
-        Files.Add(file);
-        return file;
-    }
-
-    /// <summary>Was ein hochgeladener Teil auf dem Server ändert.</summary>
-    public void Receive(Guid id, long received)
-    {
-        var index = Files.FindIndex(f => f.Id == id);
-        Files[index] = Files[index] with { Received = received };
-    }
-
     public TokenInfo AddToken(string name, TimeSpan left, TokenAccess access = TokenAccess.Api)
     {
         var token = new TokenInfo(
@@ -127,8 +112,6 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             return Problem(error.Status, error.Detail);
 
         var parts = request.RequestUri!.AbsolutePath.Trim('/').Split('/');
-        if (parts is ["api", "dateien", ..] && OtherModules.Find(m => m.Id == "dateien") is { Active: false })
-            return Problem(HttpStatusCode.NotFound);
         var id = parts is ["api", _, _, ..] && Guid.TryParse(parts[2], out var parsed) ? parsed : Guid.Empty;
         return (request.Method.Method, parts) switch
         {
@@ -153,13 +136,6 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
             ("GET", ["api", "modules", _, "output"]) => Json(Output),
             ("POST", ["api", "modules", _, "install" or "update" or "back" or "remove"])
                 => new HttpResponseMessage(HttpStatusCode.Accepted),
-            ("GET", ["api", "dateien"]) => Json(new StoredFiles(
-                [.. Files.Where(f => f.Received == f.Size)], Files.Sum(f => f.Size), 10L << 30, 1L << 30, 7)),
-            ("POST", ["api", "dateien"]) => CreateFile(JsonDocument.Parse(body).RootElement),
-            ("GET", ["api", "dateien", _]) => Files.Find(f => f.Id == id) is { } file
-                ? Json(file)
-                : Problem(HttpStatusCode.NotFound),
-            ("DELETE", ["api", "dateien", _]) => Deleted(Files.RemoveAll(f => f.Id == id)),
             ("POST", ["api", "connect"]) => Json(new { code = "einmal-code" }),
             ("GET", ["api", "tokens", "agents"]) => Json(Mcp),
             ("GET", ["api", "tokens"]) => Json(Tokens),
@@ -214,14 +190,6 @@ internal sealed class FakeApi(TimeProvider time) : HttpMessageHandler
     {
         User = User with { Admin = true, Setup = false };
         return new HttpResponseMessage(HttpStatusCode.NoContent);
-    }
-
-    private HttpResponseMessage CreateFile(JsonElement request)
-    {
-        var file = AddFile(request.GetProperty("name").GetString()!, request.GetProperty("size").GetInt64());
-        Files.Remove(file);
-        Files.Insert(0, file with { Received = 0 });
-        return Json(Files[0], HttpStatusCode.Created);
     }
 
     private HttpResponseMessage CreateToken(JsonElement request)

@@ -26,8 +26,10 @@ Von Hand gehört außer den Schritten unten nur das Projekt in `Toolbox.slnx` da
   Datenbank. Ein `IHostedService` läuft nur, solange das Modul wach ist; für regelmäßige Arbeit gibt es
   [`ICleanupTask`](#regelmäßig-aufräumen).
 - **Verbindungen nach außen** gehen nur mit `"rights": ["network"]` in `module.json`.
-- **Einstellungen des Betreibers** gibt es für Module nicht, `config` ist immer leer. Grenzen sind Konstanten, und was
-  Nutzer einstellen, speichert das Modul.
+- **Einstellungen des Betreibers** sind ganze Zahlen und stehen mit Grenzen und Vorgabe unter
+  [`settings`](modul-vertrag.md#einstellungen) in `module.json`. In `ConfigureServices` liest du sie mit
+  `config.GetValue<long>("days")`, der Wert ist immer da und schon geprüft. Sonst ist `config` leer. Alle anderen Grenzen sind
+  Konstanten, und was Nutzer einstellen, speichert das Modul.
 - Wer im Modul was darf, regeln [Rollen](modul-vertrag.md#rollen).
 - Module rufen sich nicht gegenseitig auf.
 
@@ -45,7 +47,7 @@ Das SDK, der Baukasten für die Webseite und das Packen kommen aus `src/Packages
 
 ```json
 {
-  "contract": "1.1",
+  "contract": "1.0",
   "id": "hallo",
   "name": "Hello",
   "description": "Greets you.",
@@ -321,45 +323,18 @@ In `ConfigureServices` eintragen:
 services.AddScoped<ICleanupTask, HalloCleanup>();
 ```
 
-## Eigene Pakete und schwere Aufgaben
+## Öffentliche Routen
 
-Eigene NuGet-Pakete kommen in die Projektdatei, ihre Version in `Directory.Packages.props`. ASP.NET Core, EF Core und SQLite
-bringt das SDK schon mit.
+Nur für Einträge, die der Nutzer ausdrücklich ohne Anmeldung erreichbar macht. Diese Routen gibt es nur unter einer eigenen
+Adresse, und nur, wenn der Betreiber sie mit `Share__Url` [eingerichtet](authelia.md#öffentliche-links) hat. Jeder Weg steht in
+`module.json`, sonst gibt es ihn nicht:
 
-Ein Absturz trifft nur das eigene Modul. Der Speicher gehört aber allen: Der Container hat 768 MB, davon bekommt ein Modul
-höchstens 256 MB für den Heap von .NET. Wer viel davon braucht, rechnet am besten nur eine Sache auf einmal, mit einem
-`SemaphoreSlim`. Nach 90 Sekunden ohne Antwort gibt der Kern eine Anfrage auf.
+```json
+"rights": ["public"],
+"public": [{ "method": "GET", "path": "/hallo/{id}" }]
+```
 
-## Testen
-
-`tests/Toolbox.Tests` startet mit `new ToolboxFactory(["hallo"])` den ganzen Kern samt Modul, im selben Prozess und mit
-gestellter Uhr. Das Skript legt passende Tests an, `SnippetTests` ist das große Vorbild, für Seiten
-`SnippetsPageTests` in `tests/Toolbox.Browser.Tests`.
-
-## Module im Kern
-
-Bilder, Dateien und Dokumente liegen noch unter `src/Modules` und laufen im Prozess des Kerns. Sie ziehen nach und nach um,
-neue entstehen dort nicht mehr. **Einzige Ausnahme:** Ein Modul braucht [öffentliche Routen](#öffentliche-routen), denn die
-kennt der Vertrag noch nicht. Vorbild für Projektdatei und Aufbau ist `src/Modules/Toolbox.Dateien`.
-
-**Diese Module haben die vollen Rechte der Toolbox** und können alle Daten lesen. Die Modulklasse sieht gleich aus, sonst gilt:
-
-- Die ID ist gleich dem **Ordnernamen** neben dem Kern. Fertige Module lassen sich auch unter `/modules` einbinden, je eins in
-  einem Unterordner mit genau einer `*.deps.json`. Liegt dieselbe ID in zwei Ordnern, startet die Toolbox nicht.
-- Alle teilen sich die Datenbank des Kerns. Tabellen bekommen das Präfix `<id>_`, Migrationen laufen bei jedem Start, eine
-  `dataVersion` gibt es nicht.
-- Kein `IHostedService` und kein `AllowAnonymous`, sonst wird das Modul abgelehnt. Aufgeräumt wird stündlich.
-- Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein: `hallo-gruss`.
-- Pakete dürfen keine neueren Versionen von ASP.NET Core, `Microsoft.Extensions.*`, `Microsoft.OpenApi`, EF Core und SQLite
-  verlangen als der Kern.
-- `Modules__Enabled` wählt aus, welche geladen werden, und Einstellungen kommen über `config`.
-- Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund, aber nur mit Browser-Sitzung.
-
-### Öffentliche Routen
-
-Nur für Einträge, die der Nutzer ausdrücklich ohne Anmeldung erreichbar macht. Dafür implementiert das Modul zusätzlich
-`IPublicModule`. Diese Routen gibt es nur am öffentlichen Port, unter einer eigenen Adresse, und nur, wenn der Betreiber
-sie mit `Share__Url` [eingerichtet](authelia.md#öffentliche-links) hat. Am normalen Port gibt es sie nicht.
+Das Modul implementiert dazu `IPublicModule`:
 
 ```csharp
 public sealed class HalloModule : IModule, IPublicModule
@@ -379,139 +354,57 @@ public sealed class HalloModule : IModule, IPublicModule
 ```
 
 Öffentlich machen darf nur eine Browser-Sitzung, kein API-Token und kein KI-Agent. Das prüft `RequireAllowed`, im
-Dienst und **bevor** etwas gespeichert wird:
+Dienst und **bevor** etwas gespeichert wird. `Address` ist der Anfang des fertigen Links:
 
 ```csharp
 if (request.Public)
     access.RequireAllowed();
+// …
+var link = $"{access.Address}/hallo/{gruss.Id}";
 ```
 
 - **Voreingestellt ist nicht öffentlich.**
-- Die Adresse beginnt bei `/`, ohne die Modul-ID. Meldet ein anderes Modul denselben Weg schon an, wird dieses nicht
-  eingehängt. Die Namen von Parametern, ihre Regeln und die Methode zählen dabei nicht: `/{id}` und `/{name}` sind
-  derselbe Weg.
+- Die Adresse beginnt bei `/`, ohne die Modul-ID, und gehört nur einem Modul. Was alles gilt, steht im
+  [Vertrag](modul-vertrag.md#öffentliche-routen).
 - Weder `AllowAnonymous` noch `RequireAuthorization` verwenden, und nicht selbst nach Port, Sitzung oder Token sehen.
-  `ICurrentUser` gibt es hier nicht, Cookie und Token entfernt der Kern vorher.
+  `ICurrentUser` gibt es hier nicht, und `IsActiveAsync` nur hier.
 - Gesperrt, abgelaufen, nicht öffentlich und unbekannt gleich beantworten, mit `Results.NotFound()` oder
-  `RejectedException.NotFound()`. Der Kern macht aus jedem 404 dieselbe Seite. Wer die Antwort stattdessen selbst in
-  `HttpResponse` schreibt, umgeht das.
-- Der Kern begrenzt auf 60 Anfragen je Absender und Minute und auf 4 KB Inhalt. `no-store`, `noindex` und die Content
-  Security Policy setzt er bei jeder Antwort; eigene Angaben dazu ersetzt er.
+  `RejectedException.NotFound()`. Der Kern macht aus jedem 404 dieselbe Seite.
+- `no-store`, `noindex` und die Content Security Policy setzt der Kern bei jeder Antwort; eigene Angaben dazu ersetzt er.
 
-### Schwere Aufgaben
+## Eigene Pakete und schwere Aufgaben
 
-`IHeavyWork` nimmt sie entgegen, damit kein Absturz die ganze Toolbox mitreißt. Schwer ist eine, wenn sie mehr als etwa 100 MB braucht, länger als
-ein paar Sekunden rechnet oder fremde Dateien an eine Bibliothek in C gibt. Über alle Module läuft nur eine zugleich,
-denn der Container hat 768 MB. Das Modul ist dabei auch das Programm, das die Arbeit macht. In der Projektdatei:
+Eigene NuGet-Pakete kommen in die Projektdatei, ihre Version in `Directory.Packages.props`. ASP.NET Core, EF Core und SQLite
+bringt das SDK schon mit.
 
-```xml
-<OutputType>Exe</OutputType>
-<UseAppHost>false</UseAppHost>
-<ServerGarbageCollection>false</ServerGarbageCollection>
-<ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
-<InvariantGlobalization>true</InvariantGlobalization>
-```
+Ein Absturz trifft nur das eigene Modul. Der Speicher gehört aber allen: Der Container hat 768 MB, davon bekommt ein Modul
+höchstens 256 MB für den Heap von .NET. Nach 90 Sekunden ohne Antwort gibt der Kern eine Anfrage auf.
 
-```xml
-<ProjectReference Include="..\..\Toolbox.Worker\Toolbox.Worker.csproj" />
-```
+Wer mehr als etwa 100 MB braucht, länger als ein paar Sekunden rechnet oder fremde Dateien an eine Bibliothek in C gibt, trägt die Route
+unter `heavy` in `module.json` ein und rechnet mit `IHeavyWork` in einem eigenen Prozess. Wie das geht, steht unter
+[Schwere Aufgaben](modul-vertrag.md#schwere-aufgaben). Ein vollständiges Beispiel sind `Program.cs`, `BilderModule.cs` und `Worker.cs` in
+`src/Packages/Toolbox.Bilder`.
 
-Die Route gibt die Anfrage an `IHeavyWork` weiter. Der Body wird zur Eingabe, das Ergebnis zur Antwort:
+## Testen
 
-```csharp
-group.MapPost("/verkleinern", (HttpContext http, IHeavyWork heavy, CancellationToken ct) =>
-    heavy.RunAsync(http, new HeavyJob
-    {
-        Program = typeof(Verkleinern),
-        Arguments = ["1600"],
-        MediaType = "image/jpeg",
-        MaxInputBytes = 30_000_000,
-        TooLarge = T($"The file is too large. The limit is 30 MB.").ToString(),
-        TooSlow = T($"Resizing takes too long.").ToString(),
-        Failed = T($"The picture could not be resized.").ToString(),
-    }, ct));
-```
+`tests/Toolbox.Tests` startet mit `new ToolboxFactory(["hallo"])` den ganzen Kern samt Modul, im selben Prozess und mit
+gestellter Uhr. Das Skript legt passende Tests an, `SnippetTests` ist das große Vorbild, für Seiten
+`SnippetsPageTests` in `tests/Toolbox.Browser.Tests`.
 
-Das Programm läuft im eigenen Prozess, ohne `Toolbox.Abstractions`, Dienste und Einstellungen:
+## Module im Kern
 
-```csharp
-internal static class Verkleinern
-{
-    public static int Main(string[] args) => WorkerProgram.Run(args, (own, data, result) =>
-    {
-        if (data.Count == 0)
-            throw new WorkerException(T($"The file is empty."));
-        // own ist ["1600"], data die ganze Eingabe, result nimmt das Ergebnis an.
-    });
-}
-```
+Alle Module der Toolbox laufen im eigenen Prozess, neue entstehen nur noch so. Fertige Module, die im Prozess des Kerns laufen, lassen sich
+weiter unter `/modules` einbinden: je eins in einem Unterordner mit genau einer `*.deps.json`. Sie haben **die vollen Rechte der Toolbox** und
+können alle Daten lesen. Die Modulklasse sieht gleich aus, sonst gilt:
 
-- Ablehnen mit `WorkerException`, bevor etwas in `result` steht. Danach bricht die Toolbox die Antwort nur noch ab,
-  damit kein halbes Ergebnis als fertig ankommt.
-- Nichts mit `Console.Write` ausgeben, die Standardausgabe gehört dem Ergebnis. Fehler gehen nach `Console.Error`.
-- Zwischendateien nach `Path.GetTempPath()`: Der Ordner gehört nur dieser Aufgabe und verschwindet danach. Er liegt im
-  Container im Arbeitsspeicher und fasst höchstens 64 MB.
-- Bis das Ergebnis anfängt, dürfen Warten und Rechnen zusammen höchstens 90 Sekunden dauern. Wer nach 30 Sekunden noch
-  wartet, bekommt 503. Bleibt danach 90 Sekunden lang das nächste Stück aus, bricht die Toolbox die Antwort ab.
-- Vor einem Schritt, der viel Speicher braucht, gibt `WorkerProgram.ReleaseMemory()` freien an das System zurück.
-- Kestrel nimmt höchstens 30 MB an. Für mehr braucht die Route `RequestSizeLimitAttribute`, etwas über
-  `MaxInputBytes`, damit der eigene Text ankommt.
-
-Vollständiges Beispiel: `ImageConverter.cs` und `Worker.cs` in `src/Modules/Toolbox.Bilder`.
-
-### Seite
-
-Sie wird in `src/Toolbox.Web` gebaut, ihre deutschen Texte stehen in der `de.json` dort. Leiste, Reiter und
-Adressen entstehen aus der Seite selbst, einzutragen ist nichts.
-
-`src/Toolbox.Web/Pages/Groesse.razor`:
-
-```razor
-@page "/bilder/groesse"
-@attribute [ToolPage("bilder", "Size", 1)]
-
-<PageTitle>@T($"Picture size") – Toolbox</PageTitle>
-<h1>@T($"Resize pictures")</h1>
-```
-
-- **`[ToolPage]`** nennt Bereich, Reiter und Reihenfolge. Reiter erscheinen erst ab zwei Seiten im Bereich.
-- **Adresse:** genau eine je Seite. Die erste Seite eines Bereichs liegt unter seiner Adresse (`/bilder`), jede weitere
-  direkt darunter, nur mit `a-z`, `0-9` und `-`. Passt etwas nicht, nennt der Test `The_real_pages_are_valid` die Seite.
-- **Bereiche** stehen in `src/Toolbox.Web/Areas.cs`, auch solche ohne Seite; die zeigt die Leiste noch nicht. Ein neuer
-  Bereich ist dort eine Zeile, der Kern liefert seine Adressen dann mit aus.
-- **Zustand**, der einen Seitenwechsel überstehen soll, gehört in eine eigene Klasse mit `IPageState`, wie `ImageQueue`.
-  Sie ist von selbst als Dienst angemeldet (`@inject`), und beim Abmelden läuft ihr `ClearAsync`. Dort alles entfernen,
-  was der Nächste an diesem Browser nicht sehen darf.
-- **Stil** liegt daneben in `Groesse.razor.css` und gilt nur für diese Seite. Für Links aus `NavLink` und anderen
-  Komponenten `::deep` davor setzen. Farben und Knöpfe kommen aus `wwwroot/app.css`.
-- **Skript** liegt daneben in `Groesse.razor.js`, mit `export` vor jeder Funktion, und wird erst mit der Seite geladen.
-  Ohne `try` meldet der Build einen Fehler. Oben in die Seite gehören `@implements IAsyncDisposable` und
-  `@inject IJSRuntime JS`, unten hin:
-
-```razor
-@code {
-    private IJSObjectReference? _module;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender)
-            return;
-        try
-        {
-            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./Pages/Groesse.razor.js");
-        }
-        catch (JSException)
-        {
-            // Hier der Seite sagen, dass etwas fehlt.
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        if (_module is not null)
-            await _module.DisposeAsync();
-    }
-}
-```
-
-Skript und Stil direkt in der Seite (`<script>`, `<style>`, `style="…"`) sperrt die Content Security Policy.
+- Die ID ist gleich dem **Ordnernamen**. Liegt dieselbe ID in zwei Ordnern, startet die Toolbox nicht.
+- Eine Webseite haben sie nicht, nur Routen und MCP-Werkzeuge.
+- Alle teilen sich die Datenbank des Kerns. Tabellen bekommen das Präfix `<id>_`, Migrationen laufen bei jedem Start, eine
+  `dataVersion` gibt es nicht.
+- [Öffentliche Routen](#öffentliche-routen) stehen nicht in `module.json`. Der Body hat höchstens 4 KB.
+- Kein `IHostedService` und kein `AllowAnonymous`, sonst wird das Modul abgelehnt. Aufgeräumt wird stündlich.
+- Endpunktnamen (`WithName`) müssen über alle Module eindeutig sein: `hallo-gruss`.
+- Pakete dürfen keine neueren Versionen von ASP.NET Core, `Microsoft.Extensions.*`, `Microsoft.OpenApi`, EF Core und SQLite
+  verlangen als der Kern.
+- `Modules__Enabled` wählt aus, welche geladen werden, und Einstellungen kommen über `config`.
+- Ein fehlerhaftes Modul wird übersprungen. `/api/modules` nennt den Grund, aber nur mit Browser-Sitzung.
