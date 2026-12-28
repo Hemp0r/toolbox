@@ -70,6 +70,9 @@ Bilder konvertieren oder Dokumente bearbeiten können sie nicht, sonst ginge jed
 KI-Anbieter. Aus demselben Grund können Agenten abgelegte Dateien nur auflisten und löschen (`dateien_list`,
 `dateien_delete`), nicht lesen.
 
+QR-Codes können sie erstellen (`generatoren_qr`). Bei einem Code für das WLAN geht dabei auch das Passwort an den KI-Anbieter. Wer das nicht
+will, erstellt ihn auf der Webseite.
+
 ## Was zu bedenken ist
 
 - **Was ein Agent liest, geht an seinen KI-Anbieter.** Passwörter gehören nicht in Snippets.

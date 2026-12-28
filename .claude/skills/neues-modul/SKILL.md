@@ -1,6 +1,6 @@
 ---
 name: neues-modul
-description: Verwenden, wenn in der Toolbox (Toolbox.slnx, src/Packages, src/Modules) ein neues Modul, ein neuer Dienst oder ein neues Werkzeug unter /api/<id> entstehen soll, wenn ein Modul neue Routen, Funktionen, eine andere Webseite oder MCP-Werkzeuge für KI-Agenten bekommt, z. B. Dateiablage, Secrets, Konverter, Ping oder DNS, oder wenn ein Modul eine EF-Migration braucht, nicht startet oder in Tests mit 404 antwortet.
+description: Verwenden, wenn in der Toolbox (Toolbox.slnx, src/Packages) ein neues Modul, ein neuer Dienst oder ein neues Werkzeug unter /api/<id> entstehen soll, wenn ein Modul neue Routen, Funktionen, eine andere Webseite oder MCP-Werkzeuge für KI-Agenten bekommt, z. B. Dateiablage, Secrets, Konverter, Ping oder DNS, oder wenn ein Modul eine EF-Migration braucht, nicht startet oder in Tests mit 404 antwortet.
 ---
 
 # Neues Modul
@@ -23,8 +23,9 @@ Antwort das Modul grundlegend ändert.
 - **Braucht es das Netz?** Dann `"rights": ["network"]` in `module.json`, sonst scheitert jede Verbindung.
 - **Dürfen Nutzer darin Verschiedenes?** Dann [Rollen](../../../docs/modul-vertrag.md#rollen) in `module.json`, geprüft mit
   `user.HasRole("bearbeiten")`.
-- **Soll etwas ohne Anmeldung erreichbar sein?** Das können Pakete noch nicht. Dann ist es ein Modul im Kern, siehe
-  „Module im Kern“ in `docs/modul-schreiben.md`; das Skript legt so eines nicht an.
+- **Soll etwas ohne Anmeldung erreichbar sein?** Dann `"rights": ["public"]` und die Routen unter `public` in `module.json`, siehe
+  [Öffentliche Routen](../../../docs/modul-schreiben.md#öffentliche-routen).
+- **Rechnet es viel oder gibt es fremde Dateien an eine Bibliothek in C?** Dann die Route unter `heavy`, siehe unten.
 - **Gehört es zur Toolbox?** Alles unter `src/Packages` kommt ins Image und in den Katalog. Für ein eigenes Modul, das nur als Paket
   hochgeladen wird oder aus einem fremden Repository kommt, siehe „Ausliefern“ in `docs/modul-schreiben.md`.
 
@@ -72,8 +73,7 @@ Für jede Funktion, auch wenn sie später zu einem bestehenden Modul dazukommt, 
 **Bestehendes Modul erweitern:** Schritt 1 entfällt, das Skript legt nur neue an. Dienst, Route, Werkzeug, Seite und Test
 ergänzen, bei neuen Feldern eine weitere Migration, dann prüfen (Schritt 5). In `module.json` steigt `version`:
 Erst damit kommt es nach dem Merge in den Katalog und zu den Nutzern. Das gilt auch, wenn sich nur eine mitgebrachte
-Bibliothek ändert, etwa wegen einer Lücke in EF Core oder SQLite. Liegt es unter `src/Modules`, gilt „Module im Kern“ in
-`docs/modul-schreiben.md`.
+Bibliothek ändert, etwa wegen einer Lücke in EF Core oder SQLite.
 
 Alle Befehle im Hauptordner des Repositorys.
 
@@ -155,7 +155,9 @@ await Sql("UPDATE links_links SET ReadAt = $at", ("$at", _factory.Clock.GetUtcNo
 
 **Teilweise ändern** (`PATCH`): alle Felder im Record nullable; ein fehlendes Feld bleibt unverändert.
 
-**Einstellungen** des Betreibers gibt es für Module nicht, `config` ist immer leer. Grenzen sind Konstanten.
+**Einstellungen** des Betreibers sind ganze Zahlen und stehen unter `settings` in `module.json`, siehe
+[Einstellungen](../../../docs/modul-vertrag.md#einstellungen). Vorbild: `FileSettings.cs` in `src/Packages/Toolbox.Dateien`. Alles andere
+sind Konstanten, und `config` enthält nichts weiter.
 
 **Netz, Programme und andere Dienste ersetzbar machen:** Tests laufen ohne Internet, können aber keine Typen des
 Moduls verwenden, weil sie es erst zur Laufzeit laden. Deshalb unter der Modul-ID eine Funktion eintragen,
@@ -178,8 +180,9 @@ Ein Zeitlimit für solche Aufrufe mit `WaitAsync(limit, time, ct)` und dem `Time
 die Testuhr.
 
 **Schwere Aufgaben:** Ein Absturz trifft nur das eigene Modul, der Speicher gehört aber allen. Mehr als 256 MB für den Heap
-von .NET bekommt ein Modul nicht. Was viel braucht, nur einmal zugleich rechnen (`SemaphoreSlim` als Singleton) und Eingaben
-begrenzen. Nach 90 Sekunden ohne Antwort gibt der Kern auf. `IHeavyWork` gibt es nur für Module im Kern.
+von .NET bekommt ein Modul nicht. Was mehr als etwa 100 MB braucht oder länger als ein paar Sekunden rechnet, kommt unter `heavy` in
+`module.json` und läuft mit `IHeavyWork` im eigenen Prozess, siehe [Schwere Aufgaben](../../../docs/modul-vertrag.md#schwere-aufgaben).
+Vorbild: `Program.cs` und `Worker.cs` in `src/Packages/Toolbox.Dokumente`.
 
 ## Stolperstellen
 
@@ -188,7 +191,7 @@ begrenzen. Nach 90 Sekunden ohne Antwort gibt der Kern auf. `IHeavyWork` gibt es
 | Route antwortet 404 | ID in Klasse, `module.json` und Projektname (ohne `Toolbox.`, klein) nicht gleich, oder das Modul ist abgeschaltet. |
 | Route antwortet 503 | Das Modul startet nicht. Der Grund steht im Log, im Test in `_factory.LogMessages`. „No migrations were found“ oder „pending changes“: Es fehlt eine Migration. |
 | Route antwortet 500, im Log „no such column“ | Neue Migration, aber `dataVersion` ist nicht gestiegen. |
-| Test bekommt unter `/ping` ein `pong` | Die ID in `ToolboxFactory` passt zu keinem Projekt unter `src/Packages` oder `src/Modules`, es läuft das Testmodul. |
+| Test bekommt unter `/ping` ein `pong` | Die ID in `ToolboxFactory` passt zu keinem Projekt unter `src/Packages`, es läuft das Testmodul. |
 | Verbindung nach außen scheitert nur im Image | `"rights": ["network"]` fehlt. Unter macOS und Windows gibt es keine Abschottung, dort fällt es nicht auf. |
 | Seite bleibt leer, in der Konsole steht „Content Security Policy“ | Skript in der Seite, `onclick="…"`, `fetch` oder etwas von einer fremden Adresse. |
 | Text bleibt englisch, `TranslationTests` scheitert | Der Eintrag in `de.json` oder `web/texte.js` fehlt oder ist anders geschrieben als im Code. |

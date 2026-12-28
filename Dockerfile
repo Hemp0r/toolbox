@@ -5,8 +5,8 @@ WORKDIR /src
 COPY global.json Directory.Build.props Directory.Build.targets Directory.Packages.props ./
 COPY src/ src/
 RUN dotnet publish src/Toolbox.Host -c Release -o /out/app
-# Alle Module unter src/Modules; die ID ist der Projektname ohne "Toolbox." in Kleinbuchstaben.
-# Mit "-a", weil Bibliotheken in C sonst für jedes System mitkämen, bei "bilder" je rund 35 MB.
+# Module im Kern gibt es zurzeit keine. Läge eins unter src/Modules, käme es hier dazu; die ID ist der Projektname ohne "Toolbox." in Kleinbuchstaben.
+# Mit "-a", weil Bibliotheken in C sonst für jedes System mitkämen, etwa bei Bildbibliotheken je rund 35 MB.
 # Der Ordner entsteht auch, wenn es dort nichts gibt.
 RUN mkdir -p /out/app/modules && for project in src/Modules/*/*.csproj; do \
       [ -e "$project" ] || continue; \

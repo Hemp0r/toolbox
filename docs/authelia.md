@@ -237,7 +237,7 @@ Wer das Image selbst baut, ändert die Zeilen in `compose.yml` wie dort beschrie
 | `Auth__Groups` | `true` liest die Gruppen der Nutzer aus Authelia, siehe [Admins und Gruppen](#admins-und-gruppen); Vorgabe `false` |
 | `Auth__AdminGroup` | wer in dieser Gruppe ist, ist Admin; nur zusammen mit `Auth__Groups` |
 | `Proxy__KnownNetworks__0`, `__1`, … | Netze der Proxys, deren Header gelten |
-| `Modules__Enabled__0`, `__1`, … | nur diese der Module laden, die im Kern laufen (`bilder`, `dateien`, `dokumente`); ohne Eintrag alle. Gilt nicht für Module im [eigenen Prozess](modul-vertrag.md) wie Snippets, die schaltet ein Admin auf der Seite „Module“ ab |
+| `Modules__Enabled__0`, `__1`, … | nur diese der Module laden, die unter `/modules` eingebunden sind und [im Kern](modul-schreiben.md#module-im-kern) laufen; ohne Eintrag alle. Die mitgelieferten schaltet ein Admin auf der Seite „Module“ ab |
 | `Modules__Directory` | Ordner für Module im eigenen Prozess, Vorgabe `/data/modules`. Er muss auf einer lokalen Platte liegen, und Programme darin müssen starten dürfen (kein `noexec`) |
 | `Modules__Catalog` | `false` schaltet den [Katalog](#der-katalog) ab, eine `https`-Adresse nimmt einen anderen; Vorgabe ist der Katalog der Toolbox |
 | `Modules__AllowCommunity` | `true` lässt Admins [fremde Repositories](#module-aus-fremden-repositories) eintragen; Vorgabe `false` |

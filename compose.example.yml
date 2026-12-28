@@ -50,8 +50,6 @@ services:
       # Auth__AdminGroup: "toolbox-admins"
       # Nur das Netz des Reverse Proxys; den Absender hinter Cloudflare ermittelt nginx (docs/authelia.md, Schritt 6).
       Proxy__KnownNetworks__0: "<subnetz-dieses-netzes>"
-      # Nur diese der Module im Kern laden; ohne Eintrag alle. Snippets schaltet ein Admin auf der Seite „Module“ ab.
-      # Modules__Enabled__0: "bilder"
       # Den Katalog abschalten. Sonst fragt der Server einmal am Tag bei GitHub nach neuen Modulen und Updates
       # (docs/authelia.md).
       # Modules__Catalog: "false"
@@ -73,7 +71,7 @@ services:
       # Nicht mit "noexec" einbinden: Darin liegen auch die Programme der Module.
       - "<datenordner-auf-lokaler-platte>:/data"
       - "<datei-mit-client-secret>:/run/secrets/toolbox_client_secret:ro"
-      # Eigene Module, die im Kern laufen, je ein Unterordner (docs/modul-schreiben.md).
+      # Eigene Module, die im Kern laufen und seine vollen Rechte haben, je ein Unterordner (docs/modul-schreiben.md).
       # - "<modulordner>:/modules:ro"
 
 networks:
