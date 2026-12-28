@@ -97,6 +97,10 @@ public sealed class DateienAwayTests(Browsers browsers) : DateienTest(browsers)
         {
             if (IsPart(http) && http.Request.Query["offset"] == $"{Part}")
             {
+                // Bricht die Seite einen Upload ab, der noch hinausgeht, bleibt WebKit für Linux oft ganz stehen, auch ohne Toolbox. Dort
+                // bricht sie deshalb erst ab, wenn alles hier ist und nur die Antwort fehlt.
+                if (IsWebKitOnLinux(browser))
+                    await http.Request.Body.CopyToAsync(Stream.Null, http.RequestAborted);
                 arrived.TrySetResult();
                 await Task.WhenAny(gate.Task, Task.Delay(Timeout.Infinite, http.RequestAborted));
             }

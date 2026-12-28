@@ -58,7 +58,7 @@ public sealed class SdkDownloadTests(Browsers browsers) : BrowserTest(browsers)
         {
             var download = await page.RunAndWaitForDownloadAsync(async () => Assert.Equal("ok", await ErrorAsync(frame, call, Name)));
             // macOS zerlegt Umlaute in Dateinamen.
-            Assert.Equal(SavedAs(browser, Name), download.SuggestedFilename.Normalize());
+            Assert.Equal(SavedAs(browser, Name), SavedAs(browser, download.SuggestedFilename.Normalize()));
             Assert.Equal("Inhalt", await File.ReadAllTextAsync(await download.PathAsync(), Ct));
         }
 

@@ -111,8 +111,8 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     }
 
     /// <summary>
-    /// Unter diesem Namen meldet Playwright eine heruntergeladene Datei. WebKit für Linux macht aus jedem Leerzeichen einen Unterstrich, auch
-    /// auf einer Seite ohne Toolbox. Das auf dem Mac, und damit Safari, lässt sie stehen.
+    /// Um den Namen einer heruntergeladenen Datei gelegt, den erwarteten und den gemeldeten: WebKit für Linux macht je nach Rechner aus
+    /// jedem Leerzeichen einen Unterstrich, auch auf einer Seite ohne Toolbox. Das auf dem Mac, und damit Safari, lässt sie stehen.
     /// </summary>
     protected static string SavedAs(string browser, string name) => IsWebKitOnLinux(browser) ? name.Replace(' ', '_') : name;
 

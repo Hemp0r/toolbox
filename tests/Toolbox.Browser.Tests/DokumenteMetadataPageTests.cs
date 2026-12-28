@@ -185,7 +185,7 @@ public sealed class DokumenteMetadataPageTests(Browsers browsers) : DokumenteTes
 
             var (saved, content) = await DownloadAsync(frame, () => RemoveAll(frame).ClickAsync());
 
-            Assert.Equal(SavedAs(browser, expected), saved);
+            Assert.Equal(SavedAs(browser, expected), SavedAs(browser, saved));
             Assert.Equal([1, 2, 3], content);
             Assert.Equal($"metadata/remove?type={type}", Assert.Single(Sent).Url);
             await Result(frame).GetByText($"Heruntergeladen: {expected}").WaitForAsync();
