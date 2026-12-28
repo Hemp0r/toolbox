@@ -4,8 +4,8 @@ namespace Toolbox.Web.Tests;
 
 public sealed class NavigationTests
 {
-    [Route("/dateien"), ToolPage("dateien", "Dateien")]
-    private sealed class Files;
+    [Route("/dokumente"), ToolPage("dokumente", "Dokumente")]
+    private sealed class Documents;
 
     [Route("/bilder"), ToolPage("bilder", "Konvertieren")]
     private sealed class Convert;
@@ -42,19 +42,19 @@ public sealed class NavigationTests
     [Fact]
     public void Only_areas_with_a_page_appear_in_fixed_order()
         => Assert.Equal(
-            ["Dateien", "Bilder", "Teilen"],
-            new Navigation([typeof(Share), typeof(WithoutArea), typeof(Convert), typeof(Files)]).Areas.Select(a => a.Title));
+            ["Bilder", "Dokumente", "Teilen"],
+            new Navigation([typeof(Share), typeof(WithoutArea), typeof(Convert), typeof(Documents)]).Areas.Select(a => a.Title));
 
     [Fact]
     public void Tabs_are_sorted_by_order()
         => Assert.Equal(
             [new("bilder", "Konvertieren"), new("bilder/groesse", "Größe"), new("bilder/ausschnitt", "Ausschnitt")],
-            new Navigation([typeof(Crop), typeof(Convert), typeof(Resize), typeof(Files)]).Tabs("bilder"));
+            new Navigation([typeof(Crop), typeof(Convert), typeof(Resize), typeof(Documents)]).Tabs("bilder"));
 
     [Fact]
     public void Single_page_has_no_tabs()
     {
-        var navigation = new Navigation([typeof(Files), typeof(Convert), typeof(Resize), typeof(Share)]);
+        var navigation = new Navigation([typeof(Documents), typeof(Convert), typeof(Resize), typeof(Share)]);
 
         Assert.Empty(navigation.Tabs("teilen"));
         Assert.Empty(navigation.Tabs(""));
@@ -82,7 +82,7 @@ public sealed class NavigationTests
     public void Broken_pages_are_named(Type page)
     {
         var error = Assert.Throws<InvalidOperationException>(
-            () => new Navigation([typeof(Files), typeof(Convert), page]));
+            () => new Navigation([typeof(Documents), typeof(Convert), page]));
 
         Assert.Contains(page.Name, error.Message);
     }
@@ -108,7 +108,7 @@ public sealed class NavigationTests
     [Fact]
     public void The_real_pages_are_valid()
     {
-        string[] first = ["Dateien", "Bilder", "Tokens"];
+        string[] first = ["Bilder", "Dokumente", "Tokens"];
 
         Assert.Equal(first, new Navigation(typeof(App).Assembly.GetTypes()).Areas.Select(a => a.Title).Intersect(first));
     }

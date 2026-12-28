@@ -2,6 +2,7 @@ using System.Net;
 using Bunit;
 using Bunit.JSInterop;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 using Toolbox.Client;
 using Toolbox.Web.Components;
@@ -33,11 +34,31 @@ public sealed class ModuleFrameTests : WebTest
         Api.ModulePages[id] = new(name, version, $"/m-files/{Guid.NewGuid():n}/index.html", Api.User.Id, "anna", ["editor"]);
     }
 
-    private IRenderedComponent<Pages.ModulePage> Open(string address = "m/probe")
+    /// <summary>Wie im Layout: Die Seite sagt, welches Modul offen ist, gezeichnet wird es daneben.</summary>
+    private sealed class Layout : ComponentBase
+    {
+        [Parameter]
+        public required string Id { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<Pages.ModulePage>(0);
+            builder.AddComponentParameter(1, nameof(Pages.ModulePage.Id), Id);
+            builder.CloseComponent();
+            builder.OpenComponent<FrameHost>(2);
+            builder.CloseComponent();
+        }
+    }
+
+    private IRenderedComponent<Layout> Open(string address = "m/probe")
     {
         GoTo(address);
-        return Render<Pages.ModulePage>(parameters => parameters.Add(p => p.Id, address.Split('/', '?')[1]));
+        return Render<Layout>(parameters => parameters.Add(p => p.Id, address.Split('/', '?')[1]));
     }
+
+    /// <summary>Der Tab ist wieder zu sehen.</summary>
+    private static Task ReturnToTabAsync(IRenderedComponent<Layout> page)
+        => page.InvokeAsync(page.FindComponent<Pages.ModulePage>().Instance.ReloadAsync);
 
     private IRenderedComponent<ModuleFrame> OpenFrame(string address = "m/probe")
         => Open(address).WaitForComponent<ModuleFrame>();
@@ -144,8 +165,7 @@ public sealed class ModuleFrameTests : WebTest
         Assert.Empty(page.FindAll(".hinweis"));
 
         Offer("probe", "Probe", "1.1.0");
-        // Der Tab ist wieder zu sehen.
-        await page.InvokeAsync(page.Instance.ReloadAsync);
+        await ReturnToTabAsync(page);
 
         page.WaitForAssertion(() => Assert.Contains("Dieses Modul wurde aktualisiert.", page.Find(".hinweis").TextContent));
         Assert.Same(frame.Instance, page.FindComponent<ModuleFrame>().Instance);
@@ -164,7 +184,7 @@ public sealed class ModuleFrameTests : WebTest
 
         Api.OtherModules.RemoveAll(m => m.Id == "probe");
         Api.ModulePages.Clear();
-        await page.InvokeAsync(page.Instance.ReloadAsync);
+        await ReturnToTabAsync(page);
 
         page.WaitForAssertion(() => Assert.Contains("ist nicht verfügbar", page.Find(".hinweis").TextContent));
         Assert.Empty(page.FindAll("iframe"));
@@ -278,5 +298,37 @@ public sealed class ModuleFrameTests : WebTest
 
         _script.VerifyInvoke("clearDrafts");
         JSInterop.VerifyInvoke("sessionStorage.removeItem");
+    }
+
+    /// <summary>Vier arbeiten, und der Nutzer geht zu der zurück, die am längsten unsichtbar ist.</summary>
+    [Fact]
+    public async Task Returning_to_the_oldest_page_finds_it_as_it_was()
+    {
+        _channel.SetupVoid("hide").SetVoidResult();
+        var frames = Services.GetRequiredService<OpenFrames>();
+        var said = Announcements();
+        var page = Open();
+        foreach (var id in new[] { "zwei", "drei", "vier", "probe" })
+        {
+            Offer(id, id);
+            await page.InvokeAsync(() => frames.SetBusy(frames.All.Single(frame => frame.Visible).Id, true));
+            GoTo($"m/{id}");
+            page.Render(parameters => parameters.Add(p => p.Id, id));
+            page.WaitForAssertion(() => Assert.True(frames.Find(id)?.Visible));
+        }
+
+        Assert.Equal(["probe", "zwei", "drei", "vier"], frames.All.Select(frame => frame.Id));
+        Assert.Equal(4, page.FindComponents<ModuleFrame>().Count);
+        Assert.Empty(said);
+    }
+
+    [Fact]
+    public async Task Page_that_grabbed_the_keyboard_is_closed()
+    {
+        var frame = OpenFrame();
+
+        await frame.InvokeAsync(frame.Instance.Grabbed);
+
+        Assert.StartsWith("„Probe“ wollte im Hintergrund", Assert.Single(Services.GetRequiredService<OpenFrames>().Notices).Text);
     }
 }

@@ -9,7 +9,7 @@ namespace Toolbox.Browser.Tests;
 public sealed partial class LanguageTests(Browsers browsers) : BrowserTest(browsers)
 {
     private protected override ToolboxFactory CreateToolbox()
-        => new(["snippets", "dateien", "bilder", "dokumente"]) { Packages = ["probe"], Manifest = json => json["name"] = "Probe", Mcp = false };
+        => new(["snippets", "dateien", "bilder", "dokumente", "generatoren"]) { Packages = ["probe"], Manifest = json => json["name"] = "Probe", Mcp = false };
 
     /// <summary>Alle Adressen aus den Seiten selbst, damit keine neue fehlt.</summary>
     private static List<string> Pages()
@@ -19,26 +19,26 @@ public sealed partial class LanguageTests(Browsers browsers) : BrowserTest(brows
             folder = Path.GetDirectoryName(folder)!;
         var pages = Directory.GetFiles(Path.Combine(folder, "src/Toolbox.Web/Pages"), "*.razor")
             .SelectMany(file => Route().Matches(File.ReadAllText(file))).Select(match => match.Groups[1].Value).Where(page => !page.Contains('{'));
-        return [.. pages, "/m/snippets", "/m/gibtsnicht", $"/connect?port=50000&state={new string('a', 43)}&challenge={new string('b', 43)}&name=Laptop"];
+        return [.. pages, "/m/dateien", "/m/snippets", "/m/generatoren", "/m/generatoren/passwort", "/m/gibtsnicht", $"/connect?port=50000&state={new string('a', 43)}&challenge={new string('b', 43)}&name=Laptop"];
     }
 
     [Theory]
-    [InlineData(Browsers.Chromium, "en-US", "en-US", "New token", "Files")]
-    [InlineData(Browsers.WebKit, "en-US", "en-US", "New token", "Files")]
-    [InlineData(Browsers.Chromium, "de-AT", "de-AT", "Neues Token", "Dateien")]
-    [InlineData(Browsers.WebKit, "de-AT", "de-AT", "Neues Token", "Dateien")]
-    [InlineData(Browsers.Chromium, "fr-FR,de", "de", "Neues Token", "Dateien")]
-    [InlineData(Browsers.WebKit, "fr-FR,de", "de", "Neues Token", "Dateien")]
-    [InlineData(Browsers.Chromium, "fr-FR", "en", "New token", "Files")]
-    [InlineData(Browsers.WebKit, "fr-FR", "en", "New token", "Files")]
-    [InlineData(Browsers.Chromium, "fr-FR,en-GB,de", "en-GB", "New token", "Files")]
-    [InlineData(Browsers.WebKit, "fr-FR,en-GB,de", "en-GB", "New token", "Files")]
+    [InlineData(Browsers.Chromium, "en-US", "en-US", "New token", "Pictures")]
+    [InlineData(Browsers.WebKit, "en-US", "en-US", "New token", "Pictures")]
+    [InlineData(Browsers.Chromium, "de-AT", "de-AT", "Neues Token", "Bilder")]
+    [InlineData(Browsers.WebKit, "de-AT", "de-AT", "Neues Token", "Bilder")]
+    [InlineData(Browsers.Chromium, "fr-FR,de", "de", "Neues Token", "Bilder")]
+    [InlineData(Browsers.WebKit, "fr-FR,de", "de", "Neues Token", "Bilder")]
+    [InlineData(Browsers.Chromium, "fr-FR", "en", "New token", "Pictures")]
+    [InlineData(Browsers.WebKit, "fr-FR", "en", "New token", "Pictures")]
+    [InlineData(Browsers.Chromium, "fr-FR,en-GB,de", "en-GB", "New token", "Pictures")]
+    [InlineData(Browsers.WebKit, "fr-FR,en-GB,de", "en-GB", "New token", "Pictures")]
     // Wer sein System anders einstellt als sein Land, schickt auch seltene Paare.
-    [InlineData(Browsers.Chromium, "de-US", "de-US", "Neues Token", "Dateien")]
-    [InlineData(Browsers.WebKit, "de-US", "de-US", "Neues Token", "Dateien")]
-    [InlineData(Browsers.Chromium, "en-PL", "en-PL", "New token", "Files")]
-    [InlineData(Browsers.WebKit, "en-PL", "en-PL", "New token", "Files")]
-    [InlineData(Browsers.Chromium, "en-XX", "en-XX", "New token", "Files")]
+    [InlineData(Browsers.Chromium, "de-US", "de-US", "Neues Token", "Bilder")]
+    [InlineData(Browsers.WebKit, "de-US", "de-US", "Neues Token", "Bilder")]
+    [InlineData(Browsers.Chromium, "en-PL", "en-PL", "New token", "Pictures")]
+    [InlineData(Browsers.WebKit, "en-PL", "en-PL", "New token", "Pictures")]
+    [InlineData(Browsers.Chromium, "en-XX", "en-XX", "New token", "Pictures")]
     public async Task Page_follows_the_first_supported_language(
         string browser, string wanted, string language, string heading, string area)
     {
@@ -109,12 +109,12 @@ public sealed partial class LanguageTests(Browsers browsers) : BrowserTest(brows
                 if (message.Type == "error")
                     errors.Enqueue(message.Text);
             };
-            await page.GotoAsync("/generatoren");
+            await page.GotoAsync("/tokens");
             await page.Locator("h1").First.WaitForAsync(new() { Timeout = 40_000 });
             while (paths.TryDequeue(out var path))
             {
                 // Dazwischen immer eine andere Seite, sonst wäre bei zwei Modulen nicht zu erkennen, ab wann die neue da ist.
-                var between = path == "/tokens" ? "/generatoren" : "/tokens";
+                var between = path == "/tokens" ? "/module" : "/tokens";
                 if (!page.Url.EndsWith(between, StringComparison.Ordinal))
                     await ShowAsync(page, between, errors);
                 await ShowAsync(page, path, errors);

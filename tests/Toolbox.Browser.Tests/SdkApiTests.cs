@@ -38,6 +38,38 @@ public sealed class SdkApiTests(Browsers browsers) : BrowserTest(browsers)
     }
 
     [Theory, InBoth]
+    public async Task Upload_with_put_reports_progress(string browser)
+    {
+        var frame = await ModuleAsync(await OpenAsync(browser));
+
+        var seen = await frame.EvaluateAsync<string[]>("""
+            async () => {
+                const steps = [];
+                const send = async options => {
+                    const answer = await sdk.api.upload('echo/a', new Blob([new Uint8Array(3_000_000)]), options);
+                    return `${answer.headers.get('content-language')} ${(await answer.arrayBuffer()).byteLength}`;
+                };
+                return [await send({ method: 'PUT', onProgress: (sent, total) => steps.push([sent, total]) }), await send({ method: 'POST' }), await send(),
+                    String(steps.every(([sent, total], i) => total === 3_000_000 && sent <= total && sent >= (steps[i - 1]?.[0] ?? 0))),
+                    String(steps.at(-1)?.[0])];
+            }
+            """);
+
+        Assert.Equal(["PUT 3000000", "POST 3000000", "POST 3000000", "true", "3000000"], seen);
+    }
+
+    [Theory, InBoth]
+    public async Task Upload_with_another_method_is_refused(string browser)
+    {
+        var frame = await ModuleAsync(await OpenAsync(browser));
+
+        foreach (var method in new[] { "DELETE", "PATCH", "GET", "put", "", "TRACE" })
+            Assert.StartsWith("400 ", await ErrorAsync(frame, "sdk.api.upload('echo/a', 'x', { method: arg })", method));
+
+        Assert.DoesNotContain(Requests, r => r.EndsWith("/api/probe/echo/a", StringComparison.Ordinal));
+    }
+
+    [Theory, InBoth]
     public async Task Form_with_a_file_arrives(string browser)
     {
         var frame = await ModuleAsync(await OpenAsync(browser));

@@ -147,6 +147,7 @@ Von außen kommt keine Kopfzeile mit `Toolbox-` durch, ebenso wenig `Cookie`, `A
   `Last-Modified`, `Location`, `Retry-After`, `Vary` und `X-Accel-Buffering`, und nur mit ASCII-Zeichen. Eigene Angaben
   gehören in den Inhalt. **Gesetzt** werden `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` und eine CSP, mit der
   eine HTML-Antwort nichts ausführen kann.
+- **Weiterleitungen** (Status 300 bis 399 außer 304) kommen nur bei Anfragen mit Token an. Ein Browser bekommt stattdessen 502.
 - WebSockets gibt es nicht.
 - **Fehler** sind [Problem Details](https://www.rfc-editor.org/rfc/rfc9457) mit einem `detail`, das der Nutzer versteht.
 
@@ -394,7 +395,7 @@ Verbindung.
 | Funktion | |
 |---|---|
 | `api.get(pfad)`, `delete`, `post(pfad, inhalt)`, `put`, `patch` | die eigene API, ab `/api/<id>/`, Pfade ohne Schrägstrich am Anfang. Ergibt eine `Response`; ein Status ab 300 wird zum Fehler. Ein gewöhnliches Objekt geht als JSON hinaus. Höchstens 30 MB, 32 Anfragen zugleich, weitere warten |
-| `api.upload(pfad, datei, { onProgress })` | mit `POST` und Fortschritt |
+| `api.upload(pfad, datei, { method, onProgress })` | mit Fortschritt. `method` ist `POST`, wenn nichts dasteht, oder `PUT` |
 | `api.stream(pfad)` | die Antwort kommt Stück für Stück, höchstens 4 zugleich, höchstens 10 Minuten |
 | `file(pfad)` | eine Datei des Pakets als `ArrayBuffer`, etwa WebAssembly |
 | `worker(pfad)` | ein klassischer Worker aus einer Datei ohne `import` |
@@ -407,12 +408,14 @@ Verbindung.
 | `draft.get()`, `draft.set(text)` | ein ungespeicherter Text bis 1 MB. Übersteht Seitenwechsel und neue Anmeldung |
 | `copy(text)` | siehe unten |
 | `save(name, inhalt)` | speichert eine Datei beim Nutzer |
+| `download(pfad, name)` | der Browser lädt eine Datei der eigenen API, siehe [Herunterladen](#herunterladen) |
+| `busy()` | die Seite arbeitet weiter, auch wenn der Nutzer woanders ist, siehe [Beschäftigte Seiten](#beschäftigte-seiten) |
 | `announce(text)` | Meldung für Vorleser, höchstens 200 Zeichen |
 | `actions.register(id, name, lauf)` | ein Knopf über der Seite, höchstens 10. Zurück kommt das Entfernen |
 
 - Alle Anfragen nehmen `headers` (nur `Content-Type` und `Accept`) und `signal` zum Abbrechen. Verlässt der Nutzer die Seite,
-  bricht die Toolbox laufende Anfragen ab.
-- Weiterleitungen gehen nicht, sie werden zu einem Fehler 502. Von den Kopfzeilen der Antwort kommen `Content-Type`,
+  bricht die Toolbox laufende Anfragen ab, außer die Seite ist [beschäftigt](#beschäftigte-seiten).
+- Weiterleitungen gehen nicht, sie werden bei `api` zu einem Fehler 502. Von den Kopfzeilen der Antwort kommen `Content-Type`,
   `Content-Disposition`, `Content-Language`, `ETag`, `Last-Modified` und `Retry-After` an.
 - Meldet sich im selben Browser jemand anderes an, bekommt die offene Seite 409, und die Toolbox lädt sie für ihn neu.
 - Ist die Sitzung zu Ende, führt die Toolbox zur Anmeldung und zurück auf dieselbe Unterseite. Der Aufruf bleibt solange offen.
@@ -422,11 +425,70 @@ Verbindung.
 
 ### Herunterladen
 
-<!-- Füllt Paket E. -->
+`download(pfad, name)` lässt den Browser eine Datei der eigenen API laden. Sie liegt dabei nie im Speicher, auch 1 GB nicht:
+
+```js
+import { download, ToolboxError } from './_toolbox/v1/sdk.js';
+
+try {
+  await download('files/7/content', 'Urlaub.zip');
+} catch (error) {
+  if (error instanceof ToolboxError)
+    show(error.detail);
+}
+```
+
+- Der Pfad gilt wie bei `api.get` ab `/api/<id>/`. Gefragt wird mit `GET`.
+- **Der Name** aus der Antwort geht vor: `Content-Disposition: attachment; filename=…`. `name` gilt, wenn sie keinen nennt. Schick immer
+  `attachment`, bei `inline` nimmt jeder Browser einen anderen der beiden Namen.
+- **Fertig** ist das Versprechen, sobald der Browser beginnt. Was danach schiefgeht, erfährt die Seite nicht. Antwortet das Modul mit
+  einem Fehler, zeigt Chromium einen gescheiterten Download, Safari speichert die Fehlermeldung als Datei. Ob es die Datei noch gibt,
+  fragst du deshalb besser vorher.
+- Mit `Content-Length` zeigt der Browser, wie weit er ist, und es gibt keine Grenze. Ohne endet die Antwort nach 10 Minuten.
+- Ist die Sitzung zu Ende, führt die Toolbox zur Anmeldung. Ist inzwischen jemand anderes angemeldet, kommt 409. Geladen wird dann nichts.
+- Leite nicht um, auch nicht zur eigenen API. Daraus wird ein Fehler 502.
+- Höchstens zehn beginnen zugleich, der nächste Aufruf ergibt 429. Antworte bald: Fängt nach 20 weiteren die Antwort noch nicht an, bricht
+  der Browser sie ab, spätestens nach 3 Minuten.
+- Ist die Seite gerade unsichtbar, kommt 409.
+
+Was die Seite selbst erzeugt hat, speichert `save()`.
 
 ### Beschäftigte Seiten
 
-<!-- Füllt Paket E. -->
+Wechselt der Nutzer in der Toolbox zu einer anderen Seite, schließt sie die Seite des Moduls und bricht deren Anfragen ab. Läuft noch
+etwas, meldet sich die Seite vorher als beschäftigt. Dann arbeitet sie unsichtbar weiter:
+
+```js
+import { api, busy } from './_toolbox/v1/sdk.js';
+
+const done = busy();
+try {
+  await api.upload('files/7/content', part, { method: 'PUT' });
+  list.append(name);
+} finally {
+  done();
+}
+```
+
+- `busy()` ergibt die Funktion, die das beendet. Sie zweimal aufzurufen schadet nicht. Mehrere Aufrufe zählen einzeln, die Seite ist
+  erst fertig, wenn alle beendet sind.
+- **`done()` kommt zuletzt.** Ist die Seite gerade unsichtbar, schließt die Toolbox sie damit sofort. Was der Nutzer noch sehen oder
+  abholen soll, hält sie offen, bis er es hat. Folgt gleich die nächste Aufgabe, meldet die Seite erst diese und beendet dann die alte.
+- Kommt der Nutzer zurück, sieht er dieselbe Seite wie vorher, und sie bekommt `navigate` mit der aktuellen Unterseite.
+- **Unsichtbar** ergeben `navigate`, `openLink`, `copy` und `download` den Fehler 409. `announce` hat keine Wirkung, Knöpfe aus `actions`
+  sind erst wieder da, wenn die Seite es ist. Alles andere geht, auch `save`.
+- **Unsichtbar bekommt die Seite keine Tastatur.** Mit dem SDK hat `focus()` dann keine Wirkung, und kommt der Nutzer zurück, ist er wieder in
+  dem Feld, in dem er war. Holt sich eine Seite die Tastatur trotzdem, schließt die Toolbox sie sofort und sagt es dem Nutzer: Sie läse
+  sonst mit, was er woanders tippt.
+- Lädt die Seite sich neu oder wechselt zu einer anderen Datei, ist sie nicht mehr beschäftigt.
+- Solange etwas läuft, fragt der Browser nach, bevor er den Tab schließt oder neu lädt. Endet die Sitzung und der Nutzer bleibt auf diese
+  Frage hin da, bekommt der Aufruf 401. Nach einer Anmeldung in einem anderen Tab geht es weiter.
+- Meldet sich der Nutzer ab, meldet sich jemand anderes an oder ist das Modul abgeschaltet, schließt die Toolbox auch beschäftigte Seiten,
+  sobald sie es erfährt. Anfragen für den falschen Nutzer lehnt sie immer ab, mit 409.
+- Höchstens drei Seiten arbeiten unsichtbar. Bei der vierten schließt die Toolbox die, die am längsten unsichtbar ist, und sagt es
+  dem Nutzer. Die, zu der er gerade zurückkommt, zählt nicht mit.
+- In einem Tab im Hintergrund laufen Anfragen weiter, `setTimeout` und `setInterval` aber nur noch selten, in Chromium nach einigen Minuten
+  einmal je Minute. Der Takt eines Uploads kommt deshalb aus den Antworten und nicht aus einer Uhr.
 
 ### Baukasten
 

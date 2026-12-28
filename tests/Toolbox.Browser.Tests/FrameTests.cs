@@ -25,8 +25,8 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
         var frame = await ModuleAsync(page);
         Assert.Equal("berlin?tag=2", await frame.EvaluateAsync<string>("new Promise(done => sdk.on('navigate', done))"));
 
-        await page.GetByRole(AriaRole.Link, new() { Name = "Generatoren" }).ClickAsync();
-        await page.WaitForURLAsync("**/generatoren");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
+        await page.WaitForURLAsync("**/tokens");
         Assert.Equal(0, await page.Locator("iframe").CountAsync());
         await page.GoBackAsync();
         await page.WaitForURLAsync("**/m/probe/berlin?tag=2");
@@ -37,7 +37,7 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
     [Theory, InBoth]
     public async Task Focus_moves_into_the_module(string browser)
     {
-        var page = await OpenAsync(browser, "/generatoren");
+        var page = await OpenAsync(browser, "/tokens");
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Probe" }).ClickAsync();
         var frame = await ModuleAsync(page);
@@ -53,7 +53,7 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
     [Theory, InBoth]
     public async Task Focus_moves_into_the_module_from_the_menu(string browser)
     {
-        var page = await OpenAsync(browser, "/generatoren", 390, 700);
+        var page = await OpenAsync(browser, "/tokens", 390, 700);
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Menü" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Probe" }).ClickAsync();
@@ -67,7 +67,7 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
     public async Task Menu_opened_while_loading_stays_open(string browser)
     {
         var answer = new TaskCompletionSource();
-        var page = await OpenAsync(browser, "/generatoren", 390, 700, () => Context.RouteAsync("**/api/me", async route =>
+        var page = await OpenAsync(browser, "/tokens", 390, 700, () => Context.RouteAsync("**/api/me", async route =>
         {
             await answer.Task;
             await route.ContinueAsync();
@@ -79,6 +79,33 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Probe" }).ClickAsync();
         await ModuleAsync(page);
+    }
+
+    /// <summary>Knapp daneben losgelassen, öffnete der Browser die Datei, manche im selben Tab. Was in der Seite lief, wäre dann weg.</summary>
+    [Theory, InBoth]
+    public async Task File_dropped_beside_the_frame_does_nothing(string browser)
+    {
+        const string stopped = """
+            async kind => {
+                const data = new DataTransfer();
+                if (kind === 'Datei') data.items.add(new File(['x'], 'a.txt')); else data.setData('text/plain', 'x');
+                return ['dragover', 'drop'].map(type => {
+                    const event = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data });
+                    document.querySelector('.leiste').dispatchEvent(event);
+                    return event.defaultPrevented;
+                }).join();
+            }
+            """;
+        var page = await OpenAsync(browser);
+        await ModuleAsync(page);
+
+        Assert.Equal("true,true", await page.EvaluateAsync<string>(stopped, "Datei"));
+        Assert.Equal("false,false", await page.EvaluateAsync<string>(stopped, "Text"));
+
+        // Die übrigen Seiten kümmern sich selbst darum.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Generatoren" }).ClickAsync();
+        await page.WaitForFunctionAsync("() => !document.querySelector('iframe')");
+        Assert.Equal("false,false", await page.EvaluateAsync<string>(stopped, "Datei"));
     }
 
     [Theory, InBoth]

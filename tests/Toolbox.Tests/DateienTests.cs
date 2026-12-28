@@ -1,11 +1,16 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using Toolbox.Host.Modules;
+using Toolbox.Host.Packages;
+using Toolbox.Host.Processes;
 
 namespace Toolbox.Tests;
 
@@ -17,7 +22,7 @@ public sealed class DateienTests : IDisposable
     private readonly ToolboxFactory _factory = new(["good", "dateien"]);
     private long _free = 100_000 * Megabyte;
 
-    public DateienTests() => _factory.ReplaceServices = services =>
+    public DateienTests() => _factory.ReplaceModuleServices = services =>
         services.AddKeyedSingleton<Func<string, long>>("dateien", (_, _) => _ => _free);
 
     public void Dispose() => _factory.Dispose();
@@ -32,7 +37,7 @@ public sealed class DateienTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private string Folder => Path.Combine(_factory.DataDirectory, "dateien");
+    private string Folder => Path.Combine(_factory.ModulesDirectory, "dateien", "data", "dateien");
 
     [Fact]
     public async Task File_uploaded_in_parts_comes_back_unchanged()
@@ -172,8 +177,8 @@ public sealed class DateienTests : IDisposable
     [Fact]
     public async Task Limits_per_file_and_user()
     {
-        _factory.Settings["Dateien:MaxFileMegabytes"] = "10";
-        _factory.Settings["Dateien:MaxUserMegabytes"] = "25";
+        _factory.Settings["Modules:Settings:dateien:maxFileMegabytes"] = "10";
+        _factory.Settings["Modules:Settings:dateien:maxUserMegabytes"] = "25";
         var client = await Client();
 
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge,
@@ -283,33 +288,139 @@ public sealed class DateienTests : IDisposable
             .ThenByDescending(p => p.EndsWith(".datei", StringComparison.Ordinal)));
     }
 
-    [Theory]
-    [InlineData("Dateien:Days", "0")]
-    [InlineData("Dateien:MaxFileMegabytes", "viel")]
-    [InlineData("Dateien:Directory", "/dev/null/geht-nicht")]
-    public async Task Bad_setting_disables_only_this_module(string name, string value)
+    [Fact]
+    public async Task Days_can_be_set()
     {
-        _factory.Settings[name] = value;
+        _factory.Settings["Modules:Settings:dateien:days"] = "2";
+        var client = await Client();
 
-        var modules = await (await _factory.CreateSessionClient("anna"))
-            .GetFromJsonAsync<JsonElement[]>("/api/modules", Ct);
-
-        var module = modules!.Single(m => m.GetProperty("id").GetString() == "dateien");
-        Assert.False(module.GetProperty("active").GetBoolean());
-        Assert.Contains(value, module.GetProperty("error").GetString());
-        Assert.True(modules!.Single(m => m.GetProperty("id").GetString() == "good").GetProperty("active").GetBoolean());
+        Assert.Equal(_factory.Clock.GetUtcNow().UtcDateTime.AddDays(2), (await Upload(client, "a", Bytes(5))).ExpiresAt);
+        Assert.Equal(2, (await List(client)).Days);
     }
 
-    [Fact]
-    public async Task Own_folder_can_be_set()
+    [Theory]
+    [InlineData("days", "0")]
+    [InlineData("days", "3651")]
+    [InlineData("maxFileMegabytes", "viel")]
+    [InlineData("maxFileMegabytes", "1048577")]
+    [InlineData("maxUserMegabytes", "1073741825")]
+    public async Task Bad_setting_disables_only_this_module(string name, string value)
     {
-        var folder = Path.Combine(_factory.DataDirectory, "grosse-platte");
-        _factory.Settings["Dateien:Directory"] = folder;
+        _factory.Settings[$"Modules:Settings:dateien:{name}"] = value;
 
-        await Upload(await Client(), "a", Bytes(5));
+        var modules = (await (await _factory.CreateAdminClient("anna")).GetFromJsonAsync<JsonElement>("/api/modules/admin", Ct))
+            .GetProperty("modules").EnumerateArray().ToDictionary(m => m.GetProperty("id").GetString()!);
 
-        Assert.Single(Directory.GetFiles(folder));
-        Assert.False(Directory.Exists(Folder));
+        Assert.Contains($"\"{value}\"", modules["dateien"].GetProperty("error").GetString());
+        Assert.False(modules["dateien"].GetProperty("active").GetBoolean());
+        Assert.True(modules["good"].GetProperty("active").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await (await _factory.CreateSessionClient("anna")).GetAsync(Url, Ct)).StatusCode);
+    }
+
+    /// <summary>Was die Toolbox vor dem Umzug abgelegt hat, bleibt liegen: Ein altes Image findet es wieder vor.</summary>
+    [Fact]
+    public async Task Files_from_before_the_move_are_left_alone()
+    {
+        var data = Directory.CreateTempSubdirectory("toolbox-tests-").FullName;
+        try
+        {
+            using var before = new ToolboxFactory(["good"], data);
+            await before.CreateSessionClient("anna");
+            var id = Guid.NewGuid();
+            var folder = Directory.CreateDirectory(Path.Combine(data, "dateien")).FullName;
+            await File.WriteAllBytesAsync(Path.Combine(folder, $"{id:n}.datei"), Bytes(5000), Ct);
+            // Älter als eine Stunde, sonst ließe es das Aufräumen ohnehin liegen.
+            File.SetLastWriteTimeUtc(Path.Combine(folder, $"{id:n}.datei"), DateTime.UtcNow.AddDays(-2));
+            Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow.AddDays(-2));
+            // Wörtlich aus der alten Migration. Ein Eintrag gilt noch, einer ist abgelaufen.
+            await Sql(data, """
+                CREATE TABLE "dateien___EFMigrationsHistory" ("MigrationId" TEXT NOT NULL PRIMARY KEY, "ProductVersion" TEXT NOT NULL);
+                INSERT INTO "dateien___EFMigrationsHistory" VALUES ('20261224230031_Initial', '11.0.0');
+                CREATE TABLE "dateien_files" ("Id" TEXT NOT NULL CONSTRAINT "PK_dateien_files" PRIMARY KEY, "UserId" TEXT NOT NULL,
+                    "Name" TEXT NOT NULL, "Size" INTEGER NOT NULL, "Received" INTEGER NOT NULL, "CreatedAt" TEXT NOT NULL, "ExpiresAt" TEXT NOT NULL);
+                CREATE INDEX "IX_dateien_files_UserId_CreatedAt" ON "dateien_files" ("UserId", "CreatedAt");
+                """);
+            foreach (var (file, expires) in new[] { (id, 5), (Guid.NewGuid(), -5) })
+                await Sql(data, FormattableString.Invariant($"""
+                    INSERT INTO "dateien_files" VALUES ('{file.ToString().ToUpperInvariant()}', '{(await before.UserId("anna")).ToString().ToUpperInvariant()}',
+                        'alt.bin', 5000, 5000, '{DateTime.UtcNow.AddDays(-2):yyyy-MM-dd HH:mm:ss}', '{DateTime.UtcNow.AddDays(expires):yyyy-MM-dd HH:mm:ss}')
+                    """));
+            var old = await State();
+
+            using var after = new ToolboxFactory(["good", "dateien"], data);
+            var client = await after.CreateTokenClient("anna", "dateien");
+            Assert.Empty((await List(client)).Items);
+            Assert.Equal(0, (await List(client)).UsedBytes);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{Url}/{id}/content", Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"{Url}/{id}", Ct)).StatusCode);
+            await Upload(client, "neu.bin", Bytes(10));
+            await after.RunCleanup("dateien");
+
+            Assert.Equal(old, await State());
+
+            async Task<string[]> State() =>
+            [
+                .. await Sql(data, "SELECT sql FROM sqlite_master WHERE name LIKE '%dateien%' ORDER BY name"),
+                .. await Sql(data, """SELECT * FROM "dateien___EFMigrationsHistory" """),
+                .. await Sql(data, """SELECT * FROM "dateien_files" ORDER BY "Id" """),
+                $"{Directory.GetLastWriteTimeUtc(folder):O}",
+                .. Directory.GetFileSystemEntries(folder).Order(StringComparer.Ordinal).Select(path =>
+                    $"{path} {File.GetLastWriteTimeUtc(path):O} {Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))}"),
+            ];
+        }
+        finally
+        {
+            Directory.Delete(data, recursive: true);
+        }
+    }
+
+    /// <summary>Bis 10 GB je Nutzer kosteten sonst jeden Tag Zeit und Platz.</summary>
+    [Fact]
+    public async Task Backup_leaves_the_contents_out()
+    {
+        var file = await Upload(await Client(), "a.bin", Bytes(3_000_000));
+
+        Assert.NotNull(await WhileStopped((backups, module) => backups.CreateAsync(module, ModuleBackups.Daily, Ct)));
+
+        var backups = _factory.Services.GetRequiredService<ModuleBackups>();
+        Assert.InRange(backups.SizeOf("dateien"), 1, 1_000_000);
+        // Auch anderswo liegt keine zweite Fassung.
+        Assert.Equal([Path.Combine(Folder, $"{file.Id:n}.datei")],
+            new[] { _factory.DataDirectory, _factory.ModulesDirectory }
+                .SelectMany(folder => Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                .Where(path => new FileInfo(path).Length == 3_000_000));
+    }
+
+    /// <summary>Die Einträge stehen in der Sicherung, die Inhalte nicht. Danach passt beides nicht mehr zusammen.</summary>
+    [Fact]
+    public async Task After_restoring_a_backup_cleanup_brings_entries_and_contents_together()
+    {
+        var client = await Client();
+        var kept = await Upload(client, "bleibt", Bytes(50));
+        var deleted = await Upload(client, "seitdem gelöscht", Bytes(60));
+        var unfinished = await Create(client, "angefangen und seitdem gelöscht", 70);
+        var backup = await WhileStopped((backups, module) => backups.CreateAsync(module, ModuleBackups.Daily, Ct));
+        foreach (var id in new[] { deleted.Id, unfinished.Id })
+            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"{Url}/{id}", Ct)).StatusCode);
+        var added = await Upload(client, "seitdem dazugekommen", Bytes(80));
+        await WhileStopped(async (backups, module) =>
+        {
+            await backups.RestoreAsync(module, backup!, Ct);
+            return "";
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{Url}/{deleted.Id}/content", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Put(client, unfinished.Id, 0, Bytes(70))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"{Url}/{added.Id}/content", Ct)).StatusCode);
+        // Den Inhalt ohne Eintrag lässt das Aufräumen eine Stunde liegen.
+        _factory.Clock.Advance(TimeSpan.FromHours(2));
+        await _factory.RunCleanup("dateien");
+
+        var list = await List(client);
+        Assert.Equal((kept.Id, 50), (Assert.Single(list.Items).Id, list.UsedBytes));
+        Assert.Equal([Path.Combine(Folder, $"{kept.Id:n}.datei")], Directory.GetFiles(Folder));
+        Assert.Equal(Bytes(50), await client.GetByteArrayAsync($"{Url}/{kept.Id}/content", Ct));
     }
 
     [Fact]
@@ -348,6 +459,28 @@ public sealed class DateienTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await _factory.CreateAnonymousClient().GetAsync(Url, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(Url, Ct)).StatusCode);
+    }
+
+    /// <summary>Wie die tägliche Sicherung: Solange läuft kein Prozess des Moduls.</summary>
+    private async Task<string?> WhileStopped(Func<ModuleBackups, InstalledModule, Task<string?>> action)
+    {
+        var services = _factory.Services;
+        await using var hold = await services.GetRequiredService<ModuleProcesses>().HoldAsync("dateien", Ct);
+        return await action(
+            services.GetRequiredService<ModuleBackups>(), services.GetRequiredService<ModuleCatalog>().Find("dateien")!.Installed!);
+    }
+
+    private static async Task<List<string>> Sql(string data, string sql)
+    {
+        await using var connection = new SqliteConnection($"Data Source={Path.Combine(data, "toolbox.db")};Pooling=False");
+        await connection.OpenAsync(Ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        var rows = new List<string>();
+        while (await reader.ReadAsync(Ct))
+            rows.Add(string.Join('|', Enumerable.Range(0, reader.FieldCount).Select(reader.GetValue)));
+        return rows;
     }
 
     private Task<HttpClient> Client(string name = "anna") => _factory.CreateTokenClient(name, "dateien");

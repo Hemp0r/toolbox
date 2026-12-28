@@ -39,10 +39,17 @@ public sealed class Session(IJSRuntime js, NavigationManager navigation, ModuleF
         }
     }
 
+    /// <summary>
+    /// Der Nutzer meldet sich gerade ab oder hat es getan. Ein Modul, das noch arbeitet, bekommt dann 401 und führte ihn sonst gleich
+    /// wieder zur Anmeldung, oft ganz ohne Rückfrage.
+    /// </summary>
+    public bool SigningOut { get; set; }
+
     /// <summary>Führt zur Anmeldung und danach zurück auf diese Seite. Entwürfe bleiben erhalten.</summary>
     /// <returns>Warum das nicht geht; null, wenn der Browser die Seite schon verlässt.</returns>
     public async Task<string?> SignInAgainAsync()
-        => await SignInAsync() ? null : T($"Your sign-in has expired, and the text cannot be kept here while you sign in again. Sign in in a new tab and then save here.");
+        => SigningOut ? T($"Signed out")
+            : await SignInAsync() ? null : T($"Your sign-in has expired, and the text cannot be kept here while you sign in again. Sign in in a new tab and then save here.");
 
     /// <summary>"Später": bis zum Abmelden oder Schließen des Tabs führt die Startseite nicht zur Einrichtung.</summary>
     public async Task PostponeSetupAsync()

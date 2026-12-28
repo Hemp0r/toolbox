@@ -389,8 +389,8 @@ gestellter Uhr. Das Skript legt passende Tests an, `SnippetTests` ist das große
 
 ## Module im Kern
 
-Bilder, Dateien und Dokumente liegen noch unter `src/Modules` und laufen im Prozess des Kerns. Sie ziehen nach und nach um,
-neue entstehen dort nicht mehr. Vorbild für Projektdatei und Aufbau ist `src/Modules/Toolbox.Dateien`.
+Bilder liegt noch unter `src/Modules` und läuft im Prozess des Kerns. Auch das zieht um,
+neue entstehen dort nicht mehr. Vorbild für Projektdatei und Aufbau ist `src/Modules/Toolbox.Bilder`.
 
 **Diese Module haben die vollen Rechte der Toolbox** und können alle Daten lesen. Die Modulklasse sieht gleich aus, sonst gilt:
 
