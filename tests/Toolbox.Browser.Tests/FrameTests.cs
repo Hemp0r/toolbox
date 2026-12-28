@@ -103,7 +103,7 @@ public sealed class FrameTests(Browsers browsers) : BrowserTest(browsers)
         Assert.Equal("false,false", await page.EvaluateAsync<string>(stopped, "Text"));
 
         // Die übrigen Seiten kümmern sich selbst darum.
-        await page.GetByRole(AriaRole.Link, new() { Name = "Generatoren" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
         await page.WaitForFunctionAsync("() => !document.querySelector('iframe')");
         Assert.Equal("false,false", await page.EvaluateAsync<string>(stopped, "Datei"));
     }
