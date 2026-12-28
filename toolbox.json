@@ -23,6 +23,26 @@
       ]
     },
     {
+      "id": "dateien",
+      "name": "Files",
+      "description": "Store files for a few days and get them on another device.",
+      "translations": {
+        "de": {
+          "name": "Dateien",
+          "description": "Dateien für ein paar Tage ablegen und auf einem anderen Gerät holen."
+        }
+      },
+      "versions": [
+        {
+          "version": "1.0.0",
+          "contract": "1.0",
+          "url": "https://github.com/Hemp0r/toolbox/releases/download/modul-dateien-1.0.0/dateien-1.0.0.zip",
+          "sha256": "5868dcc0f9710393eed41ef29c1aeb482351d3dda953d0286744e86f858b0a36",
+          "size": 4305755
+        }
+      ]
+    },
+    {
       "id": "snippets",
       "name": "Snippets",
       "description": "Send text from one device and get it on another.",
