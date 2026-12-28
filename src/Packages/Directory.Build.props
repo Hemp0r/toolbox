@@ -1,5 +1,6 @@
 <!--
-  Gilt für jedes Modul in diesem Ordner. Seine Projektdatei nennt nur noch eigene Pakete, und ein Modul nur mit Webseite
+  Gilt für jedes Modul. Die der Toolbox liegen in github.com/Hemp0r/toolbox-module und binden diese Datei von hier ein.
+  Die Projektdatei eines Moduls nennt nur noch eigene Pakete, und ein Modul nur mit Webseite
   <PageOnly>true</PageOnly>. Dann kommen nur module.json und web/ ins Paket.
 -->
 <Project>
@@ -12,7 +13,7 @@
   </PropertyGroup>
   <!--
     Nur für "dotnet ef", mit eigener Ausgabe: Die Bibliotheken dafür sollen nicht ins Paket. Das alles erledigt der
-    Befehl "migration" in .claude/skills/neues-modul/scripts/modul.cs.
+    Befehl "migration" im Skill "neues-modul" von toolbox-module.
   -->
   <PropertyGroup Condition="'$(EfTools)' == 'true'">
     <OutputPath>bin\ef\</OutputPath>

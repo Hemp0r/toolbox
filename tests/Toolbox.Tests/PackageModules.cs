@@ -7,12 +7,14 @@ using Toolbox.Abstractions;
 
 namespace Toolbox.Tests;
 
-/// <summary>Die Module aus src/Packages: installiert wie vom Kern, aber lauffähig auch im Testprozess.</summary>
+/// <summary>Die Module, die mit der Toolbox kommen: installiert wie vom Kern, aber lauffähig auch im Testprozess.</summary>
 internal static class PackageModules
 {
     private static string Source(string id) => Path.Combine(AppContext.BaseDirectory, "package-modules", id);
 
     public static bool Contains(string id) => File.Exists(Path.Combine(Source(id), "module.json"));
+
+    public static string Version(string id) => Manifest(id)["version"]!.GetValue<string>();
 
     /// <summary>Das Modul selbst, aus der Assembly, die in "run" steht.</summary>
     public static IModule Create(string id)
@@ -30,7 +32,7 @@ internal static class PackageModules
         var manifest = Manifest(id);
         if (!complete)
             manifest.Remove("cleanupHours");
-        var version = manifest["version"]!.GetValue<string>();
+        var version = Version(id);
         var package = Directory.CreateDirectory(
             Path.Combine(root, id, "packages", $"{version}-{TestPackages.Content[..12]}")).FullName;
         foreach (var file in Directory.GetFiles(Source(id), "*", SearchOption.AllDirectories))

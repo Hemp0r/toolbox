@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Baut und testet so, dass "grün" auch etwas heißt. Aufruf im Hauptordner des Repositorys:
 #   bash .claude/skills/testen/scripts/testen.sh                          alle Tests, in Teilen gleichzeitig
-#   bash .claude/skills/testen/scripts/testen.sh TokenTests PdfPageTests  nur diese Klassen, das Projekt findet es selbst
+#   bash .claude/skills/testen/scripts/testen.sh TokenTests KitTests  nur diese Klassen, das Projekt findet es selbst
 #   bash .claude/skills/testen/scripts/testen.sh -n 5 TokenTests          fünfmal nacheinander
 # Ende: 0 grün, 1 rot, 2 Bau oder Aufruf falsch, 3 Lauf zählt nicht
 set -uo pipefail
@@ -21,9 +21,9 @@ stand() { { git rev-parse HEAD; git diff HEAD --binary; git ls-files -o --exclud
 # Erst alle Namen prüfen: Ein Tippfehler soll keinen Bau kosten und schon gar nicht grün aussehen.
 klassen=()
 for name in "$@"; do
-    datei=$(grep -rlE --include='*.cs' --exclude-dir=bin --exclude-dir=obj "class $name\b" tests | head -1)
+    datei=$(grep -rlE --include='*.cs' --exclude-dir=bin --exclude-dir=obj "class $name\b" tests $(ls -d toolbox/tests 2>/dev/null) | head -1)
     [ -n "$datei" ] || ungueltig "Eine Testklasse \"$name\" gibt es nicht." 2
-    klassen+=("$(echo "$datei" | cut -d/ -f2):$name")
+    klassen+=("$(basename "$(dirname "$datei")"):$name")
 done
 
 TMPDIR=${TMPDIR:-/tmp}
@@ -76,6 +76,9 @@ alles() {
     teil "Browser S" $browser --filter-class "$browser.S*"
     teil "Browser Rest" $browser --filter-not-class "$browser.S*"
 }
+
+# Das Repository der Module benutzt dieses Skript auch und teilt seine Tests anders auf.
+if [ -f tests/teile.sh ]; then . tests/teile.sh; fi
 
 runde=0
 while [ $runde -lt "$runden" ]; do

@@ -19,7 +19,7 @@ public sealed class CatalogSource(
     PackageOrigin origin, Uri list, string file, NetworkReach reach, HttpsDownload http, TimeProvider time, ILogger<CatalogSource> logger,
     bool atHome = false, bool kept = true) : IDisposable
 {
-    public const string DefaultAddress = "https://github.com/Hemp0r/toolbox/raw/katalog/toolbox.json";
+    public const string DefaultAddress = "https://github.com/Hemp0r/toolbox-module/raw/katalog/toolbox.json";
 
     private const string Setting = "Modules:Catalog";
     private static readonly TimeSpan Within = TimeSpan.FromSeconds(20);

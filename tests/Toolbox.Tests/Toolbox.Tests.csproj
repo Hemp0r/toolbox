@@ -4,26 +4,14 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Magick.NET-Q8-AnyCPU" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-    <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
     <PackageReference Include="xunit.v3" />
-    <PackageReference Include="ZXing.Net" />
-    <!-- Module lädt der Test erst zur Laufzeit. Diese Klasse ist hier noch einmal übersetzt, um sie direkt zu prüfen. -->
-    <Compile Include="..\..\src\Packages\Toolbox.Generatoren\QrContent.cs" LinkBase="Generatoren" />
     <!-- Steht für eine Bibliothek, die der Kern selbst mitbringt. -->
     <ProjectReference Include="..\Microsoft.Extensions.KernelShared\Microsoft.Extensions.KernelShared.csproj" />
     <Using Include="Xunit" />
-    <None Include="bilder/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Import Project="..\Testmodule.targets" />
-
-  <!-- Snippets so gepackt wie für den Katalog, nach packed/. -->
-  <Target Name="PackSnippets" AfterTargets="Build" DependsOnTargets="CopyPackageModules">
-    <MSBuild Projects="..\..\src\Packages\Toolbox.Snippets\Toolbox.Snippets.csproj" Targets="PackModule"
-             Properties="Configuration=$(Configuration);PublishDir=$([System.IO.Path]::GetFullPath('$(OutDir)'))package-modules/snippets/;ModulePackageDir=$([System.IO.Path]::GetFullPath('$(OutDir)'))packed" />
-  </Target>
 </Project>

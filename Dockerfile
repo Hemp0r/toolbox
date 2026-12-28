@@ -2,6 +2,9 @@
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG TARGETARCH
 WORKDIR /src
+# Die Module, die mit der Toolbox kommen. Die installiert der Kern selbst, siehe FirstInstall.cs.
+COPY src/Packages/laden.sh src/Packages/module.sha256 module/
+RUN bash module/laden.sh /out/packages
 COPY global.json Directory.Build.props Directory.Build.targets Directory.Packages.props ./
 COPY src/ src/
 RUN dotnet publish src/Toolbox.Host -c Release -o /out/app
@@ -12,10 +15,6 @@ RUN mkdir -p /out/app/modules && for project in src/Modules/*/*.csproj; do \
       [ -e "$project" ] || continue; \
       id=$(basename "$project" .csproj | sed 's/^Toolbox\.//' | tr '[:upper:]' '[:lower:]'); \
       dotnet publish "$project" -c Release -a $TARGETARCH --no-self-contained -o "/out/app/modules/$id" || exit 1; \
-    done
-# Alle Module unter src/Packages, gepackt. Die installiert der Kern selbst, siehe FirstInstall.cs.
-RUN for project in src/Packages/*/*.csproj; do \
-      dotnet publish "$project" -c Release -a $TARGETARCH --no-self-contained -p:ModulePackageDir=/out/packages || exit 1; \
     done
 
 # Schottet Module ab, bevor sie starten. Läuft auf der Zielarchitektur, damit kein Cross-Compiler nötig ist.

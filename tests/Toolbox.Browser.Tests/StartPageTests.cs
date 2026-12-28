@@ -1,22 +1,24 @@
 using Microsoft.Playwright;
+using Toolbox.Tests;
 
 namespace Toolbox.Browser.Tests;
 
-public sealed class StartPageTests(Browsers browsers) : SnippetsTest(browsers)
+public sealed class StartPageTests(Browsers browsers) : BrowserTest(browsers)
 {
+    private protected override ToolboxFactory CreateToolbox() => new(["snippets"]) { Packages = ["probe"], Mcp = false };
+
+    private static Task SnippetsAsync(IPage page)
+        => page.FrameLocator("iframe[title=Snippets]").GetByRole(AriaRole.Textbox, new() { Name = "Neues Snippet" }).WaitForAsync();
+
     // Sonst ginge die Einrichtung vor.
     private Task SetUpAsync() => Toolbox.CompleteSetup("anna");
 
     [Theory, InBoth]
     public async Task Old_bookmark_leads_to_snippets(string browser)
     {
-        var page = await OpenAsync(browser, "/", prepare: async () =>
-        {
-            await SetUpAsync();
-            await AddAsync(new Row("steht schon da"));
-        });
+        var page = await OpenAsync(browser, "/", prepare: SetUpAsync);
 
-        await (await SnippetsAsync(page)).GetByText("steht schon da").WaitForAsync();
+        await SnippetsAsync(page);
         Assert.Equal($"{Origin}/m/snippets", page.Url);
         Assert.Equal("Snippets", await page.Locator("nav a").First.TextContentAsync());
     }

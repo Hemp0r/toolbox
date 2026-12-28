@@ -6,7 +6,10 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Toolbox.Tests;
 
-/// <summary>Zu jedem Text im Code gehört eine Übersetzung in de.json desselben Projekts, und kein deutscher Text steht mehr im Code.</summary>
+/// <summary>
+/// Gilt auch für die Module: toolbox-module bindet diese Datei ein.
+/// Zu jedem Text im Code gehört eine Übersetzung in de.json desselben Projekts, und kein deutscher Text steht mehr im Code.
+/// </summary>
 public partial class TranslationTests
 {
     private static readonly string Source = Path.Combine(FindRoot(), "src");
@@ -31,12 +34,11 @@ public partial class TranslationTests
         Assert.DoesNotContain(german, entry => (entry.Key + entry.Value).Contains("{{"));
     }
 
-    /// <summary>Webseiten von Modulen übersetzen selbst, in texte.js neben der Seite.</summary>
+    /// <summary>Webseiten von Modulen übersetzen selbst, in texte.js neben der Seite. Im Kern gibt es keine.</summary>
     [Fact]
     public void Every_text_of_a_page_is_translated()
     {
         var pages = Directory.GetFiles(Source, "texte.js", SearchOption.AllDirectories).Where(IsSource).ToList();
-        Assert.NotEmpty(pages);
         foreach (var page in pages)
         {
             var german = PageEntry().Matches(File.ReadAllText(page)).Select(match => (Key: match.Groups[1].Value, Value: match.Groups[2].Value)).ToList();
@@ -67,7 +69,7 @@ public partial class TranslationTests
     {
         var scripts = Directory.GetFiles(Source, "*.js", SearchOption.AllDirectories)
             .Where(file => IsSource(file) && Path.GetFileName(file) != "texte.js" && !file.Contains("/lib/")).ToList();
-        Assert.Contains(scripts, file => Path.GetFileName(file) == "frame.js");
+        Assert.NotEmpty(scripts);
         Assert.Empty(scripts.SelectMany(file => ScriptText().Matches(Translated().Replace(ScriptComment().Replace(File.ReadAllText(file), ""), ""))
             .Where(text => German().IsMatch(text.Value)).Select(text => $"{Path.GetFileName(file)}: {text.Value}")));
     }

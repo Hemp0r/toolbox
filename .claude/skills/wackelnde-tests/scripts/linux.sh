@@ -27,7 +27,7 @@ ordner=$(mktemp -d "${TMPDIR%/}/tbl.XXXXXX")
 mkdir "$ordner/quelle"
 trap 'rm -rf "$ordner/quelle"' EXIT
 # .dockerignore gilt nur für das Image der Toolbox und ließe die Tests weg.
-git ls-files -co --exclude-standard -z -- . ':!.dockerignore' | while IFS= read -r -d '' f; do [ -f "$f" ] && printf '%s\0' "$f"; done |
+{ git ls-files --recurse-submodules -z -- . ':!.dockerignore'; git ls-files -o --exclude-standard -z; } | while IFS= read -r -d '' f; do [ -f "$f" ] && printf '%s\0' "$f"; done |
     tar --null -T - -cf - | tar -xf - -C "$ordner/quelle"
 # Ohne root: root darf Dateien lesen, an denen die Tests scheitern sollen.
 cat > "$ordner/quelle/Dockerfile.linuxtests" <<'D'
@@ -35,7 +35,7 @@ FROM mcr.microsoft.com/dotnet/sdk:11.0 AS sdk
 FROM ubuntu:24.04
 COPY --from=sdk /usr/share/dotnet /usr/share/dotnet
 ENV PATH=/usr/share/dotnet:$PATH DOTNET_CLI_TELEMETRY_OPTOUT=1 AVALONIA_TELEMETRY_OPTOUT=1 PLAYWRIGHT_BROWSERS_PATH=/browser
-RUN apt-get update -q && apt-get install -yq --no-install-recommends ca-certificates libatomic1 libicu74 qpdf >/dev/null
+RUN apt-get update -q && apt-get install -yq --no-install-recommends ca-certificates curl libatomic1 libicu74 qpdf >/dev/null
 RUN useradd -m tester && mkdir /browser /r && chown tester /browser /r
 WORKDIR /r
 USER tester

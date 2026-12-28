@@ -13,7 +13,7 @@ Deshalb zählt ein Lauf nur, wenn feststeht: **welcher Stand, welche Tests, wie 
 Immer über das Skript, im Hauptordner des Repositorys:
 
 ```bash
-bash .claude/skills/testen/scripts/testen.sh TokenTests PdfPageTests   # beim Arbeiten
+bash .claude/skills/testen/scripts/testen.sh TokenTests KitTests   # beim Arbeiten
 bash .claude/skills/testen/scripts/testen.sh                           # alles, vor jedem Push
 bash .claude/skills/testen/scripts/testen.sh -n 5 TokenTests           # mehrmals
 ```

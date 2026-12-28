@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Toolbox.Tests;
@@ -12,12 +13,9 @@ public sealed partial class LanguageTests(Browsers browsers) : BrowserTest(brows
         => new(["snippets", "dateien", "bilder", "dokumente", "generatoren"]) { Packages = ["probe"], Manifest = json => json["name"] = "Probe", Mcp = false };
 
     /// <summary>Alle Adressen aus den Seiten selbst, damit keine neue fehlt.</summary>
-    private static List<string> Pages()
+    private static List<string> Pages([CallerFilePath] string here = "")
     {
-        var folder = AppContext.BaseDirectory;
-        while (!File.Exists(Path.Combine(folder, "Toolbox.slnx")))
-            folder = Path.GetDirectoryName(folder)!;
-        var pages = Directory.GetFiles(Path.Combine(folder, "src/Toolbox.Web/Pages"), "*.razor")
+        var pages = Directory.GetFiles(Path.Combine(Path.GetDirectoryName(here)!, "../../src/Toolbox.Web/Pages"), "*.razor")
             .SelectMany(file => Route().Matches(File.ReadAllText(file))).Select(match => match.Groups[1].Value).Where(page => !page.Contains('{'));
         return [.. pages, "/m/bilder", "/m/bilder/groesse", "/m/bilder/verpixeln", "/m/bilder/metadaten", "/m/dateien", "/m/dokumente", "/m/dokumente/metadaten", "/m/snippets", "/m/generatoren", "/m/generatoren/passwort", "/m/gibtsnicht", $"/connect?port=50000&state={new string('a', 43)}&challenge={new string('b', 43)}&name=Laptop"];
     }

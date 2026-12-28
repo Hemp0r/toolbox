@@ -13,7 +13,8 @@
     <ModuleProject Include="$(MSBuildThisFileDirectory)Toolbox.TestModule\Toolbox.TestModule.csproj" />
     <ModuleProject Include="$(MSBuildThisFileDirectory)..\src\Modules\*\*.csproj" />
     <ProjectReference Include="@(ModuleProject)" ReferenceOutputAssembly="false" />
-    <PackageProject Include="$(MSBuildThisFileDirectory)..\src\Packages\*\*.csproj" />
+    <!-- Das Repository der Module nennt hier seine eigenen Projekte, siehe CopyPackageModules. -->
+    <PackageProject Include="$(ModuleProjects)" />
     <ProjectReference Include="@(PackageProject)" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
@@ -33,8 +34,22 @@
     <Copy SourceFiles="@(_ModuleFile)" DestinationFiles="@(_ModuleFile->'$(_ModuleTarget)%(RecursiveDir)%(Filename)%(Extension)')" />
   </Target>
 
-  <!-- Ebenso für die Module aus src/Packages, nach package-modules/<id>/. Die ID ist hier der Projektname ohne "Toolbox.". -->
-  <Target Name="CopyPackageModules" AfterTargets="Build" Outputs="%(PackageProject.Identity)">
+  <!-- Die Module, die mit der Toolbox kommen, nach package-modules/<id>/: dieselben Pakete wie im Image. -->
+  <Target Name="UnpackModules" AfterTargets="Build" Condition="'$(ModuleProjects)' == ''">
+    <PropertyGroup>
+      <_PackageCache>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../obj/module'))</_PackageCache>
+    </PropertyGroup>
+    <Exec Command="bash &quot;$(MSBuildThisFileDirectory)../src/Packages/laden.sh&quot; &quot;$(_PackageCache)&quot;" />
+    <ItemGroup>
+      <_PackageZip Include="$(_PackageCache)/*.zip" />
+      <_PackageZip Update="@(_PackageZip)" Id="$([System.Text.RegularExpressions.Regex]::Replace('%(Filename)', '-[0-9.]+$', ''))" />
+    </ItemGroup>
+    <RemoveDir Directories="$(OutDir)package-modules" />
+    <Unzip SourceFiles="%(_PackageZip.Identity)" DestinationFolder="$(OutDir)package-modules/%(_PackageZip.Id)" />
+  </Target>
+
+  <!-- Stattdessen aus dem Quelltext, im Repository der Module. Die ID ist hier der Projektname ohne "Toolbox.". -->
+  <Target Name="CopyPackageModules" AfterTargets="Build" Outputs="%(PackageProject.Identity)" Condition="'$(ModuleProjects)' != ''">
     <PropertyGroup>
       <_PackageModuleName>%(PackageProject.Filename)</_PackageModuleName>
       <_PackageModuleTarget>$(OutDir)package-modules/$(_PackageModuleName.Replace('Toolbox.', '').ToLowerInvariant())/</_PackageModuleTarget>

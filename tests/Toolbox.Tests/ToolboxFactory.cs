@@ -39,7 +39,7 @@ public sealed class ToolboxFactory : WebApplicationFactory<Program>
     private readonly string _sockets = ShortTemp.Create();
     private readonly InProcessLauncher _launcher;
 
-    /// <param name="modules">Module des Kerns und Pakete aus src/Packages, sonst steht der Name für das Testmodul.</param>
+    /// <param name="modules">Module des Kerns und die, die mit der Toolbox kommen, sonst steht der Name für das Testmodul.</param>
     public ToolboxFactory(string[]? modules = null, string? dataDirectory = null)
     {
         _modules = modules ?? ["good"];
