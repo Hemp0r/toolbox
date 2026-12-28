@@ -6,17 +6,17 @@ prüfen, PDFs ordnen und Metadaten aus Dokumenten entfernen, und es ist nichts e
 Die **Desktop-App** sitzt in der
 Menüleiste und sendet die Zwischenablage oder holt Snippets, auch per Tastenkombination.
 
-Die Bereiche der Webseite stehen links, Tokens und „Abmelden“ unten in derselben Leiste. In schmalen Fenstern und am Handy
-öffnet sie der Knopf „Menü“ oben rechts. Hat ein Bereich mehrere Werkzeuge, stehen sie als Reiter über der Seite.
-Fehlt ein Bereich, ist sein Modul abgeschaltet oder für dich nicht freigegeben. Die Startseite führt gleich zum obersten Eintrag.
+Die Module der Webseite stehen links, Snippets zuerst, die übrigen nach Namen. Tokens und „Abmelden“ stehen unten in
+derselben Leiste. In schmalen Fenstern und am Handy öffnet sie der Knopf „Menü“ oben rechts. Hat ein Modul mehrere Werkzeuge,
+stehen sie als Reiter über der Seite. Fehlt eines, ist es abgeschaltet oder für dich nicht freigegeben. Die Startseite führt
+gleich zum obersten Eintrag.
 
 **Sprache:** Webseite und Desktop-App gibt es auf Englisch und Deutsch. Es gilt die erste der beiden aus der Sprachliste des
 Browsers oder des Systems, sonst Englisch. Einen Schalter in der Toolbox gibt es nicht. Diese Anleitungen nennen die deutschen Namen.
 
 ## Seiten von Modulen
 
-Installierte Module mit eigener Webseite stehen in der Leiste unter den Bereichen der Toolbox, nach Namen. Nur Snippets steht
-ganz oben. Die Seite stammt vom Autor des Moduls. Sie läuft abgeschottet und erreicht nur ihr eigenes Modul, nicht deine Anmeldung und nicht den Rest der
+Die Seite eines Moduls stammt von seinem Autor. Sie läuft abgeschottet und erreicht nur ihr eigenes Modul, nicht deine Anmeldung und nicht den Rest der
 Toolbox.
 
 - Möchte ein Modul eine andere Seite öffnen, zeigt die Toolbox vorher die ganze Adresse. Erst „Öffnen“ führt dorthin.
@@ -39,7 +39,7 @@ Unten in der Leiste unter „Module“, nur für Admins. Wie man Admin wird, ste
   wie in Authelia.
 - **Rollen:** Manche Module unterscheiden, wer darin was darf. Wer welche Rolle hat, steht unter „Rechte“. Zugriff auf das
   Modul gibt eine Rolle nicht.
-- **Installieren, aktualisieren, entfernen:** geht mit Modulen, die nicht fest zur Toolbox gehören. Vorher steht da, was ein
+- **Installieren, aktualisieren, entfernen:** geht mit allen Modulen, auch mit denen, die mit der Toolbox kamen. Vorher steht da, was ein
   Paket will. Den Fortschritt zeigt die Seite oben; sie darf man dabei schließen. Scheitert ein Update, läuft die alte Version
   mit ihren Daten weiter, und der Grund steht da.
 - **Weitere Module** zeigt, was es in den Quellen noch gibt, und woher es kommt. „Ansehen“ lädt das Paket und zeigt, was es will. Installiert
@@ -73,7 +73,8 @@ gibt es einzeln oder zusammen als ZIP. Kaputte Dateien nennt die Seite, die übr
   „Metadaten entfernen?“ löscht sie. Bei TIFF gehen sie immer verloren.
 - **Dauer:** Die Toolbox wandelt ein Bild nach dem anderen um. Ein Foto mit 48 Megapixeln braucht einige Sekunden,
   nach WebP deutlich länger.
-- Die Toolbox speichert keine Bilder. Wer die Seite neu lädt oder sich abmeldet, verliert auch die Ergebnisse.
+- Die Toolbox speichert keine Bilder. Andere Seiten der Toolbox sind in Ordnung, bis alles heruntergeladen ist. Wer neu lädt
+  oder sich abmeldet, verliert auch die Ergebnisse.
 - Meldet die Seite schon bei kleineren Dateien „zu groß“, fehlt `client_max_body_size 32m` im nginx, siehe
   [authelia.md](authelia.md).
 
@@ -133,7 +134,7 @@ Auf der Webseite unter „Dokumente“: PDFs auswählen oder hineinziehen, Aufga
 - **Grenzen:** zusammen 30 MB und 50 PDFs. Geschützte gehen nicht, auch wenn nur das Bearbeiten gesperrt ist.
   Leicht beschädigte repariert die Toolbox. Fehlen Seiten oder das Ende der Datei, lehnt sie ab.
 - Eine digitale Unterschrift wird durch jede Änderung ungültig.
-- Die Toolbox speichert keine PDFs. Wer die Seite verlässt, verliert auch das Ergebnis.
+- Die Toolbox speichert keine PDFs. Wer die Seite neu lädt oder sich abmeldet, verliert auch das Ergebnis.
 
 ## Metadaten aus Dokumenten entfernen
 

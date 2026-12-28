@@ -1,6 +1,6 @@
 # Vertrag für Module im eigenen Prozess
 
-Das ist Vertrag 1.0. Als Erstes läuft Snippets danach, sein Quelltext liegt in `src/Packages/Toolbox.Snippets`.
+Das ist Vertrag 1.0. Alle Module, die mit der Toolbox kommen, laufen danach. Ihr Quelltext liegt unter `src/Packages`.
 
 Ein Modul im eigenen Prozess ist ein Paket: ein Programm für .NET 11 und eine Datei `module.json`. Der Kern startet es, wenn
 jemand es braucht, spricht mit ihm HTTP über einen Unix-Socket und schottet es ab. Mit `Toolbox.Module` und
