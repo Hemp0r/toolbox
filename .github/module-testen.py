@@ -145,6 +145,17 @@ def protected(data):
     return f"{len(closed)} Versuche gesperrt, {len(MUST_WORK)} erlaubt, nach Absturz und Ende bleibt nichts übrig, Kernel {kernel[0]}.{kernel[1]}"
 
 
+def zombies(toolbox):
+    """Prozesse, die niemand abholt. Bis das geschieht, ist jeder beendete Prozess kurz einer, auch die Befehle dieses Skripts."""
+    def now():
+        return set(toolbox.shell("grep -l '^State:.Z' /proc/[0-9]*/status 2>/dev/null; true").split())
+    found = now()
+    if found:
+        time.sleep(1)
+        found &= now()
+    return sorted(found)
+
+
 def crash(toolbox):
     """Nach dem Ende eines Moduls, geordnet oder nicht, läuft nichts mehr davon, und es startet wieder."""
     # Nur das Modul selbst: Der Starter darüber trägt dieselben Argumente.
@@ -162,8 +173,7 @@ def crash(toolbox):
             toolbox.get("/api/probe/end")
         time.sleep(1)
         expect("da" not in toolbox.shell(f"kill -0 {child} 2>/dev/null && echo da; true"), f"{way}: Kindprozess läuft weiter.")
-        zombies = toolbox.shell("grep -l '^State:.Z' /proc/[0-9]*/status 2>/dev/null; true").strip()
-        expect(zombies == "", f"{way}: Zombies {zombies}")
+        expect(not (left := zombies(toolbox)), f"{way}: Zombies {left}")
         status, text = toolbox.get("/api/probe/ping")
         expect(status == 200, f"Nach {way}: {status} {text}")
 
