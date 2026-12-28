@@ -73,8 +73,6 @@ services:
       # Nicht mit "noexec" einbinden: Darin liegen auch die Programme der Module.
       - "<datenordner-auf-lokaler-platte>:/data"
       - "<datei-mit-client-secret>:/run/secrets/toolbox_client_secret:ro"
-      # Abgelegte Dateien (bis 10 GB je Nutzer) auf eine andere Platte legen.
-      # - "<ordner-auf-großer-platte>:/data/dateien"
       # Eigene Module, die im Kern laufen, je ein Unterordner (docs/modul-schreiben.md).
       # - "<modulordner>:/modules:ro"
 

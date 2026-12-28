@@ -20,7 +20,7 @@ public sealed partial class DocsExampleTests(Browsers browsers) : BrowserTest(br
         await File.WriteAllTextAsync(Path.Combine(root, "state.json"),
             $$$"""{"current":{"version":"1.0.0","source":"image","content":"{{{TestPackages.Content}}}"}}""", Ct);
 
-        var page = await OpenAsync(browser, "/generatoren");
+        var page = await OpenAsync(browser, "/tokens");
         await page.GetByRole(AriaRole.Link, new() { Name = "Zähler" }).ClickAsync();
         var button = page.FrameLocator("iframe[title=Zähler]").GetByRole(AriaRole.Button);
         await button.ClickAsync();

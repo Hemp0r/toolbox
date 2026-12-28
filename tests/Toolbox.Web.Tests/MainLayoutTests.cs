@@ -8,7 +8,7 @@ namespace Toolbox.Web.Tests;
 
 public sealed class MainLayoutTests : WebTest
 {
-    public MainLayoutTests() => Api.OtherModules.AddRange([new("dateien", true), new("bilder", true), new("dokumente", true)]);
+    public MainLayoutTests() => Api.OtherModules.AddRange([new("bilder", true), new("dokumente", true, Name: "Dokumente", HasPage: true, Version: "1.0")]);
 
     private IRenderedComponent<MainLayout> RenderLoaded()
     {
@@ -21,13 +21,22 @@ public sealed class MainLayoutTests : WebTest
     public void Unusable_modules_disappear_from_the_sidebar()
     {
         Api.OtherModules.RemoveAll(m => m.Id == "bilder");
-        // Ein fehlerhaftes bleibt: seine Seite sagt, was los ist.
-        Api.OtherModules[0] = new("dateien", false, "Kaputt.");
 
         var layout = RenderLoaded();
 
         layout.WaitForAssertion(() => Assert.DoesNotContain("Bilder", Links(layout, "Bereiche")));
-        Assert.Subset(Links(layout, "Bereiche").ToHashSet(), new HashSet<string> { "Snippets", "Dateien", "Generatoren", "Tokens" });
+        Assert.Subset(Links(layout, "Bereiche").ToHashSet(), new HashSet<string> { "Snippets", "Dokumente", "Tokens" });
+    }
+
+    /// <summary>Seine Seite sagt, was los ist.</summary>
+    [Fact]
+    public void Broken_modules_stay_in_the_sidebar()
+    {
+        Api.OtherModules[0] = new("bilder", false, "Kaputt.");
+
+        var layout = RenderLoaded();
+
+        layout.WaitForAssertion(() => Assert.Contains("Bilder", Links(layout, "Bereiche")));
     }
 
     [Fact]
@@ -40,7 +49,7 @@ public sealed class MainLayoutTests : WebTest
         var layout = RenderLoaded();
 
         layout.WaitForAssertion(() => Assert.Equal(
-            ["Snippets", "Dateien", "Bilder", "Dokumente", "Generatoren", "Äpfel", "Wetter", "Tokens"], Links(layout, "Bereiche")));
+            ["Snippets", "Bilder", "Äpfel", "Dokumente", "Wetter", "Tokens"], Links(layout, "Bereiche")));
         Assert.Equal("m/a1", Link(layout, "Wetter").GetAttribute("href"));
         Assert.Equal("Wetter", Assert.Single(layout.FindAll("nav a.active")).TextContent);
         Assert.Equal("Wetter", layout.Find(".aktuell").TextContent);
@@ -179,40 +188,56 @@ public sealed class MainLayoutTests : WebTest
     [Fact]
     public async Task Every_page_state_is_cleared_on_sign_out()
     {
-        var (images, uploads) = await FillAsync();
+        var images = await FillAsync();
         var layout = Render<MainLayout>();
 
         Button(layout, "Abmelden").Click();
 
-        layout.WaitForAssertion(() => Assert.Empty(uploads.Items));
-        Assert.Empty(images.Items);
+        layout.WaitForAssertion(() => Assert.Empty(images.Items));
+    }
+
+    /// <summary>Ein Modul, das im Hintergrund weiterarbeitet, bekommt 401, noch bevor das Abmelden fertig ist.</summary>
+    [Fact]
+    public async Task Signing_out_does_not_lead_back_to_the_login()
+    {
+        var answer = new TaskCompletionSource();
+        Api.Delay = line => line.Contains("logout", StringComparison.Ordinal) ? answer.Task : Task.CompletedTask;
+        var session = Services.GetRequiredService<Session>();
+        var layout = RenderLoaded();
+        var before = Address;
+
+        Button(layout, "Abmelden").Click();
+        Assert.Equal("Abgemeldet", await session.SignInAgainAsync());
+        answer.SetResult();
+        layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
+
+        Assert.Equal("Abgemeldet", await session.SignInAgainAsync());
+        Assert.Equal(before, Address);
     }
 
     [Fact]
     public async Task One_failing_state_does_not_keep_the_others()
     {
         Services.Insert(0, ServiceDescriptor.Scoped<IPageState, FailingState>());
-        var (images, uploads) = await FillAsync();
+        var images = await FillAsync();
         var layout = Render<MainLayout>();
 
         Button(layout, "Abmelden").Click();
 
         layout.WaitForAssertion(() => Assert.Equal("Abgemeldet", layout.Find("h1").TextContent));
         Assert.Empty(images.Items);
-        Assert.Empty(uploads.Items);
     }
 
     [Fact]
     public async Task One_hanging_state_does_not_keep_the_others()
     {
         Services.Insert(0, ServiceDescriptor.Scoped<IPageState, HangingState>());
-        var (images, uploads) = await FillAsync();
+        var images = await FillAsync();
         var layout = Render<MainLayout>();
 
         Button(layout, "Abmelden").Click();
 
-        layout.WaitForAssertion(() => Assert.Empty(uploads.Items));
-        Assert.Empty(images.Items);
+        layout.WaitForAssertion(() => Assert.Empty(images.Items));
         Assert.Equal("Abgemeldet", layout.Find("h1").TextContent);
     }
 
@@ -226,17 +251,12 @@ public sealed class MainLayoutTests : WebTest
         public Task ClearAsync() => throw new InvalidOperationException("Kaputt.");
     }
 
-    private async Task<(ImageQueue Images, UploadQueue Uploads)> FillAsync()
+    private async Task<ImageQueue> FillAsync()
     {
-        JSInterop.Setup<PartResult>("toolbox.files.send", _ => true);
         var images = Services.GetRequiredService<ImageQueue>();
         await images.AddAsync([new PickedFile(1, "a.heic", 4_100_000)]);
-        var uploads = Services.GetRequiredService<UploadQueue>();
-        // Wartet auf die Antwort des Servers und läuft deshalb beim Abmelden noch.
-        _ = uploads.AddAsync([new PickedFile(1, "a.zip", 1_000), new PickedFile(2, "b.zip", 1_000)]);
         Assert.Single(images.Items);
-        Assert.Equal(2, uploads.Items.Count);
-        return (images, uploads);
+        return images;
     }
 
     [Route("/bilder"), ToolPage("bilder", "Konvertieren")]
@@ -285,8 +305,8 @@ public sealed class MainLayoutTests : WebTest
         GoTo("bilder/gibtsnicht");
         var layout = Render<MainLayout>();
 
-        // Nur diese vier, damit neue Bereiche hier nichts ändern müssen.
-        string[] first = ["Snippets", "Dateien", "Bilder", "Tokens"];
+        // Nur diese drei, damit neue Bereiche hier nichts ändern müssen.
+        string[] first = ["Snippets", "Bilder", "Tokens"];
         layout.WaitForAssertion(() => Assert.Equal(first, Links(layout, "Bereiche").Intersect(first)));
         Assert.Equal("Bilder", layout.Find("a.active").TextContent);
         // Am Handy sind die Links meist zu, dann sagt es nur die Kopfzeile.
@@ -308,8 +328,8 @@ public sealed class MainLayoutTests : WebTest
     }
 
     [Theory]
-    [InlineData("Generatoren")]
-    [InlineData("Dateien")]
+    [InlineData("Snippets")]
+    [InlineData("Bilder")]
     [InlineData("Tokens")]
     public void Menu_closes_after_choosing_even_the_current_area(string area)
     {
@@ -328,7 +348,7 @@ public sealed class MainLayoutTests : WebTest
         var layout = OpenMenu();
 
         // Wie der Router bei "Zurück" im Browser.
-        layout.Render(parameters => parameters.Add(l => l.Body, "<h1>Dateien</h1>"));
+        layout.Render(parameters => parameters.Add(l => l.Body, "<h1>Bilder</h1>"));
 
         Assert.True(HasButton(layout, "Menü"));
     }
@@ -356,9 +376,9 @@ public sealed class MainLayoutTests : WebTest
     {
         var layout = OpenMenu();
 
-        Link(layout, "Dateien").KeyDown(Key.Tab);
+        Link(layout, "Bilder").KeyDown(Key.Tab);
         Assert.True(HasButton(layout, "Schließen"));
-        Link(layout, "Dateien").KeyDown(Key.Escape);
+        Link(layout, "Bilder").KeyDown(Key.Escape);
 
         Assert.True(HasButton(layout, "Menü"));
         AssertMenuButtonHasFocus(2);
@@ -369,7 +389,7 @@ public sealed class MainLayoutTests : WebTest
     {
         var layout = Render<MainLayout>();
 
-        Link(layout, "Dateien").KeyDown(Key.Escape);
+        Link(layout, "Bilder").KeyDown(Key.Escape);
 
         JSInterop.VerifyNotInvoke("Blazor._internal.domWrapper.focus");
     }
@@ -427,5 +447,33 @@ public sealed class MainLayoutTests : WebTest
         // Vorleser melden nur Änderungen, deshalb muss auch dieselbe Meldung ein neues Element sein.
         layout.WaitForAssertion(() => Assert.True(layout.RenderCount > renders));
         Assert.Equal("Kopiert", layout.Find("[role=status]").TextContent);
+    }
+
+    /// <summary>Ein Upload bricht ab: Das darf nicht nur ein Vorleser sagen.</summary>
+    [Fact]
+    public void Closed_module_is_visible_until_dismissed()
+    {
+        var channel = JSInterop.SetupModule("./frame.js").SetupModule("attach", _ => true);
+        channel.SetupVoid("close").SetVoidResult();
+        var frames = Services.GetRequiredService<OpenFrames>();
+        var layout = RenderLoaded();
+        Assert.Empty(layout.FindAll("main .hinweis"));
+        foreach (var name in new[] { "A", "B" })
+            layout.InvokeAsync(() => frames.Show(name, new(name, "1.0.0", "/m-files/x/index.html", Api.User.Id, "anna", []), ""));
+        // Ohne Arbeit ging "A" beim Wechsel still zu.
+        Assert.Empty(layout.FindAll("main .hinweis"));
+
+        layout.InvokeAsync(() => frames.CloseForGrabbing("B"));
+
+        layout.WaitForAssertion(() => Assert.StartsWith("„B“ wollte im Hintergrund", layout.Find("main .hinweis span").TextContent));
+        Assert.Equal(layout.Find("main .hinweis span").TextContent, layout.Find("[role=status]").TextContent);
+        Assert.Contains("Inhalt der Seite", layout.Markup);
+        // Vorgelesen wird es schon oben.
+        Assert.Null(layout.Find("main .hinweis").GetAttribute("role"));
+
+        Button(layout, "Schließen").Click();
+
+        layout.WaitForAssertion(() => Assert.Empty(layout.FindAll("main .hinweis")));
+        JSInterop.VerifyFocusAsyncInvoke();
     }
 }

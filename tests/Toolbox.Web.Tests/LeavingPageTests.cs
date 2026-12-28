@@ -24,14 +24,13 @@ public sealed class LeavingPageTests : WebTest
     [MemberData(nameof(Pages))]
     public async Task Script_is_put_away(string name)
     {
-        foreach (var id in new[] { "bilder", "dokumente" })
-            Api.OtherModules.Add(new ModuleInfo(id, true));
+        Api.OtherModules.Add(new ModuleInfo("bilder", true));
         var script = new Script();
         Services.AddSingleton<IJSRuntime>(script);
         IComponent? instance = null;
         var page = Render(builder =>
         {
-            builder.OpenComponent(0, typeof(Pdf).Assembly.GetType($"Toolbox.Web.Pages.{name}", throwOnError: true)!);
+            builder.OpenComponent(0, typeof(ImageMetadata).Assembly.GetType($"Toolbox.Web.Pages.{name}", throwOnError: true)!);
             builder.AddComponentReferenceCapture(1, component => instance = (IComponent)component);
             builder.CloseComponent();
         });

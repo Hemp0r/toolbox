@@ -274,9 +274,12 @@ falsch geschriebenen Namen nennt das Log beim Start als Warnung, dann gilt die V
 Die früheren Namen `Dateien__MaxFileMegabytes`, `Dateien__MaxUserMegabytes` und `Dateien__Days` wirken nicht mehr, `Dateien__Directory`
 entfällt ganz. Sind sie noch gesetzt, nennt das Log den neuen Namen.
 
-**Platz für Dateien:** Abgelegte Dateien liegen in `/data/dateien`, je Nutzer bis zu 10 GB. Sollen sie auf eine andere
-Platte, dort einen Ordner mit denselben Rechten wie in Schritt 3 anlegen und in `compose.yml` zusätzlich nach
-`/data/dateien` einbinden. Blieben auf der Platte weniger als 1 GB frei, lehnt die Toolbox neue Dateien ab.
+**Platz für Dateien:** Abgelegte Dateien liegen in `/data/modules/dateien/data/dateien`, je Nutzer bis zu 10 GB. Einen eigenen Ort dafür
+gibt es nicht. Reicht die Platte nicht, bekommt ganz `/data` eine größere, lokale. Blieben weniger als 1 GB frei, lehnt die Toolbox neue
+Dateien ab.
+
+**Dateien von früher:** Bis zu diesem Update lagen sie in `/data/dateien`. Das neue Modul fängt leer an und übernimmt sie nicht. Lade
+vorher herunter, was du noch brauchst. Danach fasst die Toolbox den Ordner nicht mehr an. Ist alles da, kannst du ihn löschen.
 
 Der Container muss Authelia unter derselben öffentlichen https-Adresse erreichen wie der
 Browser. Ein Name, der nur von außen auflöst, reicht nicht.

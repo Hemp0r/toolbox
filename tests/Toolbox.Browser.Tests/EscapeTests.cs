@@ -195,8 +195,8 @@ public sealed class EscapeTests(Browsers browsers) : BrowserTest(browsers)
             Assert.DoesNotContain("anna", await other.ContentAsync());
         Assert.DoesNotContain("Neues Token", string.Concat(await Task.WhenAll(page.Frames.Select(f => f.ContentAsync()))));
         // Der Rahmen steht noch.
-        await page.GetByRole(AriaRole.Link, new() { Name = "Generatoren" }).ClickAsync();
-        await page.WaitForURLAsync("**/generatoren");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
+        await page.WaitForURLAsync("**/tokens");
     }
 
     [Theory, InBoth]

@@ -49,7 +49,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     /// <summary>Die Sprache des Browsers. Vor <see cref="OpenAsync"/> setzen.</summary>
     protected string Language { get; set; } = "de-DE";
 
-    public ValueTask InitializeAsync()
+    public virtual ValueTask InitializeAsync()
     {
         Toolbox.ReplaceServices = services => services.AddSingleton<IStartupFilter>(new Recorder(_requests, Toolbox.Authelia));
         Toolbox.UseKestrel(options => options.Listen(IPAddress.Loopback, 0, listen =>
@@ -128,7 +128,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
     /// </summary>
     protected static async Task<IFrame> ModuleAsync(IPage page)
     {
-        var iframe = await page.WaitForSelectorAsync("iframe[title]");
+        var iframe = await page.WaitForSelectorAsync(".modul:not([hidden]) > iframe[title]");
         var frame = (await iframe!.ContentFrameAsync())!;
         await frame.WaitForFunctionAsync("() => window.sdk && window.loaded?.then(() => true)");
         return frame;

@@ -170,7 +170,8 @@ Gerät anmelden und dort herunterladen.
 
 ## QR-Codes und Passwörter
 
-Auf der Webseite unter „Generatoren“. Beides entsteht im Browser, die Toolbox bekommt weder Inhalt noch Passwort.
+Auf der Webseite unter „Generatoren“. QR-Codes erzeugt die Toolbox auf dem Server und speichert dabei nichts, auch nicht im
+Log. Passwörter entstehen nur im Browser, die Toolbox bekommt sie nie.
 
 - **QR-Code:** Adresse, WLAN, Kontakt oder Text, gespeichert als PNG oder SVG. Der Code ist nicht verschlüsselt: Wer den
   fürs WLAN fotografiert, hat das Passwort.

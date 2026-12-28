@@ -2,14 +2,17 @@
 @implements IAsyncDisposable
 @inject ModuleFrames Frames
 @inject NavigationManager Manager
+@inject OpenFrames Open
+@inject Rights Rights
 @inject Session Session
 
-<div class="modul">
+@* "inert" nimmt eine unsichtbare Seite auch der Tastatur und Vorlesern weg. *@
+<div class="modul" hidden="@(!Frame.Visible)" inert="@(!Frame.Visible)">
     @if (_outdated || Updated)
     {
         <div class="hinweis" role="status">
             <strong>@(_outdated ? T($"Toolbox was updated. Reload the page.") : T($"This module was updated."))</strong>
-            <button type="button" class="knopf-rand" @onclick="ReloadAsync">@T($"Reload")</button>
+            <button type="button" class="knopf-rand" @onclick="Reload">@T($"Reload")</button>
         </div>
     }
     @if (_failed)
@@ -43,44 +46,53 @@
     private IJSObjectReference? _channel;
     private Link? _link;
     private string? _shown;
+    private bool _hidden;
     private bool _outdated;
     private bool _failed;
     private bool _disposed;
 
     [Parameter, EditorRequired]
-    public required string Id { get; set; }
-
-    [Parameter, EditorRequired]
-    public required Toolbox.Client.ModulePage Page { get; set; }
-
-    /// <summary>Die offene Unterseite mit Abfrage.</summary>
-    [Parameter, EditorRequired]
-    public required string Path { get; set; }
+    public required OpenFrame Frame { get; set; }
 
     /// <summary>Ob inzwischen eine andere Version installiert ist. Neu geladen wird nicht von selbst, es könnte etwas verloren gehen.</summary>
     [Parameter]
     public bool Updated { get; set; }
 
-    [Parameter]
-    public EventCallback OnReload { get; set; }
+    private Toolbox.Client.ModulePage Page => Frame.Page;
+
+    // Ein offener Dialog sperrte sonst auch die Seite, auf der der Nutzer jetzt ist.
+    protected override void OnParametersSet()
+    {
+        if (!Frame.Visible)
+            CloseLink(false);
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
             await AttachAsync();
-        if (_channel is not null && !_disposed && _shown != Path)
+        if (_channel is null || _disposed)
+            return;
+        if (!Frame.Visible)
         {
-            _shown = Path;
-            await ModuleFrames.CallAsync(_channel, "show", Path);
+            if (_hidden)
+                return;
+            _hidden = true;
+            await ModuleFrames.CallAsync(_channel, "hide");
+        }
+        else if (_hidden || _shown != Frame.Path)
+        {
+            (_hidden, _shown) = (false, Frame.Path);
+            await ModuleFrames.CallAsync(_channel, "show", _shown);
         }
     }
 
     private async Task AttachAsync()
     {
-        _shown = Path;
+        _shown = Frame.Path;
         _self = DotNetObjectReference.Create(this);
         _channel = await Frames.AttachAsync(
-            _iframe, _self, new(Id, Page.Version, Page.Url, Page.UserId, Page.UserName, Page.Roles, _shown));
+            _iframe, _self, new(Frame.Id, Page.Version, Page.Url, Page.UserId, Page.UserName, Page.Roles, _shown));
         if (_channel is null)
         {
             _failed = true;
@@ -122,12 +134,13 @@
     }
 
     // Nach einem Update der Toolbox passt auch das eigene Skript nicht mehr.
-    private Task ReloadAsync()
+    private void Reload()
     {
-        if (!_outdated)
-            return OnReload.InvokeAsync();
-        Manager.NavigateTo(Manager.Uri, forceLoad: true);
-        return Task.CompletedTask;
+        if (_outdated)
+            Manager.NavigateTo(Manager.Uri, forceLoad: true);
+        else
+            // Die Seite öffnet sie gleich wieder, mit der neuen Version.
+            Open.Close(Frame.Id);
     }
 
     private void CloseLink(bool opened)
@@ -140,20 +153,42 @@
     [JSInvokable]
     public Task<string?> SignInAsync() => Session.SignInAgainAsync();
 
+    /// <returns>false, wenn die Seite nicht zu sehen ist. Sie holte den Nutzer sonst von dort weg, wo er gerade ist.</returns>
     [JSInvokable]
-    public void Navigate(string path, bool replace)
-        => Manager.NavigateTo($"{ModuleFrames.AddressOf(Id)}/{path}", replace: replace);
-
-    [JSInvokable]
-    public Task<bool> OpenLinkAsync(string url)
+    public bool Navigate(string path, bool replace)
     {
+        if (Frame.Visible)
+            Manager.NavigateTo($"{ModuleFrames.AddressOf(Frame.Id)}/{path}", replace: replace);
+        return Frame.Visible;
+    }
+
+    /// <returns>Ob der Nutzer sie geöffnet hat; null, wenn die Seite nicht zu sehen ist.</returns>
+    [JSInvokable]
+    public async Task<bool?> OpenLinkAsync(string url)
+    {
+        if (!Frame.Visible)
+            return null;
         _link = new(url, new(TaskCreationOptions.RunContinuationsAsynchronously));
         StateHasChanged();
-        return _link.Answer.Task;
+        return await _link.Answer.Task;
     }
 
     [JSInvokable]
-    public void Announce(string text) => Session.Announce(text);
+    public void Announce(string text)
+    {
+        if (Frame.Visible)
+            Session.Announce(text);
+    }
+
+    [JSInvokable]
+    public void SetBusy(bool busy) => Open.SetBusy(Frame.Id, busy);
+
+    [JSInvokable]
+    public void Grabbed() => Open.CloseForGrabbing(Frame.Id);
+
+    /// <summary>Der Tab ist wieder zu sehen, diese Seite aber nicht: Darf sie noch offen sein?</summary>
+    [JSInvokable]
+    public Task CheckAsync() => Rights.LoadAsync();
 
     [JSInvokable]
     public void ShowActions(IReadOnlyList<ModuleAction> actions)
