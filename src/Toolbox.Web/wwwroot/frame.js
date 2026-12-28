@@ -22,6 +22,8 @@ const LEAVES_WITHIN = 10_000;
 const GUARD_EVERY = 10;
 // So lange nach dem Verschwinden weiß die Seite vielleicht noch nichts davon.
 const HIDING = 200;
+const FOCUS_EVERY = 20;
+const FOCUS_TRIES = 100;
 const DRAFTS = 'toolbox-modul-entwuerfe';
 const ANSWER_HEADERS = ['Content-Type', 'Content-Disposition', 'Content-Language', 'ETag', 'Last-Modified', 'Retry-After'];
 
@@ -678,8 +680,18 @@ export function attach(iframe, blazor, page) {
 
     // Wie der Router auf die Überschrift: Wer mit der Tastatur kommt, soll nicht wieder durch die Leiste müssen.
     function takeFocus() {
-        if (!hidden && (document.activeElement === document.body || document.activeElement?.closest('.leiste')))
-            focusFrame(iframe);
+        const before = document.activeElement;
+        if (before === document.body || before?.closest('.leiste'))
+            tryFocus(before, FOCUS_TRIES);
+    }
+
+    /** WebKit überhört "focus()", bis es den iframe zum ersten Mal gezeichnet hat. Wer inzwischen weitergeht, behält die Tastatur. */
+    function tryFocus(before, tries) {
+        if (hidden || !iframe.isConnected || document.activeElement !== before)
+            return;
+        focusFrame(iframe);
+        if (document.activeElement !== iframe && tries > 1)
+            setTimeout(tryFocus, FOCUS_EVERY, before, tries - 1);
     }
 
     /** Die unsichtbare Seite hat die Tastatur. Sie nur wegzunehmen genügt nicht, die Seite holte sie sich gleich wieder. */

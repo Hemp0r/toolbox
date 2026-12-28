@@ -40,8 +40,8 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
 
     private static async Task LeaveAsync(IPage page)
     {
-        await page.GetByRole(AriaRole.Link, new() { Name = "Generatoren" }).ClickAsync();
-        await page.WaitForURLAsync("**/generatoren");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tokens" }).ClickAsync();
+        await page.WaitForURLAsync("**/tokens");
         await page.GetByRole(AriaRole.Heading, new() { Level = 1 }).WaitForAsync();
     }
 
@@ -167,7 +167,7 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         await ErrorAsync(frame, "sdk.storage.get('x')");
         await page.WaitForTimeoutAsync(300);
 
-        Assert.EndsWith("/generatoren", page.Url);
+        Assert.EndsWith("/tokens", page.Url);
         Assert.Equal(0, await page.Locator("dialog").CountAsync());
         Assert.DoesNotContain("Aus dem Off", await page.Locator(".nur-vorleser[role=status]").TextContentAsync());
         Assert.Equal(0, await page.GetByRole(AriaRole.Button, new() { Name = "Knopf" }).CountAsync());
@@ -241,6 +241,39 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         Assert.Equal(0, await page.Locator("main .modul-hinweise .hinweis").CountAsync());
     }
 
+    /// <summary>
+    /// Manche Seite holt den Cursor zurück, sobald er ihr Feld verlässt. Beim Wechsel weiß sie noch nicht, dass sie unsichtbar ist: Die Tastatur
+    /// bekommt sie nicht, geschlossen wird sie dafür aber nicht.
+    /// </summary>
+    [Theory, InBoth]
+    public async Task Reaching_briefly_while_disappearing_is_forgiven(string browser)
+    {
+        var page = await OpenAsync(browser, "/tokens");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Probe" }).ClickAsync();
+        var frame = await StartAsync(page);
+        await frame.EvaluateAsync("""
+            () => {
+                document.body.innerHTML = '<input>';
+                const reach = window.focus.bind(window);
+                const field = document.querySelector('input');
+                window.reached = 0;
+                // Das erste Mal verlässt die Tastatur sie vielleicht schon, bevor sie unsichtbar ist.
+                addEventListener('blur', () => reached < 2 && setTimeout(() => { reached++; reach(); field.focus(); }));
+            }
+            """);
+        await frame.ClickAsync("input");
+
+        await page.EvaluateAsync("history.back()");
+        await page.WaitForURLAsync("**/tokens");
+        await UntilAsync(frame, "() => reached > 0");
+        await page.WaitForFunctionAsync("() => document.activeElement.tagName !== 'IFRAME'");
+        await page.Keyboard.TypeAsync("geheim", new() { Delay = 50 });
+
+        Assert.Equal("", await frame.EvaluateAsync<string>("document.querySelector('input').value"));
+        Assert.Equal(1, await page.Locator("iframe[title=Probe]").CountAsync());
+        Assert.Equal(0, await page.Locator("main .modul-hinweise .hinweis").CountAsync());
+    }
+
     /// <summary>Danach meldet sich vielleicht kein SDK mehr, und die Seite bliebe bis zum Abmelden offen.</summary>
     [Theory, InBoth]
     public async Task Going_to_another_document_ends_the_work(string browser)
@@ -266,7 +299,7 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         await frame.EvaluateAsync("() => { window.answer = sdk.openLink('https://example.com/'); }");
         await page.GetByRole(AriaRole.Dialog).WaitForAsync();
 
-        await page.EvaluateAsync("Blazor.navigateTo('/generatoren')");
+        await page.EvaluateAsync("Blazor.navigateTo('/tokens')");
 
         Assert.False(await frame.EvaluateAsync<bool>("answer"));
         await page.WaitForFunctionAsync("() => !document.querySelector('dialog')");
