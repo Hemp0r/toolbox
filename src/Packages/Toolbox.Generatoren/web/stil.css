@@ -1,0 +1,35 @@
+/* Was der Baukasten nicht hat. Farben kommen aus ihm, damit sie zur Toolbox passen. */
+h1, .kit-message { margin: 0; }
+
+.neu { display: flex; flex-direction: column; gap: 12px; }
+.neu-fuss { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.felder { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.kit-field.schmal { flex: 0 1 160px; }
+textarea { font: 15px/1.5 ui-monospace, monospace; }
+/* Unter 16 Pixeln vergrößert Safari auf dem iPhone beim Antippen die ganze Seite. */
+@media (pointer: coarse) { .kit-field > textarea { font-size: 16px; } }
+::placeholder { color: var(--kit-muted); opacity: 1; }
+
+/* Weiß auch im Dunkeln: Der Rand gehört zum Code. */
+.code { display: block; width: 100%; max-width: 280px; border: 1px solid var(--kit-line); border-radius: 10px; background: #FFFFFF; }
+/* Es wird noch getippt oder gerechnet. */
+.veraltet { opacity: .35; }
+/* Langer Text steht schon oben im Feld; hier schöbe er nur die Knöpfe weg. */
+.inhalt {
+    display: -webkit-box; max-width: 60ch; margin: 12px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4;
+    white-space: pre-line; overflow-wrap: anywhere;
+}
+.hinweis { margin: 0; color: var(--kit-muted); font-size: 14px; }
+.fehler { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.fehler:empty { display: none; }
+
+.erzeugt {
+    padding: 16px; border: 1px solid var(--kit-accent); border-radius: 10px;
+    background: color-mix(in srgb, var(--kit-accent) 12%, var(--kit-surface)); font: 18px/1.45 ui-monospace, monospace; overflow-wrap: anywhere;
+    /* Ein Klick markiert alles, falls der Browser das Kopieren nicht erlaubt. */
+    user-select: all; -webkit-user-select: all;
+}
+.staerke { margin: 0; }
+.kit-copy > .kit-button:first-child { min-width: 104px; border-color: var(--kit-accent); color: var(--kit-accent); font-weight: 600; }
+/* Klappt das Kopieren nicht, erscheint der Text und braucht die ganze Breite. */
+.neu-fuss > .kit-buttons:has(.kit-copy.open) { flex-basis: 100%; }

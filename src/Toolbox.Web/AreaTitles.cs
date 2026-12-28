@@ -9,7 +9,6 @@ public sealed partial record Area
         "bilder" => T($"Pictures"),
         "dokumente" => T($"Documents"),
         "teilen" => T($"Share"),
-        "generatoren" => T($"Generators"),
         "tokens" => T($"Tokens"),
         "module" => T($"Modules"),
         _ => throw new InvalidOperationException($"The area \"{Path}\" has no title."),
