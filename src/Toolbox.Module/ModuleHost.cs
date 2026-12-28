@@ -80,6 +80,7 @@ public static class ModuleHost
 
         var app = builder.Build();
         app.Use(Guard(settings.Secret));
+        app.Use(ReadToEndAsync);
         // Den Header reicht der Kern durch.
         app.UseRequestLanguage();
         app.UseExceptionHandler();
@@ -138,6 +139,23 @@ public static class ModuleHost
             }
             await next(context);
         };
+    }
+
+    /// <summary>
+    /// Lehnt das Modul ab, ohne den Body zu lesen, wartet Kestrel nur 5 Sekunden auf den Rest und schließt dann die Verbindung. Der Kern
+    /// liest eine Antwort aber erst, wenn er alles geschickt hat, und hielte das Modul für abgestürzt.
+    /// </summary>
+    private static async Task ReadToEndAsync(HttpContext context, RequestDelegate next)
+    {
+        await next(context);
+        try
+        {
+            await context.Request.Body.CopyToAsync(Stream.Null, context.RequestAborted);
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException)
+        {
+            // Der Nutzer ist weg, es war zu viel, oder das Modul hat den Body selbst geschlossen. Die Antwort steht schon fest.
+        }
     }
 
     private static void MapProtocol(WebApplication app, ModuleSettings settings, List<ServiceDescriptor> cleanups)
