@@ -15,7 +15,12 @@ public sealed class FakeAuthelia : HttpMessageHandler
     public const string ClientId = "toolbox";
     public const string ClientSecret = "test-client-secret";
 
-    private readonly RsaSecurityKey _key = new(RSA.Create(2048)) { KeyId = "test" };
+    // RSA.Create berechnet den Schlüssel erst, wenn ihn jemand braucht. Das geschähe sonst während der ersten Anmeldung an jedem Kern
+    // und zählte zu den 5 Sekunden, die der Kern auf Authelia wartet. Auf einem ausgelasteten Rechner reichten sie manchmal nicht.
+    private static readonly RsaSecurityKey SharedKey = new(CreateKey()) { KeyId = "test" };
+
+    // Hier und nicht erst bei der Anfrage: So steht der Schlüssel fest, bevor der Kern startet.
+    private readonly RsaSecurityKey _key = SharedKey;
 
     /// <summary>Alle Anfragen der Toolbox, auch die ohne Antwort.</summary>
     public int Requests => _requests;
@@ -92,7 +97,7 @@ public sealed class FakeAuthelia : HttpMessageHandler
 
     private object PublicKey()
     {
-        var parameters = _key.Rsa.ExportParameters(false);
+        var parameters = _key.Parameters;
         return new
         {
             kty = "RSA",
@@ -113,6 +118,12 @@ public sealed class FakeAuthelia : HttpMessageHandler
         Expires = DateTime.UtcNow.AddMinutes(5),
         SigningCredentials = new SigningCredentials(_key, SecurityAlgorithms.RsaSha256),
     });
+
+    private static RSAParameters CreateKey()
+    {
+        using var rsa = RSA.Create(2048);
+        return rsa.ExportParameters(includePrivateParameters: true);
+    }
 
     private static HttpResponseMessage Json(object body, HttpStatusCode status = HttpStatusCode.OK) => new(status)
     {
