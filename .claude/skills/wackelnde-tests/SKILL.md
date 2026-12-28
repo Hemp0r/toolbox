@@ -54,6 +54,7 @@ Fehlerleiste beim schnellen Weiterklicken auf.
 | Über HTTP/1.1 erfährt der Server nichts vom Abbruch eines Uploads | er merkt es erst, wenn er gelesen hat, was unterwegs war | im Test den Inhalt lesen, dann auf `RequestAborted` warten |
 | Ein verlassenes Modul ist weg statt unsichtbar | `sdk.busy()` war noch unterwegs zur Toolbox, als der Test die Seite verließ | vorher eine Anfrage des Moduls abwarten (`sdk.api.get`), sie nimmt denselben Weg |
 | Nach einem abgebrochenen Upload kommt von der Seite nichts mehr an, nur WebKit unter Linux | Der Server las den Upload noch nicht ganz. WebKit für Linux bleibt dann oft stehen, auch auf einer leeren Seite, das auf dem Mac nicht | den Body lesen, bevor der Test abbricht |
+| Ein Modul greift nie nach der Tastatur, nur Chromium auf langsamen Rechnern | Chromium erlaubt es einer fremden Seite nur etwa 5 Sekunden nach einem Klick | kurz vorher `EvaluateAsync` im Rahmen, das zählt als Klick |
 | Mit `-stopOnFail` scheitern auch Unbeteiligte mit `TaskCanceledException` | der erste rote Test bricht alle gleichzeitigen ab | bei Gegenproben nur die Tests starten, die es fangen sollen, ohne `-stopOnFail` |
 
 Neue Ursache gefunden und bewiesen? Eine Zeile hier ergänzen.
