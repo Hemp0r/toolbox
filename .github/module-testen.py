@@ -159,7 +159,8 @@ def zombies(toolbox):
 def crash(toolbox):
     """Nach dem Ende eines Moduls, geordnet oder nicht, läuft nichts mehr davon, und es startet wieder."""
     # Nur das Modul selbst: Der Starter darüber trägt dieselben Argumente.
-    find = "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null | grep -q '^[^ ]*dotnet /data/modules/probe/' " \
+    # "2>/dev/null" steht vor der Datei: Endet ein Prozess gerade, käme sonst die Meldung der Shell als Ergebnis zurück.
+    find = "for p in /proc/[0-9]*; do tr '\\0' ' ' 2>/dev/null < $p/cmdline | grep -q '^[^ ]*dotnet /data/modules/probe/' " \
            "&& echo ${p#/proc/}; done; true"
     for way in ("Absturz", "Ende"):
         status, child = toolbox.get("/api/probe/child")
@@ -327,7 +328,7 @@ def snippets_come_with_the_image(work, login, landlock):
     module = next(module for module in overview["modules"] if module["id"] == "snippets")
     expect(module["package"]["source"] == "image" and module["rules"]["enabled"] and module["rules"]["everyone"]
            and not overview["leftovers"], f"In der Verwaltung: {module}")
-    processes = toolbox.shell("for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null; echo; done; true").splitlines()
+    processes = toolbox.shell("for p in /proc/[0-9]*; do tr '\\0' ' ' 2>/dev/null < $p/cmdline; echo; done; true").splitlines()
     starter = [line for line in processes if "module-starter" in line and "/modules/snippets/" in line]
     expect(len(starter) == 1, f"Der Starter von Snippets: {processes}")
     expect(("--unprotected" in starter[0]) != landlock, f"Der Schutz passt nicht: {starter}")
