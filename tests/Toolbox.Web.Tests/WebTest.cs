@@ -23,7 +23,6 @@ public abstract class WebTest : BunitContext
         Services.AddScoped<Rights>();
         Services.AddScoped<BrowserPage>();
         Services.AddPageStates(typeof(App).Assembly);
-        Services.AddSingleton(_ => new Navigation(typeof(App).Assembly.GetTypes()));
         JSInterop.SetupVoid("sessionStorage.setItem", _ => true).SetVoidResult();
         JSInterop.Setup<string?>("sessionStorage.getItem", SetupKey).SetResult(null);
         JSInterop.SetupVoid("sessionStorage.removeItem", SetupKey).SetVoidResult();

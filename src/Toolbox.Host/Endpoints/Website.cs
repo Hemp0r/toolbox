@@ -21,13 +21,11 @@ public static partial class Website
 
     private const string Tool = "{tool:regex(^[a-z0-9-]+$)}";
 
-    // Die Seiten selbst wählt Blazor im Browser. Nur bekannte Bereiche, damit Unbekanntes ein 404 bleibt. Welche
-    // Werkzeuge ein Bereich hat, weiß der Kern nicht; ohne Punkt im Namen ist es zumindest keine Datei.
+    // Die Seiten selbst wählt Blazor im Browser. Nur bekannte Bereiche, damit Unbekanntes ein 404 bleibt.
     private static readonly string[] Pages =
     [
         StartPage,
         .. Areas.All.Select(area => $"/{area.Path}"),
-        .. Areas.All.Select(area => $"/{area.Path}/{Tool}"),
         "/connect",
         "/setup",
         // Ob es das Modul gibt, sagt die Seite.
@@ -43,16 +41,13 @@ public static partial class Website
         => context.GetEndpoint()?.Metadata.GetMetadata<StaticAssetDescriptor>() is not null;
 
     /// <summary>Wohin eine Adresse von vor dem Umzug eines Moduls führt, samt Unterseite und Abfrage.</summary>
-    /// <param name="areas">Was noch nicht umgezogen ist; ohne Angabe <see cref="Areas.All"/>.</param>
     /// <returns>null, wenn die Adresse zu keinem umgezogenen Modul gehört.</returns>
-    public static string? MovedTo(string pathAndQuery, IReadOnlyList<Area>? areas = null)
+    public static string? MovedTo(string pathAndQuery)
         => OldAddress().Match(pathAndQuery) is { Success: true } match
-            && FindMoved(areas ?? Areas.All).FirstOrDefault(
+            && MovedModules.FirstOrDefault(
                 id => id.Equals(match.Groups["id"].Value, StringComparison.OrdinalIgnoreCase)) is { } id
                 ? $"/m/{id}{match.Groups["rest"].Value}"
                 : null;
-
-    private static IEnumerable<string> FindMoved(IReadOnlyList<Area> areas) => MovedModules.Except(areas.Select(area => area.Path));
 
     public static void MapWebsite(this IEndpointRouteBuilder app)
     {
@@ -66,7 +61,7 @@ public static partial class Website
                     $"{MediaTypeNames.Text.Html}; charset=utf-8");
             });
 
-        foreach (var id in FindMoved(Areas.All))
+        foreach (var id in MovedModules)
             foreach (var page in (string[])[$"/{id}", $"/{id}/{Tool}"])
                 website.MapMethods(page, [HttpMethods.Get, HttpMethods.Head], (HttpRequest request)
                     => MovedTo(request.Path.ToUriComponent() + request.QueryString.ToUriComponent()) is { } target

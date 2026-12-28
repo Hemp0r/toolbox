@@ -1,6 +1,5 @@
 @page "/"
 @implements IDisposable
-@inject Navigation Navigation
 @inject NavigationManager Manager
 @inject Rights Rights
 @inject Session Session
@@ -84,7 +83,7 @@ else
 
         var target = Rights.Me is { Setup: true } && !await Session.IsSetupPostponedAsync()
             ? "setup"
-            : Rights.Entries(Navigation).FirstOrDefault()?.Address;
+            : Rights.Entries.FirstOrDefault()?.Address;
         _empty = target is null;
         // Wer inzwischen schon weitergeklickt hat, bleibt dort.
         if (target is null || _left)
