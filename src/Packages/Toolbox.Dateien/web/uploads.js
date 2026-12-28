@@ -22,6 +22,7 @@ export function createUploads(box, { leave, completed }) {
 
     function render() {
         // Ohne den Fokus der Tastatur hier hat ihn vielleicht die Leiste, und die soll ihn behalten.
+        // Chromium und WebKit melden dann von selbst kein Element mehr, andere Browser vielleicht schon.
         const focused = document.hasFocus() ? document.activeElement : null;
         for (const [item, row] of rows) {
             if (queue.items.includes(item))
