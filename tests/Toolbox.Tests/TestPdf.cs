@@ -2,11 +2,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Toolbox.Tests;
 
 /// <summary>Baut kleine PDFs und sieht mit qpdf nach, was herauskam. Seiten erkennt man an ihrer Breite.</summary>
-internal static class TestPdf
+internal static partial class TestPdf
 {
     public sealed record Page(int Width, int Rotate);
 
@@ -250,8 +251,14 @@ internal static class TestPdf
             : [];
     }
 
-    /// <summary>Alles, was im PDF steht, lesbar und ohne Kompression.</summary>
-    public static string Unpacked(byte[] pdf) => Encoding.Latin1.GetString(Run(pdf, "--qdf"));
+    /// <summary>
+    /// Alles, was im PDF steht, lesbar und ohne Kompression. Die Kennung der Datei fehlt: Sie ist zufällig, und in ihren Ziffern stand schon
+    /// einmal genau das, was nicht mehr da sein durfte.
+    /// </summary>
+    public static string Unpacked(byte[] pdf) => FileId().Replace(Encoding.Latin1.GetString(Run(pdf, "--qdf")), "");
+
+    [GeneratedRegex(@"(?<=/ID \[)<[0-9a-f]+><[0-9a-f]+>(?=\])")]
+    private static partial Regex FileId();
 
     private static JsonDocument Json(byte[] pdf)
         => JsonDocument.Parse(Run(pdf, "--json=2", "--json-key=qpdf", "--json-key=pages", "--json-key=acroform"));
