@@ -123,6 +123,13 @@ public sealed class BilderUmwandelnTests(Browsers browsers) : BilderTest(browser
             await stream.CopyToAsync(content, Ct);
             Assert.Equal(expected[index], content.ToArray());
         }
+
+        // Ein doppelter Klick speichert trotzdem nur eine Datei.
+        var names = Downloads(frame.Page);
+        await Button(frame, "Alle als ZIP herunterladen").EvaluateAsync("button => { button.click(); button.click(); }");
+        await EventuallyAsync(() => names.Count > 0, "Beim zweiten Mal kam kein ZIP.");
+        await Task.Delay(500, Ct);
+        Assert.Single(names);
     }
 
     [Theory, InBoth]
@@ -456,6 +463,7 @@ public sealed class BilderUmwandelnTests(Browsers browsers) : BilderTest(browser
         Assert.Empty(await RowsAsync(frame));
         await PickAsync(frame, "a.heic");
         await Button(frame, "Liste leeren").ClickAsync();
+        Assert.Equal("Bilder auswählen", await FocusedAsync(frame));
         await SwitchAsync(page, "Probe");
         await ClosedAsync(page);
     }

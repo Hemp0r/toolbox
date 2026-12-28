@@ -28,8 +28,10 @@ public sealed class BilderVerpixelnTests(Browsers browsers) : BilderTest(browser
         """, type));
 
     private async Task<IFrame> OpenWithPictureAsync(string browser, string name = "foto.HEIC", params Answer[] next)
+        => await WithPictureAsync(await OpenPicturesAsync(browser, RedactPath), name, next);
+
+    private async Task<IFrame> WithPictureAsync(IFrame frame, string name = "foto.HEIC", params Answer[] next)
     {
-        var frame = await OpenPicturesAsync(browser, RedactPath);
         await AnswerAsync([new(Body: await PictureAsync(frame)), .. next]);
         await PickAsync(frame, name);
         await PreviewAsync(frame);
@@ -216,6 +218,33 @@ public sealed class BilderVerpixelnTests(Browsers browsers) : BilderTest(browser
         await PlacesAreAsync(frame, "10 10 40 40", "50 50 10 10");
     }
 
+    /// <summary>Etwa der Handballen. Kommt er zuerst auf, während der erste Finger woanders liegt, zieht er nichts auf.</summary>
+    [Theory, InBoth]
+    public async Task Second_finger_draws_nothing(string browser)
+    {
+        var frame = await OpenWithPictureAsync(browser);
+
+        Assert.Equal(1, await DrawAsync(primary: true));
+        Assert.Equal(1, await DrawAsync(primary: false));
+
+        // Gestellt, denn zwei Finger kann Playwright nicht.
+        Task<int> DrawAsync(bool primary) => frame.Locator("svg:has(.gezogen)").EvaluateAsync<int>("""
+            (svg, isPrimary) => {
+                svg.setPointerCapture = () => { };
+                const { left, top, width, height } = svg.getBoundingClientRect();
+                const send = (type, part) => svg.dispatchEvent(new PointerEvent(type, {
+                    pointerId: isPrimary ? 7 : 8, isPrimary, pointerType: 'touch', button: 0, buttons: 1, bubbles: true, cancelable: true,
+                    clientX: left + width * part, clientY: top + height * part,
+                }));
+                const start = isPrimary ? 0.1 : 0.6;
+                send('pointerdown', start);
+                send('pointermove', start + 0.2);
+                send('pointerup', start + 0.2);
+                return svg.querySelectorAll('rect[tabindex]').length;
+            }
+            """, primary);
+    }
+
     [Theory, InBoth]
     public async Task Drawn_areas_stay_inside(string browser)
     {
@@ -256,6 +285,25 @@ public sealed class BilderVerpixelnTests(Browsers browsers) : BilderTest(browser
                 "0-0-500-500", "95000-95000-5000-5000", "0-0-100000-100000",
                 "50000-50000-500-500", "99500-99500-500-500", "0-0-500-500", "0-99500-100000-500",
             ], results);
+    }
+
+    /// <summary>Welche Stelle ein Zeiger trifft: 0 ist die erste, -1 heißt, dass er eine neue aufzieht.</summary>
+    [Theory, InBoth]
+    public async Task Chosen_area_wins_and_corners_can_be_grabbed_from_outside(string browser)
+    {
+        var frame = await OpenPicturesAsync(browser, RedactPath);
+
+        var hits = await frame.EvaluateAsync<int[]>("""
+            async () => {
+                const { changeAt } = await import('./geometrie.js');
+                const both = [[10000, 10000, 40000, 40000], [20000, 20000, 40000, 40000]];
+                const hit = (chosen, x, y) => changeAt(both, chosen, [x, y], [100, 100]).index;
+                return [hit(-1, 35000, 35000), hit(0, 35000, 35000), hit(0, 9000, 9000), hit(-1, 9000, 9000), hit(0, 5000, 5000)];
+            }
+            """);
+
+        // Übereinander die oberste, außer eine ist gewählt. An eine Ecke der gewählten kommt man auch knapp daneben.
+        Assert.Equal((int[])[1, 0, 0, -1, -1], hits);
     }
 
     [Theory, InBoth]
@@ -649,8 +697,10 @@ public sealed class BilderVerpixelnTests(Browsers browsers) : BilderTest(browser
 
         // Auch wenn die Seite wegen einer Liste im Hintergrund weiterlebt.
         await Button(frame, "Größe").ClickAsync();
+        await frame.Locator("#resize").WaitForAsync();
         await PickAsync(frame, "offen.heic");
         await Button(frame, "Verpixeln").ClickAsync();
+        await frame.Locator("#redact").WaitForAsync();
         await AnswerAsync(new Answer(Body: await PictureAsync(frame)));
         await PickAsync(frame, "foto.HEIC");
         await PreviewAsync(frame);
@@ -672,7 +722,8 @@ public sealed class BilderVerpixelnTests(Browsers browsers) : BilderTest(browser
     [Theory, InBoth]
     public async Task Clicking_the_active_tab_keeps_everything(string browser)
     {
-        var frame = await OpenWithPictureAsync(browser);
+        // Bei genau derselben Adresse wechselt schon die Toolbox nicht. Mit "/" am Ende ist es dieselbe Seite unter einer anderen.
+        var frame = await WithPictureAsync(await OpenPicturesAsync(browser, RedactPath + "/"));
         await Button(frame, Add).ClickAsync();
 
         await Button(frame, "Verpixeln").ClickAsync();

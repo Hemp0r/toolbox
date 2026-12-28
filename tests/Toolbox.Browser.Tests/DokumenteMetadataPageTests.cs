@@ -114,6 +114,8 @@ public sealed class DokumenteMetadataPageTests(Browsers browsers) : DokumenteTes
     [Theory]
     [InlineData("en-US", "12/24/2026, 3:04 PM (UTC)")]
     [InlineData("en-GB", "24/12/2026, 15:04 (UTC)")]
+    // Weder Deutsch noch Englisch: Die Toolbox spricht dann Englisch, und so stehen auch die Zeiten da.
+    [InlineData("fr-FR", "12/24/2026, 3:04 PM (UTC)")]
     public async Task Dates_follow_the_language(string language, string expected)
     {
         Language = language;
@@ -223,9 +225,21 @@ public sealed class DokumenteMetadataPageTests(Browsers browsers) : DokumenteTes
         await PickAsync(frame, "alt.pdf");
         await frame.GetByText("1,2 MB, Wird gelesen …").WaitForAsync();
         await EventuallyAsync(() => !Sent.IsEmpty, "Nichts kam an.");
+        var next = new TaskCompletionSource();
         Finds("pdf", [("Author", "Neu")]);
+        var answer = Intercept!;
+        Intercept = async (http, pipeline) =>
+        {
+            await next.Task;
+            await answer(http, pipeline);
+        };
 
         await PickAsync(frame, "neu.pdf");
+        await Task.Delay(300, Ct);
+        // Das Ende des alten räumt nicht auf, was schon zum neuen gehört.
+        Assert.True(await frame.GetByText("1,2 MB, Wird gelesen …").IsVisibleAsync());
+        Assert.True(await Button(frame, "Abbrechen").IsVisibleAsync());
+        next.SetResult();
         await RemoveAll(frame).WaitForAsync();
         gate.SetResult();
         await Task.Delay(300, Ct);
