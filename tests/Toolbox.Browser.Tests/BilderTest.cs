@@ -76,6 +76,12 @@ public abstract class BilderTest(Browsers browsers) : BrowserTest(browsers)
         });
     }
 
+    /// <summary>
+    /// Wartet, bis so viele Anfragen ankamen. Die Seite zeigt schon vorher, dass sie arbeitet, denn erst liest sie die Datei. Wer in dieser
+    /// Lücke abbricht, bekommt eine Antwort weniger als gedacht.
+    /// </summary>
+    protected Task AskedAsync(int count) => EventuallyAsync(() => Asked.Length >= count, $"Statt {count} kamen {Asked.Length} Anfragen an.");
+
     private static RouteFulfillOptions Response(Answer answer)
     {
         var headers = new Dictionary<string, string>();

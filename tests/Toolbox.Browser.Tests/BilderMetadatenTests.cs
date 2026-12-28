@@ -266,8 +266,10 @@ public sealed class BilderMetadatenTests(Browsers browsers) : BilderTest(browser
         var frame = await OpenAsync(browser, Found(Full, late.Task), Found(Nothing with { Camera = "Neu" }, next.Task));
         await PickAsync(frame, "alt.jpg");
         await frame.GetByText("Liest …").WaitForAsync();
+        await AskedAsync(1);
 
         await PickAsync(frame, "neu.jpg");
+        await AskedAsync(2);
         await Task.Delay(300, Ct);
         // Das Ende des alten räumt nicht auf, was schon zum neuen gehört.
         Assert.True(await frame.GetByText("Liest …").IsVisibleAsync());
@@ -361,6 +363,7 @@ public sealed class BilderMetadatenTests(Browsers browsers) : BilderTest(browser
         Assert.Equal("true", await Button(frame, "Wird gespeichert …").GetAttributeAsync("aria-disabled"));
         Assert.Equal("Wird gespeichert …", await FocusedAsync(frame));
         await Button(frame, "Wird gespeichert …").ClickAsync(new() { Force = true });
+        await AskedAsync(2);
 
         await PickAsync(frame, "neu.jpg");
         late.SetResult();

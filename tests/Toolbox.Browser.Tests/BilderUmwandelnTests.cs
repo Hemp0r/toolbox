@@ -215,6 +215,7 @@ public sealed class BilderUmwandelnTests(Browsers browsers) : BilderTest(browser
         await RowsAreAsync(frame, "a.heic: 4,1 MB → JPEG, 3,2 MB", "b.heic: Wird konvertiert …", "c.heic: Wartet");
         Assert.Equal("33", await frame.GetByRole(AriaRole.Progressbar).GetAttributeAsync("aria-valuenow"));
 
+        await AskedAsync(2);
         // Mit der Tastatur: Safari gibt einem angeklickten Knopf keinen Fokus.
         await Button(frame, "Abbrechen").PressAsync("Enter");
 

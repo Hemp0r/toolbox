@@ -211,6 +211,7 @@ public sealed class BilderGroesseTests(Browsers browsers) : BilderTest(browsers)
         await PickAsync(frame, "b.heic", "c.heic");
         await Button(frame, "Start").ClickAsync();
         await RowsAreAsync(frame, "b.heic: Wird konvertiert …", "c.heic: Wartet");
+        await AskedAsync(1);
 
         await Button(frame, "Größe").ClickAsync();
         await frame.Locator("#resize").WaitForAsync();
