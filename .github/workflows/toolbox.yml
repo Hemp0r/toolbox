@@ -39,8 +39,8 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      # Die Fenstertests der Desktop-App zeichnen mit Skia, das Modul "dokumente" braucht qpdf.
-      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libfontconfig1 qpdf
+      # Die Fenstertests der Desktop-App zeichnen mit Skia.
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libfontconfig1
       - run: dotnet build -c Release
       # Für die Seiten der Module. WebKit steht für Safari.
       - if: matrix.teil == 'Browser'
@@ -104,13 +104,7 @@ jobs:
       - name: Module abschotten
         run: python3 .github/module-testen.py toolbox:test
       - name: Katalog prüfen
-        run: |
-          python3 .github/katalog-pruefen.py
-          python3 .github/katalog-testen.py toolbox:test
-      # Nur hier: Eine zu kleine Version soll den Pull Request aufhalten, aber nie ein Image mit Sicherheitsupdates.
-      - name: Versionen der Module prüfen
-        if: github.event_name == 'pull_request'
-        run: python3 .github/katalog.py bauen "$RUNNER_TEMP/katalog"
+        run: python3 .github/katalog-testen.py toolbox:test
       - name: Startpaket durchspielen
         run: python3 .github/startpaket-testen.py toolbox:test
       # Erst jetzt, und genau das Image, das eben lief.
@@ -124,24 +118,3 @@ jobs:
           for tag in $TAGS; do docker push "$tag"; done
           docker logout ghcr.io
           for tag in $TAGS; do echo "- $tag"; done >> "$GITHUB_STEP_SUMMARY"
-
-  # Neue Versionen der Module aus src/Packages. Ein Merge genügt, eine Toolbox findet sie dann von selbst.
-  katalog:
-    name: Katalog
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [tests, image]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-      - run: python3 .github/katalog.py bauen "$RUNNER_TEMP/katalog"
-      - run: python3 .github/katalog.py veröffentlichen "$RUNNER_TEMP/katalog"
-        env:
-          GH_TOKEN: ${{ github.token }}

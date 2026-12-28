@@ -46,15 +46,14 @@ if [ "$expected" != "$found" ]; then
   exit 1
 fi
 # Dasselbe für die Pakete. Ob sie sich installieren und laufen, prüft module-testen.py.
-packages=$(for project in "$(dirname "$0")"/../src/Packages/*/*.csproj; do
-  basename "$project" .csproj | sed 's/^Toolbox\.//' | tr '[:upper:]' '[:lower:]'
-done | LC_ALL=C sort | xargs)
-packed=$(docker exec "$name" ls /app/packages | sed 's/-[0-9.]*\.zip$//' | LC_ALL=C sort | xargs)
+listed=$(sed 's/^[^ ]*  //' "$(dirname "$0")/../src/Packages/module.sha256" | LC_ALL=C sort | xargs)
+packed=$(docker exec "$name" ls /app/packages | LC_ALL=C sort | xargs)
+packages=$(for package in $listed; do echo "${package%-*}"; done | LC_ALL=C sort | xargs)
 installed=$(docker exec "$name" ls /data/modules | LC_ALL=C sort | xargs)
-if [ "$packages" != "$packed" ] || [ "$packages" != "$installed" ]; then
-  echo "Module unter src/Packages: $packages" >&2
-  echo "Pakete im Image:           $packed" >&2
-  echo "Beim Start installiert:    $installed" >&2
+if [ "$listed" != "$packed" ] || [ "$packages" != "$installed" ]; then
+  echo "In src/Packages/module.sha256: $listed" >&2
+  echo "Pakete im Image:               $packed" >&2
+  echo "Beim Start installiert:        $installed" >&2
   docker logs "$name" >&2
   exit 1
 fi

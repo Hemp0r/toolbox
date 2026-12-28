@@ -7,6 +7,7 @@ Aufruf: python3 .github/katalog-testen.py <toolbox-image>
 Braucht Docker und das .NET-SDK. Gelöscht wird nur, was das Skript selbst angelegt hat.
 """
 import concurrent.futures
+import hashlib
 import http.server
 import importlib
 import json
@@ -20,11 +21,11 @@ import time
 import zipfile
 
 import anmeldung
-import katalog
 
 # Liest das Image ebenfalls aus dem ersten Argument.
 tests = importlib.import_module("module-testen")
 expect = tests.expect
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
 class Catalog:
@@ -51,13 +52,13 @@ class Catalog:
 
 
 def pack(folder):
-    """Das Paket genau so, wie es in den Katalog käme, nur mit der nächsten Version."""
-    built = folder / "gebaut"
-    katalog.publish(katalog.ROOT / "src" / "Packages" / "Toolbox.Snippets", built)
-    source = next(built.glob("snippets-*.zip"))
+    """Dasselbe Paket wie im Image, nur mit der nächsten Version."""
+    loaded = folder / "geladen"
+    subprocess.run(["bash", str(ROOT / "src" / "Packages" / "laden.sh"), str(loaded)], check=True)
+    source = next(loaded.glob("snippets-*.zip"))
     with zipfile.ZipFile(source) as old:
         manifest = json.loads(old.read("module.json"))
-        major, minor, _ = katalog.number(manifest["version"])
+        major, minor, _ = map(int, manifest["version"].split("."))
         manifest["version"] = f"{major}.{minor + 1}.0"
         target = folder / f"snippets-{manifest['version']}.zip"
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as new:
@@ -68,13 +69,19 @@ def pack(folder):
 
 
 def write_list(address, folder, *packages):
-    listing = {"format": 1, "name": "Toolbox", "modules": []}
+    """Die Versionen eines Moduls von der ältesten zur neuesten, wie sie im Katalog stehen."""
+    modules = {}
     for package in packages:
-        module, entry = katalog.read(package)
-        entry["url"] = f"{address}/{package.name}"
-        katalog.add(listing, module, entry)
-    (folder / "toolbox.json").write_text(json.dumps(listing))
-    return entry["version"]
+        with zipfile.ZipFile(package) as archive:
+            manifest = json.loads(archive.read("module.json"))
+        content = package.read_bytes()
+        module = modules.setdefault(manifest["id"], {"versions": []})
+        module |= {name: manifest[name] for name in ("id", "name", "description")}
+        module["versions"].insert(0, {
+            "version": manifest["version"], "contract": manifest["contract"], "url": f"{address}/{package.name}",
+            "sha256": hashlib.sha256(content).hexdigest(), "size": len(content)})
+    (folder / "toolbox.json").write_text(json.dumps({"format": 1, "name": "Toolbox", "modules": list(modules.values())}))
+    return manifest["version"]
 
 
 def installed(browser, module):
@@ -205,7 +212,7 @@ def main():
             (work / "leer").mkdir()
             (work / "leer" / "test").touch()
             package = pack(work / "liste")
-            subprocess.run(["dotnet", "publish", str(katalog.ROOT / "tests" / "Toolbox.TestPackage"), "-c", "Release",
+            subprocess.run(["dotnet", "publish", str(ROOT / "tests" / "Toolbox.TestPackage"), "-c", "Release",
                             "-o", str(work / "paket"), "-v", "quiet", "--nologo"], check=True)
             login = anmeldung.Login(work)
             with concurrent.futures.ThreadPoolExecutor() as pool:
