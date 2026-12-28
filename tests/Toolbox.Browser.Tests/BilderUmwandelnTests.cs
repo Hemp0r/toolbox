@@ -82,7 +82,7 @@ public sealed class BilderUmwandelnTests(Browsers browsers) : BilderTest(browser
 
         var (name, bytes) = await SaveAsync(frame, () => Button(frame, "Herunterladen").ClickAsync());
 
-        Assert.Equal("Mein Bild.v2.jpg", name);
+        Assert.Equal(SavedAs(browser, "Mein Bild.v2.jpg"), name);
         Assert.Equal([0xFF, 0xD8, 0xFF], bytes[..3]);
         Assert.Equal([0xFF, 0xD9], bytes[^2..]);
     }

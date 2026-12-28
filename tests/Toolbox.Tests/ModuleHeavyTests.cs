@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -61,7 +62,13 @@ public sealed class ModuleHeavyTests : IAsyncLifetime
             new ModuleBackups(Path.Combine(_folder, "b"), _clock), _clock, NullLogger<ModuleProcesses>.Instance);
 
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-        builder.WebHost.UseKestrelCore().UseUrls("http://127.0.0.1:0");
+        builder.WebHost.UseKestrelCore().UseUrls("http://127.0.0.1:0").UseSockets(sockets => sockets.CreateBoundListenSocket = endpoint =>
+        {
+            var socket = SocketTransportOptions.CreateDefaultBoundListenSocket(endpoint);
+            // Linux vergrößert ihn sonst auf mehrere MB und schreibt erst weiter, wenn ein Drittel davon abgeholt ist.
+            socket.SendBufferSize = 212_992;
+            return socket;
+        });
         builder.Services.AddRouting().AddProblemDetails();
         _core = builder.Build();
         var forwarder = new ModuleForwarder(

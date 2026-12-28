@@ -87,7 +87,7 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         string browser, string path = "/m/probe", int width = 1280, int height = 800, Func<Task>? prepare = null)
     {
         var instance = browsers.Get(browser);
-        if (browser == Browsers.WebKit && OperatingSystem.IsLinux() && !NeedsHttp2)
+        if (IsWebKitOnLinux(browser) && !NeedsHttp2)
             _protocols = HttpProtocols.Http1;
         Toolbox.StartServer();
         var address = Toolbox.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -109,6 +109,14 @@ public abstract class BrowserTest(Browsers browsers) : IAsyncLifetime
         await page.GotoAsync(path);
         return page;
     }
+
+    /// <summary>
+    /// Unter diesem Namen meldet Playwright eine heruntergeladene Datei. WebKit für Linux macht aus jedem Leerzeichen einen Unterstrich, auch
+    /// auf einer Seite ohne Toolbox. Das auf dem Mac, und damit Safari, lässt sie stehen.
+    /// </summary>
+    protected static string SavedAs(string browser, string name) => IsWebKitOnLinux(browser) ? name.Replace(' ', '_') : name;
+
+    protected static bool IsWebKitOnLinux(string browser) => browser == Browsers.WebKit && OperatingSystem.IsLinux();
 
     /// <summary>
     /// Der Dateidialog, den die Handlung öffnet. Playwright fängt ihn erst ab, wenn jemand darauf wartet, und sagt das dem Browser, ohne auf

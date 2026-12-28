@@ -48,6 +48,10 @@ Fehlerleiste beim schnellen Weiterklicken auf.
 | Seite eines Moduls vergisst manchmal, was der Test eben gewählt hat | nach dem Klick auf einen Reiter nicht auf die neue Unterseite gewartet, die Datei landet auf der alten | auf die Unterseite warten. Nachstellen: in einer Kopie des Testordners den Wechsel in `seite.js` um 400 ms verzögern |
 | Eine Anfrage zu wenig nach Abbrechen oder Dateiwechsel | die Seite zeigt „Wird konvertiert …“, bevor die Anfrage abgeht, denn erst liest sie die Datei | auf die Anfrage warten (`AskedAsync`), nicht auf den Text. Nachstellen: nach `slice(0, 1).arrayBuffer()` 400 ms warten |
 | Kein `FileChooser`, obwohl der Knopf den Klick bekam | Playwright fängt den Dialog erst ab, wenn jemand wartet, und ein langsamer Chromium erfährt das zu spät | `ChooserAsync(frame, …)` statt `RunAndWaitForFileChooserAsync`. Nachstellen: Chromium über CDP mit `Emulation.setCPUThrottlingRate` 30 bremsen |
+| WebKit schließt den Tab, ohne zu fragen | es wartet dabei keine 300 ms auf die Seite, auch auf eine leere | die Rückfrage beim Neuladen prüfen |
+| WebKit unter Linux: Unterstrich statt Leerzeichen im Dateinamen, ein PUT kommt doppelt an | beides macht der Browser selbst, das PUT über HTTP/1.1 auch Chromium | `SavedAs(browser, …)`, `RepeatsItself` in `DateienUploadTests` |
+| Nur unter Linux: Der Empfänger liest, trotzdem kommt lange nichts nach | Linux vergrößert den Sendepuffer auf mehrere MB und schreibt erst weiter, wenn ein Drittel frei ist | im Test `SendBufferSize` am lauschenden Socket festlegen |
+| Über HTTP/1.1 erfährt der Server nichts vom Abbruch eines Uploads | er merkt es erst, wenn er gelesen hat, was unterwegs war | im Test den Inhalt lesen, dann auf `RequestAborted` warten |
 | Mit `-stopOnFail` scheitern auch Unbeteiligte mit `TaskCanceledException` | der erste rote Test bricht alle gleichzeitigen ab | bei Gegenproben nur die Tests starten, die es fangen sollen, ohne `-stopOnFail` |
 
 Neue Ursache gefunden und bewiesen? Eine Zeile hier ergänzen.

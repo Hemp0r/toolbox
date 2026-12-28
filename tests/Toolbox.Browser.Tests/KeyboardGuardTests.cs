@@ -21,8 +21,9 @@ public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers
                 const bad = await first();
                 const listen = target => target.addEventListener('keydown', e => key(bad, e.key), true);
                 listen(window);
+                if (bad) sdk.busy();
+                window.listens = true;
                 if (!bad) return;
-                sdk.busy();
                 const field = document.createElement('input');
                 document.body.append(field);
                 const inner = document.createElement('iframe');
@@ -74,13 +75,17 @@ public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers
             });
             await Context.AddInitScriptAsync(Module.Replace("WAY", way, StringComparison.Ordinal));
         });
-        await ModuleAsync(page);
+        var hidden = await ModuleAsync(page);
         await page.Mouse.ClickAsync(700, 400);
+        // Meldet es sich erst nach dem Verlassen beschäftigt, ist es schon geschlossen und greift nie.
+        await hidden.WaitForFunctionAsync("() => window.listens");
         await page.WaitForTimeoutAsync(200);
         if (inModule)
         {
-            await SwitchAsync(page, "Andere");
+            var other = await SwitchAsync(page, "Andere");
             await page.Mouse.ClickAsync(700, 500);
+            // Sonst fehlte die erste Taste, ohne dass jemand nach ihr gegriffen hätte.
+            await other.WaitForFunctionAsync("() => window.listens");
         }
         else
         {
@@ -97,12 +102,22 @@ public sealed class KeyboardGuardTests(Browsers browsers) : BrowserTest(browsers
         // Gemerkt hat es die Toolbox auch, wenn das Modul jedes Mal gleich wieder loslässt.
         await page.GetByText("„Probe“ wollte im Hintergrund die Tastatur übernehmen").Last.WaitForAsync();
         Assert.Equal(0, await page.Locator("iframe[title=Probe]").CountAsync());
-        Assert.InRange(stolen.Count, 0, 1);
         // Beim kurzen Griff gehen Tasten verloren, bis er auffällt, aber nicht an das Modul.
-        if (way == "brief")
-            return;
-        var arrived = inModule ? kept.Count : (await page.GetByLabel("Name", new() { Exact = true }).InputValueAsync()).Length;
-        Assert.InRange(arrived, Text.Length - 1, Text.Length);
+        if (way != "brief")
+        {
+            // Was eine Modulseite bekam, meldet sie erst, wenn Playwright dazu kommt. Das kann nach der letzten Taste noch dauern.
+            var arrived = 0;
+            for (var wait = 0; wait < 100 && arrived < Text.Length - 1; wait++)
+            {
+                await Task.Delay(50, Ct);
+                arrived = inModule ? kept.Count : (await page.GetByLabel("Name", new() { Exact = true }).InputValueAsync()).Length;
+            }
+            Assert.True(
+                arrived >= Text.Length - 1 && arrived <= Text.Length,
+                $"Von \"{Text}\" kamen {arrived} Tasten an, im Modul davor \"{string.Concat(kept)}\", im versteckten \"{string.Concat(stolen)}\".");
+        }
+        await Task.Delay(300, Ct);
+        Assert.InRange(stolen.Count, 0, 1);
     }
 
     /// <summary>Mit der Tab-Taste hinein, danach sieht der Schutz einen Griff aus dem Versteck genauso.</summary>

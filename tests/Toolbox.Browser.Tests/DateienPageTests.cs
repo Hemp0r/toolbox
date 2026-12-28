@@ -54,7 +54,7 @@ public sealed class DateienPageTests(Browsers browsers) : DateienTest(browsers)
         var download = await frame.Page.RunAndWaitForDownloadAsync(() => Button(Files(frame), "Herunterladen").ClickAsync());
 
         // macOS zerlegt Umlaute in Dateinamen.
-        Assert.Equal("Übersicht 2026.txt", download.SuggestedFilename.Normalize());
+        Assert.Equal(SavedAs(browser, "Übersicht 2026.txt"), download.SuggestedFilename.Normalize());
         Assert.Equal(content, await File.ReadAllBytesAsync(await download.PathAsync(), Ct));
         Assert.Equal(0, await Notes(frame).CountAsync());
     }

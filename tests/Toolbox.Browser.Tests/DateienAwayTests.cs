@@ -246,6 +246,8 @@ public sealed class DateienAwayTests(Browsers browsers) : DateienTest(browsers)
             {
                 arrived.TrySetResult();
                 http.RequestAborted.Register(() => cancelled.TrySetResult());
+                // Über HTTP/1.1 merkt der Server erst, dass niemand mehr da ist, wenn er alles gelesen hat, was noch unterwegs war.
+                await http.Request.Body.CopyToAsync(Stream.Null).ContinueWith(_ => { }, TaskScheduler.Default);
                 await cancelled.Task;
             }
             await next();

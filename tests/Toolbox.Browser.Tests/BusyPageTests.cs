@@ -281,8 +281,9 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
         var page = await OpenAsync(browser);
         var frame = await StartAsync(page);
 
-        await frame.EvaluateAsync("() => { setTimeout(() => location.href = 'gibtsnicht.html', 0); }");
-        await page.WaitForResponseAsync(response => response.Url.EndsWith("/gibtsnicht.html", StringComparison.Ordinal));
+        await page.RunAndWaitForResponseAsync(
+            () => frame.EvaluateAsync("() => { setTimeout(() => location.href = 'gibtsnicht.html', 0); }"),
+            response => response.Url.EndsWith("/gibtsnicht.html", StringComparison.Ordinal));
         await LeaveAsync(page);
 
         await NoFrameAsync(page);
@@ -387,7 +388,12 @@ public sealed class BusyPageTests(Browsers browsers) : BrowserTest(browsers)
             await dialog.DismissAsync();
         };
 
-        await page.CloseAsync(new() { RunBeforeUnload = true });
+        // WebKit wartet beim Schließen keine 300 ms auf die Seite und schließt dann ungefragt, auch eine leere. Beim Neuladen fragt es immer,
+        // und es ist dieselbe Frage.
+        if (browser == Browsers.WebKit)
+            await page.EvaluateAsync("() => { setTimeout(() => location.reload(), 0); }");
+        else
+            await page.CloseAsync(new() { RunBeforeUnload = true });
 
         Assert.Equal("beforeunload", await asked.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct));
         Assert.Equal(1, await frame.EvaluateAsync<int>("mark"));

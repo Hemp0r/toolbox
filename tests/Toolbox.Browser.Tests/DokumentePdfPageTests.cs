@@ -52,7 +52,7 @@ public sealed class DokumentePdfPageTests(Browsers browsers) : DokumenteTest(bro
         await ChooseAsync(frame, "Trennen");
         await StartAsync(frame);
         (name, content) = await DownloadAsync(frame, () => Button(frame, "Herunterladen").ClickAsync());
-        Assert.Equal("Mein Scan.v2-seiten.zip", name);
+        Assert.Equal(SavedAs(browser, "Mein Scan.v2-seiten.zip"), name);
         using (var zip = new ZipArchive(new MemoryStream(content)))
             Assert.Equal(3, zip.Entries.Count);
 
@@ -60,7 +60,7 @@ public sealed class DokumentePdfPageTests(Browsers browsers) : DokumenteTest(bro
         await Pages(frame).FillAsync("3; 1");
         await StartAsync(frame);
         (name, content) = await DownloadAsync(frame, () => Button(frame, "Herunterladen").ClickAsync());
-        Assert.Equal("Mein Scan.v2-seiten.pdf", name);
+        Assert.Equal(SavedAs(browser, "Mein Scan.v2-seiten.pdf"), name);
         Assert.Equal([202, 200], TestPdf.Widths(content));
 
         await ChooseAsync(frame, "Drehen");
@@ -68,13 +68,13 @@ public sealed class DokumentePdfPageTests(Browsers browsers) : DokumenteTest(bro
         await Pages(frame).FillAsync("2");
         await StartAsync(frame);
         (name, content) = await DownloadAsync(frame, () => Button(frame, "Herunterladen").ClickAsync());
-        Assert.Equal("Mein Scan.v2-gedreht.pdf", name);
+        Assert.Equal(SavedAs(browser, "Mein Scan.v2-gedreht.pdf"), name);
         Assert.Equal([0, 270, 0], TestPdf.Pages(content).Select(p => p.Rotate));
 
         await ChooseAsync(frame, "Komprimieren");
         await StartAsync(frame);
         (name, content) = await DownloadAsync(frame, () => Button(frame, "Herunterladen").ClickAsync());
-        Assert.Equal("Mein Scan.v2-komprimiert.pdf", name);
+        Assert.Equal(SavedAs(browser, "Mein Scan.v2-komprimiert.pdf"), name);
         Assert.Equal([200, 201, 202], TestPdf.Widths(content));
     }
 
