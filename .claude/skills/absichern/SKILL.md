@@ -40,7 +40,7 @@ Agenten, Anleitungen.
 - Zwei Tabs schließen dasselbe ab: Führt der Link danach wirklich weiter oder im Kreis?
 
 **5. Verlässt jemand die Seite, während noch etwas lädt?** Nach jedem `await` kann sie weg sein: `_disposed` prüfen, bevor etwas benutzt oder
-angelegt wird. Seiten mit `*.razor.js` prüft `LeavingPageTests` von selbst, andere Komponenten nicht.
+angelegt wird. Kein Test findet das von selbst. Seiten von Modulen schließt die Toolbox beim Verlassen, außer sie melden `busy()`.
 
 **6. Endet wirklich alles?** Abschalten, Absturz, Zeitlimit: auch Kindprozesse, Temp-Dateien, belegte Plätze in Warteschlangen. Und darf danach
 sofort jemand neu starten?

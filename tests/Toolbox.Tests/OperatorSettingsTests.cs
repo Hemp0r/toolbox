@@ -111,7 +111,7 @@ public sealed class OperatorSettingsTests : IDisposable
                 "Dateien__Directory has no effect anymore, the files are in the data folder of the module",
             ],
             settings.Warnings([Manifest("dateien", ("days", 1, 10, 7), ("maxFileMegabytes", 1, 10, 7), ("maxUserMegabytes", 1, 10, 7))]));
-        // Solange "Dateien" noch im Kern läuft, gelten sie.
+        // Ohne das Modul gibt es nichts, wofür der neue Name gälte.
         Assert.Empty(settings.Warnings([Manifest("probe")]));
         Assert.Empty(Settings().Warnings([Manifest("dateien")]));
     }

@@ -42,8 +42,13 @@ teil() {
     local log="$ordner/$nr.log" temp="$ordner/t$nr"
     mkdir "$temp"
     {
-        TMPDIR="$temp/" dotnet test -c Release --no-build --project "tests/$projekt" "$@" 2>&1 | grep -av '^{"EventId' > "$log"
-        echo "${PIPESTATUS[0]} $name" > "$log.ende"
+        TMPDIR="$temp/" dotnet test -c Release --no-build --project "tests/$projekt" "$@" > "$log.alles" 2>&1
+        local ende=$?
+        # Die Zeilen des Kerns stören beim Auswerten. Warnungen und Fehler daraus bleiben daneben liegen.
+        grep -av '^{"EventId' "$log.alles" > "$log"
+        grep -aE '^{"EventId.*"LogLevel":"(Warning|Error|Critical)"' "$log.alles" > "$log.kern"
+        rm -f "$log.alles"
+        echo "$ende $name" > "$log.ende"
         rm -rf "$temp"
     } &
 }
@@ -100,6 +105,7 @@ while [ $i -lt $nr ]; do
     elif [ "$ende" -ne 0 ] && [ "$falsch" -eq 0 ]; then leer="$leer \"$name\" (Ende $ende)"; fi
     # Auch grüne Tests schreiben Ausnahmen ins Log. Gezeigt wird nur, was zu einem roten gehört.
     [ "$falsch" -gt 0 ] && grep -aE "^failed|^  (Assert|Expected|Actual|String|Not found|.*Exception ?:)| in /.*cs:line" "$log" | sed "s#$PWD/##g" | cut -c1-260 | head -40
+    [ "$falsch" -gt 0 ] && [ -s "$log.kern" ] && echo "  Warnungen und Fehler des Kerns: $log.kern"
 done
 echo "Logs: $ordner"
 [ "$vorher" = "$(stand)" ] || ungueltig "Während des Laufs haben sich Dateien geändert. Noch einmal."
