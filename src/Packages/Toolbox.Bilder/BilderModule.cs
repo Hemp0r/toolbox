@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -13,9 +12,6 @@ namespace Toolbox.Bilder;
 /// <summary>Wandelt Bilder um, verkleinert sie, verdeckt Stellen und zeigt Metadaten. Gespeichert wird nichts.</summary>
 public sealed class BilderModule : IModule
 {
-    // Etwas mehr als erlaubt, damit die Ablehnung vom Modul kommt und einen verständlichen Text hat.
-    private const int MaxRequestBytes = ImageConverter.MaxBytes + 1_000_000;
-
     public string Id => "bilder";
 
     public void ConfigureServices(IServiceCollection services, IConfiguration config)
@@ -30,7 +26,6 @@ public sealed class BilderModule : IModule
 
     private static RouteHandlerBuilder TakesPicture(RouteHandlerBuilder route)
         => route
-            .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             // Der Handler liest den Body selbst, deshalb steht er nur für die API-Beschreibung hier.
             .AddOpenApiOperationTransformer((operation, _, _) =>
             {

@@ -3,7 +3,11 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using ImageMagick;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using ModelContextProtocol.Protocol;
+using Toolbox.Abstractions;
+using Toolbox.Module;
 
 namespace Toolbox.Tests;
 
@@ -239,7 +243,8 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
         using var response = await client.PostAsync($"{Url}?to=jpeg", body, Ct);
 
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
-        Assert.Equal("Die Datei ist zu groß. Erlaubt sind 30 MB je Bild.", await Detail(response));
+        Assert.Equal("Die Anfrage ist zu groß, erlaubt sind 30 MB.", await Detail(response));
+        await NextWorksAsync();
     }
 
     /// <summary>Wenige Byte können ein riesiges Bild ankündigen, das ausgepackt den Speicher füllt.</summary>
@@ -501,10 +506,19 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
 
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => upload);
-        using var next = await Send(Heic, "png");
+        await NextWorksAsync();
 
-        Assert.Equal(HttpStatusCode.OK, next.StatusCode);
         Assert.Empty(Folders());
+    }
+
+    /// <summary>Kam eine Anfrage nicht ganz an, gibt der Kern den Platz erst 2 Sekunden später frei, und hier steht die Uhr sonst still.</summary>
+    private async Task NextWorksAsync()
+    {
+        var next = Send(Heic, "png");
+        while (await Task.WhenAny(next, Task.Delay(1000, Ct)) != next)
+            toolbox.Factory.Clock.Advance(TimeSpan.FromSeconds(2));
+        using var response = await next;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]
@@ -525,6 +539,32 @@ public sealed class BilderTests(BilderTests.Toolbox toolbox) : IClassFixture<Bil
         Assert.Equal(["black", "pixelate"], json.RootElement.GetProperty("redact").EnumerateArray().Select(o => o.GetString()));
         Assert.Contains("pixelated", Assert.Single(tools).Description);
     }
+
+    /// <summary>Fehlt eine Route unter "heavy", rechnet sie neben anderen, und die Anfrage scheitert mit 500.</summary>
+    [Fact]
+    public async Task Every_route_that_computes_waits_for_its_turn()
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "package-modules", "bilder");
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(folder, "module.json"), Ct));
+        await using var app = ModuleHost.Build(
+            PackageModules.Create("bilder"),
+            new ModuleSettings("bilder", "1.0.0", null, ModuleProtocol.ModeServe, "/tmp/nie-offen", "geheim", folder, folder));
+
+        var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+            .Where(route => route.RoutePattern.RawText!.StartsWith("/api/bilder/"))
+            .Select(route => $"{Assert.Single(route.Metadata.GetRequiredMetadata<HttpMethodMetadata>().HttpMethods)} "
+                + route.RoutePattern.RawText!["/api/bilder".Length..]);
+
+        var heavy = manifest.RootElement.TryGetProperty("heavy", out var named) ? named.EnumerateArray().Select(h => h.GetString()) : [];
+        Assert.Equal(routes.Order(), heavy.Order());
+    }
+
+    /// <summary>Die Lizenzen von ImageMagick und seinen Bibliotheken verlangen, dass sie mitkommen.</summary>
+    [Fact]
+    public void Licenses_come_with_the_module()
+        => Assert.Contains(
+            "libheif",
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "package-modules", "bilder", "Magick.NET-Notice.txt")));
 
     [Fact]
     public async Task Requires_a_token_for_this_module()

@@ -1,0 +1,19 @@
+{
+  "contract": "1.0",
+  "id": "bilder",
+  "name": "Pictures",
+  "description": "Converts and resizes pictures, hides areas and shows metadata.",
+  "version": "1.0.0",
+  "run": "Toolbox.Bilder.dll",
+  "heavy": [
+    "POST /convert",
+    "POST /redact",
+    "POST /metadata"
+  ],
+  "translations": {
+    "de": {
+      "name": "Bilder",
+      "description": "Konvertiert und verkleinert Bilder, macht Stellen unkenntlich und zeigt Metadaten."
+    }
+  }
+}

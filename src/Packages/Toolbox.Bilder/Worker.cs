@@ -24,7 +24,7 @@ internal static partial class Worker
     /// Was zu tun ist, beim Umwandeln dann Zielformat, ob Metadaten weg sollen, Breite, Höhe (leer heißt egal) und
     /// Anpassen, beim Verdecken Zielformat, Art und Stellen, und was <see cref="WorkerProgram"/> selbst braucht.
     /// </param>
-    public static int Main(string[] args)
+    public static int Run(string[] args)
         => WorkerProgram.Run(args, (own, data, result) =>
         {
             if (own[0] == MetadataTask)
