@@ -42,6 +42,7 @@ Fehlerleiste beim schnellen Weiterklicken auf.
 | Abmelden wirkt nicht | nur das Cookie gelöscht, eine laufende Antwort setzt es neu | Sitzung auf dem Server beenden |
 | Nur unter Linux: Zugriff verweigert | AppArmor oder Tests als root | erlaubte Dateiendungen nehmen, ohne root testen |
 | Große Antworten eines Moduls dauern nur auf dem Mac lange, unter Last ein Vielfaches | Ein Unix-Socket fasst dort 8 KB statt gut 200 wie unter Linux | `InProcessLauncher` vergrößert ihn; das zählt für den, der sendet |
+| `/login` gibt unter Last 503, oder `/signin-oidc` kommt nie | Ein Nachbau rechnete in der Antwort, etwa einen RSA-Schlüssel, und das zählte zur Frist des Kerns | alles Teure vorher und einmal je Prozess, wie der Schlüssel in `FakeAuthelia` |
 | Lauf hängt ohne Ende | `evaluate` im Browser hat keine Frist | `BrowserTest` benutzen, es begrenzt jeden Test |
 
 Neue Ursache gefunden und bewiesen? Eine Zeile hier ergänzen.
