@@ -1,0 +1,13 @@
+name: Idea
+description: A new tool or an improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What do you want to do?
+      description: Describe the task, not only the solution. English or German.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: How do you do it today?

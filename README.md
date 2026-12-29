@@ -15,13 +15,16 @@ New tools are added as modules, so the toolbox can grow without touching its cor
 **Tools**
 
 - **Snippets:** send text from one device and pick it up on another. Snippets expire after 7 days unless you pin them.
-- **Image converter:** convert up to 50 images in one go and download them one by one or as a ZIP.
-  Reads HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF and BMP, writes JPEG, PNG and WebP. Metadata such as the GPS location
-  can be removed. Images are not stored.
+- **Pictures:** convert up to 50 images in one go and download them one by one or as a ZIP.
+  Reads HEIC, JPEG, PNG, WebP, AVIF, TIFF, GIF and BMP, writes JPEG, PNG and WebP. Resize them, hide areas, and show
+  or remove metadata such as the GPS location. Images are not stored.
 - **PDF tools:** merge, split, rotate and compress PDFs. Files are not stored.
 - **Document metadata:** show and remove author, company, dates and custom fields in PDF and DOCX files. Files are not stored.
 - **File drop:** upload files of up to 1 GB on one device and download them on another. Files are deleted after 7 days.
   Uploads are split into parts, so they pass through Cloudflare and nginx.
+- **Generators:** passwords, passphrases and QR codes, for example to join a Wi-Fi.
+- **Certificates:** check the certificate chain, expiry date and TLS versions of an address, also in your home network.
+  This module does not come with the image: an admin installs it on the "Modules" page.
 
 **Ways to use them**
 
@@ -190,6 +193,11 @@ python3 src/Packages/aktualisieren.py
 ## Planned
 
 - English versions of the guides
+
+## Contributing and security
+
+Bug reports and ideas are welcome, see [CONTRIBUTING](CONTRIBUTING.md). Please report security problems privately,
+as described in the [security policy](SECURITY.md).
 
 ## License
 
