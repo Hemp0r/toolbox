@@ -1,0 +1,25 @@
+name: Bug report
+description: Something does not work as described.
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: Also say what you expected. English or German.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Image tag and module version
+      placeholder: "sha-abc1234, Pictures 1.0.0"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Setup and logs
+      description: Server system, reverse proxy, browser. Remove tokens, host names and personal data.

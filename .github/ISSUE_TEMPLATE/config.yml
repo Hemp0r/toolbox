@@ -1,0 +1,4 @@
+contact_links:
+  - name: Security problem
+    url: https://github.com/Hemp0r/toolbox/security/advisories/new
+    about: Please report it privately, not as an issue.
